@@ -6,6 +6,11 @@
   },
   "symbols": [
     {
+      "name": "AccountApi",
+      "kind": "type",
+      "source": "./account"
+    },
+    {
       "name": "AccountNotActiveError",
       "kind": "value",
       "source": "./errors"
@@ -429,6 +434,11 @@
       "name": "classifySdkError",
       "kind": "value",
       "source": "./errors"
+    },
+    {
+      "name": "createAccountApi",
+      "kind": "value",
+      "source": "./account"
     },
     {
       "name": "createAdminApi",

@@ -177,10 +177,10 @@ function ProfileForm({ profile }: { profile: Profile }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
+      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
         <div className="rounded-2xl bg-surface-container p-md">
           <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-on-surface">
-            <Icon name="task_alt" className="text-[16px] leading-none text-primary" />
+            <Icon name="task_alt" className="text-[1rem] leading-none text-primary" />
             {t('profile.basics', { done: completedBasics, total: profileBasics.length })}
           </p>
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
@@ -208,7 +208,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
-            <Icon name="check_circle" className="text-[14px] leading-none" />
+            <Icon name="check_circle" className="text-[0.875rem] leading-none" />
             {t('actions.saved', { ns: 'common' })}
           </p>
         ) : null}

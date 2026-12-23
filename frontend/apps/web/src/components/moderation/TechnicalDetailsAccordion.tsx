@@ -33,12 +33,12 @@ export function TechnicalDetailsAccordion({ rows }: { rows: TechnicalDetailRow[]
         onClick={() => setOpen((value) => !value)}
       >
         <span className="inline-flex items-center gap-xs">
-          <Icon name="terminal" className="text-[16px] leading-none" aria-hidden />
+          <Icon name="terminal" className="text-[1rem] leading-none" aria-hidden />
           {t('decision.technical.title')}
         </span>
         <Icon
           name={open ? 'expand_less' : 'expand_more'}
-          className="text-[18px] leading-none text-on-surface-variant"
+          className="text-[1.125rem] leading-none text-on-surface-variant"
           aria-hidden
         />
       </button>

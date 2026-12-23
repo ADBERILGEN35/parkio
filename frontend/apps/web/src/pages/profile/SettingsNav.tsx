@@ -88,7 +88,7 @@ export function SettingsNav({ sections, active, onSelect, panelId, tabIdFor }: S
                 : 'text-on-surface-variant ring-1 ring-inset ring-outline-variant/40 hover:bg-surface-container-low lg:ring-0',
             )}
           >
-            <Icon name={section.icon} filled={isActive} className="shrink-0 text-[20px] leading-none" />
+            <Icon name={section.icon} filled={isActive} className="shrink-0 text-[1.25rem] leading-none" />
             <span className="min-w-0 break-words text-left">{section.label}</span>
           </button>
         );

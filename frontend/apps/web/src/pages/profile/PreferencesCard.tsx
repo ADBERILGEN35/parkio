@@ -14,7 +14,7 @@ import {
   setProductAnalyticsConsent,
 } from '@/services/productAnalytics';
 import { useFollowServerValues } from './useFollowServerValues';
-import { useSavePreferences } from './useSavePreferences';
+import { usePendingSaves, useSavePreferences } from './useSavePreferences';
 
 /**
  * The switch governs push notifications only; the language and the Smart Return search distance
@@ -47,13 +47,15 @@ export function PreferencesCard() {
 function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   const { t } = useTranslation('settings');
   const syncFromServer = useLocaleStore((s) => s.syncFromServer);
+  const pendingLanguages = usePendingSaves('preferredLocale');
   const notificationsHintId = useId();
 
   useEffect(() => {
-    if (preferences.preferredLocale) {
+    // While a choice is on its way, the stored language is an older one: the page stays in the chosen.
+    if (preferences.preferredLocale && pendingLanguages().length === 0) {
       syncFromServer(preferences.preferredLocale);
     }
-  }, [preferences.preferredLocale, syncFromServer]);
+  }, [pendingLanguages, preferences.preferredLocale, syncFromServer]);
 
   const mutation = useSavePreferences('notificationsEnabled', { announce: true });
 
@@ -90,7 +92,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
+      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
         <div className="flex flex-col gap-xs">
           <label className="flex items-center gap-sm text-body-md text-on-surface">
             <input
@@ -118,7 +120,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
-            <Icon name="check_circle" className="text-[14px] leading-none" />
+            <Icon name="check_circle" className="text-[0.875rem] leading-none" />
             {t('actions.saved', { ns: 'common' })}
           </p>
         ) : null}

@@ -50,6 +50,7 @@ import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.domain.exception.RateLimitedException;
+import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -599,14 +600,17 @@ public class AuthApplicationService {
         }
         AuthUser account = registration.account();
         try {
-            if (registration.path() == RegistrationPath.NOTICE) {
-                accountExistsNoticeSender.sendAccountExistsNotice(email, account.preferredLocale());
-            } else if (registration.path() == RegistrationPath.CLEARED) {
-                passwordResetEmailSender.sendFinishRegistrationLink(email, rawVerificationToken,
-                        account.preferredLocale());
-            } else {
-                emailVerificationSender.sendVerificationLink(email, rawVerificationToken, account.preferredLocale());
-            }
+            releasingWhenRefused(() -> registrationMailLimiter.release(email), () -> {
+                if (registration.path() == RegistrationPath.NOTICE) {
+                    accountExistsNoticeSender.sendAccountExistsNotice(email, account.preferredLocale());
+                } else if (registration.path() == RegistrationPath.CLEARED) {
+                    passwordResetEmailSender.sendFinishRegistrationLink(email, rawVerificationToken,
+                            account.preferredLocale());
+                } else {
+                    emailVerificationSender.sendVerificationLink(
+                            email, rawVerificationToken, account.preferredLocale());
+                }
+            });
         } catch (RuntimeException ex) {
             log.warn("Registration e-mail not sent, a link can be requested again; emailRef={}, cause={}",
                     emailRef(email), ex.getClass().getSimpleName());
@@ -778,6 +782,7 @@ public class AuthApplicationService {
      * may know that the account exists, unlike a caller of the public resend, which stays silent about it.
      * Uses the locale stored at registration.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void resendVerificationForUser(AuthUser user) {
         if (user.emailVerified()) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is already verified.");
@@ -843,11 +848,12 @@ public class AuthApplicationService {
 
     /**
      * D-D3: an unverified account gets a reset link as well; completing the reset proves the mailbox and verifies
-     * the address. An account being erased never does.
+     * the address. AU-4: so does a suspended one whose address is verified, because its appeal needs the password
+     * (D-A1); it stays suspended. A banned account and one that is erased or being erased never do.
      */
     private static boolean mayResetPassword(AuthUser user) {
         return user.emailVerified()
-                ? user.status().canAuthenticate()
+                ? user.status().canAuthenticate() || user.status() == AuthUserStatus.SUSPENDED
                 : user.status() == AuthUserStatus.PENDING_VERIFICATION;
     }
 
@@ -1064,13 +1070,10 @@ public class AuthApplicationService {
             rotated = transactions.execute(status -> rotate(command, false));
         } catch (OptimisticLockingFailureException lostRace) {
             // Another request rotated or revoked this token meanwhile (a double click, two tabs): its version
-            // check failed and nothing of this attempt is stored. With the grace window on, it is presented
-            // once more, as the replay it now is, and gets the winner's successor; otherwise, or if the
-            // successor cannot be given, it is refused without ending anything.
-            rotated = refreshReuseGrace.isZero() ? null : transactions.execute(status -> rotate(command, true));
-            if (rotated == null) {
-                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
-            }
+            // check failed and nothing of this attempt is stored. It is presented once more, as the replay it
+            // now is, and gets the winner's successor within the grace window; if the successor cannot be given,
+            // or the token was ended, it is refused without ending anything.
+            rotated = transactions.execute(status -> rotate(command, true));
         }
         if (rotated == null) {
             throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
@@ -1124,7 +1127,7 @@ public class AuthApplicationService {
                 return replayed;
             }
             if (afterLostRace) {
-                throw new AuthException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+                throw new RefreshRaceLostException();
             }
             int revokedCount = refreshTokens.revokeActiveFamily(
                     existing.tokenFamilyId(),
@@ -1228,32 +1231,35 @@ public class AuthApplicationService {
     }
 
     /**
-     * Ends the session of the presented refresh token. Returns false, and ends nothing, when the command expects
-     * an account ({@code expectedUserId}, C27) and the token is a live session of another one: the client meant
-     * to sign out an account it no longer holds the session of (an older tab after an account switch), and
-     * ending the other account's session would sign that account out instead.
+     * Ends the session the presented refresh token belongs to, also when a refresh has already replaced that token
+     * (its answer was lost, or somebody else refreshed first). Returns false, and ends nothing, when the command
+     * expects an account ({@code expectedUserId}, C27) and the token's session is a live one of another account:
+     * the client meant to sign out an account it no longer holds the session of (an older tab after an account
+     * switch), and ending the other account's session would sign that account out instead.
      */
     public boolean logout(LogoutCommand command) {
-        // Idempotent: revoking an unknown/already-revoked token is a no-op.
-        // Single-device logout: revokes only the presented refresh token and does NOT
+        // Idempotent: an unknown token, or one whose session has ended, is a no-op. So is a replaced token past
+        // its own lifetime, which a refresh does not act on either.
+        // Single-device logout: revokes only the token family of the presented token and does NOT
         // bump the session epoch, so this user's other devices keep working and their
         // already-issued access tokens live out their short TTL. Use logoutAll to kill
         // every session and invalidate access tokens immediately.
         String tokenHash = refreshTokenHasher.hash(command.rawRefreshToken());
         Instant now = clock.instant();
         RefreshToken token = refreshTokens.findByTokenHash(tokenHash).orElse(null);
-        if (token == null) {
+        if (token == null || token.isRevoked() && token.isExpired(now)) {
             return true;
         }
-        if (command.expectedUserId() != null && token.isActive(now)
-                && !token.userId().equals(command.expectedUserId())) {
+        // The account row first, as for everything that ends or renews a session: a refresh under way either
+        // commits first, and its new token is ended here, or it finds its token ended and is refused.
+        authUsers.findByIdForUpdate(token.userId());
+        if (command.expectedUserId() != null && !token.userId().equals(command.expectedUserId())
+                && refreshTokens.findActiveSessionsForUser(token.userId(), now).stream()
+                        .anyMatch(active -> active.tokenFamilyId().equals(token.tokenFamilyId()))) {
             log.info("Sign-out for another account than the session's refused; nothing revoked");
             return false;
         }
-        if (!token.isRevoked()) {
-            token.revoke(RefreshTokenRevocationReason.LOGOUT, now);
-            refreshTokens.save(token);
-        }
+        refreshTokens.revokeActiveFamily(token.tokenFamilyId(), RefreshTokenRevocationReason.LOGOUT, now);
         return true;
     }
 
@@ -1341,10 +1347,9 @@ public class AuthApplicationService {
     }
 
     /**
-     * Idempotent handler for moderation's {@code UserRestored}: marks the auth account
-     * {@code ACTIVE} again so future logins succeed. Refresh tokens revoked during the
-     * suspension stay revoked — restoration never resurrects old sessions. Same
-     * ordering/idempotency semantics as {@link #handleUserSuspended}.
+     * Idempotent handler for moderation's {@code UserRestored}: lifts the account's suspension ({@link
+     * AuthUser#restore}). Refresh tokens revoked during the suspension stay revoked — restoration never
+     * resurrects old sessions. Same ordering/idempotency semantics as {@link #handleUserSuspended}.
      */
     public void handleUserRestored(UserRestoredEvent event) {
         if (!claimEvent(event.eventId(), UserRestoredEvent.TYPE)) {

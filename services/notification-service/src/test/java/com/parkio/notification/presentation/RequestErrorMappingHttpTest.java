@@ -19,7 +19,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * A client mistake is answered with a 4xx in the service's error format, never a 500 INTERNAL_ERROR: a malformed
- * path value, an unknown path, a wrong method and an unreadable body. Full stack: filters, controller, handler.
+ * path value, an unknown path, a wrong method, an unreadable body and a body of another content type.
+ * Full stack: filters, controller, handler.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -58,6 +59,15 @@ class RequestErrorMappingHttpTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":"))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+
+    @Test
+    void aBodyThatIsNotJsonIsAnUnsupportedMediaType() throws Exception {
+        mockMvc.perform(signedIn(post("/api/v1/notifications/device-token"))
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("a token"))
+                .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 

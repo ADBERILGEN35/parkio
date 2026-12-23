@@ -60,6 +60,7 @@ Internal endpoints (all guarded only by the shared secret unless noted):
 | `GET /internal/media/{id}/status` | media | parking (`MediaReadinessClient`) | read status | – |
 | `GET /internal/media/{id}/metadata`, `GET /internal/media/{id}/content` | media | ai-validation (`MediaContentHttpClient`) | raw bytes of **any** media | – |
 | `GET /internal/parking/spots/{id}/submitter-check` | parking | moderation (`ParkingSpotSubmitterClient`, #808) | whether the user in `X-User-Id` submitted the spot: yes or no, never the owner id | – |
+| `GET /internal/parking/spots/nearby` | parking | notification (`SmartReturnParkingClient`, scheduled) | the listed spots around a place; names no user and writes no search log | – |
 | `POST /internal/parking/media-usage` | parking | media (`ParkingMediaUsageClient`) | which of up to 200 photos a spot uses | – |
 | `POST /internal/moderation/spot-holds` | moderation | parking (`ModerationSpotHoldsClient`) | which of up to 200 spots a case or an appeal about them or their photo still needs | – |
 | `POST /internal/notifications/smart-return/trigger-*` | notification | none (test hooks) | run the scheduler | only exists with `parkio.smart-return.scheduler.test-hooks.enabled=true` |
@@ -69,7 +70,7 @@ Public API paths called service-to-service with a user identity header:
 | Call | Caller | Header contract |
 |---|---|---|
 | `GET /api/v1/places/favourites/parking/status` on user | parking (`UserFavouritesClient`) | `X-Gateway-Auth` + `X-User-Id` |
-| `GET /api/v1/parking/spots/nearby` on parking | notification (`SmartReturnParkingClient`, scheduled, no user token) | `X-Gateway-Auth` + `X-User-Id` |
+| `GET /api/v1/parking/spots/nearby` on parking | notification (`SmartReturnParkingClient`, scheduled, no user token), only when parking answers 404 on `GET /internal/parking/spots/nearby` (an image before it) | `X-Gateway-Auth` + `X-User-Id` |
 | `GET /api/v1/auth/.well-known/jwks.json` on auth | gateway (`RemoteJwksKeyResolver`) | `X-Gateway-Auth` (public key material) |
 
 User context downstream: controllers in user, parking, media, gamification, notification,

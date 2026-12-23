@@ -29,7 +29,7 @@ So an acceptance is two runs plus a combine step:
 | run | where | outcomes | command |
 |---|---|---|---|
 | A | backup host | 1, 2, 3 (offsite copy), and 4 if passphrase custody allows decrypting there | `--stamp-dir` |
-| B | drill host, after §3 of the drill procedure (pull with a read-only SAS, then deny egress) | 3 (the drill host's copy, against run A's seal), 4, 5 | `--pulled` + `--expected-sha256sums` |
+| B | drill host, after §3 of the drill procedure (pull with a read-only service account, then deny egress) | 3 (the drill host's copy, against run A's seal), 4, 5 | `--pulled` + `--expected-sha256sums` |
 | C | anywhere | one record: 1 and 2 from A, 3 from both, 4 from B (else A), 5 from B | `--combine` |
 
 On the drill host, the drill runs in a scrubbed environment. A small Python step builds it from an exact allowlist (`PARKIO_RESTORE_*`, `PARKIO_DRILL_*`, the passphrase, `PATH`/`HOME`/`TMPDIR`/`LANG` and the Docker client settings) and execs the drill. Exported bash functions and names that are not identifiers are dropped too. The passphrase therefore stays in the environment and never appears on a process argv, where any local user could read it. It gets only its own drill env file (`--drill-env-file`). The acceptance's offsite credentials and the production env file never reach it. If the drill host still fails the isolation preflight (for example, egress is not denied or a non-database container is running), outcome 5 is `NOT_RUN` with that reason, not a restore `FAIL`.
@@ -43,7 +43,7 @@ Reading a real stamp, pulling it, decrypting it and restoring it need **separate
 - [ ] Both hosts have `jq`, `python3`, `openssl`, `gzip`, `tar` and `sha256sum`. The `s3` offsite listing (outcome 2) needs `jq`. With `BACKUP_OFFSITE_KIND=gcs`, outcomes 2 and 3 on the backup host run `gcloud storage objects list` and `gcloud storage cp` with the host's own account (on the VM, its service account, which may list and read), as [backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs) describes.
 - [ ] The stamp is chosen, normally the newest `COMPLETE` stamp under `BACKUP_DIR` on the backup host.
 - [ ] The backup host uses the offsite settings from the env file the backup itself uses.
-- [ ] The drill host is a disposable VM, never `parkio-civo-prod` or `vm-parkio-*`. It has a read-only, short-lived SAS for the pull and the drill's inert env file, and egress is denied after the pull.
+- [ ] The drill host is a disposable VM, never `parkio-civo-prod` or `vm-parkio-*`. It has its own read-only service account for the pull, without a key, and the drill's inert env file, and egress is denied after the pull.
 - [ ] For 4 and 5: the passphrase is available under its custody rules and typed at a hidden prompt, never in a file or in evidence. While custody is unknown, run without `--decrypt` / `--isolated-restore`; those outcomes then stay `NOT_RUN` and the record says why.
 - [ ] Each run gets **new** `--evidence` and `--work` directories. `--evidence` keeps only secret-free files; `--work` holds pulled copies and raw logs and is deleted afterwards.
 

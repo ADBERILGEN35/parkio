@@ -92,7 +92,7 @@ export function MobileNav() {
         ref={barRef}
         aria-label={t('primaryAria')}
         onBlur={onFocusLeave}
-        className="fixed inset-x-0 bottom-0 z-50 flex h-16 items-center justify-around border-t border-outline-variant/20 bg-surface/70 px-container-margin pb-safe shadow-nav-up backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 flex h-[var(--parkio-mobile-nav-height)] items-center justify-around border-t border-outline-variant/20 bg-surface/70 px-xs pb-safe shadow-nav-up backdrop-blur-xl md:hidden"
       >
         {primaryNav.map((item) => (
           <MobileTab
@@ -110,19 +110,19 @@ export function MobileNav() {
           aria-controls="mobile-nav-more"
           onClick={moreOpen ? closeMenu : openMenu}
           className={cn(
-            'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-sm py-1 text-label-sm transition-all duration-fast motion-safe:active:scale-90',
+            'flex min-h-[44px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-[4px] text-label-sm tight:px-[3px] tight:text-tab transition-all duration-fast motion-safe:active:scale-90',
             moreOpen
               ? 'bg-primary-container text-on-primary-container'
               : 'text-on-surface-variant',
           )}
         >
           <span className="relative">
-            <Icon name="more_horiz" filled={moreOpen} className="text-[22px] leading-none" />
+            <Icon name="more_horiz" filled={moreOpen} className="text-[min(1.375rem,22px)] leading-none" />
             {unreadInMore ? (
               <span
                 aria-hidden="true"
                 data-testid="more-unread-dot"
-                className="absolute -right-0.5 top-0 h-2 w-2 rounded-full bg-error ring-2 ring-surface"
+                className="absolute -right-0.5 top-0 h-[min(0.5rem,8px)] w-[min(0.5rem,8px)] rounded-full bg-error ring-2 ring-surface"
               />
             ) : null}
           </span>
@@ -138,7 +138,7 @@ export function MobileNav() {
             ref={menuRef}
             id="mobile-nav-more"
             onBlur={onFocusLeave}
-            className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] z-50 mx-container-margin mb-sm animate-fade-in-up rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-md shadow-deep"
+            className="fixed inset-x-0 bottom-[var(--parkio-mobile-nav-offset)] z-50 mx-container-margin mb-sm max-h-[calc(100dvh-var(--parkio-mobile-nav-offset)-1rem)] animate-fade-in-up overflow-y-auto rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-md tight:mx-sm tight:p-sm shadow-deep"
           >
             <p
               aria-hidden="true"
@@ -194,16 +194,16 @@ function MobileTab({
       replace={replaceMenuEntry}
       className={({ isActive }) =>
         cn(
-          'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-sm py-1 text-label-sm no-underline transition-all duration-fast motion-safe:active:scale-90',
+          'flex min-h-[44px] flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-[4px] text-label-sm tight:px-[3px] tight:text-tab no-underline transition-all duration-fast motion-safe:active:scale-90',
           isActive
-            ? 'bg-primary-container px-md text-on-primary-container'
+            ? 'bg-primary-container text-on-primary-container'
             : 'text-on-surface-variant',
         )
       }
     >
       {({ isActive }) => (
         <>
-          <Icon name={icon} filled={isActive} className="text-[22px] leading-none" />
+          <Icon name={icon} filled={isActive} className="text-[min(1.375rem,22px)] leading-none" />
           <span>{label}</span>
         </>
       )}
@@ -219,7 +219,7 @@ function MoreLink({ to, icon, children }: { to: string; icon: string; children: 
       replace
       className="flex min-h-11 items-center gap-sm rounded-lg px-md py-sm text-body-md text-on-surface no-underline transition-colors hover:bg-surface-container"
     >
-      <Icon name={icon} className="text-[20px] leading-none text-on-surface-variant" />
+      <Icon name={icon} className="text-[1.25rem] leading-none text-on-surface-variant" />
       {children}
     </Link>
   );

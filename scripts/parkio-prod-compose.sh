@@ -31,8 +31,10 @@ done < "$FILES_LIST"
 # Break-glass: PARKIO_SKIP_NONROOT_VOLUME_GATE=I_ACCEPT_UNMIGRATED_VOLUMES (default off).
 # shellcheck source=lib/prod-compose-overlays.sh
 source "$ROOT/scripts/lib/prod-compose-overlays.sh"
-mapfile -t _PARKIO_CIVO_OVERLAY_RELS < <(parkio_select_production_overlays "$ROOT" civo "$FILES_LIST") || exit 1
-# Process substitution runs the helper in a subshell; derive flags from the returned paths.
+# Not mapfile < <(...): that hides the helper's status, and the wrapper would go on without the overlays.
+_parkio_overlays="$(parkio_select_production_overlays "$ROOT" civo "$FILES_LIST")" || exit 1
+mapfile -t _PARKIO_CIVO_OVERLAY_RELS <<<"$_parkio_overlays"
+# The substitution runs the helper in a subshell; derive flags from the returned paths.
 PARKIO_CIVO_NONROOT_OVERLAY=0
 PARKIO_CIVO_ALERTMANAGER_OVERLAY=0
 for _rel in "${_PARKIO_CIVO_OVERLAY_RELS[@]}"; do
@@ -43,7 +45,7 @@ for _rel in "${_PARKIO_CIVO_OVERLAY_RELS[@]}"; do
     "$PARKIO_CIVO_ALERTMANAGER_OVERLAY_REL") PARKIO_CIVO_ALERTMANAGER_OVERLAY=1 ;;
   esac
 done
-unset _rel _PARKIO_CIVO_OVERLAY_RELS
+unset _rel _PARKIO_CIVO_OVERLAY_RELS _parkio_overlays
 # Optional recovery: PARKIO_GMP_RECOVERY=1 appends host-local prior-image overlay when present.
 if [ "${PARKIO_GMP_RECOVERY:-0}" = "1" ]; then
   recovery="$ROOT/docker/docker-compose.gmp-recovery-prior.yml"

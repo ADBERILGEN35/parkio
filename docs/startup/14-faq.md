@@ -54,4 +54,4 @@ Parkio stores account/session data, user profile/preferences, spot submissions, 
 
 ## Can I delete my data?
 
-Self-service account erasure is not evidenced as implemented in the current repo. The beta Play Store draft says users should contact `privacy@parkio.dev` for account and data deletion during beta. A verified account deletion and data-erasure workflow should be completed before public launch.
+Only once the server switch `PARKIO_ACCOUNT_ERASURE_ENABLED` is on. It is off by default and has to be on before public launch; until then every deletion is refused. After that, by writing to `privacy@parkio.dev`: an operator checks who is asking and deletes the account ([runbook](../operations/account-deletion-by-email.md)). The server part of deleting it in the app exists too; it works for users once a released app offers it.

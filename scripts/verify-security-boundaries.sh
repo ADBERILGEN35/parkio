@@ -24,23 +24,29 @@ else
   echo "WARN: env file not found; skipping compose config"
 fi
 
+missed=0
 if command -v curl >/dev/null 2>&1; then
-  code="$(curl -sS -o /dev/null -w '%{http_code}' "${GATEWAY}/api/v1/analytics/users/../overview" || true)"
+  # --path-as-is: without it curl resolves the dots itself and never sends them.
+  code="$(curl --path-as-is -sS -o /dev/null -w '%{http_code}' "${GATEWAY}/api/v1/analytics/users/../overview" || true)"
   if [ "${code}" = "400" ]; then
     echo "OK: gateway rejects path traversal (HTTP 400)"
   else
-    echo "WARN: expected HTTP 400 for traversal probe, got ${code:-unreachable}"
+    echo "FAIL: expected HTTP 400 for traversal probe, got ${code:-unreachable}"
+    missed=1
   fi
 
-  code="$(curl -sS -o /dev/null -w '%{http_code}' \
+  code="$(curl --path-as-is -sS -o /dev/null -w '%{http_code}' \
     "${GATEWAY}/api/v1/parking/%2e%2e/%2e%2e/internal" || true)"
   if [ "${code}" = "400" ]; then
     echo "OK: gateway rejects encoded traversal (HTTP 400)"
   else
-    echo "WARN: expected HTTP 400 for encoded traversal, got ${code:-unreachable}"
+    echo "FAIL: expected HTTP 400 for encoded traversal, got ${code:-unreachable}"
+    missed=1
   fi
 else
-  echo "WARN: curl not available; skipping gateway probes"
+  echo "FAIL: curl not available; the gateway was not probed"
+  missed=1
 fi
 
 echo "Done. See docs/operations/security-boundaries.md for Kafka ACL owner tasks."
+exit "$missed"

@@ -131,6 +131,8 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
 
     @Override
     public boolean withdrawByTokenHash(String tokenHash, Instant now) {
+        // Keep withdraw_token_hash (the hash of a random value, on a row without address and name from here on),
+        // so that the same link pressed again is recognised and answered like the first time.
         int updated = jdbcTemplate.update("""
                 UPDATE waitlist_interest
                 SET status = 'WITHDRAWN',
@@ -139,7 +141,6 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
                     email_hash = CONCAT('withdrawn-', REPLACE(CAST(id AS VARCHAR), '-', '')),
                     full_name = NULL,
                     verification_token_hash = NULL,
-                    withdraw_token_hash = NULL,
                     verification_expires_at = NULL
                 WHERE withdraw_token_hash = ?
                   AND status IN ('PENDING', 'CONFIRMED')

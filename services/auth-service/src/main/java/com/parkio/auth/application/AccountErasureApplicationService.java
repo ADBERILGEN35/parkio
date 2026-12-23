@@ -11,10 +11,12 @@ import com.parkio.auth.application.port.OutboxEventAppender;
 import com.parkio.auth.application.port.PasswordHasher;
 import com.parkio.auth.application.port.PasswordResetRepository;
 import com.parkio.auth.application.port.RefreshTokenRepository;
+import com.parkio.auth.application.port.RoleRepository;
 import com.parkio.auth.application.result.AccountDeletionStatusView;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.RefreshTokenRevocationReason;
+import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
@@ -37,6 +39,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -51,6 +54,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,6 +71,10 @@ public class AccountErasureApplicationService {
             "notification",
             "analytics",
             "ai-validation");
+
+    /** A deletion in one of these states is reported, never started again. */
+    private static final Set<String> OPEN_OR_DONE =
+            Set.of("REQUESTED", "IN_PROGRESS", "FAILED_RETRYING", "COMPLETE");
 
     private static final Logger log = LoggerFactory.getLogger(AccountErasureApplicationService.class);
     private static final Duration DEFAULT_WORKER_BASE_BACKOFF = Duration.ofSeconds(5);
@@ -97,7 +105,9 @@ public class AccountErasureApplicationService {
      * comparison.
      */
     private LoginFailureTracker loginFailures;
+    private LoginThrottleKeys logKeys;
     private AdminAuditEventRepository adminAuditEvents;
+    private RoleRepository roles;
 
     public AccountErasureApplicationService(
             AuthUserRepository users,
@@ -199,13 +209,19 @@ public class AccountErasureApplicationService {
     }
 
     @Autowired(required = false)
-    void setLoginFailureTracker(LoginFailureTracker loginFailures) {
+    void setLoginFailureTracker(LoginFailureTracker loginFailures, LoginThrottleKeys logKeys) {
         this.loginFailures = loginFailures;
+        this.logKeys = logKeys;
     }
 
     @Autowired
     void setAdminAuditEvents(AdminAuditEventRepository adminAuditEvents) {
         this.adminAuditEvents = adminAuditEvents;
+    }
+
+    @Autowired
+    void setRoles(RoleRepository roles) {
+        this.roles = roles;
     }
 
     /** The audit log keeps that and by whom an account was suspended or restored, not on which case. */
@@ -215,20 +231,21 @@ public class AccountErasureApplicationService {
         }
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AccountDeletionStatusView requestDeletion(UUID principalUserId, String password) {
         return requestDeletion(principalUserId, password, null);
     }
 
     /**
      * Starts the erasure of the principal's account once its password is confirmed, or returns the status of the
-     * erasure already requested.
+     * erasure already requested. The password is checked before the transaction, so that no connection waits for
+     * Redis or the hash.
      *
      * @param clientKey the gateway-resolved client of the request ({@code LoginClientKeys}); the password check is
      *     throttled for this (account, client) pair on the login throttle's budget (#563). Null or blank when
      *     unknown: the account's shared unknown-client pair is used.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AccountDeletionStatusView requestDeletion(UUID principalUserId, String password, String clientKey) {
         if (!enabled) {
             throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_DISABLED);
@@ -236,24 +253,87 @@ public class AccountErasureApplicationService {
         if (durableRecordingEnabled && durableStore == null) {
             throw new AuthException(AuthErrorCode.DURABLE_RECORDING_UNAVAILABLE);
         }
-        AuthUser user = users.findById(principalUserId)
+        AuthUser proven = users.findById(principalUserId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
-        Instant now = erasureTime();
-        verifyPassword(user, password, clientKey, now);
-        var existing = requests.findFirstByAuthUserIdOrderByRequestedAtDesc(principalUserId);
-        if (existing.isPresent()) {
-            String status = existing.get().getStatus();
-            if ("COMPLETE".equals(status) || "IN_PROGRESS".equals(status) || "REQUESTED".equals(status)
-                    || "FAILED_RETRYING".equals(status)) {
+        verifyPassword(proven, password, clientKey, clock.instant());
+        TransactionOperations transaction =
+                requiresNew == null ? TransactionOperations.withoutTransaction() : requiresNew;
+        // execute() returns once the transaction is committed; only then is the request answered.
+        return transaction.execute(status -> {
+            AuthUser user = lockForDeletion(principalUserId);
+            // The password proven before the lock must still be the account's: a change or reset committed since wins.
+            if (!user.passwordHash().equals(proven.passwordHash())) {
+                throw new AuthException(AuthErrorCode.CONFLICT);
+            }
+            Optional<ErasureRequestEntity> existing = openOrDoneRequest(principalUserId);
+            if (existing.isPresent()) {
                 if (durableRecordingEnabled && "PENDING_DURABLE".equals(existing.get().getDurableRecordingStatus())) {
                     schedulePersistAfterCommit(existing.get().getId());
                 }
                 return new AccountDeletionStatusView(existing.get().getId(), publicStatus(existing.get()));
             }
+            ensureDeletable(user);
+            UUID requestId = begin(user);
+            if (durableRecordingEnabled) {
+                schedulePersistAfterCommit(requestId);
+            }
+            forgetLoginThrottleAfterCommit(user.email(), requestId);
+            return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+        });
+    }
+
+    /**
+     * Starts the deletion of an account whose owner asked for it by e-mail, for an operator who has checked that
+     * (docs/operations/account-deletion-by-email.md). Everything but the password check is as in
+     * {@link #requestDeletion}, for an account of any status. With durable recording on, the request's record is
+     * left to the retry worker of the running service: the command has no evidence store.
+     *
+     * @param storedEmail the address stored with the account. An id alone could be another person's by mistake, so
+     *     both must name the same account. An erased account has no address any more; it only reports its deletion.
+     * @param dryRun makes every check and changes nothing
+     */
+    @Transactional
+    public OperatorDeletion requestDeletionByOperator(UUID userId, String storedEmail, boolean dryRun) {
+        if (!enabled) {
+            throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_DISABLED);
         }
-        if (!user.beginErasure(now)) {
+        AuthUser user = lockForDeletion(userId);
+        if (user.status() != AuthUserStatus.ERASED && !user.email().equals(AuthUser.normalizeEmail(storedEmail))) {
+            throw new AuthException(AuthErrorCode.USER_NOT_FOUND);
+        }
+        Optional<ErasureRequestEntity> existing = openOrDoneRequest(userId);
+        if (existing.isPresent()) {
+            return new OperatorDeletion(existing.get().getId(), publicStatus(existing.get()), false);
+        }
+        ensureDeletable(user);
+        if (dryRun) {
+            return new OperatorDeletion(null, "NONE", false);
+        }
+        UUID requestId = begin(user);
+        forgetLoginThrottleAfterCommit(user.email(), requestId);
+        return new OperatorDeletion(requestId, "IN_PROGRESS", true);
+    }
+
+    /** {@code requestId} is null when there is no deletion: a dry run found that one could start. */
+    public record OperatorDeletion(UUID requestId, String status, boolean started) {
+    }
+
+    private Optional<ErasureRequestEntity> openOrDoneRequest(UUID userId) {
+        return requests.findFirstByAuthUserIdOrderByRequestedAtDesc(userId)
+                .filter(request -> OPEN_OR_DONE.contains(request.getStatus()));
+    }
+
+    private void ensureDeletable(AuthUser user) {
+        if (user.status().isErasureLocked()) {
             throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_IN_PROGRESS);
         }
+        ensureNotLastActiveSuperAdmin(user);
+    }
+
+    /** Locks the account, ends its sessions and asks every participant to erase its share. */
+    private UUID begin(AuthUser user) {
+        Instant now = erasureTime();
+        user.beginErasure(now);
         users.save(user);
         refreshTokens.revokeAllActiveForUser(user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, now);
         passwordResets.consumeActiveForUser(user.id(), now);
@@ -267,11 +347,27 @@ public class AccountErasureApplicationService {
         outbox.append(UserErasureRequestedEvent.of(requestId, user.id(), now));
         metrics.requested();
         log.info("erasure requested requestId={} service=auth status=IN_PROGRESS", requestId);
-        if (durableRecordingEnabled) {
-            schedulePersistAfterCommit(requestId);
+        return requestId;
+    }
+
+    /**
+     * The lock of the SUPER_ADMIN role before the account's, as for a suspension or a role change: two holders who
+     * delete their accounts at once must not both pass {@link #ensureNotLastActiveSuperAdmin}.
+     */
+    private AuthUser lockForDeletion(UUID userId) {
+        if (roles != null) {
+            roles.findByNameForUpdate(RoleName.SUPER_ADMIN);
         }
-        forgetLoginThrottleAfterCommit(user.email(), requestId);
-        return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+        return users.findByIdForUpdate(userId)
+                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+    }
+
+    /** Without an active SUPER_ADMIN nobody could give the role to anyone in the admin panel. */
+    private void ensureNotLastActiveSuperAdmin(AuthUser user) {
+        if (user.hasRole(RoleName.SUPER_ADMIN) && user.status() == AuthUserStatus.ACTIVE
+                && users.countByRoleAndStatus(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE) <= 1) {
+            throw new AuthException(AuthErrorCode.LAST_SUPER_ADMIN);
+        }
     }
 
     /**
@@ -295,16 +391,16 @@ public class AccountErasureApplicationService {
                 : clientKey;
         Duration wait = loginFailures.admit(user.email(), throttleClientKey, now);
         if (!wait.isZero()) {
-            log.warn("erasure request throttled clientHash={} retryAfterSeconds={}",
-                    Integer.toHexString(throttleClientKey.hashCode()), wait.toSeconds());
+            log.warn("erasure request throttled clientRef={} retryAfterSeconds={}",
+                    logKeys.logPseudonym(throttleClientKey), wait.toSeconds());
             throw new LoginLockedException(AuthErrorCode.CURRENT_PASSWORD_INCORRECT, wait);
         }
         if (!passwordHasher.matches(password, user.passwordHash())) {
             LoginFailureTracker.LoginFailureOutcome outcome =
                     loginFailures.recordFailure(user.email(), throttleClientKey, now);
             if (outcome.throttled()) {
-                log.warn("erasure request throttle applied clientHash={} pairFailures={} accountFailures={} retryAt={}",
-                        Integer.toHexString(throttleClientKey.hashCode()),
+                log.warn("erasure request throttle applied clientRef={} pairFailures={} accountFailures={} retryAt={}",
+                        logKeys.logPseudonym(throttleClientKey),
                         outcome.pairFailures(),
                         outcome.accountFailures(),
                         outcome.retryAt());

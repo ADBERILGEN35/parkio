@@ -22,8 +22,8 @@ export function ErrorMessage({ message, traceId, code, labels }: ErrorMessagePro
       role="alert"
       className="flex gap-sm rounded-xl border border-error/30 bg-error-container/40 p-md text-body-md text-on-error-container"
     >
-      <Icon name="error" className="text-[18px] leading-none text-error" />
-      <div className="min-w-0">
+      <Icon name="error" className="text-[1.125rem] leading-none text-error" />
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="m-0">{message}</p>
         {code ? (
           <p className="m-0 mt-xs text-label-sm opacity-85">

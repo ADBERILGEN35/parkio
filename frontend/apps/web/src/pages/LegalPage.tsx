@@ -33,7 +33,7 @@ function LegalPage({ kind }: { kind: LegalKind }) {
           className="inline-flex w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-lg font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           {t('backToParkio')}
-          <Icon name="arrow_back" className="text-[18px] leading-none" />
+          <Icon name="arrow_back" className="text-[1.125rem] leading-none" />
         </Link>
       </div>
     </AuthSplitLayout>

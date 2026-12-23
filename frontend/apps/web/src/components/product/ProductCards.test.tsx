@@ -267,7 +267,7 @@ describe('product card components', () => {
     expect(screen.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
     const readRow = screen.getByText('Welcome to Parkio').closest('li');
     expect(readRow).not.toHaveClass('border-l-4');
-    // formatInstant uses toLocaleString(); assert via the same helper so the
+    // formatInstant shows local time; assert via the same helper so the
     // expectation is stable across CI and developer locales/timezones.
     expect(readRow).toHaveTextContent(`Read ${formatInstant(readNotification.readAt!)}`);
   });

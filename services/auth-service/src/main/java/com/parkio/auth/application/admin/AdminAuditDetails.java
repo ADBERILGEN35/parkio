@@ -66,6 +66,15 @@ public record AdminAuditDetails(
         return new AdminAuditDetails(role, revokedCount, sessionId, errorCode, origin, null, null);
     }
 
+    /**
+     * What stays of a row about an account that was erased longer than the retention period ago: codes and counts
+     * that say what was done, no id and no reason. A new field belongs to one of the two on purpose
+     * ({@code ErasedAccountAuditRetentionJob} clears every stored detail this does not keep).
+     */
+    public AdminAuditDetails withoutPersonalParts() {
+        return new AdminAuditDetails(role, revokedCount, null, errorCode, origin, null, null);
+    }
+
     /** The stored form, null when there is nothing to store. */
     public String toJson() {
         if (equals(NONE)) {

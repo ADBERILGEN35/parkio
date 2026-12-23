@@ -23,6 +23,7 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 _ROOT = Path(__file__).resolve().parent
 if str(_ROOT.parent) not in sys.path:
@@ -568,6 +569,68 @@ class PreservedBehaviourTests(RelayCase):
         w.process_once()
         row = self.status(eid)
         self.assertEqual((row["status"], row["attempts"]), (STATUS_DELIVERED, 1))
+
+
+class DeadRowTests(RelayCase):
+    """A dead row is not lost: the operator can send it again, once."""
+
+    def _dead_row(self) -> str:
+        event = self.enqueue()
+        self.slack.default = "http_503"
+        worker = self.worker()
+        for _ in range(MAX_ATTEMPTS):
+            worker.process_once()
+            self.force_due()
+        self.assertEqual(self.store.get_status(event)["status"], STATUS_DEAD)
+        return event
+
+    def test_requeued_dead_row_is_delivered_once(self) -> None:
+        event = self._dead_row()
+        self.assertEqual(len(self.store.list_dlt()), 1)
+        self.slack.default = "ok"
+
+        self.assertEqual(self.store.requeue_dead(event, operator="test"), "requeued")
+        row = self.store.get_status(event)
+        self.assertEqual((row["status"], row["attempts"]), (STATUS_QUEUED, 0))
+        self.assertIn("operator:test:requeue_dead", row["last_error"])
+        self.assertEqual(self.store.list_dlt(), [])
+
+        self.workers[0].process_once()
+        self.workers[0].process_once()
+        self.assertEqual(self.store.get_status(event)["status"], STATUS_DELIVERED)
+        self.assertEqual(self.slack.request_count, MAX_ATTEMPTS + 1)
+        self.assertEqual(self.store.requeue_dead(event, operator="test"), "not_found")
+
+    def test_only_a_dead_row_can_be_requeued(self) -> None:
+        event = self.enqueue()
+        self.assertEqual(self.store.requeue_dead(event, operator="test"), "not_found")
+        self.assertEqual(self.store.requeue_dead("unknown", operator="test"), "not_found")
+
+    def test_the_pauses_outlast_a_short_outage(self) -> None:
+        worker = self.worker()
+        pauses = [worker._compute_delay(attempt, None) for attempt in range(1, 5)]
+        self.assertLess(pauses[0], 5)
+        self.assertGreater(sum(pauses), 600)
+
+    def test_a_row_ends_before_the_alert_takes_it_for_a_stopped_worker(self) -> None:
+        """SlackBizRelayStopped reads a row older than 900 s as a worker that takes none."""
+        worker = self.worker()
+        worker.rng = mock.Mock(uniform=lambda low, high: high)
+        self.assertLess(sum(worker._compute_delay(attempt, None) for attempt in range(1, 5)), 900)
+
+    def test_a_requeued_row_waits_from_now(self) -> None:
+        event = self._dead_row()
+        self.store._conn.execute("UPDATE delivery_queue SET created_at=created_at-86400")
+        self.store.requeue_dead(event, operator="test")
+        self.assertGreater(self._oldest(), time.time() - 60)
+
+        self.store._conn.execute(
+            "UPDATE delivery_queue SET created_at=created_at-86400, status=?", (STATUS_DELIVERY_UNKNOWN,))
+        self.store.resolve_unknown(event, resolution="requeue", operator="test")
+        self.assertGreater(self._oldest(), time.time() - 60)
+
+    def _oldest(self) -> float:
+        return self.store._conn.execute("SELECT MIN(created_at) FROM delivery_queue").fetchone()[0]
 
 
 if __name__ == "__main__":

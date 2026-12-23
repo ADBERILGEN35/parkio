@@ -35,6 +35,14 @@ async function withIntentKey<T>(intent: string, send: (key: string) => Promise<T
   }
 }
 
+/**
+ * The record of a claim settles it, also when the claim's own answer was lost. A claim after the end of
+ * that record is a new command: with the old key the server would only replay the first answer.
+ */
+export function forgetClaimIntent(spotId: string): void {
+  intentKeys.delete(`claim:${spotId}`);
+}
+
 export type VerifySpotMutationInput = {
   result: VerificationResult;
 };

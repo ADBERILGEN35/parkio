@@ -60,6 +60,7 @@ jest.mock('expo-router', () => {
 });
 
 const mockFlyTo = jest.fn();
+const mockNearbySpots = jest.fn();
 
 jest.mock('expo-linking', () => ({
   openSettings: jest.fn(async () => undefined),
@@ -137,13 +138,10 @@ jest.mock('@/features/map/hooks', () => ({
     },
     isError: false,
   }),
-  useNearbySpots: () => ({
-    data: [],
-    isSuccess: true,
-    isError: false,
-    error: null,
-    dataUpdatedAt: Date.now(),
-  }),
+  useNearbySpots: (...args: unknown[]) => {
+    mockNearbySpots(...args);
+    return { data: [], isSuccess: true, isError: false, error: null, dataUpdatedAt: Date.now() };
+  },
   useNearbyMunicipalFacilities: (...args: unknown[]) => mockNearbyMunicipal(...args),
   usePlaceSearch: () => ({ data: [], isFetching: false }),
   useRecentSearches: () => ({ recent: [], push: jest.fn() }),
@@ -545,6 +543,31 @@ describe('MapScreen opened from the Smart Return return notification (#780)', ()
     await settle();
     expect(mockFlyTo).toHaveBeenCalledWith(expect.objectContaining({ lat: 38.4237, lng: 27.1428 }));
     expect(view.queryByText('Evet, araçla')).toBeNull();
+  });
+
+  // EN-3: the notice was sent for a search with this distance, so the map must ask the same.
+  it('searches around home with the stored Smart Return distance until the outcome is closed', async () => {
+    const preferences = jest
+      .spyOn(usersApi, 'getMyPreferences')
+      .mockResolvedValue({ preferredRadiusMeters: 2500 } as never);
+    const view = renderWithProviders(<MapScreen />);
+    const outcome = await view.findByTestId('smart-return-outcome');
+    await settle();
+    expect(mockNearbySpots.mock.lastCall?.slice(0, 3)).toEqual([{ lat: 38.4237, lng: 27.1428 }, 2500, 10]);
+    expect(view.getByLabelText('2,5 km içinde aranıyor')).toBeTruthy();
+
+    fireEvent.press(within(outcome).getByLabelText('Kapat'));
+    await settle();
+    expect(mockNearbySpots.mock.lastCall?.[1]).toBe(1000);
+    expect(preferences).toHaveBeenCalledTimes(1);
+  });
+
+  it('searches the usual distance when the stored one cannot be read', async () => {
+    jest.spyOn(usersApi, 'getMyPreferences').mockRejectedValue(new Error('offline'));
+    const view = renderWithProviders(<MapScreen />);
+    await view.findByTestId('smart-return-outcome');
+    await settle();
+    expect(mockNearbySpots.mock.lastCall?.slice(0, 2)).toEqual([{ lat: 38.4237, lng: 27.1428 }, 1000]);
   });
 
   it('asks once the visitor dismisses the return outcome', async () => {

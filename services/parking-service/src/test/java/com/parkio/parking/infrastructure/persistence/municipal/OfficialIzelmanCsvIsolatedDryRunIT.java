@@ -162,7 +162,7 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
             assertThat(second.status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
             assertThat(second.accepted()).isEqualTo(EXPECTED_RAW.get(key));
             assertThat(second.inserted()).isZero();
-            assertThat(second.unchanged() + second.updated()).isEqualTo(EXPECTED_RAW.get(key));
+            assertThat(second.unchanged()).isEqualTo(EXPECTED_RAW.get(key));
         }
 
         long uniqueFacilities = jdbc.queryForObject(
@@ -203,10 +203,10 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
 
         System.out.println("official_izelman_isolated_all_four");
         firstPass.forEach((key, r) -> System.out.printf(
-                "source=%s first_inserted=%d second_unchanged_or_updated=%d%n",
+                "source=%s first_inserted=%d second_unchanged=%d%n",
                 key,
                 r.inserted(),
-                secondPass.get(key).unchanged() + secondPass.get(key).updated()));
+                secondPass.get(key).unchanged()));
         System.out.printf(
                 "unique_facility_ids=%d roadside_segments=%d occupancy_snapshots=%d%n",
                 uniqueFacilities,

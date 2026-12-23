@@ -39,6 +39,21 @@ vi.mock('@/features/smart-parking-assistant/DestinationSearchPanel', () => ({
       >
         pick place
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          onSelect({
+            id: 'saved:h1',
+            source: 'SAVED_PLACE',
+            group: 'SAVED_PLACE',
+            title: 'Ev',
+            labelIsDefault: true,
+            destination: { label: 'Ev', latitude: 38.42, longitude: 27.13, source: 'SYSTEM' },
+          })
+        }
+      >
+        pick the home without a name
+      </button>
     </div>
   ),
 }));
@@ -222,6 +237,24 @@ describe('SavedPlacesCard', () => {
     expect(queryClient.getQueryState(meKeys.smartReturn())?.isInvalidated).toBe(true);
   });
 
+  it.each(['home', 'work'])('saves a place without a name of its own as %s without one, not under the word shown for it', async (kind) => {
+    const calls = useSavedPlacesServer();
+    renderWithProviders(<SavedPlacesCard />);
+
+    await waitFor(() => expect(screen.getByTestId(`saved-places-set-${kind}`)).toBeEnabled());
+    fireEvent.click(screen.getByTestId(`saved-places-set-${kind}`));
+    fireEvent.click(screen.getByRole('button', { name: 'pick the home without a name' }));
+
+    await screen.findByText(`Your ${kind} address is saved.`);
+    expect(calls).toEqual([
+      {
+        method: 'PUT',
+        path: `/places/saved/${kind}`,
+        body: { label: '', latitude: 38.42, longitude: 27.13, source: 'SYSTEM', placeIdentity: null, subtitle: null },
+      },
+    ]);
+  });
+
   it('asks before removing home, says Smart Return turns off, and refreshes it', async () => {
     const calls = useSavedPlacesServer();
     const { queryClient } = renderWithProviders(<SavedPlacesCard smartReturnEnabled />);
@@ -366,6 +399,38 @@ describe('SavedPlacesCard', () => {
       expect(screen.getByRole('dialog', { name: 'Ev adresiniz kaldırılsın mı?' })).toHaveTextContent(
         'Ev adresinizi kaldırırsanız Akıllı Dönüş de kapanır.',
       );
+    } finally {
+      await withLocale('en');
+    }
+  });
+
+  it('shows its own word for a place whose label is only the default of the server', async () => {
+    useSavedPlacesServer();
+    const place = { latitude: 38.42, longitude: 27.13, source: 'GEOCODING', createdAt: STAMP, updatedAt: STAMP };
+    server.use(
+      http.get(`${API_BASE}/places/saved`, () =>
+        HttpResponse.json({
+          items: [
+            { ...place, id: HOME_ID, kind: 'HOME', label: 'Home', labelIsDefault: true },
+            {
+              ...place,
+              id: '50000000-0000-4000-8000-000000000005',
+              kind: 'WORK',
+              label: 'Work',
+              labelIsDefault: true,
+              subtitle: 'Konak, İzmir',
+            },
+          ],
+        }),
+      ),
+    );
+    await withLocale('tr');
+    try {
+      renderWithProviders(<SavedPlacesCard />);
+      expect(await screen.findByText('İş · Konak, İzmir')).toBeInTheDocument();
+      // The name of the row and the name of the place.
+      expect(screen.getAllByText('Ev')).toHaveLength(2);
+      expect(screen.queryByText(/Home|Work/)).not.toBeInTheDocument();
     } finally {
       await withLocale('en');
     }

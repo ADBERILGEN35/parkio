@@ -71,7 +71,7 @@ describe('the Smart Return return notification in the list', () => {
     markRead.mockResolvedValue({ ...returnNotification, status: 'READ' });
     renderScreen(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByLabelText('Park yeri olabilir'));
+    fireEvent.press(await screen.findByLabelText(/^Park yeri olabilir\. ./));
 
     expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/map?smartReturn=1');
   });

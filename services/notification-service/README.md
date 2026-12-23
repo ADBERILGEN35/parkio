@@ -165,7 +165,8 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   preference (see "The notifications switch" below); `UserProfileCreated` on the same
   topic is ignored
 
-Content is rendered from seeded `notification_templates` (with a code fallback).
+The texts are in the code (`LocalizedNotificationCatalog`, Turkish and English); nothing reads the seeded
+`notification_templates` table any more.
 Each created notification appends a `NotificationCreatedEvent` to the outbox.
 
 ## Delivery
@@ -512,8 +513,6 @@ never commit them):
 - **EMAIL delivery** (SMTP / provider): no attempts are created for the EMAIL channel;
   the preferences answer `emailEnabled: false`.
 - Real **Firebase/APNS** direct push (the `fcm-disabled` placeholder marks the seam; mobile uses Expo Push today).
-- Outbox relay for `NotificationCreatedEvent`; upstream Kafka consumers are
-  implemented for parking, moderation and gamification events.
 - **Nearby fan-out** for `ParkingSpotCreated` once location-based user targeting
   exists.
 

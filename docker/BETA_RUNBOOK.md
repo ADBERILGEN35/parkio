@@ -9,7 +9,7 @@ ports in production.
 ## 1. Prerequisites
 
 - **Docker Desktop** (Engine 24+, Compose v2) — running before you start.
-- **Node.js ≥ 20** and **pnpm 9** (`corepack enable`, or use `npx pnpm@9.15.0 ...`)
+- **Node.js ≥ 22.13** and **pnpm** through `corepack enable` (the version is in `frontend/package.json`)
   for the frontend dev server.
 - **Java is NOT required** for the Docker path — each service image builds itself
   via the Gradle wrapper inside Docker.
@@ -100,8 +100,8 @@ containers now carry an Actuator **readiness** healthcheck, so `docker compose p
 
 ```powershell
 cd frontend
-pnpm install              # or: npx pnpm@9.15.0 install
-pnpm dev                  # or: npx pnpm@9.15.0 dev
+pnpm install
+pnpm dev
 ```
 
 Open <http://localhost:5173>.
@@ -224,8 +224,9 @@ See `frontend/README.md` §"Real-stack E2E" for details.
 - **First build is slow** (~5-6 min) because all 10 Java services compile in Docker.
 - **OpenStreetMap tiles** need internet; offline = blank map (the rest still works).
 - **Empty map on a fresh DB:** there are no seeded spots — create one first.
-- **ai-validation-service** is advisory only; its read endpoints return empty lists
-  until advisory events are produced. This does not block the core loop.
+- **ai-validation-service** checks every photo of a spot. With a real provider it publishes a photo of a
+  parking place, refuses by itself one that is clearly no parking scene or unusable (confidence of at
+  least 0.95) and sends the rest to a person. The local default (`PARKIO_AI_VISION_PROVIDER=heuristic`) calls no provider.
 
 ---
 

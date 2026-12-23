@@ -17,9 +17,9 @@ export function EmptyState({ title, description, icon = 'inbox', action, classNa
   return (
     <div className={cn('flex flex-col items-center justify-center py-xl text-center', className)}>
       <div className="mb-lg flex h-24 w-24 items-center justify-center rounded-full bg-surface-container-high">
-        <Icon name={icon} className="text-[48px] leading-none text-primary" />
+        <Icon name={icon} className="text-[3rem] leading-none text-primary" />
       </div>
-      <h3 className="m-0 mb-sm text-headline-md text-on-surface">{title}</h3>
+      <h3 className="m-0 mb-sm max-w-full text-headline-md text-on-surface">{title}</h3>
       {description ? (
         <p className="m-0 max-w-sm text-body-md text-on-surface-variant">{description}</p>
       ) : null}

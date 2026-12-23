@@ -64,7 +64,7 @@ export function RecommendationsPanel({
             onClick={onClearDestination}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Icon name="close" className="text-[18px] leading-none" />
+            <Icon name="close" className="text-[1.125rem] leading-none" />
           </button>
         </div>
         <div className="flex flex-wrap gap-xs">

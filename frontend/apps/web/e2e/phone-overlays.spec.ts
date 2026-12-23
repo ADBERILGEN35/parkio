@@ -270,9 +270,25 @@ test.describe('floating parts at 360x740', () => {
     expect(await coveredParts(page, MAP_PARTS), 'offline, with a toast').toEqual([]);
   });
 
-  test('on /map "I parked" keeps its title in view above a selected spot while a toast shows', async ({ page }) => {
+  test('on /map a toast leaves the cards uncovered with text at 200 % on a 320 px phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    const handle = page.getByRole('button', { name: /Search results, half/ });
+    await expect(handle).toBeVisible({ timeout: 15_000 });
+    await handle.press('ArrowDown');
+    await expect(page.getByRole('button', { name: /start a parking session/i })).toBeVisible();
+    await pressParkedForToast(page);
+    // Taller than the room of a toast of two lines at the normal text size.
+    expect((await page.locator('[data-sonner-toast]').boundingBox())!.height).toBeGreaterThan(88);
+    expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
+  });
+
+  test('on /map "I parked" keeps its button in view above a selected spot while a toast shows', async ({ page }) => {
     // WEBX-07 (WMAP-27): a toast moves the cards down by its room. While a place is selected, "I parked"
-    // keeps one row, so its title and the spot's details link both lie inside the cards' room, which
+    // keeps one row, so its button and the spot's details link both lie inside the cards' room, which
     // does not scroll.
     await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
     await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible({ timeout: 15_000 });
@@ -287,7 +303,7 @@ test.describe('floating parts at 360x740', () => {
     await pressParkedForToast(page);
 
     const scroller = page.getByTestId('map-phone-card-stack').locator('> div');
-    const title = page.getByTestId('park-here-start').locator('p', { hasText: /^I parked$/ });
+    const park = page.getByTestId('park-here-cta');
     const where = async (part: Locator) => {
       const view = await scroller.boundingBox();
       const box = await part.boundingBox();
@@ -297,7 +313,7 @@ test.describe('floating parts at 360x740', () => {
       if (box.y + box.height > bottom + 0.5) return `bottom ${box.y + box.height} below the cards' bottom ${bottom}`;
       return 'inside';
     };
-    expect(await where(title), 'the "I parked" title').toBe('inside');
+    expect(await where(park), 'the "I parked" button').toBe('inside');
     expect(await where(details), 'the details link').toBe('inside');
     expect(await scroller.evaluate((element) => element.scrollHeight <= element.clientHeight), 'the cards fit').toBe(true);
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);

@@ -96,7 +96,7 @@ the dominant decision driver.
 
 > **Runtime hardening (P1.5 — done).** The single-host runtime is now resource-governed and
 > operationally safe: per-container `mem_limit`/`cpus`/`pids_limit` ceilings, JVM heap pinned
-> to 65 % of each container limit with `ExitOnOutOfMemoryError`, Actuator-readiness
+> to 65 % of each container limit (media-service 50 %) with `ExitOnOutOfMemoryError`, Actuator-readiness
 > healthchecks with startup ordering, Spring graceful shutdown + `stop_grace_period`, and
 > bounded container-log rotation. Full sizing math, the resource table, the health model and
 > the remaining runtime risks live in **[`docs/operations/runtime-sizing.md`](../operations/runtime-sizing.md)**.
@@ -192,7 +192,8 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
     `34ac678` (CI-TRUST-SHADOW-01 trust-shadow concurrency fix; pre-existing,
     outside PP-01 DB diff). Hosted-beta was **not** migrated. Public production remains **NO-GO**.
   - **PROD-READINESS-02 backup blockers (PROD-BACKUP-OFFSITE-01):**
-    - **B. OFFSITE — PARTIALLY CLOSED.** Encrypted stamp uploads to Azure Blob (`rg-parkio-backups`,
+    - **B. OFFSITE — PARTIALLY CLOSED** (state of that package; the copies go to Google Cloud Storage today,
+      see [backup-runbook.md](../operations/backup-runbook.md#google-cloud-storage-offsite-gcs)). Encrypted stamp uploads to Azure Blob (`rg-parkio-backups`,
       westeurope, separate from francecentral VM). CI protocol uses ephemeral MinIO (same GHA VM —
       not a failure-domain proof). Real Azure acceptance is `workflow_dispatch` `azure_offsite`.
       Hosted-beta cron is **not** yet running `BACKUP_PRODUCTION_MODE=1` on the VM (no production
@@ -231,7 +232,8 @@ This is the single biggest data-durability gap for events.
   are the pragmatic, cost-aware picks for an early product.
 - **Durability settings (production):**
   - **`replication.factor = 3`** — set `PARKIO_KAFKA_REPLICATION_FACTOR=3` (already externalized; topic
-    provisioning will honor it).
+    provisioning will honor it). It is not mapped in Compose, whose single broker needs 1: map it together
+    with the move to a cluster.
   - **`min.insync.replicas = 2`** (broker/topic level) so a single broker loss doesn't stall producers
     while still tolerating one failure. Producers already use `acks=all` + idempotence — together this
     gives no-data-loss-on-single-broker-failure semantics.
@@ -455,10 +457,10 @@ password, a completed password reset (for the client that reset) and a successfu
 refresh-token rotation. Admission and failures never make a client known. The
 client is the gateway-resolved IP (`X-Parkio-Client-Ip`, IPv6 by /64), trusted only
 on gateway-authenticated requests. A successful login or change-password clears that
-client's counter; a completed reset clears every client's counter. Client responses for
-wrong password, unknown email and a throttled attempt stay the same generic
-`INVALID_CREDENTIALS` shape; logs and the `login_lockouts` counter (now counting
-throttled attempts) distinguish them internally.
+client's counter; a completed reset clears every client's counter. A wrong password and
+an unknown email get the same generic `401 INVALID_CREDENTIALS`; a throttled attempt gets
+`429 RATE_LIMITED` with `Retry-After`, for a registered and an unknown address alike
+(`login-throttling.md`). The `login_lockouts` counter counts throttled attempts.
 
 Registration now enforces a 12-character minimum with at least one lowercase
 letter, one uppercase letter and one digit, plus a maintainable deny-list for
@@ -501,9 +503,10 @@ logging also fails startup. Delivery is observable through
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.
-`POST /api/v1/auth/forgot-password` always returns `200 OK`; known verified active
-accounts receive a one-hour reset link and all other states get the same client
-response. Reset tokens are generated from 256 bits of randomness, stored only as
+`POST /api/v1/auth/forgot-password` always returns `200 OK`. A one-hour reset link goes
+to an active account, to one whose address is not verified yet, and to a verified
+suspended one, which stays suspended: its owner needs the password for the appeal. All
+other states get the same client response. Reset tokens are generated from 256 bits of randomness, stored only as
 SHA-256 hashes, invalidated when superseded, and single-use. `POST
 /api/v1/auth/reset-password` enforces the same password policy as registration,
 marks the reset token consumed, revokes every active refresh-token family, and
@@ -882,7 +885,7 @@ OIDC federation to the cloud provider where possible.
   isolated); separate roles/DBs (isolation preserved), PgBouncer, and split out hot DBs
   (parking/analytics) if load demands. One-cluster use requires the ADR exception contract.
 - **10 JVMs are memory-hungry.** Beta on one VPS may be RAM-bound. *Mitigated (P1.5):* per-container
-  `mem_limit` ceilings are now set with heap pinned to 65 % of each limit and `ExitOnOutOfMemoryError`;
+  `mem_limit` ceilings are now set with heap pinned to 65 % of each limit (media-service 50 %) and `ExitOnOutOfMemoryError`;
   total ceilings ≈ 15.8 GB → 24 GB host recommended (16 GB minimum). See
   [`runtime-sizing.md`](../operations/runtime-sizing.md). Scale the box or move to Option B if load grows.
 - **`X-Forwarded-For` spoofing** if the proxy hop isn't locked down → bypassed rate limits / poisoned

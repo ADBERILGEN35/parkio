@@ -46,6 +46,27 @@ class IzelmanMapperTest {
     }
 
     @Test
+    void theRecordHashDoesNotDependOnTheOrderOfTheColumns() {
+        Map<String, String> row = new LinkedHashMap<>();
+        row.put("OTOPARK_ADI", "Konak");
+        row.put("ILCE", "Konak");
+        row.put("ENLEM", "38.4");
+        row.put("BOYLAM", "27.1");
+        row.put("0-1 SAAT", "30");
+        row.put("2-4 SAAT", "50");
+        Map<String, String> reversed = new LinkedHashMap<>();
+        row.keySet().stream().toList().reversed().forEach(key -> reversed.put(key, row.get(key)));
+        Instant now = Instant.parse("2026-07-30T00:00:00Z");
+
+        assertThat(new IzelmanFacilityMapper().map(IzelmanSourceKeys.OPEN, reversed).rawRecordHash())
+                .isEqualTo(new IzelmanFacilityMapper().map(IzelmanSourceKeys.OPEN, row).rawRecordHash());
+        assertThat(new IzelmanRoadsideMapper().map(reversed).rawRecordHash())
+                .isEqualTo(new IzelmanRoadsideMapper().map(row).rawRecordHash());
+        assertThat(new IzelmanTariffMapper().map(reversed, now, now).rawRecordHash())
+                .isEqualTo(new IzelmanTariffMapper().map(row, now, now).rawRecordHash());
+    }
+
+    @Test
     void rejectsFacilityWithoutCoordinates() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> new IzelmanFacilityMapper().map(IzelmanSourceKeys.OPEN, Map.of(

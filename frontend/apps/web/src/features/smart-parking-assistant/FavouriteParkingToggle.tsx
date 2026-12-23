@@ -45,7 +45,7 @@ export function FavouriteParkingToggle({
         data-testid="favourite-parking-toggle"
         onClick={() => mutation.mutate(facilityId)}
       >
-        <Icon name="star" className="text-[18px] leading-none text-primary" />
+        <Icon name="star" className="text-[1.125rem] leading-none text-primary" />
         {t(favourited ? 'favouriteParking.remove' : 'favouriteParking.add')}
       </Button>
       {failure === 'favouriteLimit' || failure === 'failed' ? (

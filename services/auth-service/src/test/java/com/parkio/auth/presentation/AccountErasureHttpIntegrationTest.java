@@ -32,6 +32,7 @@ import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,8 @@ class AccountErasureHttpIntegrationTest {
     private static final String GATEWAY_SECRET =
             "test-only-parkio-gateway-internal-secret-0123456789";
     private static final String PASSWORD = "StrongerPass123";
+    private static final String WEB_ORIGIN = "http://localhost:5173";
+    private static final String REFRESH_COOKIE = "parkio_refresh";
 
     @Autowired
     private MockMvc mockMvc;
@@ -201,17 +204,40 @@ class AccountErasureHttpIntegrationTest {
         assertThat(users.findByEmail(email).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
     }
 
-    /** D-D7: the session ends with the request, so the web refresh cookie is cleared by the answer itself. */
+    /**
+     * The answer can arrive after another account has signed in on the browser. Expiring the refresh cookie would
+     * then sign that account out, as #1080 found for the other requests that end every session.
+     */
     @Test
-    void theDeletionAnswerClearsTheWebRefreshCookie() throws Exception {
-        String email = registerAndVerify("erase-cookie-" + UUID.randomUUID() + "@example.com");
+    void theDeletionAnswerLeavesTheBrowsersRefreshCookieAlone() throws Exception {
+        MockHttpServletResponse signedIn =
+                webSignIn(registerAndVerify("erase-cookie-" + UUID.randomUUID() + "@example.com"));
 
-        MockHttpServletResponse deleted = deleteAccount(accessToken(email), "203.0.113.92", PASSWORD);
+        MockHttpServletResponse deleted = deleteFromTheWeb(signedIn);
 
         assertThat(deleted.getStatus()).isEqualTo(202);
-        assertThat(deleted.getHeaders("Set-Cookie"))
-                .hasSize(2)
-                .allSatisfy(cookie -> assertThat(cookie).startsWith("parkio_refresh=;").contains("Max-Age=0"));
+        assertThat(deleted.getHeaders("Set-Cookie")).noneMatch(cookie -> cookie.startsWith(REFRESH_COOKIE + "="));
+    }
+
+    /** The cookie left behind is worthless: the next page load or sign-out of that browser drops it. */
+    @Test
+    void theCookieADeletionLeavesBehindIsRefusedAndDropped() throws Exception {
+        MockHttpServletResponse signedIn =
+                webSignIn(registerAndVerify("erase-cookie-left-" + UUID.randomUUID() + "@example.com"));
+        assertThat(deleteFromTheWeb(signedIn).getStatus()).isEqualTo(202);
+
+        MockHttpServletResponse refreshed = withTheCookieOf(signedIn, "/api/v1/auth/refresh-token");
+        MockHttpServletResponse signedOut = withTheCookieOf(signedIn, "/api/v1/auth/logout");
+
+        assertThat(refreshed.getStatus()).isEqualTo(401);
+        assertThat(errorWithoutRequestFields(refreshed).path("code").asText()).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(signedOut.getStatus()).isEqualTo(204);
+        for (MockHttpServletResponse answer : List.of(refreshed, signedOut)) {
+            assertThat(answer.getHeaders("Set-Cookie").stream()
+                    .filter(cookie -> cookie.startsWith(REFRESH_COOKIE + "=")))
+                    .hasSize(2)
+                    .allSatisfy(cookie -> assertThat(cookie).startsWith(REFRESH_COOKIE + "=;").contains("Max-Age=0"));
+        }
     }
 
     /** D-D7: with no deletion requested the status is NONE (it was 404 USER_NOT_FOUND). */
@@ -285,16 +311,45 @@ class AccountErasureHttpIntegrationTest {
     }
 
     private String accessToken(String email) throws Exception {
-        String body = mockMvc.perform(post("/api/v1/auth/login")
+        return field(webSignIn(email), "accessToken");
+    }
+
+    /** The answer of a browser's sign-in: tokens in the body, the refresh and CSRF cookies beside it. */
+    private MockHttpServletResponse webSignIn(String email) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/login")
                         .header("X-Gateway-Auth", GATEWAY_SECRET)
-                        .header("Origin", "http://localhost:5173")
+                        .header("Origin", WEB_ORIGIN)
                         .contentType("application/json")
                         .content(credentials(email)))
                 .andExpect(status().isOk())
                 .andReturn()
-                .getResponse()
-                .getContentAsString();
-        return objectMapper.readTree(body).get("accessToken").asText();
+                .getResponse();
+    }
+
+    private MockHttpServletResponse deleteFromTheWeb(MockHttpServletResponse signedIn) throws Exception {
+        return mockMvc.perform(delete("/api/v1/account")
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("Origin", WEB_ORIGIN)
+                        .header("Authorization", "Bearer " + field(signedIn, "accessToken"))
+                        .contentType("application/json")
+                        .content("{\"password\":\"" + PASSWORD + "\"}"))
+                .andReturn()
+                .getResponse();
+    }
+
+    /** A browser's request to one of the two endpoints that the refresh cookie is sent to. */
+    private MockHttpServletResponse withTheCookieOf(MockHttpServletResponse signedIn, String path) throws Exception {
+        return mockMvc.perform(post(path)
+                        .header("X-Gateway-Auth", GATEWAY_SECRET)
+                        .header("Origin", WEB_ORIGIN)
+                        .header("X-XSRF-TOKEN", field(signedIn, "csrfToken"))
+                        .cookie(signedIn.getCookie(REFRESH_COOKIE), signedIn.getCookie("XSRF-TOKEN")))
+                .andReturn()
+                .getResponse();
+    }
+
+    private String field(MockHttpServletResponse response, String name) throws Exception {
+        return objectMapper.readTree(response.getContentAsString()).get(name).asText();
     }
 
     private MockHttpServletResponse deleteAccount(String accessToken, String clientIp, String password)

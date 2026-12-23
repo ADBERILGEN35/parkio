@@ -32,6 +32,8 @@ import {
   type MunicipalAvailabilityFilter,
   type MunicipalFacilityFilters,
 } from '@/lib/spotDiscovery';
+import { hasMunicipalSource } from '@/lib/carParkKind';
+import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -119,7 +121,9 @@ export function MunicipalFacilityResults({
   // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
   // list them, and say the occupancy could not be refreshed, instead of hiding them.
   const refreshFailed = search.isError && search.data !== undefined;
-  const hasResults = search.isSuccess || refreshFailed;
+  const loading = awaitsFirstRows(search, totalCount);
+  const hasResults = !loading && (search.isSuccess || refreshFailed);
+  const sectionRef = useRef<HTMLElement>(null);
   const activeRadius =
     params?.radiusMeters ?? params?.radius ?? radiusMeters ?? DEFAULT_MUNICIPAL_RADIUS_METERS;
   const expandTo = nextMunicipalRadiusMeters(activeRadius);
@@ -139,13 +143,15 @@ export function MunicipalFacilityResults({
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       aria-label={t('municipal.sectionAria')}
       data-testid="municipal-facility-results"
-      className="flex flex-col gap-sm border-b border-outline-variant/30 pb-md"
+      className="flex flex-col gap-sm border-b border-outline-variant/30 pb-md focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
     >
       <div className="flex items-center gap-sm">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
-          <Icon name="garage" className="text-[18px] leading-none" filled />
+          <Icon name="garage" className="text-[1.125rem] leading-none" filled />
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-title-md text-on-surface">{t('municipal.sectionTitle')}</h2>
@@ -186,7 +192,7 @@ export function MunicipalFacilityResults({
         </span>
       </div>
 
-      {search.isPending ? (
+      {loading ? (
         <div
           className="flex flex-col gap-sm"
           role="status"
@@ -230,9 +236,13 @@ export function MunicipalFacilityResults({
                 type="button"
                 data-testid="municipal-radius-expand"
                 className="inline-flex items-center gap-xs rounded-full border border-secondary/40 bg-secondary/10 px-md py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-                onClick={() => onRadiusMetersChange(expandTo)}
+                onClick={() => {
+                  // This button goes while the wider search runs: the focus stays in the list.
+                  sectionRef.current?.focus({ preventScroll: true });
+                  onRadiusMetersChange(expandTo);
+                }}
               >
-                <Icon name="zoom_out_map" className="text-[16px] leading-none" />
+                <Icon name="zoom_out_map" className="text-[1rem] leading-none" />
                 {t('municipal.expandRadius', {
                   radius: formatMunicipalRadiusLabel(expandTo),
                 })}
@@ -280,7 +290,7 @@ export function MunicipalFacilityResults({
                   className="inline-flex items-center gap-xs self-start rounded-full border border-secondary/40 bg-secondary/10 px-md py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                   onClick={() => onRadiusMetersChange(reduceTo)}
                 >
-                  <Icon name="zoom_out_map" className="text-[16px] leading-none" />
+                  <Icon name="zoom_out_map" className="text-[1rem] leading-none" />
                   {t('municipal.reduceRadius', {
                     radius: formatMunicipalRadiusLabel(reduceTo),
                   })}
@@ -385,10 +395,11 @@ function MunicipalFacilityListItem({
   const { t } = useTranslation('map');
   const occupancy = municipalOccupancyText(facility, freshnessClock, t);
   const ref = useRef<HTMLLIElement>(null);
+  const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
+    t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const distance = useMemo(
     () =>
       haversineMeters(
@@ -410,7 +421,7 @@ function MunicipalFacilityListItem({
         data-testid="municipal-facility-result"
         aria-label={t('municipal.resultAria', {
           name: title,
-          inventory: t('municipal.inventoryLabel'),
+          inventory: t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet'),
           distance: formatDistance(distance),
           occupancy: occupancy.text,
         })}
@@ -422,10 +433,10 @@ function MunicipalFacilityListItem({
         )}
       >
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-on-secondary">
-          <Icon name="local_parking" className="text-[18px] leading-none" filled />
+          <Icon name="local_parking" className="text-[1.125rem] leading-none" filled />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-label-md font-semibold text-on-surface">{title}</span>
+          <span className="block truncate text-label-md font-semibold text-on-surface tight:whitespace-normal">{title}</span>
           <span className="mt-xs flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
             <span className="font-semibold text-on-surface">{formatDistance(distance)}</span>
             <span>
@@ -524,7 +535,7 @@ function MunicipalFilterBar({
             testId="municipal-filter-source"
             title={displayLabel}
           >
-            <span className="min-w-0 truncate">{displayLabel}</span>
+            <span className="min-w-0 truncate tight:whitespace-normal">{displayLabel}</span>
           </FilterChip>
         );
       })}
@@ -551,7 +562,7 @@ function MunicipalFilterBar({
         }}
         testId="municipal-filter-provenance"
       >
-        <Icon name="info" className="text-[14px] leading-none" />
+        <Icon name="info" className="text-[0.875rem] leading-none" />
         {t('municipal.provenanceOnly')}
       </FilterChip>
 
@@ -565,7 +576,7 @@ function MunicipalFilterBar({
           }}
           className="ml-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-sm py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
         >
-          <Icon name="close" className="text-[14px] leading-none" />
+          <Icon name="close" className="text-[0.875rem] leading-none" />
           {t('municipal.clearFilters')}
         </button>
       ) : null}

@@ -84,7 +84,10 @@ public class AdminAuditEventEntity {
         this.metadataJson = metadataJson;
     }
 
-    /** The one change a stored row can take: account erasure drops its reason and part of its details. */
+    /**
+     * Account erasure drops the reason and part of the details of a moderation decision. The only other change a
+     * stored row can take is ErasedAccountAuditRetentionJob's, after the retention period.
+     */
     public void forgetReason(String remainingMetadataJson) {
         this.reason = null;
         this.metadataJson = remainingMetadataJson;

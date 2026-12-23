@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation'
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { TextField } from '@/components/ui/TextField';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
@@ -28,10 +29,12 @@ type PasswordField = 'current' | 'new';
 
 /**
  * The field a refusal is about; anything else (network, server, rate limit) is about the form.
- * auth-service answers a wrong current password with INVALID_CREDENTIALS, the sign-in code.
+ * An older auth-service answers a wrong current password with INVALID_CREDENTIALS, the sign-in code.
  */
 const FIELD_BY_CODE: Readonly<Record<string, PasswordField>> = {
+  CURRENT_PASSWORD_INCORRECT: 'current',
   INVALID_CREDENTIALS: 'current',
+  PASSWORD_UNCHANGED: 'new',
   WEAK_PASSWORD: 'new',
   PASSWORD_TOO_LONG: 'new',
 };
@@ -53,6 +56,8 @@ export default function ChangePasswordScreen() {
     traceId: string | null;
     field: PasswordField | null;
   } | null>(null);
+  const currentRef = useRef<TextInput>(null);
+  const newRef = useRef<TextInput>(null);
   const formError = error && !error.field ? error : null;
   useAnnounceOnIos(formError?.message);
   // The auth service rejects passwords over 72 UTF-8 bytes (CL-F36): say so while typing.
@@ -96,66 +101,71 @@ export default function ChangePasswordScreen() {
           ? { ...described, message: t('profile.password.currentIncorrect'), field }
           : { ...described, field },
       );
+      if (field) (field === 'current' ? currentRef : newRef).current?.focus();
     },
   });
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.password.title')} />
-      <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        <TextField
-          label={t('profile.password.current')}
-          password
-          autoComplete="current-password"
-          value={currentPassword}
-          onChangeText={setCurrentPassword}
-          error={error?.field === 'current' ? error.message : null}
-          traceId={error?.field === 'current' ? error.traceId : null}
-        />
-        <View style={styles.newBlock}>
+      <KeyboardSpace>
+        <ScrollView
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+        >
           <TextField
-            label={t('profile.password.new')}
+            ref={currentRef}
+            label={t('profile.password.current')}
             password
-            autoComplete="new-password"
-            value={newPassword}
-            onChangeText={setNewPassword}
-            error={
-              newPasswordTooLong
-                ? t('auth.passwordTooLong')
-                : error?.field === 'new'
-                  ? error.message
-                  : null
-            }
-            traceId={!newPasswordTooLong && error?.field === 'new' ? error.traceId : null}
+            autoComplete="current-password"
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+            error={error?.field === 'current' ? error.message : null}
+            traceId={error?.field === 'current' ? error.traceId : null}
           />
-          <PasswordChecklist password={newPassword} />
-        </View>
-        {formError ? (
-          <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
-            <AppText variant="bodyMd" color={theme.colors.error}>
-              {formError.message}
-            </AppText>
-            {formError.traceId ? (
-              <AppText variant="labelSm" color={theme.colors.onSurfaceVariant} numberOfLines={1}>
-                {t('common.error.trace', { id: formError.traceId })}
-              </AppText>
-            ) : null}
+          <View style={styles.newBlock}>
+            <TextField
+              ref={newRef}
+              label={t('profile.password.new')}
+              password
+              autoComplete="new-password"
+              value={newPassword}
+              onChangeText={setNewPassword}
+              error={
+                newPasswordTooLong
+                  ? t('auth.passwordTooLong')
+                  : error?.field === 'new'
+                    ? error.message
+                    : null
+              }
+              traceId={!newPasswordTooLong && error?.field === 'new' ? error.traceId : null}
+            />
+            <PasswordChecklist password={newPassword} />
           </View>
-        ) : null}
-        <Button
-          label={t('common.save')}
-          onPress={() => {
-            setError(null);
-            change.mutate();
-          }}
-          loading={change.isPending}
-          disabled={currentPassword.length === 0 || newPasswordTooLong || !isStrongPassword(newPassword)}
-        />
-      </ScrollView>
+          {formError ? (
+            <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
+              <AppText variant="bodyMd" color={theme.colors.error}>
+                {formError.message}
+              </AppText>
+              {formError.traceId ? (
+                <AppText variant="labelSm" color={theme.colors.onSurfaceVariant} numberOfLines={1}>
+                  {t('common.error.trace', { id: formError.traceId })}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null}
+          <Button
+            label={t('common.save')}
+            onPress={() => {
+              setError(null);
+              change.mutate();
+            }}
+            loading={change.isPending}
+            disabled={currentPassword.length === 0 || newPasswordTooLong || !isStrongPassword(newPassword)}
+          />
+        </ScrollView>
+      </KeyboardSpace>
     </SafeAreaView>
   );
 }

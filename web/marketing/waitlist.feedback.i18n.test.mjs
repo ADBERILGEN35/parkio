@@ -94,15 +94,21 @@ function createSandbox({ search = '', fetchImpl, locale = 'tr', mode = 'api' } =
   return { sandbox, feedback, button, form, listeners };
 }
 
+// The link of an older sign-up answers with success too, although a later sign-up stays on the list.
+const WITHDRAWN = {
+  tr: 'E-posta adresiniz bildirim listesinden silindi. Daha sonra yeniden kaydolduysanız en son e-postadaki bağlantıyı kullanın.',
+  en: 'Your email was removed from the notification list. If you signed up again later, use the link in our most recent email.',
+};
+
 test('withdraw success renders TR and EN from semantic keys', async () => {
   const trEnv = createSandbox({ search: '?token=fixture&lang=tr', locale: 'tr' });
   await trEnv.listeners['form:submit']({ preventDefault() {} });
   assert.equal(trEnv.feedback.dataset.feedbackKey, 'waitlist.page.withdraw.success');
-  assert.equal(trEnv.feedback.textContent, 'E-posta adresiniz bildirim listesinden silindi.');
+  assert.equal(trEnv.feedback.textContent, WITHDRAWN.tr);
 
   const enEnv = createSandbox({ search: '?token=fixture&lang=en', locale: 'en' });
   await enEnv.listeners['form:submit']({ preventDefault() {} });
-  assert.equal(enEnv.feedback.textContent, 'Your email was removed from the notification list.');
+  assert.equal(enEnv.feedback.textContent, WITHDRAWN.en);
 });
 
 test('TR→EN and EN→TR re-render visible feedback without new fetch', async () => {
@@ -121,11 +127,11 @@ test('TR→EN and EN→TR re-render visible feedback without new fetch', async (
   assert.match(env.feedback.textContent, /silindi/);
 
   env.sandbox.ParkioI18n.applyLocale('en');
-  assert.equal(env.feedback.textContent, 'Your email was removed from the notification list.');
+  assert.equal(env.feedback.textContent, WITHDRAWN.en);
   assert.equal(fetches, 1);
 
   env.sandbox.ParkioI18n.applyLocale('tr');
-  assert.equal(env.feedback.textContent, 'E-posta adresiniz bildirim listesinden silindi.');
+  assert.equal(env.feedback.textContent, WITHDRAWN.tr);
   assert.equal(fetches, 1);
 });
 
@@ -155,7 +161,7 @@ test('locale switch while request pending uses display-time locale', async () =>
 
   resolveFetch();
   await submitPromise;
-  assert.equal(env.feedback.textContent, 'Your email was removed from the notification list.');
+  assert.equal(env.feedback.textContent, WITHDRAWN.en);
   assert.equal(fetches, 1);
 });
 

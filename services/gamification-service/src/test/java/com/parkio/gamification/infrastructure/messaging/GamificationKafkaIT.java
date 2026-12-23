@@ -33,6 +33,7 @@ import com.parkio.gamification.domain.TrustAdjustment;
 import com.parkio.gamification.domain.TrustScore;
 import com.parkio.gamification.domain.UserLevelProgress;
 import com.parkio.gamification.domain.event.GamificationEvent;
+import com.parkio.platform.messaging.EventEnvelope;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -61,6 +62,8 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -80,7 +83,9 @@ import org.testcontainers.utility.DockerImageName;
  *       (in-memory fakes) awards the owner points <em>once</em>, even on redelivery
  *       (inbox idempotency);</li>
  *   <li>a poison (malformed JSON) record routed through the real container factory's
- *       error handler lands on {@code parkio.dlt.gamification}.</li>
+ *       error handler lands on {@code parkio.dlt.gamification};</li>
+ *   <li>a readable event whose handler fails lands there as the same text it had on its topic, so a
+ *       redrive sends something every listener can read.</li>
  * </ol>
  * Tagged {@code integration} (Docker-only; skipped otherwise).
  */
@@ -169,23 +174,64 @@ class GamificationKafkaIT {
                 });
         container.start();
         try {
-            produce(TOPIC, UUID.randomUUID().toString(), "{ this is not valid json", "ParkingSpotCreated");
+            produce(TOPIC, "poison", "{ this is not valid json", "ParkingSpotCreated");
 
             try (KafkaConsumer<String, String> dltConsumer = stringConsumer()) {
                 dltConsumer.subscribe(List.of(DLT));
-                ConsumerRecord<String, String> dead = pollOne(dltConsumer, DLT);
-                assertThat(dead.value()).contains("not valid json");
+                ConsumerRecord<String, String> dead = pollOne(dltConsumer, DLT, "poison");
+                assertThat(dead.value()).isEqualTo("{ this is not valid json");
             }
         } finally {
             container.stop();
         }
     }
 
-    private KafkaTemplate<Object, Object> dltKafkaTemplate() {
+    @Test
+    void deadLetterOfAReadableEventIsTheEnvelopeItself() throws Exception {
+        GamificationKafkaConsumerConfig config =
+                new GamificationKafkaConsumerConfig(KAFKA.getBootstrapServers(), true);
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                config.parkingEventsKafkaListenerContainerFactory(
+                        config.parkingEventsConsumerFactory(),
+                        dltKafkaTemplate(),
+                        new KafkaTraceRecordInterceptor(objectMapper, new SimpleMeterRegistry()));
+        String topic = "parkio.parking.spot-failing-handler";
+        ConcurrentMessageListenerContainer<String, String> container = factory.createContainer(topic);
+        container.getContainerProperties().setGroupId("parkio.gamification-dlt-envelope-it");
+        container.getContainerProperties().setMessageListener(
+                (AcknowledgingMessageListener<String, String>) (rec, ack) -> {
+                    throw new IllegalStateException("the handler fails on this event");
+                });
+        container.start();
+        try {
+            UUID eventId = UUID.randomUUID();
+            UUID owner = UUID.randomUUID();
+            Instant occurredAt = Instant.parse("2026-06-09T12:00:00Z");
+            String sent = envelope(eventId, "ParkingSpotCreated", "ParkingSpot", owner, occurredAt,
+                    objectMapper.writeValueAsString(
+                            new ParkingSpotCreatedEvent(eventId, UUID.randomUUID(), owner, "ACTIVE", occurredAt)));
+            produce(topic, "failing-handler", sent, "ParkingSpotCreated");
+
+            try (KafkaConsumer<String, String> dltConsumer = stringConsumer()) {
+                dltConsumer.subscribe(List.of(DLT));
+                ConsumerRecord<String, String> dead = pollOne(dltConsumer, DLT, "failing-handler");
+                assertThat(objectMapper.readValue(dead.value(), EventEnvelope.class).eventId()).isEqualTo(eventId);
+                assertThat(dead.value()).isEqualTo(sent);
+            }
+        } finally {
+            container.stop();
+        }
+    }
+
+    /** The producer the service runs with: the value serializer of its application.yml. */
+    private KafkaTemplate<Object, Object> dltKafkaTemplate() throws Exception {
+        Object valueSerializer = new YamlPropertySourceLoader()
+                .load("application", new FileSystemResource("src/main/resources/application.yml"))
+                .getFirst().getProperty("spring.kafka.producer.value-serializer");
         Map<String, Object> props = new HashMap<>();
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, valueSerializer);
         return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(props));
     }
 
@@ -228,6 +274,20 @@ class GamificationKafkaIT {
             }
         }
         throw new AssertionError("No record received on " + topic + " within timeout");
+    }
+
+    /** The first record with this key; the tests of this class share the dead-letter topic. */
+    private static ConsumerRecord<String, String> pollOne(KafkaConsumer<String, String> consumer, String topic,
+                                                          String key) {
+        long deadline = System.currentTimeMillis() + 30_000L;
+        while (System.currentTimeMillis() < deadline) {
+            for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
+                if (key.equals(record.key())) {
+                    return record;
+                }
+            }
+        }
+        throw new AssertionError("No record with key " + key + " received on " + topic + " within timeout");
     }
 
     private static String header(ConsumerRecord<String, String> record, String key) {
