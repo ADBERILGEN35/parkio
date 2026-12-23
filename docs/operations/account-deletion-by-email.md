@@ -1,9 +1,10 @@
 # Deleting an account whose owner asks by e-mail
 
 Terms, privacy page and store texts let people ask for their deletion by e-mail. This runbook is for those who cannot
-sign in: a suspended or banned person, or one who lost the password and does not want a new one. An operator runs a
-one-shot command on the host. There is no button for it in the admin panel. Whoever can sign in deletes the account
-themselves once a released app offers it; the server part (`DELETE /api/v1/account`) exists and needs the same switch.
+sign in: a suspended or banned person, one who never verified the address, or one who lost the password and does not
+want a new one. An operator runs a one-shot command on the host. There is no button for it in the admin panel. Whoever
+can sign in deletes the account themselves once a released app offers it; the server part (`DELETE /api/v1/account`)
+exists and needs the same switch.
 
 What a deletion does, and how it completes, is described in
 [priv-001-account-data-erasure.md](../architecture/priv-001-account-data-erasure.md). It cannot be undone.
@@ -46,15 +47,15 @@ Never ask for a password, and never send the account's data to an address that i
 The command takes the id and the address and refuses when they are not the same account's. Take the address from the
 correspondence, not from the page the id came from: only then does the comparison notice a wrong id.
 
-On the host, in the deployment directory, with the production file set. First the address, so that it is on no command
-line. `PARKIO_AUTH_ACCOUNT_DELETION_EMAIL` is not mapped in Compose; `-e` without a value takes it from this shell:
+On the host, in the deployment directory. First the address, so that it is on no command line.
+`PARKIO_AUTH_ACCOUNT_DELETION_EMAIL` is not mapped in Compose; `-e` without a value takes it from this shell:
 
 ```bash
 read -rp "Address: " PARKIO_AUTH_ACCOUNT_DELETION_EMAIL; export PARKIO_AUTH_ACCOUNT_DELETION_EMAIL
 ```
 
 ```bash
-docker compose <the production -f files> run --rm --no-deps \
+./scripts/parkio-prod-compose.sh run --rm --no-deps \
   -e SPRING_PROFILES_ACTIVE=account-deletion \
   -e PARKIO_AUTH_ACCOUNT_DELETION_ACCOUNT_ID=<the account's id> \
   -e PARKIO_AUTH_ACCOUNT_DELETION_EMAIL \
@@ -75,7 +76,8 @@ next to the running service. It logs one line without the account's id or addres
 | `REFUSED` | 2 | Nothing changed; `reason` says why (below) |
 | `FAILED` | 1 | An error, named in `reason`. Run it again: it finds out whether a deletion exists |
 
-An exit of 2 without the line: the command could not start (the message before it says why).
+No such line: the command did not start, and the message before says why. If it was cut off instead (exit 137, a lost
+connection), make the dry run again: it finds out whether a deletion exists.
 
 | `reason` | What to do |
 |---|---|
@@ -98,7 +100,7 @@ count it, because the command's process ends before anybody reads it.
 ## 4. Read the state, then answer
 
 The dry run of step 2 prints the state, with the `requestId` you noted. For the details, on the auth database
-(`docker compose <the production -f files> exec postgres-auth sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`):
+(`./scripts/parkio-prod-compose.sh exec postgres-auth sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`):
 
 ```sql
 SELECT status, requested_at, completed_at, last_error_code FROM erasure_requests WHERE id = '<requestId>';

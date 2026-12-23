@@ -13,7 +13,8 @@ Completed erasures are never reversed.
 
 `ACTIVE` → `ERASURE_IN_PROGRESS` (login blocked, refresh revoked, session epoch
 bumped) → `ERASED` (email replaced with `erased-{uuid}@invalid.localhost`,
-password randomized) after **all** participant acks.
+password randomized) after **all** participant acks. A deletion that an operator starts for somebody who asks by
+e-mail also begins at `PENDING_VERIFICATION`, `SUSPENDED` or `BANNED`.
 
 After the erasure request commits, auth-service also removes the account's login-throttle state from
 Redis (failure counters, waits and known-client markers; CL-F15 v2, `docs/architecture/login-throttling.md`),
