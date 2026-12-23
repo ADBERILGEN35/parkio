@@ -96,7 +96,7 @@ the dominant decision driver.
 
 > **Runtime hardening (P1.5 — done).** The single-host runtime is now resource-governed and
 > operationally safe: per-container `mem_limit`/`cpus`/`pids_limit` ceilings, JVM heap pinned
-> to 65 % of each container limit with `ExitOnOutOfMemoryError`, Actuator-readiness
+> to 65 % of each container limit (media-service 50 %) with `ExitOnOutOfMemoryError`, Actuator-readiness
 > healthchecks with startup ordering, Spring graceful shutdown + `stop_grace_period`, and
 > bounded container-log rotation. Full sizing math, the resource table, the health model and
 > the remaining runtime risks live in **[`docs/operations/runtime-sizing.md`](../operations/runtime-sizing.md)**.
@@ -885,7 +885,7 @@ OIDC federation to the cloud provider where possible.
   isolated); separate roles/DBs (isolation preserved), PgBouncer, and split out hot DBs
   (parking/analytics) if load demands. One-cluster use requires the ADR exception contract.
 - **10 JVMs are memory-hungry.** Beta on one VPS may be RAM-bound. *Mitigated (P1.5):* per-container
-  `mem_limit` ceilings are now set with heap pinned to 65 % of each limit and `ExitOnOutOfMemoryError`;
+  `mem_limit` ceilings are now set with heap pinned to 65 % of each limit (media-service 50 %) and `ExitOnOutOfMemoryError`;
   total ceilings ≈ 15.8 GB → 24 GB host recommended (16 GB minimum). See
   [`runtime-sizing.md`](../operations/runtime-sizing.md). Scale the box or move to Option B if load grows.
 - **`X-Forwarded-For` spoofing** if the proxy hop isn't locked down → bypassed rate limits / poisoned

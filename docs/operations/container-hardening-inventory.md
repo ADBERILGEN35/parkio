@@ -113,7 +113,7 @@ restart (`du` inside the container).
 | Service | Mounts besides volumes (size) | Used | Why |
 |---|---|---|---|
 | Parkio JVM services except media (9) | tmpfs `/tmp` (128 MB) | not probed locally | JVM perf data, Tomcat and Netty work files: kilobytes. The cap leaves room for library temp files under a 512–768 MB limit. |
-| media-service | anonymous volume `/tmp` (disk) | — | Tomcat writes each multipart upload (up to 15 MB per request) to `/tmp` before the service reads it. As tmpfs, concurrent uploads would count against the 768 MB limit next to a 65% heap. |
+| media-service | anonymous volume `/tmp` (disk) | — | Tomcat writes each multipart upload (up to 15 MB per request) to `/tmp` before the service reads it. As tmpfs, concurrent uploads would count against the 768 MB limit next to the heap. |
 | postgres-* (10) | `/var/run/postgresql` (1 MB), `/tmp` (16 MB) | 4 KB, 0 | socket, lock and pid files; `PGDATA` is the volume |
 | redis | `/tmp` (8 MB) | 0 | data in `/data` |
 | kafka | `/tmp` (16 MB), `/etc/kafka` (8 MB, 1777), `/var/log/kafka` (32 MB, 1777) | 32 KB, 16 KB, 28 KB | The entrypoint renders `/etc/kafka` from its templates. `KAFKA_GC_LOG_OPTS` keeps at most three 8 MB GC logs; the image default is ten of 100 MB. |

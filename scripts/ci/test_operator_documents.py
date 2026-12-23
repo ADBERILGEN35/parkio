@@ -145,6 +145,26 @@ class OperatorDocumentsTest(unittest.TestCase):
         self.assertEqual(running, documented)
         self.assertIn(f"{sum(running.values()):,} MB", section[1])
 
+    def test_media_service_has_room_for_two_uploads(self):
+        def flags(name, service):
+            settings = re.search(rf"^  {service}:\n(.*?)(?=^  \S|\Z)", read(ROOT / "docker" / name).replace("\r", ""),
+                                 re.MULTILINE | re.DOTALL) if service else [None, read(ROOT / "docker" / name)]
+            value = re.search(r"^ +JAVA_TOOL_OPTIONS: \$\{JAVA_TOOL_OPTIONS:-(.+)\}", settings[1], re.MULTILINE)
+            self.assertIsNotNone(value, f"{name}: {service}")  # an operator's own JAVA_TOOL_OPTIONS goes first
+            return value[1].split()
+        own, common = flags("docker-compose.hosted-beta.yml", "media-service"), flags("docker-compose.apps.yml", None)
+        self.assertEqual(common[1:], own[1:])
+        # No later file of the production set may give the options another value.
+        listed = re.findall(r"^docker/(\S+\.yml)", read(ROOT / "docker/compose.production.files"), re.MULTILINE)
+        self.assertEqual(["docker-compose.apps.yml", "docker-compose.hosted-beta.yml"],
+                         [name for name in listed + ["docker-compose.civo-alertmanager.yml"]
+                          if re.search(r"^[^#\n]*JAVA_TOOL_OPTIONS", read(ROOT / "docker" / name), re.MULTILINE)])
+        limit = mebibytes(production_services()["media-service"]["mem_limit"])
+        heap = limit * float(own[0].removeprefix("-XX:MaxRAMPercentage=")) / 100
+        # The rule of MediaInfrastructureConfig.uploadSlotDecision, in MiB; UploadSlotSizingTest has the same figures.
+        self.assertGreaterEqual(heap / 2 // 84, 2)
+        self.assertGreaterEqual((limit - heap - 256) // 44, 2)
+
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
         for path in sorted(OPERATIONS.rglob("*.md")):
