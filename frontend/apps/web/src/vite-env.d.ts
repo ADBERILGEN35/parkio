@@ -21,6 +21,12 @@ interface ImportMetaEnv {
   readonly VITE_SERVICE_WORKER_MODE?: 'on' | 'off' | 'unregister';
 }
 
+/** The address of a file that the app also loads with `import()` (vite-plugins/fileAddress.ts). */
+declare module '*?address' {
+  const address: string;
+  export default address;
+}
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
