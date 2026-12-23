@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
@@ -292,30 +292,17 @@ export default function SmartReturnScreen() {
   );
 }
 
-function HomePickerModal({
-  visible,
-  initial,
-  label,
-  onChangeLabel,
-  onCancel,
-  onConfirm,
-}: {
+interface HomePickerProps {
   visible: boolean;
   initial: LatLng | null;
   label: string;
   onChangeLabel: (value: string) => void;
   onCancel: () => void;
   onConfirm: (center: LatLng) => void;
-}) {
-  const theme = useTheme();
-  const t = useT();
+}
+
+function HomePickerModal({ visible, onCancel, ...picker }: HomePickerProps) {
   const device = useLocation();
-  const mapRef = useRef<MapSurfaceHandle>(null);
-  const [center, setCenter] = useState<LatLng | null>(initial);
-  const { colors } = theme;
-
-  const start = initial ?? device.position ?? DEFAULT_MAP_CENTER;
-
   return (
     <Modal
       visible={visible}
@@ -324,8 +311,34 @@ function HomePickerModal({
       navigationBarTranslucent
       onRequestClose={onCancel}
     >
-      <SafeAreaView style={[styles.pickerSafe, { backgroundColor: colors.background }]}>
-        <ScreenHeader title={t('smartReturn.setHome')} onBack={onCancel} />
+      {/* Mounted with each opening, so nothing of a cancelled choice is left (S-D8). */}
+      <HomePicker device={device} onCancel={onCancel} {...picker} />
+    </Modal>
+  );
+}
+
+function HomePicker({
+  device,
+  initial,
+  label,
+  onChangeLabel,
+  onCancel,
+  onConfirm,
+}: Omit<HomePickerProps, 'visible'> & { device: ReturnType<typeof useLocation> }) {
+  const theme = useTheme();
+  const t = useT();
+  const mapRef = useRef<MapSurfaceHandle>(null);
+  // The map reads its first centre once. What is saved is always what it shows: a position that
+  // arrives later moves neither.
+  const [start] = useState<LatLng>(initial ?? device.position ?? DEFAULT_MAP_CENTER);
+  const [center, setCenter] = useState<LatLng>(start);
+  const { colors } = theme;
+
+  return (
+    <SafeAreaView style={[styles.pickerSafe, { backgroundColor: colors.background }]}>
+      <ScreenHeader title={t('smartReturn.setHome')} onBack={onCancel} />
+      {/* A modal window is not resized for the keyboard: the map gives way instead. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.pickerBody} testID="home-picker-keyboard">
         <View style={styles.pickerMapWrap}>
           <MapSurface
             ref={mapRef}
@@ -367,11 +380,11 @@ function HomePickerModal({
           />
           <Button
             label={t('common.save')}
-            onPress={() => onConfirm(center ?? start)}
+            onPress={() => onConfirm(center)}
           />
         </View>
-      </SafeAreaView>
-    </Modal>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
@@ -389,6 +402,7 @@ const styles = StyleSheet.create({
   privacyCard: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   privacyText: { flex: 1 },
   pickerSafe: { flex: 1 },
+  pickerBody: { flex: 1 },
   pickerMapWrap: { flex: 1, margin: 16, borderRadius: 20, overflow: 'hidden' },
   pickerMap: { flex: 1 },
   pickerPin: {

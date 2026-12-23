@@ -1,0 +1,142 @@
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { DEFAULT_MAP_CENTER, type LatLng } from '@parkio/geo';
+import type { SmartReturnSettings } from '@parkio/types';
+import { renderWithProviders } from '@/test/renderWithProviders';
+import * as api from '@/services/api';
+import SmartReturnScreen from '../../../../app/(main)/smart-return';
+
+jest.mock('@/config/env', () => ({
+  appConfig: {
+    appEnv: 'development',
+    isProductionLike: false,
+    apiBaseUrl: 'http://localhost:8080/api/v1',
+    features: { smartReturn: true, municipalDiscovery: false, smartParkingAssistant: false },
+  },
+}));
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+}));
+
+jest.mock('@/services/api', () => ({
+  usersApi: {
+    getSmartReturn: jest.fn(),
+    updateSmartReturnSettings: jest.fn(),
+  },
+}));
+
+/** Where the map stands: its first centre, then where the driver moved it. */
+interface MockMapProps {
+  initialCenter: LatLng;
+  onMoveEnd: (center: LatLng) => void;
+}
+const mockMap: { shown: LatLng | null; move: (center: LatLng) => void } = { shown: null, move: () => undefined };
+jest.mock('@/features/map/MapSurface', () => {
+  const ReactLocal = jest.requireActual<typeof import('react')>('react');
+  const ReactNative = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    MapSurface: ReactLocal.forwardRef(({ initialCenter, onMoveEnd }: MockMapProps, _ref) => {
+      ReactLocal.useEffect(() => {
+        mockMap.shown = initialCenter;
+        mockMap.move = (center) => {
+          mockMap.shown = center;
+          onMoveEnd(center);
+        };
+        // The real map reads its first centre once.
+      }, []);
+      return <ReactNative.View testID="map-surface" />;
+    }),
+  };
+});
+
+let mockPosition: { lat: number; lng: number } | null = null;
+jest.mock('@/features/map/hooks', () => ({
+  useLocation: () => ({
+    status: 'granted',
+    canAskAgain: true,
+    getCanAskAgain: () => true,
+    position: mockPosition,
+    accuracy: null,
+    request: jest.fn(async () => null),
+    refresh: jest.fn(async () => null),
+  }),
+}));
+
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: jest.fn() }) }));
+
+const usersApi = api.usersApi as unknown as Record<string, jest.Mock>;
+
+const settings = (home: LatLng | null): SmartReturnSettings => ({
+  enabled: home !== null,
+  homeLatitude: home?.lat ?? null,
+  homeLongitude: home?.lng ?? null,
+  homeLabel: home ? 'Ev' : null,
+  defaultReturnTime: '18:30:00',
+  reminderLeadMinutes: 15,
+  lastPromptDate: null,
+  todayStatus: 'UNKNOWN',
+  todayExpectedReturnAt: null,
+  todayReturnCheckCompletedAt: null,
+  todayNotificationSentAt: null,
+});
+
+async function openPicker(home: LatLng | null) {
+  usersApi.getSmartReturn.mockResolvedValue(settings(home));
+  const view = renderWithProviders(<SmartReturnScreen />);
+  fireEvent.press(await view.findByText('Haritadan seç'));
+  return view;
+}
+
+/** The picker's own save button; the return time has one too. */
+const save = (view: Awaited<ReturnType<typeof openPicker>>) => {
+  const buttons = view.getAllByRole('button', { name: 'Kaydet' });
+  fireEvent.press(buttons[buttons.length - 1]);
+};
+
+const HOME = { lat: 38.4237, lng: 27.1428 };
+const ELSEWHERE = { lat: 38.46, lng: 27.22 };
+
+describe('Smart Return home picker (S-D8)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPosition = null;
+    usersApi.updateSmartReturnSettings.mockResolvedValue(settings(HOME));
+  });
+
+  it('forgets a place that was looked at and cancelled', async () => {
+    const view = await openPicker(HOME);
+    act(() => mockMap.move(ELSEWHERE));
+    // The screen under the picker has a back button too.
+    const back = view.getAllByLabelText('Geri');
+    fireEvent.press(back[back.length - 1]);
+    expect(view.queryByTestId('map-surface')).toBeNull();
+    fireEvent.press(view.getAllByText('Haritadan seç')[0]);
+    expect(mockMap.shown).toEqual(HOME);
+    save(view);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalled());
+    expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).toMatchObject({
+      homeLatitude: HOME.lat,
+      homeLongitude: HOME.lng,
+    });
+  });
+
+  it('stores what the map shows when the position arrives after it opened', async () => {
+    const view = await openPicker(null);
+    expect(mockMap.shown).toEqual(DEFAULT_MAP_CENTER);
+    mockPosition = ELSEWHERE;
+    // Any render brings the position in, like the hook's own update.
+    fireEvent.changeText(view.getByPlaceholderText('Etiket (örn. Ev)'), 'Ev');
+    save(view);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalled());
+    expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).toMatchObject({
+      homeLatitude: mockMap.shown!.lat,
+      homeLongitude: mockMap.shown!.lng,
+    });
+  });
+
+  it('keeps the name field above the keyboard, which covers a modal window', async () => {
+    const view = await openPicker(HOME);
+    expect(view.getByTestId('home-picker-keyboard').props.style).toBeDefined();
+    expect(view.getByTestId('home-picker-keyboard')).toContainElement(view.getByPlaceholderText('Etiket (örn. Ev)'));
+  });
+});
