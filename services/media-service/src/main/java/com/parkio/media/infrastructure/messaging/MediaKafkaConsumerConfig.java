@@ -1,5 +1,6 @@
 package com.parkio.media.infrastructure.messaging;
 
+import com.parkio.platform.messaging.ConsumerErrorHandling;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -14,8 +15,6 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
-import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.util.backoff.FixedBackOff;
 
 @Configuration
 public class MediaKafkaConsumerConfig {
@@ -63,7 +62,7 @@ public class MediaKafkaConsumerConfig {
         factory.getContainerProperties().setObservationEnabled(true);
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate, (record, ex) -> new TopicPartition(DLT_MEDIA, -1));
-        factory.setCommonErrorHandler(new DefaultErrorHandler(recoverer, new FixedBackOff(500L, 2L)));
+        factory.setCommonErrorHandler(ConsumerErrorHandling.errorHandler(recoverer));
         return factory;
     }
 }

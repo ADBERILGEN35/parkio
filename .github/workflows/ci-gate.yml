@@ -42,6 +42,10 @@ jobs:
       - name: Public docs carry no personal addresses or SSH logins
         run: python3 scripts/ci/check_public_host_details.py
 
+      # Kafka has no open port on the production host (OP-4).
+      - name: The dead-letter redrive reaches Kafka from inside the stack
+        run: python3 -m unittest scripts/ci/test_kafka_dlt_redrive.py
+
       # A fresh clone runs these by path; the mode git recorded must allow it (H-14, #549).
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
