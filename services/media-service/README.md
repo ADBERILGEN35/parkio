@@ -396,8 +396,11 @@ counts and logs and deletes nothing. Gauges:
 - `parkio.media.unattached.candidates`: all candidates of the last run. A run stops after
   `max-batches-per-run` batches per step; the log line then says the count is capped.
 
-**Owner step:** switch dry run off only when `usage_unknown` is 0 and the
-`dry_run_candidates` number was read. **Switching back:** with dry run on again, or
+**Owner step:** switch dry run off only when `usage_unknown` is 0, the
+`dry_run_candidates` number was read, and moderation-service has no open case left about a photo
+no spot uses: the job asks parking-service only, not moderation-service. The automatic check opens
+no such case any more; the ones from before are closed with the spot moderation runbook ("Cases of
+spots the automatic check refused", step 5). **Switching back:** with dry run on again, or
 `enabled=false`, rows already withdrawn stay withdrawn (not served, files kept), neither
 restored nor removed, until the job runs with dry run off again (or the owner's account is
 erased). A photo whose owner stored the same file again while it was withdrawn and that a spot
