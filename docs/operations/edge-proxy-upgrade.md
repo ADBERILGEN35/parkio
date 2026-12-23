@@ -9,10 +9,11 @@ and what the last one changed.
 | Before | `caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17` | 2.8.4 (June 2024), Alpine 3.20 |
 | Pinned now | `caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` | 2.11.9 (November 2026), Alpine 3.24 |
 
-Both are the official `caddy` image without extra modules. The pin is in
-`docker/docker-compose.infra-release-pins.yml`, which the production file set applies last, so `CADDY_IMAGE` in the
-host env file does not change it there. The default of `CADDY_IMAGE` in `docker/docker-compose.hosted-beta.yml`
-is the same digest, for stacks without the pin file.
+Both are the official `caddy` image without extra modules. The digest stands in two files: as the pin in
+`docker/docker-compose.infra-release-pins.yml` and as the default of `CADDY_IMAGE` in
+`docker/docker-compose.hosted-beta.yml`. The production file set applies the second file after the pins, so the
+default decides there too; `scripts/test-canonical-production-file-set.sh` fails when the two differ. A
+`CADDY_IMAGE` line in the host env file would win over both, so there must be none.
 
 ## What 2.11.9 changes
 
@@ -52,8 +53,9 @@ ordered in either direction. HTTPS is away for a few seconds on all three hosts.
 
    ```bash
    cd /opt/parkio
-   export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
-   NEW="$(sed -n '/^  caddy:/,/^  minio:/s/^    image: //p' docker/docker-compose.infra-release-pins.yml)"
+   export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
+   grep -n '^CADDY_IMAGE=' "$PARKIO_ENV_FILE"    # no output, see above
+   NEW="$(./scripts/parkio-prod-compose.sh config --images | grep '^caddy@')"
    OLD="$(docker inspect parkio-caddy --format '{{.Config.Image}}')"
    echo "from $OLD to $NEW"
    docker pull "$NEW"
