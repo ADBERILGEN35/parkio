@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MarkReadButton, NotificationItemCard } from '@/components/product/NotificationItemCard';
-import { focusTarget, isFocusLost } from '@/components/routeFocus';
+import { moveLostFocus } from '@/components/routeFocus';
 import { notificationsKeys } from '@/data/keys';
 import {
   myNotificationsQueryOptions,
@@ -80,7 +80,7 @@ export function NotificationsPage() {
   useEffect(() => {
     if (!pressedMarkAll.current) return;
     pressedMarkAll.current = false;
-    if (headingRef.current && isFocusLost()) focusTarget(headingRef.current);
+    if (headingRef.current) moveLostFocus(headingRef.current);
   }, [canMarkAllRead]);
 
   return (
@@ -205,11 +205,10 @@ function NotificationsBoard({
     const marked = markedRead.current;
     if (!marked) return;
     markedRead.current = null;
-    if (!isFocusLost()) return;
     const rows = boardRef.current?.querySelectorAll<HTMLElement>('ul > li') ?? [];
     const place = [...unread, ...read].findIndex((n) => n.id === marked.id);
     const target = rows[place < 0 ? marked.index : place] ?? footerRef.current;
-    if (target) focusTarget(target);
+    if (target) moveLostFocus(target);
   });
 
   return (

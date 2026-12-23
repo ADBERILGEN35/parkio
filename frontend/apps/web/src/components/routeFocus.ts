@@ -45,6 +45,13 @@ export function isFocusLost(): boolean {
   return !document.activeElement || document.activeElement === document.body;
 }
 
+/** Goes on from `target` when the focus was lost, and shows a keyboard user where that is. */
+export function moveLostFocus(target: HTMLElement) {
+  if (!isFocusLost()) return;
+  focusTarget(target);
+  if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest' });
+}
+
 /** Focus a heading or region that is not focusable itself, with the route focus style. */
 export function focusTarget(target: HTMLElement) {
   const hadTabIndex = target.hasAttribute('tabindex');

@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
 import { notificationsKeys } from '@/data/keys';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -191,6 +191,29 @@ describe('NotificationsPage', () => {
       expect(chip).toHaveFocus();
     },
   );
+
+  // Among "Earlier" the row can stand below the screen. A click is not followed by a jump.
+  it.each([
+    ['shows a keyboard user where the marked row went', true, 1],
+    ['does not scroll after a click', false, 0],
+  ])('%s', async (_what, keyboard, scrolls) => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? keyboard : matches.call(this, selector);
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    useNotificationHandlers(makeNotifications());
+    renderNotifications();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Mark as read' }));
+
+    await waitFor(() => expect(screen.getByText('You earned points').closest('li')).toHaveFocus());
+    expect(scrollIntoView).toHaveBeenCalledTimes(scrolls);
+  });
 
   it.each(['Mark as read', 'Mark all as read'])('moves the keyboard once after "%s", not at a later change', async (name) => {
     const all = makeNotifications();
