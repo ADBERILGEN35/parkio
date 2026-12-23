@@ -85,6 +85,12 @@ function buildFixtureImage(scenario) {
     : ['/.well-known/assetlinks.json', '/.well-known/apple-app-site-association'].map(
       (path) => `  location = ${path} { types { } default_type application/json; try_files $uri =404; }`,
     );
+  const wellKnownLocations = ['app-links-spa-fallback', 'well-known-spa-fallback'].includes(scenario)
+    ? []
+    : ['  location ^~ /.well-known/ { try_files $uri =404; }'];
+  // Without "absolute_redirect off" nginx completes the address with http and its own host.
+  const relativeRedirect = scenario === 'change-password-full-address' ? '' : 'absolute_redirect off; ';
+  wellKnownLocations.push(`  location = /.well-known/change-password { ${relativeRedirect}return 302 /profile; }`);
   writeFileSync(
     join(context, 'Dockerfile'),
     'FROM nginx:1.27-alpine\nCOPY default.conf /etc/nginx/conf.d/default.conf\nCOPY public/ /usr/share/nginx/html/\n',
@@ -108,6 +114,7 @@ function buildFixtureImage(scenario) {
       `  location = /index.html { ${csp} ${noCache} }`,
       manifestLocation,
       ...appLinkLocations,
+      ...wellKnownLocations,
       '}',
       '',
     ].filter((line) => line !== '').join('\n'),
@@ -192,6 +199,8 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['request-in-error-log', false, /must not end in an nginx error log line/],
     ['access-log-off', false, /access log did not record the probe requests/],
     ['app-links-spa-fallback', false, /\/\.well-known\/assetlinks\.json must be 404 \(no identity values\) or 200 application\/json/],
+    ['well-known-spa-fallback', false, /\/\.well-known\/security\.txt must be 404, got HTTP 200/],
+    ['change-password-full-address', false, /change-password must be a 302 to \/profile, got HTTP 302 http:\/\//],
     ['service-worker-off', false, /VITE_SERVICE_WORKER_MODE is "off" but "on" was expected/],
     ['service-worker-not-registered', false, /the page registered no service worker at \/sw\.js after it loaded \(mode on\)/],
     ['self-removing-worker', false, /\/sw\.js is the self-removing worker, but the service worker mode should be on/],

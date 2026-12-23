@@ -243,6 +243,27 @@ async function checkPublicStaticSurface() {
     }
   }
 
+  // Any other address there is a 404. A password manager asks for the second one, which no site has, to
+  // learn whether this server's status codes can be trusted (W3C, "Detecting the reliability of HTTP
+  // status codes").
+  for (const path of [
+    '/.well-known/security.txt',
+    '/.well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200',
+  ]) {
+    const response = await fetch(`${baseUrl}${path}`);
+    console.log(`smoke-image: well-known ${path} = HTTP ${response.status}`);
+    if (response.status !== 404) failures.push(`${path} must be 404, got HTTP ${response.status}`);
+  }
+
+  // The path alone: the container does not see the visitor's https, so a full address would be wrong.
+  const changePassword = await fetch(`${baseUrl}/.well-known/change-password`, { redirect: 'manual' });
+  const changePasswordLocation = changePassword.headers.get('location') ?? '(none)';
+  if (changePassword.status !== 302 || changePasswordLocation !== '/profile') {
+    failures.push(
+      `/.well-known/change-password must be a 302 to /profile, got HTTP ${changePassword.status} ${changePasswordLocation}`,
+    );
+  }
+
   for (const [path, location] of [
     ['/privacy', 'https://parkio.dev/privacy/'],
     ['/terms', 'https://parkio.dev/terms/'],
