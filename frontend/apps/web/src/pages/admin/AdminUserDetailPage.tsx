@@ -11,7 +11,7 @@ import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 import { withRetryWait } from '@/i18n/map-api-error';
-import { formatInstant } from '@/lib/format';
+import { formatInstant, formatInstantWithSeconds } from '@/lib/format';
 import { isValidRouteParameter } from '@/routing/route-manifest';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
@@ -406,7 +406,7 @@ export function AdminUserDetailPage() {
                 <li key={event.id} className="break-words border-b border-outline-variant/30 py-sm text-body-md">
                   <div className="font-semibold">{auditActionLabel(t, event.actionType)}</div>
                   <div className="text-on-surface-variant">
-                    {formatInstant(event.occurredAt)} · {auditResultLabel(t, event.result)}
+                    {formatInstantWithSeconds(event.occurredAt)} · {auditResultLabel(t, event.result)}
                     {event.reason ? ` · ${event.reason}` : ''}
                   </div>
                   <AuditEventDetails event={event} />

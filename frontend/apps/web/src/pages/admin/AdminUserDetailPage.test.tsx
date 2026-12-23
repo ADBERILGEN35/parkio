@@ -572,7 +572,9 @@ describe('AdminUserDetailPage recent actions', () => {
     });
     renderPage();
 
-    expect(await screen.findByText('Role: Moderator')).toBeInTheDocument();
+    const event = (await screen.findByText('Role: Moderator')).closest('li');
+    // To the second, as in the audit list: the order within a minute matters.
+    expect(event).toHaveTextContent(/\d{1,2}:\d{2}:00\b/);
   });
 });
 
