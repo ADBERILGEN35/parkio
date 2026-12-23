@@ -213,6 +213,65 @@ else
   bad "N-17 infra pin moves"
 fi
 
+echo "=== infra pin changes (infra_pin_moves.py, accepted_upgrades) ==="
+if python3 -B - "$HERE" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from infra_pin_moves import accepted_moves, accepted_upgrades
+
+def pin(repo, n):
+    return f"{repo}@sha256:{n:064x}"
+
+def pin_file(*services):
+    # As in the real overlay: the merge key and the record sit between the service key and image.
+    return "name: parkio\n\nservices:\n" + "\n".join(
+        f"  {s}:\n    <<: *infra-pin\n" + (f"    # previous: {old}\n" if old else "") + f"    image: {new}"
+        for s, old, new in services) + "\n"
+
+old, new = pin("caddy", 1), pin("caddy", 2)
+redis = pin("redis", 7)
+base = {"caddy": {"image": old}, "redis": {"image": redis}}
+head = {"caddy": {"image": new}, "redis": {"image": redis}}
+recorded = pin_file(("redis", "", redis), ("caddy", old + " (2.8.4, now 2.11.9)", new))
+results = []
+def case(name, got, want):
+    results.append(got == want)
+    print(("PASS " if got == want else "FAIL ") + name + ("" if got == want else f": got {got}"))
+
+case("a recorded change is accepted", accepted_upgrades(base, head, recorded), {"caddy": (old, new)})
+case("the same change is not one of the N-17 moves", accepted_moves(base, head, recorded), {})
+case("a change without a record is not accepted",
+     accepted_upgrades(base, head, pin_file(("redis", "", redis), ("caddy", "", new))), {})
+case("a base with another digest than the recorded one is not accepted",
+     accepted_upgrades(dict(base, caddy={"image": pin("caddy", 3)}), head, recorded), {})
+case("a base that names a tag is not accepted",
+     accepted_upgrades(dict(base, caddy={"image": "caddy:2.8-alpine"}), head, recorded), {})
+case("a head image that is not the pin is not accepted",
+     accepted_upgrades(base, dict(head, caddy={"image": pin("caddy", 4)}), recorded), {})
+other = pin("someone/caddy", 2)
+case("another repository is not accepted",
+     accepted_upgrades(base, dict(head, caddy={"image": other}), pin_file(("caddy", old, other))), {})
+case("a record under another service is not accepted",
+     accepted_upgrades(base, head, pin_file(("redis", old, redis), ("caddy", "", new))), {})
+case("a pin that is a tag is not accepted",
+     accepted_upgrades(base, dict(head, caddy={"image": "caddy:2.11.9"}), pin_file(("caddy", old, "caddy:2.11.9"))), {})
+case("two records of one service are not accepted",
+     accepted_upgrades(base, head, recorded.replace("    # previous: ", f"    # previous: {pin('caddy', 3)}\n    # previous: ")), {})
+case("a pin file naming the service twice is not accepted",
+     accepted_upgrades(base, head, recorded + f"  caddy:\n    image: {new}\n"), {})
+case("after the change nothing is left to accept", accepted_upgrades(head, head, recorded), {})
+case("the way back needs its own record", accepted_upgrades(head, base, pin_file(("caddy", old, new))), {})
+case("the way back is accepted with its own record",
+     accepted_upgrades(head, base, pin_file(("caddy", new + " (2.11.9, back to 2.8.4)", old))), {"caddy": (new, old)})
+case("no pin file accepts nothing", accepted_upgrades(base, head, ""), {})
+sys.exit(0 if all(results) else 1)
+PY
+then
+  pass "infra pin changes: accepted only from the digest the pin file records to exactly its pin"
+else
+  bad "infra pin changes"
+fi
+
 echo "=== #617 app healthcheck start period (app_healthcheck_moves.py) ==="
 if python3 -B - "$HERE" <<'PY'
 import sys
