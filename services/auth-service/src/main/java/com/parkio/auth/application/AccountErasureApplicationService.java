@@ -54,6 +54,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -255,32 +256,30 @@ public class AccountErasureApplicationService {
         AuthUser proven = users.findById(principalUserId)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
         verifyPassword(proven, password, clientKey, clock.instant());
-        return requiresNew == null
-                ? startDeletion(proven)
-                : requiresNew.execute(status -> startDeletion(proven));
-    }
-
-    private AccountDeletionStatusView startDeletion(AuthUser proven) {
-        UUID principalUserId = proven.id();
-        AuthUser user = lockForDeletion(principalUserId);
-        // The password proven before the lock must still be the account's: a change or reset committed since wins.
-        if (!user.passwordHash().equals(proven.passwordHash())) {
-            throw new AuthException(AuthErrorCode.CONFLICT);
-        }
-        Optional<ErasureRequestEntity> existing = openOrDoneRequest(principalUserId);
-        if (existing.isPresent()) {
-            if (durableRecordingEnabled && "PENDING_DURABLE".equals(existing.get().getDurableRecordingStatus())) {
-                schedulePersistAfterCommit(existing.get().getId());
+        TransactionOperations transaction =
+                requiresNew == null ? TransactionOperations.withoutTransaction() : requiresNew;
+        // execute() returns once the transaction is committed; only then is the request answered.
+        return transaction.execute(status -> {
+            AuthUser user = lockForDeletion(principalUserId);
+            // The password proven before the lock must still be the account's: a change or reset committed since wins.
+            if (!user.passwordHash().equals(proven.passwordHash())) {
+                throw new AuthException(AuthErrorCode.CONFLICT);
             }
-            return new AccountDeletionStatusView(existing.get().getId(), publicStatus(existing.get()));
-        }
-        ensureDeletable(user);
-        UUID requestId = begin(user);
-        if (durableRecordingEnabled) {
-            schedulePersistAfterCommit(requestId);
-        }
-        forgetLoginThrottleAfterCommit(user.email(), requestId);
-        return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+            Optional<ErasureRequestEntity> existing = openOrDoneRequest(principalUserId);
+            if (existing.isPresent()) {
+                if (durableRecordingEnabled && "PENDING_DURABLE".equals(existing.get().getDurableRecordingStatus())) {
+                    schedulePersistAfterCommit(existing.get().getId());
+                }
+                return new AccountDeletionStatusView(existing.get().getId(), publicStatus(existing.get()));
+            }
+            ensureDeletable(user);
+            UUID requestId = begin(user);
+            if (durableRecordingEnabled) {
+                schedulePersistAfterCommit(requestId);
+            }
+            forgetLoginThrottleAfterCommit(user.email(), requestId);
+            return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+        });
     }
 
     /**
