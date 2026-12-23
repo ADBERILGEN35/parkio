@@ -13,6 +13,7 @@ export const meKeys = {
   vehicle: () => [...meKeys.all, 'vehicle'] as const,
   preferences: () => [...meKeys.all, 'preferences'] as const,
   smartReturn: () => [...meKeys.all, 'smart-return'] as const,
+  accountDeletion: () => [...meKeys.all, 'account-deletion'] as const,
 };
 
 export type NearbyParkingFilters = NearbySearchParams;

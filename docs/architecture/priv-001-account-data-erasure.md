@@ -38,6 +38,28 @@ Coordinator: **auth-service**. It does not write other service databases.
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
   (`X-Gateway-Auth`)
 
+## Mobile app
+
+The profile asks `GET /account/deletion-status` and shows "Delete account" as the last row of the account section only
+after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row and no
+message; the next visit asks again. So the feature needs no app release to be turned on or off.
+
+The screen (`app/(main)/profile/delete-account.tsx`) says what goes and what stays, then asks for the password. Its texts
+are `account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+`features/account/deleteAccount.ts` sends the request:
+
+| Answer | App |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs this device out by the normal sign-out, then a signed-out page says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | the message and wait of the password change |
+| 409 `LAST_SUPER_ADMIN` | the message of the error catalogue; still signed in |
+| 5xx, 409 `CONFLICT`, no answer | says that it is not known whether the request arrived; the person can send it again |
+| after that, any request of the app finds the session refused | cleans up as after a 202; signed-out page: the deletion has probably started |
+| 401 without an earlier unanswered request | an ordinary end of the session |
+
+An answer that arrives after another account has signed in on the device changes nothing.
+
 ## Durable command
 
 Outbox event `UserErasureRequested` → Kafka `parkio.privacy.erasure` (14d).

@@ -30,7 +30,7 @@ export function ScreenHeader({ title, trailing, onBack, showBack = true }: Scree
       ) : (
         <View style={styles.spacer} />
       )}
-      <AppText variant="titleLg" style={styles.title} numberOfLines={1}>
+      <AppText variant="titleLg" style={styles.title} numberOfLines={1} accessibilityRole="header">
         {title}
       </AppText>
       <View style={styles.trailing}>{trailing ?? <View style={styles.spacer} />}</View>

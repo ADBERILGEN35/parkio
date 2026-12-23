@@ -19,6 +19,8 @@ export interface ButtonProps {
   loading?: boolean;
   /** Stretch to the container width (default true for lg). */
   block?: boolean;
+  /** Lets a long label take more lines, and the button grow with it, when the text is large. */
+  wrapLabel?: boolean;
   /** Screen-reader name when the visible label alone is ambiguous; defaults to `label`. */
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -39,6 +41,7 @@ export function Button({
   disabled,
   loading,
   block,
+  wrapLabel,
   accessibilityLabel,
   accessibilityHint,
   testID,
@@ -70,7 +73,7 @@ export function Button({
       style={[
         styles.base,
         {
-          height,
+          ...(wrapLabel ? { minHeight: height, paddingVertical: 8 } : { height }),
           borderRadius: radius.pill,
           backgroundColor: palette.bg,
           opacity: disabled ? 0.45 : 1,
@@ -91,7 +94,8 @@ export function Button({
         <AppText
           variant={size === 'sm' ? 'bodySm' : 'titleMd'}
           color={palette.fg}
-          numberOfLines={1}
+          numberOfLines={wrapLabel ? undefined : 1}
+          align={wrapLabel ? 'center' : undefined}
           style={styles.label}
         >
           {label}

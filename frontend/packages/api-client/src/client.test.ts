@@ -3,6 +3,7 @@ import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createAccountApi } from './account';
 import { createAuthApi } from './auth';
 import {
   createApiClient,
@@ -498,7 +499,7 @@ describe('401 from a failed password check (INVALID_CREDENTIALS)', () => {
       path: '/account',
       body: deleteAccountBody,
       send: (client: AxiosInstance) =>
-        client.delete('/account', { data: deleteAccountBody }),
+        createAccountApi(client).requestDeletion(deleteAccountBody),
     },
   ];
 
