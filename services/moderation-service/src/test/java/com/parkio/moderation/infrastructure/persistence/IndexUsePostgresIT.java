@@ -43,6 +43,15 @@ class IndexUsePostgresIT {
                 SELECT gen_random_uuid(), 'Synthetic', gen_random_uuid(), 'IndexUse', '{}', now() - n * interval '20 seconds',
                        n > 30, n <= 20, n <= 10, CASE WHEN n <= 10 THEN now() END, now() - n * interval '20 seconds'
                 FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                WITH one_case AS (
+                    INSERT INTO moderation_cases (id, target_type, target_id, reason, severity, status)
+                    VALUES (gen_random_uuid(), 'PARKING_SPOT', gen_random_uuid(), 'ILLEGAL_OR_RISKY', 'HIGH', 'RESOLVED')
+                    RETURNING id)
+                INSERT INTO user_violations (id, user_id, case_id, reason, severity, action, created_at)
+                SELECT gen_random_uuid(), md5('user' || n % 5000)::uuid, one_case.id, 'ILLEGAL_OR_RISKY', 'HIGH',
+                       'REJECT', now() - n * interval '25 minutes'
+                FROM one_case, generate_series(1, 20000) n""");
         jdbc.execute("ANALYZE");
         migrateTo(dataSource, "latest");
     }
@@ -62,6 +71,16 @@ class IndexUsePostgresIT {
                 .contains("idx_outbox_events_relayable");
         assertThat(plan("SELECT COUNT(*) FROM outbox_events WHERE dead_lettered = true AND acknowledged_deadletter = true"))
                 .contains("idx_outbox_events_acknowledged_deadletter_age");
+    }
+
+    @Test
+    void theIndexesNoQueryNeedsAreGoneAndTheDeletionOfAnAccountReadsAnother() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .doesNotContain("idx_outbox_events_unpublished", "idx_user_violations_user_erasure");
+        // As AccountErasureHandler: the only statement that looks for violations.
+        assertThat(plan("UPDATE user_violations SET user_id = gen_random_uuid() WHERE user_id = md5('user7')::uuid"))
+                .contains("idx_user_violations_user")
+                .doesNotContain("Seq Scan");
     }
 
     private static String plan(String statement) {

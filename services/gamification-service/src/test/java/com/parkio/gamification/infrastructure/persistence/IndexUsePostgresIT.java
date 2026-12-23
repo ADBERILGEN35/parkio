@@ -43,6 +43,13 @@ class IndexUsePostgresIT {
                 SELECT gen_random_uuid(), 'Synthetic', gen_random_uuid(), 'IndexUse', '{}', now() - n * interval '20 seconds',
                        n > 30, n <= 20, n <= 10, CASE WHEN n <= 10 THEN now() END, now() - n * interval '20 seconds'
                 FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                INSERT INTO user_level_progress (user_id, total_points, current_level, updated_at)
+                SELECT gen_random_uuid(), (n * 7919) % 5000, 1, now() - n * interval '1 minute'
+                FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                INSERT INTO leaderboard_exclusions (user_id, suspended, changed_at)
+                SELECT user_id, true, now() FROM user_level_progress ORDER BY total_points DESC LIMIT 20""");
         jdbc.execute("ANALYZE");
         migrateTo(dataSource, "latest");
     }
@@ -62,6 +69,23 @@ class IndexUsePostgresIT {
                 .contains("idx_outbox_events_relayable");
         assertThat(plan("SELECT COUNT(*) FROM outbox_events WHERE dead_lettered = true AND acknowledged_deadletter = true"))
                 .contains("idx_outbox_events_acknowledged_deadletter_age");
+    }
+
+    @Test
+    void theIndexesNoQueryNeedsAreGoneAndTheRankingReadsItsOwn() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .contains("idx_user_level_progress_ranking")
+                .doesNotContain("idx_outbox_events_unpublished", "idx_user_level_progress_points");
+        // UserLevelProgressJpaRepository.findRanking, the only query that orders by points.
+        assertThat(plan("""
+                SELECT * FROM user_level_progress p
+                WHERE NOT EXISTS (SELECT 1 FROM leaderboard_exclusions e
+                                  WHERE e.user_id = p.user_id AND e.suspended = true)
+                ORDER BY p.total_points DESC, p.updated_at, p.user_id
+                FETCH FIRST 20 ROWS ONLY"""))
+                .contains("idx_user_level_progress_ranking")
+                .doesNotContain("Seq Scan on user_level_progress")
+                .doesNotContain("Sort");
     }
 
     private static String plan(String statement) {

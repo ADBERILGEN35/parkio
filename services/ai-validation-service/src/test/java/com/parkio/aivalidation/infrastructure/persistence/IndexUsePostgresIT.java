@@ -64,6 +64,14 @@ class IndexUsePostgresIT {
                 .contains("idx_outbox_events_acknowledged_deadletter_age");
     }
 
+    /** The two indexes on the results that no code reads stay: they are there for a person's search. */
+    @Test
+    void theOutboxIndexNoQueryNeedsIsGone() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .contains("idx_ai_validation_results_request_identity", "idx_ai_validation_results_canonical_hash")
+                .doesNotContain("idx_outbox_events_unpublished");
+    }
+
     private static String plan(String statement) {
         return String.join("\n", jdbc.queryForList("EXPLAIN " + statement, String.class));
     }

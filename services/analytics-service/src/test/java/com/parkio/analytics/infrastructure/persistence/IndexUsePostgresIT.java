@@ -43,6 +43,13 @@ class IndexUsePostgresIT {
                 SELECT gen_random_uuid(), 'Synthetic', gen_random_uuid(), 'IndexUse', '{}', now() - n * interval '20 seconds',
                        n > 30, n <= 20, n <= 10, CASE WHEN n <= 10 THEN now() END, now() - n * interval '20 seconds'
                 FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                INSERT INTO daily_analytics_snapshots (id, snapshot_date, metric_type)
+                SELECT gen_random_uuid(), current_date - n / 12, 'METRIC_' || n % 12 FROM generate_series(1, 9000) n""");
+        jdbc.execute("""
+                INSERT INTO user_analytics_snapshots (id, user_id, metric_type)
+                SELECT gen_random_uuid(), md5('user' || n / 6)::uuid, 'METRIC_' || n % 6
+                FROM generate_series(1, 20000) n""");
         jdbc.execute("ANALYZE");
         migrateTo(dataSource, "latest");
     }
@@ -63,6 +70,22 @@ class IndexUsePostgresIT {
                 .contains("idx_outbox_events_unpublished");
         assertThat(plan("SELECT COUNT(*) FROM outbox_events WHERE dead_lettered = true AND acknowledged_deadletter = true"))
                 .contains("idx_outbox_events_acknowledged_deadletter_age");
+    }
+
+    @Test
+    void theIndexesNoQueryNeedsAreGoneAndTheirQueriesReadTheUniqueOnes() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .doesNotContain("idx_analytics_events_metric", "idx_daily_analytics_snapshots_date",
+                        "idx_user_analytics_snapshots_user");
+        // DailyAnalyticsSnapshotJpaRepository: a range of days in the order of the unique index.
+        assertThat(plan("SELECT * FROM daily_analytics_snapshots"
+                + " WHERE snapshot_date BETWEEN current_date - 30 AND current_date ORDER BY snapshot_date, metric_type"))
+                .contains("uq_daily_analytics_snapshots")
+                .doesNotContain("Seq Scan");
+        // UserAnalyticsSnapshotJpaRepository.findByUserId, and the deletion of an account.
+        String oneUser = " FROM user_analytics_snapshots WHERE user_id = md5('user7')::uuid";
+        assertThat(plan("SELECT *" + oneUser)).contains("uq_user_analytics_snapshots").doesNotContain("Seq Scan");
+        assertThat(plan("DELETE" + oneUser)).contains("uq_user_analytics_snapshots").doesNotContain("Seq Scan");
     }
 
     private static String plan(String statement) {
