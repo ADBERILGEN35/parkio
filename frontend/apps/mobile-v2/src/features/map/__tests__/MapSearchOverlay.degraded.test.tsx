@@ -18,7 +18,6 @@ function renderOverlay() {
   renderWithProviders(
     <MapSearchOverlay
       radiusChip={null}
-      onRadiusChipPress={jest.fn()}
       showSearchArea={false}
       onSearchArea={jest.fn()}
       onLocate={jest.fn()}

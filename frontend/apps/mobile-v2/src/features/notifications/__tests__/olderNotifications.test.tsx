@@ -141,7 +141,7 @@ describe('older notifications', () => {
   it('loads them page by page to the last one, and the badge stays as it is', async () => {
     serve(readThenUnread(100, 20));
     renderScreen();
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     expect(await screen.findByLabelText('Profil, 20 okunmamış bildirim')).toBeTruthy();
 
     fireEvent.press(screen.getByText(SHOW_OLDER));
@@ -154,14 +154,14 @@ describe('older notifications', () => {
     expect(getMyNotifications.mock.calls.map(([options]) => options.before?.id)).toEqual([undefined, 'n-49', 'n-99']);
     expect(screen.getByLabelText('Profil, 20 okunmamış bildirim')).toBeTruthy();
     fireEvent.press(screen.getByText('Okunmamış'));
-    expect(await screen.findByLabelText('Bildirim 100')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 100. Parkio')).toBeTruthy();
   });
 
   it('offers none when the list ends exactly with the page', async () => {
     serve(readThenUnread(50, 0));
     renderScreen();
 
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     expect(screen.queryByText(SHOW_OLDER)).toBeNull();
   });
 
@@ -169,7 +169,7 @@ describe('older notifications', () => {
     serve(readThenUnread(50, 70), { paging: false });
     renderScreen();
 
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     expect(screen.queryByText(SHOW_OLDER)).toBeNull();
     fireEvent.press(screen.getByText('Okunmamış'));
     expect(await screen.findByText(/Okunmamış 70 bildiriminiz bu listedeki son 50/)).toBeTruthy();
@@ -183,7 +183,7 @@ describe('older notifications', () => {
     expect(await screen.findByText('Okunmamış 2 bildiriminiz daha eski bildirimler arasında.')).toBeTruthy();
 
     fireEvent.press(screen.getByText(SHOW_OLDER));
-    fireEvent.press(await screen.findByLabelText('Bildirim 51'));
+    fireEvent.press(await screen.findByLabelText('Bildirim 51. Parkio'));
 
     expect(await screen.findByLabelText('Profil, 1 okunmamış bildirim')).toBeTruthy();
     expect(notificationsApi.markRead).toHaveBeenCalledWith('n-51');
@@ -195,7 +195,7 @@ describe('older notifications', () => {
   it('says that a filter found nothing so far, not that there are no notifications', async () => {
     serve(readThenUnread(60, 0));
     renderScreen();
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Katkı'));
 
@@ -219,7 +219,7 @@ describe('older notifications', () => {
   it('leaves nothing unread when older ones are asked for right after marking all read', async () => {
     serve(readThenUnread(0, 60));
     renderScreen();
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     expect(await screen.findByText(SHOW_OLDER)).toBeTruthy();
     const answerAsUsual = getMyNotifications.getMockImplementation()!;
     let answer = () => {};
@@ -253,7 +253,7 @@ describe('older notifications', () => {
     });
 
     fireEvent.press(await screen.findByText(SHOW_OLDER));
-    fireEvent.press(screen.getByLabelText('Bildirim 0'));
+    fireEvent.press(screen.getByLabelText('Bildirim 0. Parkio'));
     await waitFor(() => expect(statusOf('n-0')).toBe('READ'));
     await act(async () => answer());
 
@@ -264,7 +264,7 @@ describe('older notifications', () => {
   it('keeps the list, says that they could not be loaded, and offers them again', async () => {
     serve(readThenUnread(60, 0));
     renderScreen();
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     // A refusal, which the client does not try again by itself.
     getMyNotifications.mockRejectedValueOnce(
       new ForbiddenError({ code: 'FORBIDDEN', message: 'x', traceId: 't', timestamp: '2026-12-21T10:00:00Z' }),
@@ -275,7 +275,7 @@ describe('older notifications', () => {
     const failure = await screen.findByText('Daha eski bildirimleriniz yüklenemedi.');
     expect(failure.props.accessibilityLiveRegion).toBe('polite');
     expect(announce).toHaveBeenLastCalledWith('Daha eski bildirimleriniz yüklenemedi.');
-    expect(screen.getByLabelText('Bildirim 0')).toBeTruthy();
+    expect(screen.getByLabelText('Bildirim 0. Parkio')).toBeTruthy();
 
     fireEvent.press(screen.getByText(SHOW_OLDER));
 
@@ -289,7 +289,7 @@ describe('older notifications', () => {
   it('says nothing when a refresh took the place of the older ones', async () => {
     const { older } = serve(readThenUnread(60, 0));
     renderScreen();
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     older.wait = new Promise(() => {});
 
     fireEvent.press(await screen.findByText(SHOW_OLDER));
@@ -305,7 +305,7 @@ describe('older notifications', () => {
     const all = readThenUnread(60, 0);
     serve(all);
     renderScreen();
-    expect(await screen.findByLabelText('Bildirim 0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     fireEvent.press(await screen.findByText(SHOW_OLDER));
     await waitFor(() => expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.'));
     announce.mockClear();

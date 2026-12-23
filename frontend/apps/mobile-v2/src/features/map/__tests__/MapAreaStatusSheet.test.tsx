@@ -10,7 +10,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible
         radiusLabel="500 m"
-        level={1}
         lastRefreshedAt={new Date('2026-07-20T12:00:00Z')}
         onShare={onShare}
       />,
@@ -34,7 +33,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible
         radiusLabel="1 km"
-        level={2}
         lastRefreshedAt={null}
         onShare={() => undefined}
       />,
@@ -58,7 +56,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible
         radiusLabel="1 km"
-        level={2}
         lastRefreshedAt={new Date('2026-07-20T12:00:00Z')}
         onShare={() => undefined}
       />,
@@ -78,7 +75,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible
         radiusLabel={null}
-        level={null}
         lastRefreshedAt={null}
         onShare={() => undefined}
       />,
@@ -91,7 +87,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible={false}
         radiusLabel={null}
-        level={null}
         lastRefreshedAt={null}
         onShare={() => undefined}
       />,
@@ -100,7 +95,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible
         radiusLabel={null}
-        level={null}
         lastRefreshedAt={null}
         onShare={() => undefined}
       />,
@@ -114,7 +108,6 @@ describe('MapAreaStatusSheet', () => {
       <MapAreaStatusSheet
         visible={false}
         radiusLabel="500 m"
-        level={1}
         lastRefreshedAt={null}
         onShare={() => undefined}
       />,
@@ -133,7 +126,6 @@ describe('MapAreaStatusSheet closed for one area', () => {
       <MapAreaStatusSheet
         visible
         radiusLabel={null}
-        level={null}
         lastRefreshedAt={null}
         onShare={() => undefined}
         dismissed={status.dismissed}

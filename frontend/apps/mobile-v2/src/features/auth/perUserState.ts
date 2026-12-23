@@ -19,11 +19,14 @@ import { dismissDeliveredNotifications } from '@/services/pushNotifications';
  * again before anything is collected.
  *
  * Device preferences are not per user and stay: locale, appearance, onboarding and the
- * municipal map filters. The pending registration profile is already matched by email.
+ * municipal map filters.
  */
 const OWNER_KEY = 'per-user-owner';
 /** Written by the map screen when today's Smart Return prompt was shown. */
 const SMART_RETURN_PROMPT_SHOWN_KEY = 'sr-prompt-shown';
+
+/** An older version kept the name and address of a sign-up here until the first sign-in. */
+const OLD_SIGN_UP_KEY = 'pending-profile';
 
 /** Clears every per-user store, in memory and on disk. */
 export async function clearPerUserState(): Promise<void> {
@@ -61,6 +64,7 @@ export async function claimPerUserState(userId: string): Promise<void> {
   if (owner?.userId !== userId) {
     await clearPerUserState();
   }
+  await removeJson(OLD_SIGN_UP_KEY);
   await writeJson(OWNER_KEY, { userId });
 }
 
