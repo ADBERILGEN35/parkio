@@ -133,7 +133,7 @@ sensitive-key stripping still treats `full_name` / similar keys as sensitive
 outside this allow-list path. Logs must not print names or rejected payloads.
 
 Terminal email failure message: **none**, because the event is not implemented.
-If it is added later (see [Remaining decisions](#remaining-decisions)), it must
+If it is added later (see [Planning decisions](#planning-decisions-recorded)), it must
 carry only a bounded category, for example `kategori=\`bounce_hard\`|\`complaint\`|\`suppressed\``.
 
 ## Provider capability evidence

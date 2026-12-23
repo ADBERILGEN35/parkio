@@ -494,7 +494,6 @@ Must pass:
 
    ```bash
    jq -r .gitSha deploy-artifacts/current.json
-   jq -r .rollbackCommand deploy-artifacts/current.json
    docker compose --env-file docker/.env \
      -f docker/docker-compose.yml \
      -f docker/docker-compose.apps.yml \

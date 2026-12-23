@@ -168,7 +168,8 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
    pinned by digest (U13), so none is built on the new host.
 3. Copy the backup set from the bucket. The new VM needs the `gcloud` CLI and an attached service
    account that may read the bucket (`roles/storage.objectViewer`; the nightly upload also needs
-   `roles/storage.objectCreator`), see [backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs).
+   `roles/storage.objectCreator`) and the access scope `cloud-platform`, because the default scope of a VM only
+   reads storage, see [backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs).
    This pulls one stamp into a new directory and verifies `SHA256SUMS` and `COMPLETE`:
    `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/backup-offsite-pull.sh --stamp <stamp> --dest /var/backups/parkio/<stamp>`.
 4. Run the stamp preflight only:

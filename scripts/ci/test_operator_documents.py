@@ -95,19 +95,23 @@ class OperatorDocumentsTest(unittest.TestCase):
                         if anchor:
                             self.assertIn(anchor, anchors(read(ROOT / page)))
 
-    def test_every_relative_link_leads_to_a_file(self):
+    def test_every_relative_link_leads_to_a_file_and_its_section(self):
         listed = subprocess.run(["git", "ls-files", "-z", "--", "*.md"], cwd=ROOT, capture_output=True, check=True)
         for name in listed.stdout.decode("utf-8").split("\0"):
             if not name or name.startswith("agent-tools/"):  # records of finished runs
                 continue
             text = re.sub(r"```.*?```|~~~.*?~~~|`[^`\n]*`", "", read(ROOT / name), flags=re.DOTALL)
             for link in re.findall(r"\]\(<?([^)\s>]+)", text):
-                target = unquote(link.split("#")[0])
-                if not target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
+                target, _, anchor = unquote(link).partition("#")
+                if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
                     continue
                 path = ROOT / target.lstrip("/") if target.startswith("/") else (ROOT / name).parent / target
+                if not target:
+                    path = ROOT / name
                 with self.subTest(document=name, link=link):
                     self.assertTrue(path.exists())
+                    if anchor and path.suffix == ".md":
+                        self.assertIn(anchor, anchors(read(path)))
 
     def test_no_heading_uses_an_anchor_syntax_github_does_not_know(self):
         for path in sorted(OPERATIONS.rglob("*.md")):
@@ -125,7 +129,7 @@ class OperatorDocumentsTest(unittest.TestCase):
 
     def test_the_operator_guide_teaches_no_refused_rollback(self):
         guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md")
-        self.assertNotRegex(guide, r"rollback-hosted-beta\.sh[^\n]*--manifest|rollback by manifest")
+        self.assertNotRegex(guide, r"rollback-hosted-beta\.sh[^\n]*--manifest|rollback by manifest|rollbackCommand")
         self.assertIn("docs/beta/rollback-runbook.md", guide)
 
     def test_the_sizing_page_gives_the_limits_of_production(self):
