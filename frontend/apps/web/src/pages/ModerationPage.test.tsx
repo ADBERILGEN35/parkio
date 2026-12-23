@@ -2779,6 +2779,33 @@ describe('ModerationPage case about an erased account (RVP-10)', () => {
     expect(row).not.toHaveTextContent('00000000');
   });
 
+  it('does not keep an account action chosen that the case no longer offers', async () => {
+    useUserCaseHandlers();
+    const erased: ModerationCase = { ...userCase, targetId: '00000000-0000-4000-8000-000000000001' };
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () => {
+        server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(erased)));
+        return HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'The account was erased.'), { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+    await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'SUSPEND_USER');
+    await user.type(within(detail).getByLabelText(/Note \(optional\)/), 'Third report');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend user' }));
+    await within(detail).findByText('deleted account');
+
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    expect(await within(detail).findByText('Choose an action to resolve the case.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(detail).getByLabelText(/Resolve with action/)).toHaveDisplayValue(/Select an action/);
+    expect(within(detail).getByLabelText(/Note \(optional\)/)).toHaveValue('Third report');
+  });
+
   it('does not call a case closed that is still open after the refusal', async () => {
     useUserCaseHandlers();
     server.use(

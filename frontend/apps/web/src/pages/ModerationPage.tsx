@@ -1010,12 +1010,21 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     register,
     handleSubmit,
     reset,
+    resetField,
     watch,
     formState: { errors },
   } = useForm<ResolveCaseFormValues>({
     resolver: zodResolver(resolveCaseSchema),
     defaultValues: { note: '' },
   });
+  // Only the actions moderation-service accepts from this caller (#678) for this kind of case.
+  const actions = query.data ? caseActionsFor(roles, query.data.targetType, query.data.targetId) : [];
+  const selectedAction = watch('action');
+  // The case can stop offering the chosen action (its account was erased): it must not be sent unseen.
+  const actionWithdrawn = Boolean(selectedAction) && !actions.includes(selectedAction);
+  useEffect(() => {
+    if (actionWithdrawn) resetField('action');
+  }, [actionWithdrawn, resetField]);
 
   // An account decision acts on a person at once: it is sent only once the admin confirms it.
   const [confirming, setConfirming] = useState<ResolveCaseFormValues | null>(null);
@@ -1069,8 +1078,6 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   }
 
   const moderationCase = query.data;
-  // Only the actions moderation-service accepts from this caller (#678) for this kind of case.
-  const actions = caseActionsFor(roles, moderationCase.targetType, moderationCase.targetId);
   const terminal = isClosedModerationStatus(moderationCase.status);
   const expired = moderationCase.status === 'EXPIRED';
   const pending = assignMutation.isPending || resolveMutation.isPending;
@@ -1102,7 +1109,6 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       : holderMoved.holder === null
         ? t('detail.takeOverReleased')
         : t('detail.takeOverMoved', { who: accountText(t, holderMoved.holder) });
-  const selectedAction = watch('action');
   const resolutionActionLabel = moderationCase.resolutionAction
     ? moderationLabel(t, 'action', moderationCase.resolutionAction)
     : '—';
