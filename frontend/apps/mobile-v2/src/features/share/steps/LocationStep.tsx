@@ -64,7 +64,10 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const pickAddress = useShareDraftStore((s) => s.pickAddress);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const places = usePlaceSearch(searchQuery);
+  const places = usePlaceSearch(
+    searchQuery,
+    location ? { lat: location.latitude, lng: location.longitude } : device.position,
+  );
   const seededRef = useRef(false);
   // The step asks for the permission by itself once; a denial changes the status and must not ask again.
   const askedRef = useRef(false);

@@ -303,7 +303,7 @@ export function useNearbyMunicipalFacilities(
 }
 
 /** Debounced forward-geocoding typeahead (≥3 chars per backend contract). */
-export function usePlaceSearch(query: string) {
+export function usePlaceSearch(query: string, near?: LatLng | null) {
   const [debounced, setDebounced] = useState(query);
   useEffect(() => {
     const id = setTimeout(() => setDebounced(query), 300);
@@ -312,7 +312,7 @@ export function usePlaceSearch(query: string) {
 
   const trimmed = debounced.trim();
   return useQuery({
-    ...placeSearchQueryOptions(trimmed),
+    ...placeSearchQueryOptions(trimmed, near),
     enabled: trimmed.length >= 3,
     retry: false,
     staleTime: placeSearchStaleTime,

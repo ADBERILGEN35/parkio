@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -26,6 +27,8 @@ export interface MapSearchOverlayProps {
   /** The place last chosen from the results: named in the box until it is cleared. */
   selectedPlace?: GeocodeResult | null;
   onClearPlace?: () => void;
+  /** The centre of the map in view: places around it come first. */
+  near?: LatLng | null;
   /** Android Back closes the open panel; false while the map is not on screen. */
   closeOnBack?: boolean;
   /**
@@ -48,6 +51,7 @@ export function MapSearchOverlay({
   onPickPlace,
   selectedPlace = null,
   onClearPlace,
+  near,
   closeOnBack = true,
   onPanelSpaceChange,
 }: MapSearchOverlayProps) {
@@ -56,7 +60,7 @@ export function MapSearchOverlay({
   const { colors } = theme;
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
-  const places = usePlaceSearch(query);
+  const places = usePlaceSearch(query, near);
   const { recent, push } = useRecentSearches();
 
   const closePanel = () => {

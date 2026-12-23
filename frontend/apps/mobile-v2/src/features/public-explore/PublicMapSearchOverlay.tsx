@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -20,6 +21,8 @@ export interface PublicMapSearchOverlayProps {
   onPickPlace: (place: GeocodeResult) => void;
   onClearDestination: () => void;
   onLocate: () => void;
+  /** The centre of the map in view: places around it come first. */
+  near?: LatLng | null;
   /** True while the autocomplete panel is open (suppress discovery chrome). */
   onSearchActiveChange?: (active: boolean) => void;
   /** Android Back closes the open panel; false while Explore is not on screen. */
@@ -35,6 +38,7 @@ export function PublicMapSearchOverlay({
   onPickPlace,
   onClearDestination,
   onLocate,
+  near,
   onSearchActiveChange,
   closeOnBack = true,
 }: PublicMapSearchOverlayProps) {
@@ -43,7 +47,7 @@ export function PublicMapSearchOverlay({
   const { colors } = theme;
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
-  const places = usePublicPlaceSearch(query);
+  const places = usePublicPlaceSearch(query, near);
 
   useEffect(() => {
     onSearchActiveChange?.(focused);

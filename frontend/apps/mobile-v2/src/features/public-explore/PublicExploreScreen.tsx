@@ -456,6 +456,7 @@ export function PublicExploreScreen() {
           onPickPlace={onPickPlace}
           onClearDestination={onClearDestination}
           onLocate={() => void locate()}
+          near={mapCenter}
           onSearchActiveChange={setSearchActive}
           closeOnBack={focused}
         />

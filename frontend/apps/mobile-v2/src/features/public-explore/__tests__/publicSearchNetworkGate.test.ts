@@ -99,6 +99,7 @@ describe('Wave 2 anonymous public search network hard gate', () => {
       'Alsancak',
       PUBLIC_GEOCODING_RESULT_LIMIT,
       expect.anything(),
+      null,
     );
     expect(results[0]?.primary).toBe('Alsancak');
     expect(geocodingApi.searchPlaces).not.toHaveBeenCalled();

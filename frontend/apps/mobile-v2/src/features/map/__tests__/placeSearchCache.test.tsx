@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 
 const mockPrivateSearch = jest.fn();
@@ -61,6 +62,28 @@ describe.each([
     api.mockResolvedValue([]);
     await searchTwice(hook);
     expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  // M-D5: "Atatürk Caddesi" is in every city; the server ranks places near the point higher.
+  it('asks for places near the map in view, and again when it shows another area', async () => {
+    api.mockResolvedValue([place]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderHook(({ near }: { near: LatLng | null }) => hook('alsancak', near), {
+      wrapper: wrapperFor(client),
+      initialProps: { near: { lat: 38.4237, lng: 27.1428 } as LatLng | null },
+    });
+    await waitFor(() => expect(view.result.current.data).toBeDefined());
+    // Rounded to about 10 km: the point may be the user's own position.
+    expect(api.mock.calls[0][3]).toEqual({ lat: 38.4, lng: 27.1 });
+    // A small move of the map is the same area and no new request.
+    view.rerender({ near: { lat: 38.4301, lng: 27.1401 } });
+    await waitFor(() => expect(view.result.current.isFetching).toBe(false));
+    expect(api).toHaveBeenCalledTimes(1);
+    view.rerender({ near: { lat: 41.01, lng: 28.97 } });
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    expect(api.mock.calls[1][3]).toEqual({ lat: 41, lng: 29 });
+    view.unmount();
+    client.clear();
   });
 
   it('reuses an answer with places', async () => {

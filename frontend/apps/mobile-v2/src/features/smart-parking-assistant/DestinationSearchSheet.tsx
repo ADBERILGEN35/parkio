@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
+import type { LatLng } from '@parkio/geo';
 import type {
   DestinationSearchItem,
   DestinationSearchSource,
@@ -41,6 +42,8 @@ export type DestinationSearchSheetProps = {
   open: boolean;
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  /** The centre of the map in view: places around it come first. */
+  near?: LatLng | null;
   /** What the pick is for, e.g. saving home (#684); replaces the search title. */
   title?: string;
   /** A pick is being saved: the rows wait for it (MMAP-20). */
@@ -90,6 +93,7 @@ export function DestinationSearchSheet({
   open,
   onClose,
   onSelect,
+  near,
   title,
   busy = false,
 }: DestinationSearchSheetProps) {
@@ -102,7 +106,13 @@ export function DestinationSearchSheet({
       onRequestClose={onClose}
     >
       {open ? (
-        <DestinationSearchBody onClose={onClose} onSelect={onSelect} title={title} busy={busy} />
+        <DestinationSearchBody
+          onClose={onClose}
+          onSelect={onSelect}
+          near={near}
+          title={title}
+          busy={busy}
+        />
       ) : null}
     </Modal>
   );
@@ -111,11 +121,13 @@ export function DestinationSearchSheet({
 function DestinationSearchBody({
   onClose,
   onSelect,
+  near,
   title,
   busy,
 }: {
   onClose: () => void;
   onSelect: (item: DestinationSearchItem) => void;
+  near?: LatLng | null;
   title?: string;
   busy: boolean;
 }) {
@@ -127,7 +139,7 @@ function DestinationSearchBody({
   const saved = useQuery({ ...savedPlacesQueryOptions(), enabled: true });
   const favourites = useQuery({ ...favouriteDestinationsQueryOptions(), enabled: true });
   const recents = useQuery({ ...recentDestinationsQueryOptions(), enabled: true });
-  const places = usePlaceSearch(query);
+  const places = usePlaceSearch(query, near);
 
   const geocodingResults = useMemo(
     () =>
