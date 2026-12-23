@@ -171,10 +171,12 @@ function DestinationSearchBody({
     [favourites.data, geocodingResults, query, recents.data, saved.data],
   );
 
-  const showGeocodeLoading = query.trim().length >= GEOCODE_MIN && places.isFetching;
+  const loadState = discoveryLoadState(places);
+  const showGeocodeLoading =
+    query.trim().length >= GEOCODE_MIN && (places.isFetching || loadState === 'loading');
   // A place search that failed is not "nothing found" (MMAP-20, E2E-M1-10): say so, offer a retry.
   // So is one that waits for a connection.
-  const waitsForNetwork = discoveryLoadState(places) === 'offline';
+  const waitsForNetwork = loadState === 'offline';
   const geocodeFailed =
     query.trim().length >= GEOCODE_MIN &&
     !showGeocodeLoading &&

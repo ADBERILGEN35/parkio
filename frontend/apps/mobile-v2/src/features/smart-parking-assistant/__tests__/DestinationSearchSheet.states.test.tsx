@@ -67,6 +67,12 @@ describe('DestinationSearchSheet search states', () => {
     expect(screen.queryByText(tr['assistant.searchEmpty'])).toBeNull();
   });
 
+  it('does not say so in the moment before the request goes out', () => {
+    mockPlaceSearch.mockReturnValue(search({ fetchStatus: 'idle' }));
+    renderSheet();
+    expect(screen.queryByText(tr['assistant.searchEmpty'])).toBeNull();
+  });
+
   it('says nothing was found only for an answer without places', () => {
     mockPlaceSearch.mockReturnValue(search({ data: [] }));
     renderSheet();

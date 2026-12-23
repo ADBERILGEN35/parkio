@@ -98,7 +98,8 @@ The invite-production column is web only; no mobile profile mirrors it yet.
   the shell or in the gitignored `.env.<profile>` of that build. The script stops when the switch is
   on and one of the others is missing or wrong, and a successful build ends with a line that says
   whether analytics is on. It never prints the key. An EAS build or a direct `gradlew` call has
-  neither check, and there Expo also reads `.env.local` and `.env.production`.
+  neither check, and there Expo also reads `.env.local`, `.env.production` and the `.env` that the
+  script leaves behind.
 
 - **Build precondition: invite-production.** When invite-production replaces hosted-beta behind
   `api.parkio.dev`, switch the mobile `production` profile to the invite-production column
