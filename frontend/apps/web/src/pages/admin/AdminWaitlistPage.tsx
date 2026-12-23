@@ -160,7 +160,7 @@ export function AdminWaitlistPage() {
       </Card>
 
       <Card title={t('waitlist.filters')}>
-        <div className="flex flex-col gap-sm md:flex-row md:items-end">
+        <div className="flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('waitlist.statusLabel')}</span>
             <select
@@ -203,7 +203,7 @@ export function AdminWaitlistPage() {
             {t('common.reset')}
           </Button>
         </div>
-        <div className="mt-md flex flex-col gap-sm md:flex-row md:items-end">
+        <div className="mt-md flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
           <div>
             <Input
               label={t('waitlist.confirmedFrom')}

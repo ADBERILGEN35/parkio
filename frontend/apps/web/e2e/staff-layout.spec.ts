@@ -187,4 +187,20 @@ test.describe('Staff pages on phones and tablets', () => {
       expect(await brokenWords(page.locator('main p'))).toEqual([]);
     });
   }
+
+  for (const [locale, width] of [
+    ['tr', 768],
+    ['en', 912],
+  ] as const) {
+    test(`every waitlist filter is on the screen (${locale}, ${width} px)`, async ({ page }) => {
+      await openStaffPage(page, '/admin/waitlist', width, locale);
+      const dates = page.locator('input[type="datetime-local"]');
+      await expect(dates).toHaveCount(4);
+      const edges = await page
+        .locator('main input, main select, main button')
+        .evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().right));
+      expect(Math.max(...edges)).toBeLessThanOrEqual(width);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    });
+  }
 });
