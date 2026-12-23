@@ -365,7 +365,7 @@ export function AdminUserDetailPage() {
                   key={session.sessionId}
                   className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-outline-variant/40 px-sm py-sm"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="font-mono text-body-md">{session.sessionId}</div>
                     <div className="text-body-md text-on-surface-variant">
                       {session.revoked

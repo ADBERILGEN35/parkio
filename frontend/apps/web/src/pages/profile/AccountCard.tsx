@@ -207,7 +207,7 @@ export function AccountCard() {
           {passwordMessage ? <p className="m-0 text-label-sm text-success">{passwordMessage}</p> : null}
           <div>
             <Button type="submit" disabled={isSubmitting}>
-              <Icon name="lock_reset" className="text-[16px] leading-none" />
+              <Icon name="lock_reset" className="text-[1rem] leading-none" />
               {isSubmitting ? t('account.changing') : t('account.changePassword')}
             </Button>
           </div>
@@ -215,15 +215,15 @@ export function AccountCard() {
 
         <div className="rounded-2xl bg-surface-container p-md">
           <h3 className="m-0 flex items-center gap-xs text-title-lg text-on-surface">
-            <Icon name="shield_lock" className="text-[18px] leading-none text-primary" />
-            {t('account.sessionControls')}
+            <Icon name="shield_lock" className="text-[1.125rem] leading-none text-primary tight:hidden" />
+            <span className="min-w-0">{t('account.sessionControls')}</span>
           </h3>
           <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
             {t('account.sessionHelp')}
           </p>
           <div className="mt-md flex flex-wrap gap-sm">
             <Button type="button" variant="outline" onClick={onSignOut} disabled={signingOut || loggingOutAll}>
-              <Icon name="logout" className="text-[16px] leading-none" />
+              <Icon name="logout" className="text-[1rem] leading-none" />
               {signingOut ? t('account.signingOut') : t('actions.signOut', { ns: 'common' })}
             </Button>
             <Button
@@ -232,7 +232,7 @@ export function AccountCard() {
               onClick={onLogoutAll}
               disabled={signingOut || loggingOutAll}
             >
-              <Icon name="power_settings_new" className="text-[16px] leading-none" />
+              <Icon name="power_settings_new" className="text-[1rem] leading-none" />
               {loggingOutAll ? t('account.loggingOut') : t('account.logoutAll')}
             </Button>
           </div>
@@ -244,7 +244,7 @@ export function AccountCard() {
             to={getRoutePath(ROUTE_IDS.DELETE_ACCOUNT)}
             className="mt-md inline-flex min-h-11 items-center gap-xs text-label-md font-semibold text-error hover:underline"
           >
-            <Icon name="delete" className="text-[18px] leading-none" />
+            <Icon name="delete" className="text-[1.125rem] leading-none" />
             {accountDeletionTexts(i18n.language === 'en' ? 'en' : 'tr').entry}
           </Link>
         ) : null}

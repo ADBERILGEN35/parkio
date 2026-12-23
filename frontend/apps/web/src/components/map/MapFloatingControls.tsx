@@ -19,7 +19,7 @@ export interface MapFloatingControlsProps {
 }
 
 const railButtonClass =
-  'flex h-11 w-11 items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 focus-visible:ring-inset motion-safe:active:scale-95 disabled:opacity-60';
+  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 focus-visible:ring-inset motion-safe:active:scale-95 disabled:opacity-60';
 
 /**
  * Locate + zoom stack — DESIGN_SYSTEM §2.5 map controls.
@@ -43,10 +43,10 @@ export function MapFloatingControls({
   return (
     <div
       data-testid="map-floating-controls"
-      className={`pointer-events-none absolute z-[1055] flex flex-col items-end gap-1.5 bottom-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.25rem))] right-md ${
+      className={`pointer-events-none absolute z-[1055] flex flex-col items-end gap-[6px] bottom-[max(88px,calc(env(safe-area-inset-bottom)+68px))] right-md ${
         // At the map's right edge on desktop, the rail sits above MapLibre's bottom-right attribution.
         // Lower, its zoom-out button covered the attribution toggle (WCAG 2.5.8, Asana 1219147334320125).
-        sidebarOpen ? 'lg:bottom-md lg:right-[420px]' : 'md:bottom-12 md:right-md'
+        sidebarOpen ? 'lg:bottom-md lg:right-[26.25rem]' : 'md:bottom-12 md:right-md'
       }`}
       // Moved, not placed anew: a control that changes its place on the page is a layout shift.
       style={
@@ -60,9 +60,9 @@ export function MapFloatingControls({
           title={t('parkingSession.recenterAria')}
           data-testid="parked-car-recenter"
           onClick={onFocusParkedCar}
-          className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-lg transition-all duration-std hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+          className="pointer-events-auto flex h-touch w-touch items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-lg transition-all duration-std hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
         >
-          <Icon name="directions_car" className="text-[20px] leading-none text-primary" />
+          <Icon name="directions_car" className="text-[min(1.25rem,28px)] leading-none text-primary" />
         </button>
       ) : null}
       <div
@@ -81,7 +81,7 @@ export function MapFloatingControls({
         >
           <Icon
             name={locating ? 'progress_activity' : 'my_location'}
-            className="text-[20px] leading-none text-primary"
+            className="text-[min(1.25rem,28px)] leading-none text-primary"
           />
         </button>
         {zoom ? (
@@ -97,7 +97,7 @@ export function MapFloatingControls({
               onClick={(event) => map?.zoomIn(undefined, { originalEvent: event.nativeEvent })}
               className={railButtonClass}
             >
-              <Icon name="add" className="text-[20px] leading-none" />
+              <Icon name="add" className="text-[min(1.25rem,28px)] leading-none" />
             </button>
             <div className="h-px bg-outline-variant/20" aria-hidden="true" />
             <button
@@ -108,7 +108,7 @@ export function MapFloatingControls({
               onClick={(event) => map?.zoomOut(undefined, { originalEvent: event.nativeEvent })}
               className={railButtonClass}
             >
-              <Icon name="remove" className="text-[20px] leading-none" />
+              <Icon name="remove" className="text-[min(1.25rem,28px)] leading-none" />
             </button>
           </>
         ) : null}

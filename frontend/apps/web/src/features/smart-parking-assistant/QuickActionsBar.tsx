@@ -284,7 +284,7 @@ export function QuickActionsBar({
               }}
               className="inline-flex min-h-11 max-w-full items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Icon name={iconFor(descriptor.kind)} className="shrink-0 text-[16px] leading-none text-primary" />
+              <Icon name={iconFor(descriptor.kind)} className="shrink-0 text-[1rem] leading-none text-primary" />
               <span className="truncate">{label}</span>
             </button>
           );

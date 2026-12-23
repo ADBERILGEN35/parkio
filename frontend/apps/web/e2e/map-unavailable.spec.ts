@@ -273,3 +273,93 @@ test.describe('map unavailable alerts (N-11)', () => {
     });
   }
 });
+
+/** LK-8. These two need public Explore, which is on in this server only. */
+test.describe('public Explore in little room', () => {
+  test('/explore scrolls to the share button below the list in a short window', async ({ page }) => {
+    // A phone on its side, or a 1280x720 window with text at 200 %.
+    await page.setViewportSize({ width: 640, height: 360 });
+    await blockExternal(page);
+    await mockApi(page, { signedIn: false });
+    const [facility] = EXPLORE_FACILITIES.facilities;
+    await page.route('**/api/v1/public/explore/facilities**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...EXPLORE_FACILITIES,
+          facilities: [1, 2, 3, 4, 5].map((n) => ({ ...facility, id: `fac-n11-${n}` })),
+        }),
+      }),
+    );
+    await fulfillStyle(page, null, 403);
+    await page.goto('/explore');
+    await expect(page.getByTestId('public-explore-list-fallback')).toBeVisible({ timeout: 10_000 });
+    const share = page.getByTestId('public-explore-contribute-cta');
+    await expect(share).not.toBeInViewport({ ratio: 1 });
+    // The wheel, not scrollIntoView: a script can also scroll what a reader cannot.
+    await page.getByTestId('public-explore-map-unavailable').hover();
+    await page.mouse.wheel(0, 600);
+    await expect(share).toBeInViewport({ ratio: 1 });
+  });
+
+  for (const [width, height] of [[320, 640], [640, 360]] as const) {
+    test(`the suggestions of the search can be read and pressed with text at 200 % at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+      await blockExternal(page);
+      await mockApi(page, { signedIn: false });
+      await page.route('**/api/v1/public/geocoding/search**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            results: ['Pier', 'Market', 'Stadium', 'Coast Park', 'Hospital'].map((word, index) => ({
+              id: `place-${index}`,
+              displayName: `Testingtown ${word}, Test City`,
+              primary: `Testingtown ${word}`,
+              secondary: 'Test City',
+              province: 'Test City',
+              lat: 41.02 + index / 100,
+              lng: 28.98,
+            })),
+          }),
+        }),
+      );
+      await fulfillStyle(page, STYLE_NO_TILES, 200);
+      await page.goto('/explore');
+      const field = page.getByRole('combobox');
+      await field.fill('Test');
+      const options = page.getByRole('option');
+      await expect(options).toHaveCount(5);
+      // Not cut off below the field, and no name cut before the word that tells it from the others.
+      await expect(options.first()).toBeInViewport({ ratio: 1 });
+      const cut = await options.locator('span').evaluateAll((lines) =>
+        lines.filter((line) => line.scrollHeight > line.clientHeight + 1).map((line) => line.textContent),
+      );
+      expect(cut).toEqual([]);
+      // The arrow keys keep the highlighted one in view, with the mouse resting over the list too.
+      await options.first().hover();
+      for (const index of [1, 2, 3, 4]) {
+        await field.press('ArrowDown');
+        await expect(options.nth(index)).toHaveAttribute('aria-selected', 'true');
+        await expect(options.nth(index)).toBeInViewport({ ratio: 0.95 });
+      }
+      await page.waitForTimeout(300);
+      await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+      for (let press = 0; press < 4; press += 1) await field.press('ArrowUp');
+      await expect(options.first()).toBeInViewport({ ratio: 0.95 });
+
+      // The wheel reaches the last one, and a press on it lands: no script scrolls for the reader.
+      await options.first().hover();
+      await page.mouse.wheel(0, 1_000);
+      const last = options.last();
+      await expect(last).toBeInViewport({ ratio: 0.95 });
+      const box = (await last.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(field).toHaveValue(/Hospital/);
+    });
+  }
+});

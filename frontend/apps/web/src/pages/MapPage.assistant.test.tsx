@@ -87,7 +87,7 @@ vi.mock('@/data/hooks/useParkingSessionQueries', () => ({
 }));
 
 vi.mock('@/lib/useMediaQuery', () => ({
-  DESKTOP_QUERY: '(min-width: 768px)',
+  DESKTOP_QUERY: '(min-width: 48rem)',
   useMediaQuery: () => true,
 }));
 

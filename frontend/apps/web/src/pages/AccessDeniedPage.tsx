@@ -27,7 +27,7 @@ export function AccessDeniedPage({ requirement }: { readonly requirement: 'privi
           <div className="mt-md flex flex-wrap items-center gap-sm">
             {canGoBack ? (
               <Button variant="secondary" onClick={() => navigate(-1)}>
-                <Icon name="arrow_back" className="text-[16px] leading-none" />
+                <Icon name="arrow_back" className="text-[1rem] leading-none" />
                 {t('actions.back')}
               </Button>
             ) : null}

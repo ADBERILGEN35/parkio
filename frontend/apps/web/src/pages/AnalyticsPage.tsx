@@ -401,11 +401,11 @@ function UserLookupCard() {
   return (
     <Card title={t('userLookup.title')}>
       <p className="m-0 mb-sm flex items-start gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="info" className="text-[16px] leading-none" />
+        <Icon name="info" className="text-[1rem] leading-none" />
         {t('userLookup.info')}
       </p>
       <form onSubmit={onSubmit}>
-        <fieldset disabled={query.isFetching} className="m-0 flex flex-col gap-sm border-0 p-0">
+        <fieldset disabled={query.isFetching} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <Input
             label={t('userLookup.userIdLabel')}
             placeholder={t('userLookup.userIdPlaceholder')}
@@ -530,7 +530,7 @@ function MetricLabel({ type }: { type: AnalyticsMetricType }) {
     <span className="flex items-center gap-xs">
       <Icon
         name={METRIC_ICON[type] ?? 'analytics'}
-        className="text-[16px] leading-none text-on-surface-variant"
+        className="text-[1rem] leading-none text-on-surface-variant"
       />
       {label}
     </span>

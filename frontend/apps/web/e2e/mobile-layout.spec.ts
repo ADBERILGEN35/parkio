@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { E2E_PASSWORD } from './fixtures/credentials';
 
 const PASSWORD = E2E_PASSWORD;
@@ -623,4 +623,333 @@ test.describe('Mobile layout integrity', () => {
     );
     expect(headingTop).toBeGreaterThan(64);
   });
+});
+
+/**
+ * The reader's own text size: Chromium's setting "Font size", which moves the root font size and the
+ * rem of the media queries. Kept through navigations of the page.
+ */
+async function setBrowserTextSize(page: Page, px: number) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.setFontSizes', { fontSizes: { standard: px, fixed: px } });
+}
+
+/** The page's own fonts are in place: they arrive after the first text and change what is measured. */
+async function fontsLoaded(page: Page) {
+  const loaded = await page.evaluate(async () => {
+    // Not the stand-in: it is a font of the computer (Arial), and the CI runner has none.
+    const own = [...document.fonts].filter((font) => !font.family.includes('Fallback'));
+    return (await Promise.all(own.map((font) => font.load()))).length;
+  });
+  expect(loaded).toBeGreaterThan(0);
+}
+
+/** By how many pixels the content is wider than its box: the content scrolls, not the document. */
+const sidewaysScroll = (page: Page) =>
+  page.locator('main').first().evaluate((main) => main.scrollWidth - main.clientWidth);
+
+/** The words of the matched elements that stand in more than one line; a hyphen may end a line. */
+const brokenWords = (page: Page, selector: string) =>
+  page.locator(selector).evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      const broken: string[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of (node.textContent ?? '').matchAll(/[^\s-]+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1) broken.push(word[0]);
+        }
+      }
+      return broken;
+    }),
+  );
+
+/** Text and list entries of the page whose content is cut or runs over their edge. */
+const widerThanTheirBox = (page: Page) =>
+  page.locator('main').evaluate((main) =>
+    [...main.querySelectorAll('p, span, li')]
+      .filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
+      .filter((element) => getComputedStyle(element).display !== 'inline' && !element.closest('.sr-only'))
+      .map((element) => element.textContent),
+  );
+
+/** Controls and headings of the page that reach over the right or left edge of the window. */
+async function outsideTheWindow(page: Page): Promise<string[]> {
+  return page.locator('main :is(a, button, input, select, textarea, h1, h2, h3)').evaluateAll((elements) =>
+    elements
+      .filter((element) => element.getClientRects().length > 0 && !element.closest('.sr-only') && !element.matches('.sr-only'))
+      .map((element) => ({ element, box: element.getBoundingClientRect() }))
+      .filter(({ box }) => box.left < -1 || box.right > window.innerWidth + 1)
+      .map(({ element, box }) => `${element.tagName} "${element.textContent?.trim()}" ${box.left}..${box.right}`),
+  );
+}
+
+/** WCAG 1.4.4 on the narrowest phone: text at 200 %, and nothing out of reach (LK-8). */
+test.describe('text at twice its size on a 320 px phone', () => {
+  const LONG_ADDRESS = 'Kültür Mahallesi, Şehit Nevres Bulvarı No: 14/A, Alsancak, 35220 Konak/İzmir';
+
+  for (const locale of ['tr', 'en'] as const) {
+    test.describe(locale, () => {
+      test.beforeEach(async ({ page }) => {
+        await installMocks(page);
+        await page.route('**/api/v1/gamification/leaderboard**', (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(
+              [1, 2, 3, 4, 5].map((rank) => ({
+                rank,
+                handle: `A${rank}B2C${rank}`,
+                userId: rank === 5 ? USER_ID : `0b8f6c3a-0000-0000-0000-00000000000${rank}`,
+                totalPoints: 128_400 - rank * 6_100,
+                currentLevel: 5,
+              })),
+            ),
+          }),
+        );
+        // The level rules of the service, and points of a reader who has some.
+        const levels = [
+          [0, 99, 300, 3, 20],
+          [100, 299, 500, 5, 40],
+          [300, 699, 1000, 10, 75],
+          [700, 1499, 1500, 15, 150],
+          [1500, null, 2500, 25, 300],
+        ].map(([minPoints, maxPoints, searchRadiusMeters, resultLimit, dailyViewLimit], index) => ({
+          level: index + 1,
+          minPoints,
+          maxPoints,
+          searchRadiusMeters,
+          resultLimit,
+          dailyViewLimit,
+          verifiedSpotPriority: index > 2,
+          notificationPriority: index > 3,
+        }));
+        const answers: Record<string, unknown> = {
+          '/gamification/levels': levels,
+          '/gamification/me/points': { userId: USER_ID, totalPoints: 1_284, recentTransactions: [] },
+          '/gamification/me/level': {
+            userId: USER_ID,
+            currentLevel: 4,
+            totalPoints: 1_284,
+            currentLevelMinPoints: 700,
+            nextLevelMinPoints: 1500,
+            pointsToNextLevel: 216,
+          },
+          // A decision about the reader: /reports then offers the appeal.
+          '/moderation/cases/me': [
+            {
+              id: '0b8f6c3a-0000-0000-0000-0000000000c1',
+              reason: 'SPAM_BEHAVIOR',
+              resolutionAction: 'DEDUCT_POINTS',
+              resolvedAt: '2026-06-11T10:00:00Z',
+              appealable: true,
+              appealStatus: null,
+              targetType: 'USER',
+              spotId: null,
+              appealDeadline: '2999-01-01T00:00:00Z',
+            },
+          ],
+          '/moderation/reports/me': [],
+        };
+        for (const [path, answer] of Object.entries(answers)) {
+          await page.route(`**/api/v1${path}`, (route) =>
+            route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) }),
+          );
+        }
+        await page.route('**/api/v1/parking/my-spots**', (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify([
+              {
+                id: '0b8f6c3a-0000-0000-0000-000000000010',
+                ownerUserId: USER_ID,
+                latitude: 38.42,
+                longitude: 27.14,
+                addressText: LONG_ADDRESS,
+                suitableVehicleTypes: ['SEDAN', 'HATCHBACK'],
+                parkingContext: 'STREET_PARKING',
+                legalStatus: 'LEGAL',
+                status: 'VERIFIED',
+                createdAt: '2026-06-11T09:00:00Z',
+                updatedAt: '2026-06-11T09:00:00Z',
+                expiresAt: '2999-01-01T00:00:00Z',
+              },
+            ]),
+          }),
+        );
+        await page.setViewportSize({ width: 320, height: 640 });
+        await setBrowserTextSize(page, 32);
+        await login(page);
+        await page.evaluate((value) => localStorage.setItem('parkio.locale', value), locale);
+      });
+
+      test('text doubles, and every tab of the bar can be pressed', async ({ page }) => {
+        await page.goto('/leaderboard');
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(locale === 'tr' ? 'Sıralama' : 'Leaderboard');
+        const lead = page.locator('main header p').last();
+        expect(await lead.evaluate((element) => getComputedStyle(element).fontSize)).toBe('28px');
+
+        const tabs = await page
+          .getByRole('navigation')
+          .locator('visible=true')
+          .last()
+          .locator('a, button')
+          .evaluateAll((all) =>
+            all.map((tab) => {
+              const box = tab.getBoundingClientRect();
+              const label = [...tab.children].filter((part) => !part.matches('.sr-only')).pop()!;
+              const words = document.createRange();
+              words.selectNodeContents(label);
+              const inside = words.getBoundingClientRect();
+              // Pressed near its left edge, in the middle and near its right edge.
+              const pressed = [box.left + 3, (box.left + box.right) / 2, box.right - 3].every((x) =>
+                tab.contains(document.elementFromPoint(x, (box.top + box.bottom) / 2)),
+              );
+              return {
+                name: tab.textContent,
+                whole: box.left >= 0 && box.right <= window.innerWidth && inside.left >= box.left && inside.right <= box.right,
+                pressed,
+                tall: box.height >= 43.5,
+              };
+            }),
+          );
+        expect(tabs).toHaveLength(6);
+        expect(tabs.filter((tab) => !tab.whole || !tab.pressed || !tab.tall)).toEqual([]);
+      });
+
+      test('the pages keep their controls and headings inside the window', async ({ page }) => {
+        // Each page with a part that comes with its data, so that no placeholder is measured.
+        const main = page.locator('main');
+        const routes: [string, Locator][] = [
+          ['/leaderboard', main.locator('ol > li').first()],
+          ['/gamification', main.getByText(/^1[.,]500\+/)],
+          ['/profile', main.getByRole('heading', { name: /^Very Long Display Name/ }).first()],
+          ['/profile?section=vehicle', main.locator('fieldset').first()],
+          ['/profile?section=notifications', main.getByRole('checkbox').first()],
+          ['/upload', main.getByRole('button').first()],
+          ['/my-spots', main.getByRole('link', { name: LONG_ADDRESS }).first()],
+          ['/notifications', main.getByRole('heading', { level: 1 })],
+          ['/reports', main.getByRole('heading', { name: /itiraz|appeal/i }).first()],
+        ];
+        for (const [path, own] of routes) {
+          await page.goto(path);
+          await expect(page.locator('main h1').first()).toBeVisible();
+          await expect(own, path).toBeVisible();
+          await expect(page.locator('main [aria-busy="true"], main .animate-pulse')).toHaveCount(0);
+          await fontsLoaded(page);
+          await assertNoDocumentOverflow(page);
+          expect(await sidewaysScroll(page), path).toBeLessThanOrEqual(0);
+          expect(await outsideTheWindow(page), path).toEqual([]);
+        }
+      });
+
+      test('names and tiles of the leaderboard have room for whole words', async ({ page }) => {
+        await page.goto('/leaderboard');
+        const rows = page.locator('main ol > li');
+        await expect(rows).toHaveCount(2);
+        await fontsLoaded(page);
+        expect(await widerThanTheirBox(page)).toEqual([]);
+        // "Sürücü A4B2C4" / "Driver A4B2C4": two or three lines, not one letter in each.
+        const name = rows.first().getByText(/A4B2C4/);
+        expect((await name.boundingBox())!.width).toBeGreaterThan(100);
+        expect(await brokenWords(page, 'main section p, main section span')).toEqual([]);
+        await page.goto('/gamification');
+        await expect(page.getByText(/^1[.,]500\+/)).toBeVisible();
+        await fontsLoaded(page);
+        expect(await brokenWords(page, 'main p, main li span')).toEqual([]);
+        expect(await widerThanTheirBox(page)).toEqual([]);
+      });
+
+      test('the title of a spot card has its own row, above its status', async ({ page }) => {
+        await page.goto('/my-spots');
+        const title = page.getByRole('link', { name: LONG_ADDRESS }).first();
+        await expect(title).toBeVisible();
+        const card = (await title.locator('xpath=ancestor::li[1]').boundingBox())!;
+        expect((await title.boundingBox())!.width).toBeGreaterThan(card.width * 0.7);
+      });
+
+      test('the More menu scrolls to its last entry', async ({ page }) => {
+        await page.goto('/leaderboard');
+        await page.setViewportSize({ width: 320, height: 400 });
+        await page.getByRole('button', { name: locale === 'tr' ? /^Daha fazla/ : /^More/ }).click();
+        const menu = page.locator('#mobile-nav-more');
+        await expect(menu).toBeVisible();
+        const box = (await menu.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        const last = menu.getByRole('link').last();
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport({ ratio: 0.95 });
+        expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      });
+
+      test('the search field of the map keeps its room beside the buttons', async ({ page }) => {
+        await page.goto('/map');
+        const overlay = page.getByTestId('map-phone-top-overlay');
+        await expect(overlay).toBeVisible();
+        // The button for the own position joins the row once the map knows how much room its rail has.
+        await page.waitForTimeout(500);
+        const field = (await overlay.getByRole('combobox').boundingBox())!;
+        expect(field.width).toBeGreaterThan(150);
+        for (const button of await overlay.getByRole('button').all()) {
+          const box = (await button.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(43.5);
+          expect(box.x + box.width).toBeLessThanOrEqual(320);
+        }
+        // The closed sheet is tall enough for its line of text, above the tab bar.
+        const summary = (await page.getByTestId('map-sheet-summary').boundingBox())!;
+        const bar = (await page.getByRole('navigation').locator('visible=true').last().boundingBox())!;
+        expect(summary.height).toBeGreaterThan(20);
+        expect(summary.y + summary.height).toBeLessThanOrEqual(bar.y);
+        // And for the sources of the map below that line: its room doubles with the text.
+        const sheet = (await page.locator('section', { has: page.getByTestId('map-sheet-summary') }).last().boundingBox())!;
+        expect(bar.y - sheet.y).toBeGreaterThan(160);
+      });
+    });
+  }
+});
+
+test('the vehicle types keep whole words with text at its normal size at 320 px', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.goto('/profile?section=vehicle');
+  await expect(page.locator('main fieldset').first()).toBeVisible();
+  await fontsLoaded(page);
+  await expect(page.getByText('Hatchback')).toBeVisible();
+  expect(await brokenWords(page, 'main fieldset label')).toEqual([]);
+});
+
+test('the button of a password field stays on the line of the field with text at 200 %', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await setBrowserTextSize(page, 32);
+  await page.goto('/login');
+  const field = page.locator('input[autocomplete="current-password"]');
+  const middle = async (part: typeof field) => {
+    const box = (await part.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  await expect(field).toBeVisible();
+  const button = page.getByRole('button', { name: /^(Şifreyi göster|Göster|Show)/ });
+  expect(Math.abs((await middle(button)) - (await middle(field)))).toBeLessThanOrEqual(3);
+});
+
+test('a wide window with text at 200 % gets the layout of one half as wide', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  await page.goto('/map');
+  const tabBar = page.getByRole('button', { name: /^(Daha fazla|More)/ });
+  await expect(page.locator('[data-map-results]')).toBeVisible();
+  await expect(page.getByTestId('map-phone-top-overlay')).toHaveCount(0);
+  await expect(tabBar).toBeHidden();
+
+  await setBrowserTextSize(page, 32);
+  await page.reload();
+  // The classes (the tab bar) and the code (the map's phone overlay) switch at the same width.
+  await expect(page.getByTestId('map-phone-top-overlay')).toBeVisible();
+  await expect(tabBar).toBeVisible();
 });

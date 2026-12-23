@@ -11,9 +11,10 @@ const fakeMap = vi.hoisted(() => {
     fitBounds: vi.fn<(...args: unknown[]) => void>(() => listeners.forEach((listener) => listener())),
     moveByUser: () => listeners.forEach((listener) => listener()),
     isStyleLoaded: () => false,
-    getContainer: () => {
+    height: 736,
+    getContainer() {
       const container = document.createElement('div');
-      Object.defineProperty(container, 'clientHeight', { value: 736 });
+      Object.defineProperty(container, 'clientHeight', { value: this.height });
       return container;
     },
     once: () => undefined,
@@ -53,6 +54,23 @@ describe('FitDiscoveryFrame', () => {
     rerender(frame({ revision: 'r2', maxZoom: 12 }));
     act(() => void vi.advanceTimersByTime(100));
     expect(fakeMap.fitBounds.mock.calls[1]![1]).toMatchObject({ maxZoom: 12 });
+  });
+
+  // MapLibre throws when the paddings leave exactly no room.
+  it('leaves the map where it is when it is too short for a frame', () => {
+    fakeMap.height = 140 + 96;
+    try {
+      const { rerender } = render(frame());
+      act(() => void vi.advanceTimersByTime(100));
+      expect(fakeMap.fitBounds).not.toHaveBeenCalled();
+
+      fakeMap.height += 1;
+      rerender(frame({ revision: 'r2' }));
+      act(() => void vi.advanceTimersByTime(100));
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    } finally {
+      fakeMap.height = 736;
+    }
   });
 
   it('frames once per discovery response', () => {
@@ -136,6 +154,19 @@ describe('FitDiscoveryFrame', () => {
       render(frame({ topOverlayRef }));
       fakeMap.moveByUser();
       growTo(228);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes up for a frame that had no room, also after the map was moved to the place', () => {
+      overlayBottom = 700;
+      const { rerender } = render(frame({ topOverlayRef, enabled: false }));
+      // The move to a searched place starts before its car parks arrive.
+      fakeMap.moveByUser();
+      rerender(frame({ topOverlayRef }));
+      act(() => void vi.advanceTimersByTime(100));
+      expect(fakeMap.fitBounds).not.toHaveBeenCalled();
+
+      growTo(160);
       expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
     });
 

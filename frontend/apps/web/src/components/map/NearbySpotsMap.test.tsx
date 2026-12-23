@@ -567,7 +567,8 @@ describe('NearbySpotsMap', () => {
         mapInstance.current = {
           ...camera,
           getZoom: () => 11,
-          getContainer: () => document.createElement('div'),
+          // With a height, as a real map has: a map without room is not framed.
+          getContainer: () => Object.defineProperty(document.createElement('div'), 'clientHeight', { value: 736 }),
           on: () => undefined,
           off: () => undefined,
         };

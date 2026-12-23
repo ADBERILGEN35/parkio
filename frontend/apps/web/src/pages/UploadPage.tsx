@@ -867,7 +867,7 @@ export function UploadPage() {
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
       <div>
-        <fieldset disabled={pending} className="m-0 border-0 p-0">
+        <fieldset disabled={pending} className="m-0 min-w-0 border-0 p-0">
           {/* Step 1 — Photo */}
           <StepPanel active={step === STEP_PHOTO} title={t(STEP_PANEL_TITLE_KEYS[0])} description={t(STEP_DESC_KEYS[0])}>
             <div className="flex flex-col gap-sm">
@@ -892,7 +892,7 @@ export function UploadPage() {
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-on-surface-variant">
-                        <Icon name="image" className="text-[32px] leading-none" />
+                        <Icon name="image" className="text-[2rem] leading-none" />
                       </div>
                     )}
                   </div>
@@ -925,11 +925,11 @@ export function UploadPage() {
                         className="px-sm"
                         onClick={() => fileInputRef.current?.click()}
                       >
-                        <Icon name="autorenew" className="text-[16px] leading-none" />
+                        <Icon name="autorenew" className="text-[1rem] leading-none" />
                         {t('upload.replace')}
                       </Button>
                       <Button type="button" variant="ghost" className="px-sm" onClick={clearFile}>
-                        <Icon name="delete" className="text-[16px] leading-none" />
+                        <Icon name="delete" className="text-[1rem] leading-none" />
                         {t('upload.remove')}
                       </Button>
                     </div>
@@ -953,14 +953,14 @@ export function UploadPage() {
                   onDragLeave={() => setIsDragging(false)}
                   onDrop={onDrop}
                   className={cn(
-                    'flex min-h-[220px] cursor-pointer flex-col items-center justify-center gap-sm rounded-2xl border-2 border-dashed p-xl text-center transition-colors duration-std',
+                    'flex min-h-[13.75rem] cursor-pointer flex-col items-center justify-center gap-sm rounded-2xl border-2 border-dashed p-xl text-center transition-colors duration-std',
                     isDragging
                       ? 'border-primary bg-primary/5'
                       : 'border-outline-variant bg-surface hover:bg-surface-container-low',
                   )}
                 >
                   <span className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-container-high">
-                    <Icon name="add_a_photo" className="text-[32px] leading-none text-primary" />
+                    <Icon name="add_a_photo" className="text-[2rem] leading-none text-primary" />
                   </span>
                   <p className="m-0 text-body-md font-semibold text-on-surface">
                     {t('upload.dropzoneTitle')}
@@ -972,7 +972,7 @@ export function UploadPage() {
               )}
 
               <p className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
-                <Icon name="visibility" className="text-[14px] leading-none" />
+                <Icon name="visibility" className="text-[0.875rem] leading-none" />
                 {t('upload.privacyNote')}
               </p>
               {fileError ? (
@@ -982,7 +982,7 @@ export function UploadPage() {
                   role="alert"
                   className="m-0 flex items-center gap-xs text-label-sm text-error"
                 >
-                  <Icon name="error" className="text-[14px] leading-none" />
+                  <Icon name="error" className="text-[0.875rem] leading-none" />
                   {fileError}
                 </p>
               ) : null}
@@ -1005,7 +1005,7 @@ export function UploadPage() {
 
               <div className="flex flex-col items-start gap-xs">
                 <Button type="button" variant="secondary" onClick={() => void locateMe()}>
-                  <Icon name="my_location" className="text-[16px] leading-none" />
+                  <Icon name="my_location" className="text-[1rem] leading-none" />
                   {t('upload.useLocation')}
                 </Button>
                 {/* A live region: it stays in the page while empty, so its text is announced. */}
@@ -1016,7 +1016,7 @@ export function UploadPage() {
 
               {locationLabel ? (
                 <p className="m-0 flex items-center gap-xs text-label-sm font-medium text-on-surface">
-                  <Icon name="location_on" className="text-[16px] leading-none text-primary" />
+                  <Icon name="location_on" className="text-[1rem] leading-none text-primary" />
                   {t('upload.selectedLocation', { label: locationLabel })}
                 </p>
               ) : null}
@@ -1046,7 +1046,7 @@ export function UploadPage() {
                   role="alert"
                   className="m-0 flex items-center gap-xs text-label-sm text-error"
                 >
-                  <Icon name="error" className="text-[14px] leading-none" />
+                  <Icon name="error" className="text-[0.875rem] leading-none" />
                   {t('upload.locationRequired')}
                 </p>
               ) : null}
@@ -1066,7 +1066,7 @@ export function UploadPage() {
               <details ref={coordinatesRef} className="border-t border-outline-variant/30 pt-sm">
                 <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
                   <span className="inline-flex items-center gap-xs">
-                    <Icon name="tune" className="text-[16px] leading-none" />
+                    <Icon name="tune" className="text-[1rem] leading-none" />
                     {t('upload.advancedCoordinates')}
                   </span>
                 </summary>
@@ -1120,7 +1120,7 @@ export function UploadPage() {
                 hint={t("upload.vehicleTypesHint")}
                 error={errors.suitableVehicleTypes?.message}
               >
-                <div className="grid grid-cols-2 gap-sm sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-sm tight:grid-cols-1 sm:grid-cols-3">
                   {SPOT_VEHICLE_TYPES.map((type) => (
                     <SelectionCard
                       key={type}
@@ -1181,7 +1181,7 @@ export function UploadPage() {
                     </div>
                   </FieldGroup>
                   <div className="flex items-start gap-sm rounded-2xl bg-error/10 p-md text-error">
-                    <Icon name="gpp_bad" className="text-[18px] leading-none" />
+                    <Icon name="gpp_bad" className="text-[1.125rem] leading-none" />
                     <p className="m-0 text-body-md">
                       {t('upload.illegalRejected')}
                     </p>
@@ -1230,13 +1230,13 @@ export function UploadPage() {
                       setStep(STEP_PHOTO);
                     }}
                   >
-                    <Icon name="add_a_photo" className="text-[16px] leading-none" />
+                    <Icon name="add_a_photo" className="text-[1rem] leading-none" />
                     {t('upload.chooseAnotherPhoto')}
                   </Button>
                 ) : null}
                 {uploadedMedia && !needsAnotherPhoto(submitError) ? (
-                  <p className="m-0 flex items-start gap-sm rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface-variant">
-                    <Icon name="cloud_done" className="text-[18px] leading-none text-secondary" />
+                  <p className="m-0 flex items-start gap-sm rounded-2xl bg-surface-container-low p-md text-body-md text-on-surface-variant [overflow-wrap:anywhere]">
+                    <Icon name="cloud_done" className="text-[1.125rem] leading-none text-secondary" />
                     {/* "Fix the details" only when they are at fault; else only that the photo is kept. */}
                     {t(detailsAtFault(submitError) ? 'upload.retryHint' : 'upload.retryHintKept')}
                   </p>
@@ -1252,21 +1252,21 @@ export function UploadPage() {
           </StepPanel>
 
           {/* Footer — Back / Next / Submit */}
-          <div className="mt-lg flex items-center justify-between gap-sm">
+          <div className="mt-lg flex items-center justify-between gap-sm tight:flex-wrap">
             <Button
               type="button"
               variant="ghost"
               onClick={goBack}
               disabled={step === STEP_PHOTO || pending}
             >
-              <Icon name="arrow_back" className="text-[16px] leading-none" />
+              <Icon name="arrow_back" className="text-[1rem] leading-none" />
               {t('upload.back')}
             </Button>
 
             {step < STEP_REVIEW ? (
               <Button key="next" type="button" onClick={() => void goNext()} disabled={preparingPhoto}>
                 {t('upload.next')}
-                <Icon name="arrow_forward" className="text-[16px] leading-none" />
+                <Icon name="arrow_forward" className="text-[1rem] leading-none" />
               </Button>
             ) : (
               <Button
@@ -1286,7 +1286,7 @@ export function UploadPage() {
                 {pending ? (
                   <Icon
                     name="progress_activity"
-                    className="text-[16px] leading-none motion-safe:animate-spin"
+                    className="text-[1rem] leading-none motion-safe:animate-spin"
                   />
                 ) : null}
                 {phase === 'uploading'
@@ -1350,7 +1350,7 @@ function WizardHeader({
   return (
     <div className="mb-lg">
       <p className="m-0 flex items-center gap-xs text-label-md font-semibold uppercase tracking-wider text-primary">
-        <Icon name="add_location_alt" className="text-[16px] leading-none" />
+        <Icon name="add_location_alt" className="text-[1rem] leading-none" />
         {t('upload.title')}
       </p>
       <div className="mt-sm flex flex-wrap items-end justify-between gap-sm">
@@ -1501,7 +1501,7 @@ function ReviewSummary({
             <img src={previewUrl} alt={t("upload.reviewPreviewAlt")} className="h-full w-full object-cover" />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-on-surface-variant">
-              <Icon name="image" className="text-[32px] leading-none" />
+              <Icon name="image" className="text-[2rem] leading-none" />
             </div>
           )}
         </div>
@@ -1595,9 +1595,9 @@ function ReviewRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-md rounded-2xl bg-surface-container-low px-md py-sm">
+    <div className="flex items-start gap-md tight:flex-col tight:items-stretch rounded-2xl bg-surface-container-low px-md py-sm">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-container-high">
-        <Icon name={icon} className="text-[18px] leading-none text-primary" />
+        <Icon name={icon} className="text-[1.125rem] leading-none text-primary" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">{label}</p>
@@ -1628,7 +1628,7 @@ function SuccessPanel({ spot }: { spot: Spot }) {
     <Surface level="raised" className="rounded-3xl p-lg">
       <div className="flex flex-col items-center gap-md py-lg text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
-          <Icon name="check" className="text-[40px] leading-none" />
+          <Icon name="check" className="text-[2.5rem] leading-none" />
         </span>
         <h2 ref={headingRef} className="m-0 text-headline-md text-on-surface">
           {t('upload.successTitle')}
@@ -1642,7 +1642,7 @@ function SuccessPanel({ spot }: { spot: Spot }) {
           className="inline-flex items-center gap-sm rounded-full bg-primary px-lg py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90"
         >
           {t('upload.viewSpotNow')}
-          <Icon name="arrow_forward" className="text-[16px] leading-none" />
+          <Icon name="arrow_forward" className="text-[1rem] leading-none" />
         </Link>
       </div>
     </Surface>
@@ -1766,7 +1766,7 @@ function SelectionCard({
         )}
       >
         <span className="flex items-center gap-sm">
-          <Icon name={icon} className="text-[18px] leading-none" />
+          <Icon name={icon} className="text-[1.125rem] leading-none" />
           <span className="text-body-md font-semibold">{label}</span>
         </span>
         {description ? <span className="text-label-sm">{description}</span> : null}

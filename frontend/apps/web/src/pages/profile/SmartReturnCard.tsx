@@ -138,7 +138,7 @@ function SetupView({ settings }: { settings: SmartReturnSettings }) {
     <div className="flex flex-col gap-lg">
       <div className="flex flex-col items-center gap-md rounded-2xl bg-surface-container-low/60 px-md py-lg text-center">
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
-          <Icon name="home_pin" className="text-[34px] leading-none text-primary" />
+          <Icon name="home_pin" className="text-[2.125rem] leading-none text-primary" />
         </span>
         <div>
           <h3 className="m-0 text-title-md text-on-surface">{t('smartReturn.setupHeadline')}</h3>
@@ -150,7 +150,7 @@ function SetupView({ settings }: { settings: SmartReturnSettings }) {
         <ul className="m-0 flex w-full list-none flex-col gap-sm p-0 text-left">
           {BENEFITS.map((benefit) => (
             <li key={benefit.key} className="flex items-start gap-sm">
-              <Icon name={benefit.icon} className="mt-[2px] text-[18px] leading-none text-primary" />
+              <Icon name={benefit.icon} className="mt-[2px] text-[1.125rem] leading-none text-primary" />
               <span className="text-body-sm text-on-surface-variant">{t(benefit.key)}</span>
             </li>
           ))}
@@ -158,7 +158,7 @@ function SetupView({ settings }: { settings: SmartReturnSettings }) {
 
         {!setupOpen ? (
           <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => setSetupOpen(true)}>
-            <Icon name="add" className="text-[18px] leading-none" />
+            <Icon name="add" className="text-[1.125rem] leading-none" />
             {t('smartReturn.enable')}
           </Button>
         ) : null}
@@ -186,7 +186,7 @@ function PrivacyNote() {
   return (
     <div className="rounded-lg border border-outline-variant/40 bg-surface-container-low p-md">
       <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-on-surface">
-        <Icon name="shield" className="text-[16px] leading-none text-primary" />
+        <Icon name="shield" className="text-[1rem] leading-none text-primary" />
         {t('smartReturn.privateByDesign')}
       </p>
       <p className="m-0 mt-xs text-body-sm text-on-surface-variant">
@@ -345,7 +345,7 @@ function DrivingPrompt({
       <p className="m-0 text-body-md text-on-surface">{t('smartReturn.drivingQuestion')}</p>
       <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
         <Button type="button" disabled={busy} className="min-h-11 w-full" onClick={onYes}>
-          <Icon name="directions_car" className="text-[18px] leading-none" />
+          <Icon name="directions_car" className="text-[1.125rem] leading-none" />
           {t('smartReturn.yesDriving')}
         </Button>
         <Button variant="secondary" type="button" disabled={busy} className="min-h-11 w-full" onClick={onNo}>
@@ -393,7 +393,7 @@ function TimePicker({
       />
       {previewCheck ? (
         <p className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
-          <Icon name="schedule" className="text-[16px] leading-none text-primary" />
+          <Icon name="schedule" className="text-[1rem] leading-none text-primary" />
           {t('smartReturn.checkAround', { time: previewCheck })}
         </p>
       ) : null}
@@ -436,10 +436,10 @@ function ActivePlan({
     <div className="flex flex-col gap-md animate-fade-in-up">
       <div className="rounded-xl bg-primary/5 p-md">
         <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-primary">
-          <Icon name="check_circle" className="text-[18px] leading-none" />
+          <Icon name="check_circle" className="text-[1.125rem] leading-none" />
           {checkedAt ? t('smartReturn.checkedHeadline') : t('smartReturn.activeHeadline')}
         </p>
-        <dl className="m-0 mt-sm grid grid-cols-2 gap-sm">
+        <dl className="m-0 mt-sm grid grid-cols-2 gap-sm tight:grid-cols-1">
           <div>
             <dt className="m-0 text-label-sm text-on-surface-variant">{t('smartReturn.returningAround')}</dt>
             <dd className="m-0 text-title-md text-on-surface">{returnAt ?? '—'}</dd>
@@ -459,7 +459,7 @@ function ActivePlan({
       </div>
       <div className="flex flex-col gap-sm sm:flex-row">
         <Button type="button" variant="secondary" disabled={busy} className="min-h-11 w-full sm:w-auto" onClick={onEdit}>
-          <Icon name="edit" className="text-[16px] leading-none" />
+          <Icon name="edit" className="text-[1rem] leading-none" />
           {t('smartReturn.edit')}
         </Button>
         <Button type="button" variant="ghost" disabled={busy} className="min-h-11 w-full sm:w-auto" onClick={onCancel}>
@@ -475,7 +475,7 @@ function NotDrivingState({ busy, onChangedMind }: { busy: boolean; onChangedMind
   return (
     <div className="flex flex-col gap-sm animate-fade-in-up">
       <p className="m-0 flex items-center gap-xs text-body-md text-on-surface-variant">
-        <Icon name="do_not_disturb_on" className="text-[18px] leading-none" />
+        <Icon name="do_not_disturb_on" className="text-[1.125rem] leading-none" />
         {t('smartReturn.noScheduled')}
       </p>
       <Button type="button" variant="ghost" disabled={busy} className="min-h-11 w-full self-start sm:w-auto" onClick={onChangedMind}>
@@ -497,7 +497,7 @@ function TodayStatusBadge({ settings }: { settings: SmartReturnSettings }) {
         tone,
       )}
     >
-      <Icon name={icon} className="text-[14px] leading-none" />
+      <Icon name={icon} className="text-[0.875rem] leading-none" />
       {t(labelKey)}
     </span>
   );
@@ -539,12 +539,12 @@ function SettingsSection({ settings }: { settings: SmartReturnSettings }) {
         className="flex min-h-11 w-full items-center justify-between gap-sm rounded-2xl px-md py-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <span className="flex items-center gap-sm text-label-md font-semibold text-on-surface">
-          <Icon name="tune" className="text-[18px] leading-none text-primary" />
+          <Icon name="tune" className="text-[1.125rem] leading-none text-primary" />
           {t('smartReturn.settingsToggle')}
         </span>
         <Icon
           name="expand_more"
-          className={cn('text-[20px] leading-none text-on-surface-variant transition-transform duration-std', open && 'rotate-180')}
+          className={cn('text-[1.25rem] leading-none text-on-surface-variant transition-transform duration-std', open && 'rotate-180')}
         />
       </button>
       {open ? (
@@ -656,7 +656,7 @@ function SmartReturnSettingsForm({
         onClick={() => setAdvancedOpen((value) => !value)}
         className="inline-flex min-h-11 items-center gap-xs self-start text-label-sm font-semibold text-on-surface-variant focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <Icon name="expand_more" className={cn('text-[18px] leading-none transition-transform duration-std', advancedOpen && 'rotate-180')} />
+        <Icon name="expand_more" className={cn('text-[1.125rem] leading-none transition-transform duration-std', advancedOpen && 'rotate-180')} />
         {t('smartReturn.advanced')}
       </button>
       {advancedOpen ? (
@@ -790,15 +790,15 @@ function HomeLocationField({
     return (
       <div className="flex flex-col gap-xs">
         <span className="text-label-sm font-medium text-on-surface-variant">{t('smartReturn.homeArea')}</span>
-        <div className="flex items-center gap-sm rounded-xl border border-outline-variant/40 bg-surface p-sm">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
-            <Icon name="home" className="text-[18px] leading-none text-primary" />
+        <div className="flex items-center gap-sm tight:flex-wrap rounded-xl border border-outline-variant/40 bg-surface p-sm">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 tight:hidden">
+            <Icon name="home" className="text-[1.125rem] leading-none text-primary" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-body-md font-medium text-on-surface">{label || t('smartReturn.savedArea')}</span>
+            <span className="block truncate tight:whitespace-normal text-body-md font-medium text-on-surface">{label || t('smartReturn.savedArea')}</span>
             {stored ? (
               <span className="flex items-center gap-xs text-label-sm text-secondary">
-                <Icon name="check" className="text-[14px] leading-none" />
+                <Icon name="check" className="text-[0.875rem] leading-none" />
                 {t('smartReturn.saved')}
               </span>
             ) : (
@@ -880,14 +880,14 @@ function SettingsLoadError({ onRetry, retrying }: { onRetry: () => void; retryin
   return (
     <div className="flex flex-col items-center gap-md rounded-2xl bg-surface-container-low/60 px-md py-lg text-center">
       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-error/10">
-        <Icon name="cloud_off" className="text-[28px] leading-none text-error" />
+        <Icon name="cloud_off" className="text-[1.75rem] leading-none text-error" />
       </span>
       <div>
         <h3 className="m-0 text-title-md text-on-surface">{t('smartReturn.loadErrorTitle')}</h3>
         <p className="m-0 mt-xs text-body-sm text-on-surface-variant">{t('smartReturn.loadErrorBody')}</p>
       </div>
       <Button type="button" onClick={onRetry} disabled={retrying} className="min-h-11 w-full sm:w-auto">
-        <Icon name="refresh" className="text-[18px] leading-none" />
+        <Icon name="refresh" className="text-[1.125rem] leading-none" />
         {retrying ? t('smartReturn.retrying') : t('smartReturn.tryAgain')}
       </Button>
     </div>

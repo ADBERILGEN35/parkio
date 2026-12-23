@@ -16,6 +16,7 @@ import {
   type AutocompleteStatus,
   type PlaceSearchFn,
 } from '@/lib/usePlaceAutocomplete';
+import { scrollIntoList } from './scrollIntoList';
 
 export interface PlaceSearchProps {
   /** Visible field label (also the accessible name). */
@@ -99,6 +100,8 @@ export function PlaceSearch({
   const [query, setQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  /** The arrow keys chose the highlighted option, not the mouse: the list scrolls to it. */
+  const keyMovedRef = useRef(false);
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -116,6 +119,13 @@ export function PlaceSearch({
       onInteractionChange?.(false);
     };
   }, [onInteractionChange]);
+
+  const highlightedId = highlightedIndex >= 0 ? optionId(highlightedIndex) : undefined;
+  useEffect(() => {
+    if (!keyMovedRef.current || !highlightedId) return;
+    keyMovedRef.current = false;
+    scrollIntoList(document.getElementById(highlightedId));
+  }, [highlightedId]);
 
   const closeDropdown = () => {
     setDropdownOpen(false);
@@ -171,10 +181,12 @@ export function PlaceSearch({
       if (suggestions.length === 0) return;
       event.preventDefault();
       setDropdownOpen(true);
+      keyMovedRef.current = true;
       setHighlightedIndex((index) => (index + 1) % suggestions.length);
     } else if (event.key === 'ArrowUp') {
       if (suggestions.length === 0) return;
       event.preventDefault();
+      keyMovedRef.current = true;
       setHighlightedIndex((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
     } else if (event.key === 'Enter') {
       if (showDropdown && highlightedIndex >= 0 && suggestions[highlightedIndex]) {
@@ -210,8 +222,8 @@ export function PlaceSearch({
 
   return (
     <form onSubmit={onSubmit} role="search" aria-label={t('placeSearchAria')}>
-      <div className={cn('flex gap-sm', compact ? 'items-center' : 'items-end')}>
-        <div className="relative min-w-0 flex-1">
+      <div className={cn('flex gap-sm', compact ? 'items-center' : 'items-end tight:flex-wrap')}>
+        <div className={cn('relative min-w-0 flex-1', compact ? null : 'tight:basis-full')}>
           <Input
             ref={inputRef}
             label={compact ? undefined : resolvedLabel}
@@ -231,7 +243,7 @@ export function PlaceSearch({
             aria-controls={listShown ? listboxId : undefined}
             aria-autocomplete="list"
             aria-label={compact ? resolvedLabel : undefined}
-            aria-activedescendant={highlightedIndex >= 0 ? optionId(highlightedIndex) : undefined}
+            aria-activedescendant={highlightedId}
             className={
               compact
                 ? cn(
@@ -250,7 +262,7 @@ export function PlaceSearch({
               onMouseDown={(event) => event.preventDefault()}
               onClick={clearQuery}
             >
-              <Icon name="close" className="text-[18px] leading-none" />
+              <Icon name="close" className="text-[1.125rem] leading-none" />
             </button>
           ) : null}
           {showDropdown ? (
@@ -271,7 +283,7 @@ export function PlaceSearch({
             showed nothing (E2E-WC-27). A press now asks at once, or waits for the lookup on its way. */}
         {compact ? null : (
           <Button type="submit" className="shrink-0">
-            <Icon name="search" className="text-[16px] leading-none" />
+            <Icon name="search" className="text-[1rem] leading-none" />
             {t('placeSearchSubmit')}
           </Button>
         )}
@@ -337,7 +349,7 @@ function SuggestionsDropdown({
           id={listboxId}
           role="listbox"
           aria-label={label}
-          className="m-0 flex max-h-60 list-none flex-col overflow-y-auto p-0"
+          className="m-0 flex max-h-[min(15rem,45dvh)] list-none flex-col overflow-y-auto p-0"
         >
           {results.map((result, index) => {
             const secondary = placeAreaLabel(result);
@@ -349,7 +361,8 @@ function SuggestionsDropdown({
                 role="option"
                 aria-selected={index === highlightedIndex}
                 onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => onHover(index)}
+                // Not `enter`: a list that scrolls under a resting mouse would take the highlight along.
+                onMouseMove={() => onHover(index)}
                 onClick={() => onSelect(result)}
                 className={cn(
                   'flex w-full cursor-pointer flex-col items-start gap-0 px-md py-sm text-left transition-colors',
@@ -358,11 +371,11 @@ function SuggestionsDropdown({
                     : 'hover:bg-surface-container-low',
                 )}
               >
-                <span className="line-clamp-1 text-body-md font-medium text-on-surface">
+                <span className="line-clamp-1 text-body-md font-medium text-on-surface tight:line-clamp-none">
                   {result.primary}
                 </span>
                 <span
-                  className="line-clamp-1 text-label-sm text-on-surface-variant"
+                  className="line-clamp-1 text-label-sm text-on-surface-variant tight:line-clamp-none"
                   aria-hidden={secondary === result.primary || undefined}
                 >
                   {secondary}

@@ -221,7 +221,7 @@ function DeletionForm({ texts, email }: { texts: Texts; email: string }) {
         {/* aria-disabled, not disabled: a focused button that becomes disabled drops the keyboard to the page. */}
         <div className="flex flex-wrap gap-sm">
           <Button type="submit" variant="destructive" className="aria-disabled:opacity-60" aria-disabled={sending}>
-            <Icon name="delete" className="text-[18px] leading-none" />
+            <Icon name="delete" className="text-[1.125rem] leading-none" />
             {texts.submit}
           </Button>
           <Button

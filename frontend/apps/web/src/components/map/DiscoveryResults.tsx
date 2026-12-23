@@ -249,14 +249,14 @@ function SortControl({
     recent: t('discovery.sortRecent'),
   };
   return (
-    <label className="flex shrink-0 items-center gap-xs text-label-sm text-on-surface-variant">
-      <Icon name="sort" className="text-[16px] leading-none" />
+    <label className="flex shrink-0 items-center gap-xs tight:min-w-0 tight:shrink text-label-sm text-on-surface-variant">
+      <Icon name="sort" className="text-[1rem] leading-none" />
       <span className="sr-only">{t('discovery.sortLabel')}</span>
       <select
         aria-label={t('discovery.sortLabel')}
         value={sort}
         onChange={(event) => onSortChange(event.target.value as SpotSort)}
-        className="rounded-full border border-outline-variant/40 bg-surface-container-lowest px-sm py-xs text-label-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="min-w-0 rounded-full border border-outline-variant/40 bg-surface-container-lowest px-sm py-xs text-label-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         {options.map((option) => (
           <option key={option} value={option}>
@@ -309,7 +309,7 @@ function FilterBar({
         pressed={filters.legalOnly}
         onClick={() => onFiltersChange({ ...filters, legalOnly: !filters.legalOnly })}
       >
-        <Icon name="gavel" className="text-[14px] leading-none" />
+        <Icon name="gavel" className="text-[0.875rem] leading-none" />
         {t('discovery.legalOnly')}
       </FilterChip>
 
@@ -319,7 +319,7 @@ function FilterBar({
           onClick={() => onFiltersChange({ statuses: [], legalOnly: false })}
           className="ml-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-sm py-xs text-label-sm font-semibold text-primary hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <Icon name="close" className="text-[14px] leading-none" />
+          <Icon name="close" className="text-[0.875rem] leading-none" />
           {t('discovery.clear')}
         </button>
       ) : null}

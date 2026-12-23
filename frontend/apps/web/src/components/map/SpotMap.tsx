@@ -77,7 +77,7 @@ export function SpotMap({
               )}
             >
               <span className="flex h-6 w-6 items-center justify-center rounded-md bg-secondary text-on-secondary shadow-sm">
-                <Icon name="local_parking" className="text-[14px] leading-none" filled />
+                <Icon name="local_parking" className="text-[0.875rem] leading-none" filled />
               </span>
             </div>
           </Marker>

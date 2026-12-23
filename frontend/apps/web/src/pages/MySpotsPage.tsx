@@ -50,7 +50,7 @@ export function MySpotsPage() {
                 to="/upload"
                 className="inline-flex items-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90"
               >
-                <Icon name="add_a_photo" className="text-[16px] leading-none" />
+                <Icon name="add_a_photo" className="text-[1rem] leading-none" />
                 {t('mySpots.shareFirst')}
               </Link>
             }

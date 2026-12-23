@@ -301,7 +301,7 @@ const SpotMarker = memo(function SpotMarker({
       ) : null}
       <span
         className={cn(
-          'relative flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-black text-white shadow-sm transition-transform duration-std group-hover:scale-105',
+          'relative flex h-6 w-6 items-center justify-center rounded-full text-[0.75rem] font-black text-white shadow-sm transition-transform duration-std group-hover:scale-105',
           status.dotClassName,
         )}
       >
@@ -311,7 +311,7 @@ const SpotMarker = memo(function SpotMarker({
         <span
           aria-hidden="true"
           data-testid="community-spot-marker-warning"
-          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-warning text-[10px] font-black leading-none text-white"
+          className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-warning text-[0.625rem] font-black leading-none text-white"
         >
           !
         </span>
@@ -616,7 +616,7 @@ export function NearbySpotsMap({
           className="inline-flex items-center gap-xs rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary shadow-md hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           onClick={handleRetryStyle}
         >
-          <Icon name="refresh" className="text-[16px] leading-none" />
+          <Icon name="refresh" className="text-[1rem] leading-none" />
           {t('mapStyleRetry')}
         </button>
       </div>

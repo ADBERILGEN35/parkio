@@ -122,7 +122,7 @@ export function ModerationDecisionCard({
           <p className="m-0 flex items-center gap-xs text-title-md text-on-surface">
             <Icon
               name={VARIANT_ICON[presentation.variant]}
-              className="text-[22px] leading-none"
+              className="text-[1.375rem] leading-none"
               aria-hidden
             />
             <span>{presentation.title}</span>

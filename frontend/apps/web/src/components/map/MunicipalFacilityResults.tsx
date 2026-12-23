@@ -151,7 +151,7 @@ export function MunicipalFacilityResults({
     >
       <div className="flex items-center gap-sm">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
-          <Icon name="garage" className="text-[18px] leading-none" filled />
+          <Icon name="garage" className="text-[1.125rem] leading-none" filled />
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-title-md text-on-surface">{t('municipal.sectionTitle')}</h2>
@@ -242,7 +242,7 @@ export function MunicipalFacilityResults({
                   onRadiusMetersChange(expandTo);
                 }}
               >
-                <Icon name="zoom_out_map" className="text-[16px] leading-none" />
+                <Icon name="zoom_out_map" className="text-[1rem] leading-none" />
                 {t('municipal.expandRadius', {
                   radius: formatMunicipalRadiusLabel(expandTo),
                 })}
@@ -290,7 +290,7 @@ export function MunicipalFacilityResults({
                   className="inline-flex items-center gap-xs self-start rounded-full border border-secondary/40 bg-secondary/10 px-md py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                   onClick={() => onRadiusMetersChange(reduceTo)}
                 >
-                  <Icon name="zoom_out_map" className="text-[16px] leading-none" />
+                  <Icon name="zoom_out_map" className="text-[1rem] leading-none" />
                   {t('municipal.reduceRadius', {
                     radius: formatMunicipalRadiusLabel(reduceTo),
                   })}
@@ -433,10 +433,10 @@ function MunicipalFacilityListItem({
         )}
       >
         <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-on-secondary">
-          <Icon name="local_parking" className="text-[18px] leading-none" filled />
+          <Icon name="local_parking" className="text-[1.125rem] leading-none" filled />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-label-md font-semibold text-on-surface">{title}</span>
+          <span className="block truncate text-label-md font-semibold text-on-surface tight:whitespace-normal">{title}</span>
           <span className="mt-xs flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
             <span className="font-semibold text-on-surface">{formatDistance(distance)}</span>
             <span>
@@ -535,7 +535,7 @@ function MunicipalFilterBar({
             testId="municipal-filter-source"
             title={displayLabel}
           >
-            <span className="min-w-0 truncate">{displayLabel}</span>
+            <span className="min-w-0 truncate tight:whitespace-normal">{displayLabel}</span>
           </FilterChip>
         );
       })}
@@ -562,7 +562,7 @@ function MunicipalFilterBar({
         }}
         testId="municipal-filter-provenance"
       >
-        <Icon name="info" className="text-[14px] leading-none" />
+        <Icon name="info" className="text-[0.875rem] leading-none" />
         {t('municipal.provenanceOnly')}
       </FilterChip>
 
@@ -576,7 +576,7 @@ function MunicipalFilterBar({
           }}
           className="ml-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full px-sm py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
         >
-          <Icon name="close" className="text-[14px] leading-none" />
+          <Icon name="close" className="text-[0.875rem] leading-none" />
           {t('municipal.clearFilters')}
         </button>
       ) : null}

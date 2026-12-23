@@ -77,7 +77,7 @@ export function ForgotPasswordPage() {
 
         <Button type="submit" disabled={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:forgotPassword.submitting') : t('auth:forgotPassword.submit')}
-          {isSubmitting ? null : <Icon name="mail" className="text-[18px] leading-none" />}
+          {isSubmitting ? null : <Icon name="mail" className="text-[1.125rem] leading-none" />}
         </Button>
       </form>
 
