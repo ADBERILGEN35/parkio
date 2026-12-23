@@ -256,6 +256,46 @@ class WaitlistControllerTest {
         org.assertj.core.api.Assertions.assertThat(status).isEqualTo("WITHDRAWN");
     }
 
+    /** A second press, a reopened mail or a repeat after a lost answer: the person is told the same again. */
+    @Test
+    void aSecondWithdrawalWithTheSameLinkIsAnsweredLikeTheFirstWithoutAnotherNotice() {
+        postAccepted("leave-twice@parkio.dev");
+        String withdrawToken = lastWithdrawToken.get();
+        withdraw(withdrawToken).expectStatus().isAccepted();
+        java.util.Map<String, Object> afterFirst = jdbcTemplate.queryForMap("SELECT * FROM waitlist_interest");
+
+        withdraw(withdrawToken).expectStatus().isAccepted()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("withdrawn");
+
+        org.mockito.Mockito.verify(emailSender, org.mockito.Mockito.times(1))
+                .sendWithdrawalNotice(anyString(), anyString());
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForMap("SELECT * FROM waitlist_interest"))
+                .isEqualTo(afterFirst);
+    }
+
+    /** A withdrawn row keeps the hash of the random link value, and neither the address nor the name. */
+    @Test
+    void aWithdrawnRowKeepsNeitherAddressNorName() {
+        postAccepted("leave-clean@parkio.dev");
+        withdraw(lastWithdrawToken.get()).expectStatus().isAccepted();
+
+        java.util.Map<String, Object> row = jdbcTemplate.queryForMap("SELECT * FROM waitlist_interest");
+        org.assertj.core.api.Assertions.assertThat(row.get("email").toString()).startsWith("withdrawn-");
+        org.assertj.core.api.Assertions.assertThat(row.get("email_hash").toString()).startsWith("withdrawn-");
+        org.assertj.core.api.Assertions.assertThat(row.get("full_name")).isNull();
+        org.assertj.core.api.Assertions.assertThat(row.get("verification_token_hash")).isNull();
+        org.assertj.core.api.Assertions.assertThat(row.get("verification_expires_at")).isNull();
+    }
+
+    private WebTestClient.ResponseSpec withdraw(String token) {
+        return webTestClient.post()
+                .uri("/api/v1/waitlist/withdraw")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"token\":\"" + token + "\"}")
+                .exchange();
+    }
+
     @Test
     void invalidConfirmTokenDoesNotLeak() {
         webTestClient.post()
