@@ -87,8 +87,14 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     centerInUncovered,
     tileNoticeTarget,
     zoom,
+    onLocate,
+    locating,
+    showFloatingControls,
   }: {
     zoom?: number;
+    onLocate?: () => void;
+    locating?: boolean;
+    showFloatingControls?: boolean;
     parkedCarFocusRequest?: { latitude: number; longitude: number } | null;
     centerInUncovered?: boolean;
     tileNoticeTarget?: HTMLElement | null;
@@ -123,6 +129,16 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         {selectionSummary}
       </span>
       <span data-testid="map-center">{`${center.lat},${center.lng}`}</span>
+      {/* On the map's control rail, where the page shows it. */}
+      {showFloatingControls ? (
+        <button
+          type="button"
+          data-testid="stub-rail-locate"
+          aria-label="Use my location"
+          disabled={locating}
+          onClick={onLocate}
+        />
+      ) : null}
       {/* The map's notice about its tiles, which it draws in the page's top overlay. */}
       {stubMapProps.tileNotice && tileNoticeTarget
         ? createPortal(<button type="button">stub-tile-retry</button>, tileNoticeTarget)
@@ -2511,6 +2527,47 @@ describe('MapPage Parking Session (Park Here)', () => {
     renderWithProviders(<MapPage />);
     expect(await screen.findByTestId('park-here-start')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /start a parking session/i })).toBeInTheDocument();
+  });
+
+  it('has one locate button on a phone, on the rail, and none in the search row while a card hides the rail (LK-34)', async () => {
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    const locate = () => screen.queryAllByRole('button', { name: 'Use my location' });
+    await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+    expect(locate()).toEqual([screen.getByTestId('stub-rail-locate')]);
+
+    // A selected place's card takes the rail's room.
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+    expect(locate()).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(locate()).toEqual([screen.getByTestId('stub-rail-locate')]));
+  });
+
+  it.each([
+    ['on a desktop', true, () => new HttpResponse(null, { status: 204 })],
+    // It carries the way back to the parked car.
+    ['on a phone with a running record', false, () => HttpResponse.json(activeParkingSession)],
+  ])('keeps the control rail beside a selected place %s (LK-34)', async (_, isDesktop, active) => {
+    const desktop = stubDesktopQuery(isDesktop);
+    try {
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+        http.get(`${API_BASE}/parking/sessions/active`, active),
+      );
+      renderWithProviders(<MapPage />);
+      const user = userEvent.setup();
+      await screen.findByTestId(isDesktop ? 'park-here-start' : 'active-parking-session-card');
+      await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      expect(screen.getByTestId('stub-rail-locate')).toBeInTheDocument();
+    } finally {
+      desktop.restore();
+    }
   });
 
   it.each([

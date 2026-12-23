@@ -914,6 +914,12 @@ function MapView({
   const insetsSettled = isDesktop || sheetSize.state === null || sheetSize.state === sheetState;
   if (insetsSettled && !mapCovered && coveredInsets !== nextInsets) setCoveredInsets(nextInsets);
   const controlsFit = mapRoom >= MAP_RAIL_ROOM + (parkedCarCoords ? PARKED_CAR_BUTTON_ROOM : 0);
+  // Keep recenter reachable when ACTIVE even if a spot preview is selected.
+  const railShown = isDesktop || (controlsFit && (selectedPlace === null || Boolean(parkedCarCoords)));
+  // Without room for the rail over an open map the search row has the locate button (LK-34). Not while a
+  // place's card or the whole sheet takes that room: closing them brings a button back, and the search
+  // field would change its width with each of them.
+  const locateInSearchRow = !controlsFit && selectedPlace === null && sheetState !== 'expanded';
 
   const selectSpot = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
@@ -2236,15 +2242,17 @@ function MapView({
                   />
                 </div>
               )}
-              <button
-                type="button"
-                aria-label={t('locateAria')}
-                onClick={locate}
-                disabled={geoStatus === 'locating'}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-              >
-                <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[20px] leading-none" />
-              </button>
+              {locateInSearchRow ? (
+                <button
+                  type="button"
+                  aria-label={t('locateAria')}
+                  onClick={locate}
+                  disabled={geoStatus === 'locating'}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                >
+                  <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[20px] leading-none" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 aria-label={t('searchOptions')}
@@ -2634,10 +2642,7 @@ function MapView({
             height="100%"
             onLocate={locate}
             locating={geoStatus === 'locating'}
-            // Keep recenter reachable when ACTIVE even if a spot preview is selected.
-            showFloatingControls={
-              isDesktop || (controlsFit && (selectedPlace === null || Boolean(parkedCarCoords)))
-            }
+            showFloatingControls={railShown}
             coveredInsets={coveredInsets}
             centerInUncovered={!isDesktop}
             keepInView={selectedPlace}

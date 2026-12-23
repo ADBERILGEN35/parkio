@@ -189,6 +189,35 @@ test.describe('/map panels', () => {
     });
   }
 
+  test('have one locate button over an open map, whatever room the rail has', async ({ page }) => {
+    await openMap(page, SIZES[0]);
+    const handle = page.getByRole('button', { name: /^Search results, / });
+    const locate = page.getByRole('button', { name: 'Use my location' });
+    const rail = page.getByTestId('map-floating-controls');
+    const one = async (state: string, onRail: number) => {
+      await expect(rail, state).toHaveCount(onRail);
+      await expect(locate, state).toHaveCount(1);
+      await locate.click({ trial: true, timeout: 5_000 });
+    };
+    await one('half open', 1);
+    await handle.press('End');
+    await one('collapsed', 1);
+    // What the browser's bars leave of a small phone: no room for the rail.
+    await page.setViewportSize({ width: 320, height: 480 });
+    await one('a low phone, collapsed', 0);
+    // A place's card takes the room; closing it brings the button back.
+    await marker(page, 1).press('Enter');
+    const card = page.getByRole('group', { name: /^Selected spot: / });
+    await expect(card).toBeVisible();
+    await expect(locate).toHaveCount(0);
+    await card.getByRole('button', { name: /close/i }).press('Enter');
+    await one('a low phone, card closed', 0);
+    // Under the whole sheet there is no map to move.
+    await handle.press('Home');
+    await expect(rail).toHaveCount(0);
+    await expect(locate).toHaveCount(0);
+  });
+
   test('leave the shadow of the cards room beside their round corners', async ({ page }) => {
     await openMap(page, SIZES[0]);
     await page.getByRole('button', { name: /Search results, half/ }).press('ArrowDown');
