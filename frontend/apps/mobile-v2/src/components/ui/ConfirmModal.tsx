@@ -1,5 +1,7 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useContext } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { Button, type ButtonVariant } from './Button';
 import { radius, shadows } from '@/theme/tokens';
@@ -35,6 +37,7 @@ export function ConfirmModal({
   loading,
 }: ConfirmModalProps) {
   const theme = useTheme();
+  const insets = useContext(SafeAreaInsetsContext);
   return (
     <Modal
       visible={visible}
@@ -45,7 +48,15 @@ export function ConfirmModal({
       // Back, like the scrim and the cancel button, does not close a running action.
       onRequestClose={loading ? () => undefined : onCancel}
     >
-      <View style={styles.host}>
+      <View
+        style={[
+          styles.host,
+          {
+            paddingTop: Math.max(24, (insets?.top ?? 0) + 8),
+            paddingBottom: Math.max(24, (insets?.bottom ?? 0) + 8),
+          },
+        ]}
+      >
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
           <Pressable
             testID="confirm-scrim"
@@ -59,6 +70,7 @@ export function ConfirmModal({
           />
         </Animated.View>
         <Animated.View
+          testID="confirm-card"
           entering={ZoomIn.springify().damping(18).stiffness(220)}
           accessibilityRole="summary"
           accessibilityViewIsModal
@@ -69,12 +81,20 @@ export function ConfirmModal({
             shadows.ambientDeep,
           ]}
         >
-          <AppText variant="titleLg">{title}</AppText>
-          {body ? (
-            <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
-              {body}
-            </AppText>
-          ) : null}
+          {/* The largest text size makes the dialog higher than a small phone: the text gives way, not the buttons. */}
+          <ScrollView
+            testID="confirm-scroll"
+            style={styles.text}
+            contentContainerStyle={styles.textContent}
+            alwaysBounceVertical={false}
+          >
+            <AppText variant="titleLg">{title}</AppText>
+            {body ? (
+              <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
+                {body}
+              </AppText>
+            ) : null}
+          </ScrollView>
           <View style={styles.actions}>
             <Button label={confirmLabel} variant={confirmVariant} onPress={onConfirm} loading={loading} />
             {tertiaryLabel && onTertiary ? (
@@ -94,12 +114,15 @@ export function ConfirmModal({
 }
 
 const styles = StyleSheet.create({
-  host: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  host: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
   card: {
     width: '100%',
     maxWidth: 400,
+    maxHeight: '100%',
     padding: 24,
     gap: 10,
   },
+  text: { flexGrow: 0, flexShrink: 1 },
+  textContent: { gap: 10 },
   actions: { marginTop: 12, gap: 4 },
 });

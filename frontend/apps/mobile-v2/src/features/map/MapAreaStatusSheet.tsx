@@ -3,6 +3,7 @@ import {
   LayoutAnimation,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   UIManager,
   useWindowDimensions,
@@ -153,24 +154,24 @@ export function MapAreaStatusSheet({
           />
         ) : (
           <View style={styles.expandedBody}>
-            <AppText variant="titleMd">{t('map.empty.sectionTitle')}</AppText>
-            <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
-              {t('map.empty.body')}
-            </AppText>
-            {radiusLabel ? (
-              <MetaRow
-                icon="radar"
-                label={t('map.empty.radius')}
-                value={radiusLabel}
-              />
-            ) : null}
-            {refreshedLabel ? (
-              <MetaRow
-                icon="clock-outline"
-                label={t('map.empty.refreshed')}
-                value={refreshedLabel}
-              />
-            ) : null}
+            {/* The sheet takes less than half of the window: on a small phone its text scrolls. */}
+            <ScrollView
+              testID="map-area-status-scroll"
+              style={styles.expandedText}
+              contentContainerStyle={styles.expandedTextContent}
+              alwaysBounceVertical={false}
+            >
+              <AppText variant="titleMd">{t('map.empty.sectionTitle')}</AppText>
+              <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
+                {t('map.empty.body')}
+              </AppText>
+              {radiusLabel ? (
+                <MetaRow icon="radar" label={t('map.empty.radius')} value={radiusLabel} />
+              ) : null}
+              {refreshedLabel ? (
+                <MetaRow icon="clock-outline" label={t('map.empty.refreshed')} value={refreshedLabel} />
+              ) : null}
+            </ScrollView>
             <Button label={t('map.empty.cta')} size="md" onPress={onShare} />
           </View>
         )}
@@ -240,7 +241,9 @@ const styles = StyleSheet.create({
   },
   message: { flex: 1 },
   compactCta: { alignSelf: 'flex-start', marginLeft: 16 },
-  expandedBody: { gap: 10, paddingTop: 4 },
+  expandedBody: { gap: 10, paddingTop: 4, flexShrink: 1 },
+  expandedText: { flexGrow: 0, flexShrink: 1 },
+  expandedTextContent: { gap: 10 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaLabel: { flex: 1 },
 });

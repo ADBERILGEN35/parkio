@@ -1,5 +1,6 @@
-import { BackHandler } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 import { act, fireEvent } from '@testing-library/react-native';
+import { en, tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { areaStatusKey, MapAreaStatusSheet, useAreaStatusDismissal } from '../MapAreaStatusSheet';
 
@@ -49,6 +50,37 @@ describe('MapAreaStatusSheet', () => {
     expect(queryByText('Bölge durumu')).toBeNull();
     expect(handlers).toHaveLength(0);
     jest.restoreAllMocks();
+  });
+
+  it('writes the time as every other screen does, whatever the language of the phone', () => {
+    const asPhone = jest.spyOn(Date.prototype, 'toLocaleTimeString').mockReturnValue('02:05 PM');
+    const view = renderWithProviders(
+      <MapAreaStatusSheet
+        visible
+        radiusLabel="1 km"
+        lastRefreshedAt={new Date(2026, 6, 20, 14, 5)}
+        onShare={() => undefined}
+      />,
+    );
+    fireEvent.press(view.getAllByLabelText('Genişlet')[0]);
+    expect(view.getByText('14:05')).toBeTruthy();
+    asPhone.mockRestore();
+  });
+
+  it('lets a text that is too long scroll, with the button outside it', () => {
+    const view = renderWithProviders(
+      <MapAreaStatusSheet visible radiusLabel="1 km" lastRefreshedAt={null} onShare={() => undefined} />,
+    );
+    fireEvent.press(view.getAllByLabelText('Genişlet')[0]);
+    const scroll = view.getByTestId('map-area-status-scroll');
+    expect(scroll).toContainElement(view.getByText(tr['map.empty.body']));
+    expect(scroll).not.toContainElement(view.getByText('Park yeri paylaş'));
+    expect(StyleSheet.flatten(scroll.props.style)).toMatchObject({ flexShrink: 1 });
+  });
+
+  it('promises only what the map can show', () => {
+    expect(tr['map.empty.body']).not.toMatch(/segment/i);
+    expect(en['map.empty.body']).not.toMatch(/segment/i);
   });
 
   it('expands and collapses via the expand control', () => {
