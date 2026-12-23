@@ -13,7 +13,8 @@ Completed erasures are never reversed.
 
 `ACTIVE` → `ERASURE_IN_PROGRESS` (login blocked, refresh revoked, session epoch
 bumped) → `ERASED` (email replaced with `erased-{uuid}@invalid.localhost`,
-password randomized) after **all** participant acks.
+password randomized) after **all** participant acks. A deletion that an operator starts for somebody who asks by
+e-mail also begins at `PENDING_VERIFICATION`, `SUSPENDED` or `BANNED`.
 
 After the erasure request commits, auth-service also removes the account's login-throttle state from
 Redis (failure counters, waits and known-client markers; CL-F15 v2, `docs/architecture/login-throttling.md`),
@@ -37,9 +38,35 @@ Coordinator: **auth-service**. It does not write other service databases.
   does (auth-service README): a web client signs its browser out afterwards with `POST /api/v1/auth/logout`,
   naming the deleted account in `expectedUserId`, so that an account signed in meanwhile keeps its session
 - `GET /api/v1/account/deletion-status`
+- The last active SUPER_ADMIN is refused (`409 LAST_SUPER_ADMIN`), as for a suspension or a role change
+- No endpoint for an administrator. For somebody who asks by e-mail and cannot sign in, an operator runs a one-shot
+  command on the host; it starts the same deletion without the password check, needs the same switch and takes the id and the stored address
+  ([account-deletion-by-email.md](../operations/account-deletion-by-email.md))
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
   (`X-Gateway-Auth`)
+
+## Mobile app
+
+The profile asks `GET /account/deletion-status` and shows "Delete account" as the last row of the account section only
+after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row and no
+message; the next visit asks again. So the feature needs no app release to be turned on or off.
+
+The screen (`app/(main)/profile/delete-account.tsx`) says what goes and what stays, then asks for the password. Its texts
+are `account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+`features/account/deleteAccount.ts` sends the request:
+
+| Answer | App |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs this device out by the normal sign-out, then a signed-out page says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | the message and wait of the password change |
+| 409 `LAST_SUPER_ADMIN` | the message of the error catalogue; still signed in |
+| 5xx, 409 `CONFLICT`, no answer | says that it is not known whether the request arrived; the person can send it again |
+| after that, any request of the app finds the session refused | cleans up as after a 202; signed-out page: the deletion has probably started |
+| 401 without an earlier unanswered request | an ordinary end of the session |
+
+An answer that arrives after another account has signed in on the device changes nothing.
 
 ## Durable command
 

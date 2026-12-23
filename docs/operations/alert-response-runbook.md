@@ -38,6 +38,10 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
 - Verify Kafka and outbox dashboards if errors mention messaging.
+- `Gateway error 503 for <method> <path>` at WARN in the gateway log: the gateway could not reach the service
+  (connection refused, not opened in time or ended without an answer, or an unknown name), or an app dropped
+  its connection during an upload. The line names the cause. A few while a service restarts are normal. `500`
+  at ERROR with a stack trace is an unexpected failure, or an upload that the app broke off.
 - The rate also counts the gateway's own `503 ACCOUNT_SETUP_PENDING` (with `Retry-After: 2`): a signed-in
   account whose user-service profile does not exist yet (or no longer exists, after an erasure). The
   metric carries no error code, so these cannot be left out of the rule; a share of them that keeps
@@ -313,7 +317,7 @@ slack_biz waitlist inbox envelope count high. Consume or archive inbox JSON so e
 
 ## SlackBizDltGrowth
 
-Slack biz DLT table depth increased. Inspect `--list-dlt`; redrive or archive. Distinct from Kafka DLT growth alerts.
+Slack biz DLT table depth increased. Inspect `worker.py --list-dlt`, fix the cause, then send each event again with `worker.py --requeue-dead EVENT_ID --operator <name>` within 7 days. An event whose reason starts with `delivery_unknown:` may already stand in the channel: look there first, then use `worker.py --resolve-unknown` ([slack-biz-notifications.md](slack-biz-notifications.md#send-a-dead-event-again)). An event that nobody needs any more can stay: its copy is deleted after 30 days. Distinct from Kafka DLT growth alerts.
 
 ## SlackBizTextfileStale
 
@@ -333,7 +337,7 @@ Fires after 15 minutes of any of these conditions (#544, #599):
   - `PARKIO_SLACK_BIZ_ENABLED=true` was set in `slack-biz.conf.env` but the worker was not restarted. The export reads the conf on every run, but a worker started while delivery was disabled holds the lock and never heartbeats. Restart it: activation step 4 in [waitlist-slack-notifications.md](./waitlist-slack-notifications.md#rollout-each-phase-separately-authorised) includes the restart.
 
   `+Inf` means no worker holds the lock: it stopped cleanly or never started.
-- `parkio_slack_biz_oldest_queued_age_seconds > 900` while delivery is enabled: the oldest `queued` or `retry` row was admitted more than 15 minutes ago. The worker polls every 2s and the retry budget (5 attempts) ends a row within minutes, so a row this old means the worker takes no rows. This catches a worker that crash-loops after it takes the lock (SIGKILL, OOM, segfault): each start refreshes the heartbeat, so the first condition stays quiet, and the journal shows the restarts. The age reads 0 when no row waits. A backlog queued while delivery was disabled is old once delivery is enabled; it fires only if it takes longer than 15 minutes to drain, and the age falls as it drains.
+- `parkio_slack_biz_oldest_queued_age_seconds > 900` while delivery is enabled: the oldest `queued` or `retry` row was admitted more than 15 minutes ago. The worker polls every 2s and the retry budget (5 attempts) ends a row in less than 15 minutes, so a row this old means that the worker takes no rows, or that Slack asked for a longer pause (`Retry-After`: `last_error` of the row starts with `rate_limited:` or `http_`, and `next_attempt_at` shows the pause). This catches a worker that crash-loops after it takes the lock (SIGKILL, OOM, segfault): each start refreshes the heartbeat, so the first condition stays quiet, and the journal shows the restarts. The age reads 0 when no row waits. A backlog queued while delivery was disabled is old once delivery is enabled; it fires only if it takes longer than 15 minutes to drain, and the age falls as it drains.
 - `parkio_slack_biz_relay_db_open == 0`: neither `parkio-slack-biz-worker` nor `parkio-slack-biz-waitlist-consumer` holds the delivery DB open, and the last one closed cleanly (a stop, an error exit). This fires with delivery disabled too. The textfile export keeps publishing the counts from the checkpointed database (#488).
 
 `parkio_slack_biz_relay_db_open 1` does not prove a relay runs: a crash leaves the WAL side files behind, so the gauge stays 1 until a relay opens and closes the DB again.
@@ -404,7 +408,7 @@ sum by (category, error_type) (increase(parkio_ai_vision_provider_errors_total{s
 ```
 
 - `http_4xx`: the provider rejects every request. [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too and names the fix.
-- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed.
+- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed. If it stays open with `timeout` for claude while the provider is up and the image is older than #1059, restart ai-validation-service: one dropped connection can make every later call fail until then.
 - Only `unavailable`: the open breaker rejects the calls; the cause is in the categories that counted before it opened.
 
 For claude, each failed photo logs one WARN line with the HTTP status, error type, error code and request id, never the key. Gemini logs only the fail-closed line.

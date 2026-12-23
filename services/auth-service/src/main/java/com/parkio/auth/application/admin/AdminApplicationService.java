@@ -371,7 +371,8 @@ public class AdminApplicationService {
         AuthUser existing = authUsers.findByEmail(normalized)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND, "User must exist before bootstrap."));
         AuthUser user = requireUserForUpdate(existing.id());
-        long superAdminCount = authUsers.countByRole(RoleName.SUPER_ADMIN);
+        // A deleted holder keeps the role but can never sign in again, so it must not stand in the way.
+        long superAdminCount = authUsers.countUndeletedByRole(RoleName.SUPER_ADMIN);
         if (superAdminCount > 0) {
             if (user.hasRole(RoleName.SUPER_ADMIN)) {
                 recordBootstrapSuccess(user);

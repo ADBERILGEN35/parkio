@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.RegistryPersistencePort;
+import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import com.parkio.parking.externalsource.registry.FieldProvenanceSelection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -136,13 +137,17 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
     }
 
     @Override
-    public void attachSourceLinksAndSupersede(
+    public boolean attachSourceLinksAndSupersede(
             Candidate candidate, UUID chosenFacilityId, String reviewer, Instant now) {
         lockLinks(candidate);
+        if (mergedElsewhere(candidate)) {
+            return false;
+        }
         moveLink(candidate.sourceKeyA(), candidate.externalIdA(), chosenFacilityId, now);
         moveLink(candidate.sourceKeyB(), candidate.externalIdB(), chosenFacilityId, now);
         UUID superseded = chosenFacilityId.equals(candidate.facilityAId())
                 ? candidate.facilityBId() : candidate.facilityAId();
+        dropOutrankedProvenance(candidate, chosenFacilityId);
         if (superseded != null && !superseded.equals(chosenFacilityId)) {
             jdbc.sql("""
                     UPDATE municipal_parking_facilities
@@ -169,6 +174,7 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
                     .param("reviewer", reviewer)
                     .update();
         }
+        return true;
     }
 
     @Override
@@ -181,6 +187,7 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
         if (candidate.facilityBId() != null) {
             moveLink(candidate.sourceKeyB(), candidate.externalIdB(), candidate.facilityBId(), now);
         }
+        dropProvenanceWithoutLink(candidate);
         jdbc.sql("""
                 DELETE FROM municipal_facility_aliases WHERE candidate_id=:candidate
                 """).param("candidate", candidate.id()).update();
@@ -276,6 +283,59 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
                 .param("externalIdB", candidate.externalIdB())
                 .query(UUID.class)
                 .list();
+    }
+
+    /**
+     * The next write of the source that goes before replaces the values of the other one. A field keeps its first
+     * owner, so without this the kept car park would go on naming the source whose values it no longer shows.
+     */
+    private void dropOutrankedProvenance(Candidate candidate, UUID chosenFacilityId) {
+        int rankA = CanonicalFieldPrecedencePolicy.rank(candidate.sourceKeyA());
+        int rankB = CanonicalFieldPrecedencePolicy.rank(candidate.sourceKeyB());
+        if (rankA == rankB) {
+            return;
+        }
+        jdbc.sql("""
+                DELETE FROM municipal_facility_field_provenance
+                WHERE facility_id=:facility AND source_key=:outranked
+                """)
+                .param("facility", chosenFacilityId)
+                .param("outranked", rankA < rankB ? candidate.sourceKeyA() : candidate.sourceKeyB())
+                .update();
+    }
+
+    /** After a reopen neither car park names a source that is no longer linked to it; its own one claims again. */
+    private void dropProvenanceWithoutLink(Candidate candidate) {
+        jdbc.sql("""
+                DELETE FROM municipal_facility_field_provenance p
+                WHERE p.facility_id IN (:facilityA,:facilityB)
+                  AND p.source_key IN (:sourceKeyA,:sourceKeyB)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM municipal_facility_source_links link
+                    JOIN municipal_data_sources source ON source.id=link.source_id
+                    WHERE link.facility_id=p.facility_id AND source.source_key=p.source_key)
+                """)
+                .param("facilityA", candidate.facilityAId())
+                .param("facilityB", candidate.facilityBId())
+                .param("sourceKeyA", candidate.sourceKeyA())
+                .param("sourceKeyB", candidate.sourceKeyB())
+                .update();
+    }
+
+    /**
+     * Another candidate, of the same two car parks or with a third one, may have merged one of them already:
+     * accepting this one as well could switch off the car park that the earlier accept had kept.
+     */
+    private boolean mergedElsewhere(Candidate candidate) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                  SELECT 1 FROM municipal_parking_facilities
+                  WHERE id IN (:facilityA,:facilityB) AND lifecycle_state='SUPERSEDED')
+                """)
+                .param("facilityA", candidate.facilityAId())
+                .param("facilityB", candidate.facilityBId())
+                .query(Boolean.class)
+                .single();
     }
 
     private void moveLink(String sourceKey, String externalId, UUID facilityId, Instant now) {

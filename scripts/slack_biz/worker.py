@@ -54,6 +54,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Operator resolve delivery_unknown event_id",
     )
     parser.add_argument(
+        "--requeue-dead",
+        metavar="EVENT_ID",
+        help="Operator: send a dead event_id again (see --list-dlt)",
+    )
+    parser.add_argument(
         "--resolution",
         choices=["accept_as_delivered", "requeue", "discard"],
         default="accept_as_delivered",
@@ -109,6 +114,10 @@ def main(argv: list[str] | None = None) -> int:
             out = store.discard_backlog(args.discard_backlog, operator=args.operator)
             print(json.dumps({"event_type": args.discard_backlog, **out}))
             return 0
+        if args.requeue_dead:
+            out = store.requeue_dead(args.requeue_dead, operator=args.operator)
+            print(json.dumps({"event_id": args.requeue_dead, "result": out}))
+            return 0 if out == "requeued" else 1
         if args.resolve_unknown:
             out = store.resolve_unknown(
                 args.resolve_unknown,

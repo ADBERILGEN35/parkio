@@ -908,6 +908,11 @@ class AdminApplicationServiceTest {
         }
 
         @Override
+        public long countUndeletedByRole(RoleName roleName) {
+            return byId.values().stream().filter(u -> u.hasRole(roleName) && !u.status().isErasureLocked()).count();
+        }
+
+        @Override
         public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
             return byId.values().stream().filter(u -> u.hasRole(roleName) && u.status() == status).count();
         }

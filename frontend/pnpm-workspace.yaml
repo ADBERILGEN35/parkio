@@ -92,6 +92,12 @@ overrides:
   'ws@6': '^6.2.7'
   'ws@7': '^7.5.14'
   'ws@8': '^8.23.0'
+  # CVE-2026-145164 GHSA-67qx-9g9r-35qr, CVE-2026-145165 GHSA-42h4-gpjh-8xhf (domutils <= 4.0.2, patched
+  # 4.1.0; no fix for 3.x). react-native-svg 15.15.4 declares css-select ^5.1.0, whose 5.2.2 resolved it to
+  # 3.2.2. Only `react-native-svg/css` loads css-select, and no app imports it.
+  # domutils 4 is ES modules only and has no isTag, which css-select 5 needs unless the caller brings its own
+  # adapter, as react-native-svg does.
+  'css-select@5>domutils': '^4.1.2'
 
 patchedDependencies:
   # Backport of expo/expo#54431 (released in expo-notifications 59.0.0): the iOS

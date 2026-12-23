@@ -168,6 +168,14 @@ parkio:
       dry-run: ${PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN:true}
       batch-size: ${PARKIO_AUTH_SUSPENSION_REEMISSION_BATCH_SIZE:200}
       max-batches: ${PARKIO_AUTH_SUSPENSION_REEMISSION_MAX_BATCHES:50}
+    # One-shot deletion of one account whose owner asked for it by e-mail
+    # (docs/operations/account-deletion-by-email.md): runs only under the account-deletion profile, in its own small
+    # context, needs PARKIO_ACCOUNT_ERASURE_ENABLED, and is a dry run unless told otherwise.
+    account-deletion:
+      account-id: ${PARKIO_AUTH_ACCOUNT_DELETION_ACCOUNT_ID:}
+      # The address stored with that account: both must name the same one.
+      email: ${PARKIO_AUTH_ACCOUNT_DELETION_EMAIL:}
+      dry-run: ${PARKIO_AUTH_ACCOUNT_DELETION_DRY_RUN:true}
     # D-P21 (AUTHAPI-14 / AUTHINF-05), C18 shape: each clean-up job starts in dry run (it only reports how many
     # rows it would delete: a log line and the gauge parkio_auth_<job>_dry_run_candidates); one batch per run.
     # Expired password-reset links, this long after they expired:

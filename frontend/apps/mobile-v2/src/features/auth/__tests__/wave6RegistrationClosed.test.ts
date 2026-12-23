@@ -62,7 +62,7 @@ describe('MOBILE-V2-PUBLIC-DISCOVERY-W6 registration closed + public entry', () 
     expect(REGISTER).toContain('auth.register.title');
     expect(REGISTER).toContain('PasswordChecklist');
     expect(REGISTER).toContain('authApi.register');
-    expect(REGISTER).toContain('stashPendingProfile');
+    expect(REGISTER).toContain('displayName: strippedName');
   });
 
   it('AuthGate has no misleading signup CTA; CLOSED may show registration info', () => {

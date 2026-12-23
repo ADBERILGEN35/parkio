@@ -282,6 +282,21 @@ describe('a refresh that started under an earlier session (#795)', () => {
     expectSignedInAs('user-b');
   });
 
+  // AU-1: the rotated token is valid on the server and kept nowhere; A's sign-out sent the old one.
+  it("ends the token that A's late refresh brings, as A has signed out", async () => {
+    const { seen, savedByA, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn();
+    const ended = () =>
+      seen.filter(({ call }) => call === 'POST /auth/logout').map(({ body }) => (body as { refreshToken: string }).refreshToken);
+    expect(ended()).toEqual(['refresh-user-a']);
+
+    answerRefresh(rotatedForA);
+    await savedByA;
+    await settle();
+
+    expect(ended()).toEqual(['refresh-user-a', 'refresh-user-a-2']);
+    expectSignedInAs('user-b');
+  });
+
   it("still signs B out when a later refresh of B's own finds no session", async () => {
     const { seen, answerRefresh } = await refreshOutAcrossASignOutAndBSignIn({
       'GET /users/me': () => ({ status: 401, data: gatewayErrorBody('INVALID_TOKEN') }),

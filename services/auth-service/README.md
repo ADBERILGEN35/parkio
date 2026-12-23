@@ -211,7 +211,8 @@ on security-sensitive session invalidation:
 - **`logout-all`** — see below;
 - **suspension** (`UserSuspended`) — alongside revoking every refresh family;
 - **password reset/change** — every credential rotation revokes all refresh
-  families and invalidates outstanding access tokens.
+  families and invalidates outstanding access tokens;
+- **account deletion** — when it is requested, alongside revoking every refresh family.
 
 Single-device `logout` deliberately does **not** bump the epoch: revoking one device must
 not log the user out of their other devices. The bump is monotonic and never reset, so a
@@ -423,7 +424,8 @@ the transaction commits, poison records → `parkio.dlt.auth`):
   `ADMIN_REVOKED`, in the same transaction. Login and refresh both call
   `ensureCanAuthenticate()`, so a suspended user can neither log in nor mint new
   access tokens by refreshing.
-- **`UserRestored`** sets the status back to `ACTIVE` so future logins succeed.
+- **`UserRestored`** lifts the suspension: the status is `ACTIVE` again, or
+  `PENDING_VERIFICATION` when the address was never verified.
   Tokens revoked during the suspension stay revoked — restoration never
   resurrects old sessions.
 - **Ordering:** `auth_users.status_changed_at` records the `occurredAt` of the

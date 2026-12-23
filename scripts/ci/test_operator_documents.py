@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """What an operator meets in an incident works: titles, links of alerts, and the way a setting is applied."""
 import re
+import subprocess
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -29,6 +31,34 @@ def anchors(text):
         plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
         found.add(re.sub(r"[^\w\- ]", "", plain).replace(" ", "-"))
     return found
+
+
+def production_services():
+    """Every service of the production file set, with the last value each file gives it."""
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def plain(loader, _suffix, node):  # !reset and !override of Compose
+        if isinstance(node, yaml.ScalarNode):
+            return loader.construct_scalar(node)
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node, deep=True)
+        return loader.construct_mapping(node, deep=True)
+
+    Loader.add_multi_constructor("!", plain)
+    listed = (ROOT / "docker/compose.production.files").read_text(encoding="utf-8").splitlines()
+    files = [line.strip() for line in listed if line.strip() and not line.startswith("#")]
+    services = {}
+    # The wrapper of the production host appends this one.
+    for name in files + ["docker/docker-compose.civo-alertmanager.yml"]:
+        model = yaml.load((ROOT / name).read_text(encoding="utf-8"), Loader)
+        for service, settings in (model.get("services") or {}).items():
+            services.setdefault(service, {}).update(settings or {})
+    return services
+
+
+def mebibytes(limit):
+    return int(limit[:-1]) * {"m": 1, "g": 1024}[limit[-1].lower()]
 
 
 class OperatorDocumentsTest(unittest.TestCase):
@@ -65,6 +95,24 @@ class OperatorDocumentsTest(unittest.TestCase):
                         if anchor:
                             self.assertIn(anchor, anchors(read(ROOT / page)))
 
+    def test_every_relative_link_leads_to_a_file_and_its_section(self):
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "*.md"], cwd=ROOT, capture_output=True, check=True)
+        for name in listed.stdout.decode("utf-8").split("\0"):
+            if not name or name.startswith("agent-tools/"):  # records of finished runs
+                continue
+            text = re.sub(r"```.*?```|~~~.*?~~~|`[^`\n]*`", "", read(ROOT / name), flags=re.DOTALL)
+            for link in re.findall(r"\]\(<?([^)\s>]+)", text):
+                target, _, anchor = unquote(link).partition("#")
+                if re.match(r"[a-z][a-z0-9+.-]*:", target, re.IGNORECASE):
+                    continue
+                path = ROOT / target.lstrip("/") if target.startswith("/") else (ROOT / name).parent / target
+                if not target:
+                    path = ROOT / name
+                with self.subTest(document=name, link=link):
+                    self.assertTrue(path.exists())
+                    if anchor and path.suffix == ".md":
+                        self.assertIn(anchor, anchors(read(path)))
+
     def test_no_heading_uses_an_anchor_syntax_github_does_not_know(self):
         for path in sorted(OPERATIONS.rglob("*.md")):
             with self.subTest(document=path.name):
@@ -78,6 +126,44 @@ class OperatorDocumentsTest(unittest.TestCase):
                 if "docker exec" not in line and "local stack" not in line.lower():
                     with self.subTest(document=name, line=line.strip()[:120]):
                         self.assertEqual(set(), ports - published)
+
+    def test_the_operator_guide_teaches_no_refused_rollback(self):
+        guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md")
+        self.assertNotRegex(guide, r"rollback-hosted-beta\.sh[^\n]*--manifest|rollback by manifest|rollbackCommand")
+        self.assertIn("docs/beta/rollback-runbook.md", guide)
+
+    def test_the_sizing_page_gives_the_limits_of_production(self):
+        page = read(OPERATIONS / "runtime-sizing.md").replace("\r", "")
+        section = re.search(r"^## Production profile\n(.*?)^---$", page, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(section)
+        documented = {name: int(limit) for names, limit in
+                      re.findall(r"^\| ([^|]+) \| (\d+) MB \|", section[1], re.MULTILINE)
+                      for name in names.split(", ")}
+        running = {name: mebibytes(settings["mem_limit"]) for name, settings in production_services().items()
+                   if name != "minio-setup"  # runs once
+                   and not settings.get("profiles")}
+        self.assertEqual(running, documented)
+        self.assertIn(f"{sum(running.values()):,} MB", section[1])
+
+    def test_media_service_has_room_for_two_uploads(self):
+        def flags(name, service):
+            settings = re.search(rf"^  {service}:\n(.*?)(?=^  \S|\Z)", read(ROOT / "docker" / name).replace("\r", ""),
+                                 re.MULTILINE | re.DOTALL) if service else [None, read(ROOT / "docker" / name)]
+            value = re.search(r"^ +JAVA_TOOL_OPTIONS: \$\{JAVA_TOOL_OPTIONS:-(.+)\}", settings[1], re.MULTILINE)
+            self.assertIsNotNone(value, f"{name}: {service}")  # an operator's own JAVA_TOOL_OPTIONS goes first
+            return value[1].split()
+        own, common = flags("docker-compose.hosted-beta.yml", "media-service"), flags("docker-compose.apps.yml", None)
+        self.assertEqual(common[1:], own[1:])
+        # No later file of the production set may give the options another value.
+        listed = re.findall(r"^docker/(\S+\.yml)", read(ROOT / "docker/compose.production.files"), re.MULTILINE)
+        self.assertEqual(["docker-compose.apps.yml", "docker-compose.hosted-beta.yml"],
+                         [name for name in listed + ["docker-compose.civo-alertmanager.yml"]
+                          if re.search(r"^[^#\n]*JAVA_TOOL_OPTIONS", read(ROOT / "docker" / name), re.MULTILINE)])
+        limit = mebibytes(production_services()["media-service"]["mem_limit"])
+        heap = limit * float(own[0].removeprefix("-XX:MaxRAMPercentage=")) / 100
+        # The rule of MediaInfrastructureConfig.uploadSlotDecision, in MiB; UploadSlotSizingTest has the same figures.
+        self.assertGreaterEqual(heap / 2 // 84, 2)
+        self.assertGreaterEqual((limit - heap - 256) // 44, 2)
 
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
