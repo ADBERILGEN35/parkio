@@ -56,7 +56,11 @@ Prometheus rendering replaces dots with underscores and suffixes counters with
 | `parkio.inbox.processed.count` | gauge | auth, user, parking, gamification, notification, moderation, ai-validation, analytics | Inbox dedup rows currently retained. A flat line while events flow ⇒ the consumer stopped processing. Retention cleanup makes this dip periodically — that is expected. |
 
 Gauges are backed by one cheap COUNT/MIN repository query per scrape; they never run
-on a request path. The two outbox counters are incremented in the relay (no extra
+on a request path. In parking, moderation, gamification, analytics and ai-validation four
+counts that no alert needs within the minute are read from the database at most once a
+minute: `parkio.inbox.processed.count`, `parkio.outbox.deadlettered.acknowledged.count`,
+`parkio.outbox.recovery.retry.count` and `parkio.outbox.recovery.acknowledged.count`
+(in user-service the first of them). The two outbox counters are incremented in the relay (no extra
 query). The `parkio.outbox.publish.success` / `parkio.outbox.publish.failed` /
 `parkio.outbox.deadlettered` counters render in Prometheus as `..._total` per the
 suffix rule above; `parkio.outbox.publish.duration` and `parkio.outbox.batch.size`
