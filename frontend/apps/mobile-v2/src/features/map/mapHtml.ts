@@ -405,7 +405,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
               '<circle class="pk-arc" cx="22" cy="22" r="' + RING_R + '" fill="none" stroke="' + COLORS.fresh + '" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="' + RING_C + ' ' + RING_C + '" transform="rotate(-90 22 22)"></circle>' +
             '</svg>' +
             '<span class="pk-spot-p">P</span>' +
-            (data.warning ? '<span class="pk-warn">⚠︎</span>' : '') +
+            '<span class="pk-warn"' + (data.warning ? '' : ' style="display:none"') + '>⚠︎</span>' +
           '</div>' +
           '<div class="pk-caret"></div>'
         );
@@ -500,6 +500,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           } else {
             entry.data = data;
             entry.marker.setLngLat([data.lng, data.lat]);
+            var warn = entry.el.querySelector('.pk-warn');
+            if (warn) setDisplay(warn, data.warning ? '' : 'none');
             if (typeof data.accessibilityLabel === 'string' && data.accessibilityLabel) {
               entry.el.setAttribute('aria-label', data.accessibilityLabel);
             }
