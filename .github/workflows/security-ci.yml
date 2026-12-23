@@ -26,7 +26,6 @@
 # Scan reports are always published as build artifacts regardless of that gate.
 
 env:
-  TRIVY_IMAGE: aquasec/trivy:0.64.1
   TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
 
 name: Security CI
@@ -166,6 +165,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
+
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
 
       # Authenticated ghcr pull avoids anonymous trivy-db rate limits
       # (TOOMANYREQUESTS) when fetching the vulnerability database.
@@ -328,6 +330,9 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
+
       - name: Log in to ghcr.io
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -406,6 +411,15 @@ jobs:
             docker build --build-context "gradle-ro-dep-cache=$RUNNER_TEMP/gradle-ro-dep-cache" -f "services/${SERVICE}/Dockerfile" -t "parkio/${SERVICE}:security-ci" .
           fi
 
+      # The scans read this file. The Docker socket instead would make the scanner root on the runner. The path is
+      # the image's name, because the reports and the Code Scanning alerts name what Trivy was given.
+      - name: Save the image for the scans
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          mkdir -p parkio
+          docker save "parkio/${SERVICE}:security-ci" -o "parkio/${SERVICE}:security-ci"
+
       - name: Scan image for high and critical findings
         run: |
           set -euo pipefail
@@ -419,12 +433,11 @@ jobs:
           echo "Severity policy: report HIGH/CRITICAL image vulnerabilities; do not fail this report step."
           echo "Output: trivy-image-${{ matrix.service }}.txt"
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
             "${TRIVY_IMAGE}" \
-            image "${image_ref}" \
+            image --input "${image_ref}" \
             --scanners vuln \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
@@ -445,12 +458,11 @@ jobs:
           echo "Severity policy: block on CRITICAL image vulnerabilities."
           echo "Output: trivy-image-${{ matrix.service }}.sarif"
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
             "${TRIVY_IMAGE}" \
-            image "${image_ref}" \
+            image --input "${image_ref}" \
             --scanners vuln \
             --severity CRITICAL \
             --ignore-unfixed \
@@ -473,12 +485,11 @@ jobs:
           for format in table sarif; do
             ext=$([ "$format" = table ] && echo txt || echo sarif)
             docker run --rm \
-              -v /var/run/docker.sock:/var/run/docker.sock \
               -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
               -v "${GITHUB_WORKSPACE}:/work" \
               -w /work \
               "${TRIVY_IMAGE}" \
-              image "${image_ref}" \
+              image --input "${image_ref}" \
               --scanners vuln \
               --pkg-types library \
               --severity HIGH,CRITICAL \

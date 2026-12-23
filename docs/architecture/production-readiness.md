@@ -622,11 +622,12 @@ Security CI runs on PRs, pushes to `master`, weekly, and on demand:
 > Details: **[`docs/operations/supply-chain-security.md`](../operations/supply-chain-security.md)**.
 
 All scan reports are uploaded as workflow artifacts on every run. Trivy steps authenticate to
-`ghcr.io` with the workflow `GITHUB_TOKEN`, run the official pinned Trivy Docker image
-(`TRIVY_IMAGE`), and cache `.cache/trivy` with `actions/cache` to avoid anonymous vulnerability-DB
-rate limits (`TOOMANYREQUESTS`) and scanner-version drift. Trivy is not installed on the GitHub
-runner. To update Trivy, change `TRIVY_IMAGE` in `.github/workflows/security-ci.yml` and rerun
-Security CI. Dependency artifacts are uploaded as `trivy-dependencies-reports`; image artifacts
+`ghcr.io` with the workflow `GITHUB_TOKEN`, run the official Trivy Docker image pinned by digest in
+`.github/actions/trivy-image/Dockerfile` (`TRIVY_IMAGE`), and cache `.cache/trivy` with
+`actions/cache` to avoid anonymous vulnerability-DB rate limits (`TOOMANYREQUESTS`) and
+scanner-version drift. Trivy is not installed on the GitHub runner. Dependabot updates it in that
+Dockerfile, for every workflow at once ([`workflow-security.md`](../operations/workflow-security.md)).
+Dependency artifacts are uploaded as `trivy-dependencies-reports`; image artifacts
 are uploaded per service as `trivy-image-<service>-reports`. A final `summary` job prints the
 policy and per-gate result (including whether CodeQL ran or was skipped) to the run summary.
 

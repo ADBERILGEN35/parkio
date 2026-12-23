@@ -191,9 +191,10 @@ Privilege boundaries / enforcement notes:
   an organization (or GHAS is enabled) and Code scanning is turned on, set
   `CODEQL_ENABLED=true` to activate CodeQL and SARIF upload — no workflow edits
   needed. Do not delete CodeQL to make CI green; gate it.
-- Keep Trivy scanner versions pinned in CI with the official Trivy Docker image
-  and the workspace cache. Do not install Trivy on the runner or use wrapper/action
-  defaults.
+- Keep the official Trivy Docker image pinned by digest in
+  `.github/actions/trivy-image/Dockerfile`, and use the workspace cache. Do not
+  install Trivy on the runner or use wrapper/action defaults. Never give a scanner
+  the Docker socket.
 - Security CI image scanning must cover every runtime service Dockerfile. Keep
   `.github/workflows/security-ci.yml`'s image matrix aligned with the service
   Dockerfiles under `services/*/Dockerfile`.

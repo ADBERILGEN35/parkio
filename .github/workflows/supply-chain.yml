@@ -125,8 +125,6 @@ jobs:
     name: Frontend SBOM (CycloneDX / Trivy)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      TRIVY_IMAGE: aquasec/trivy:0.64.1
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -139,6 +137,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
 
       # Trivy reads frontend/pnpm-lock.yaml and emits a CycloneDX SBOM of the JS deps.
       - name: Generate frontend SBOM

@@ -73,10 +73,13 @@ The two printed digests are the only names used from here on. Scan and drill wha
 export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
 export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 docker pull "$MINIO_NEW_IMAGE" && docker pull "$MINIO_NEW_MC_IMAGE"
+TRIVY_IMAGE="$(sed -n 's/^FROM //p' .github/actions/trivy-image/Dockerfile)"
 for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
-  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.64.1 \
-    image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image" || echo "STOP: $image"
+  docker save "$image" -o scan.tar
+  docker run --rm -v "$PWD/scan.tar:/scan.tar:ro" "$TRIVY_IMAGE" \
+    image --input /scan.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 || echo "STOP: $image"
 done
+rm -f scan.tar
 bash scripts/ci/minio-upgrade-drill.sh
 ```
 

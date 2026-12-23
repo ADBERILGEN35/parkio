@@ -1,8 +1,9 @@
 # Workflow security (CL-F40)
 
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
-`.github/workflows/`, `.github/actions/` or the cosign pin. It enforces five rules, on the workflows
-and on the composite actions under `.github/actions`. The fourth rule is about workflows only.
+`.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces seven
+rules, on the workflows and on the composite actions under `.github/actions`. The rule about Gradle
+caches is about workflows only.
 
 ## Third-party actions are pinned
 
@@ -80,6 +81,41 @@ for workflows and composite actions; a `cosign` installed in another way is not 
 To move to another cosign version, change it in `cosign-pin.env` together with the checksums and
 their address, and in every installer step. The checker lists the steps that are left. The hosts check the installed
 version against the same file before a deploy (`supply-chain-security.md`), so they need it as well.
+
+## A scanner gets a file, not the Docker socket
+
+No step, job container or service container mounts `docker.sock`. Whoever holds the socket is root on
+the runner: a changed scanner could put another image behind the tag that the job saves or pushes
+next. `docker save` writes the image to a file, and Trivy reads that file:
+
+```yaml
+- uses: ./.github/actions/trivy-image
+- run: |
+    mkdir -p parkio
+    docker save parkio/web:scan -o parkio/web:scan
+    docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" image --input parkio/web:scan
+```
+
+- Trivy's reports name what it was given, so the file's path is the image's name. Another path changes
+  the location of the alerts for system packages, and Code Scanning then closes and reopens them.
+- Where the file is published later, as in `.github/actions/candidate-image-build`, it is written before
+  the scan and mounted read-only.
+- The software list of a release image names the image and its digest. It has no `purl` for the image
+  itself, which Trivy adds only when it reads from Docker or from a registry.
+
+## Trivy is pinned in one place
+
+`.github/actions/trivy-image/Dockerfile` names the Trivy image by version and digest, and the action
+beside it sets `TRIVY_IMAGE` for the later steps of a job. No other workflow, action or script line names
+the image; a `docker pull` may, because it starts nothing. In March 2026 harmful images were pushed
+under tags of this publisher ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23));
+a digest cannot be moved.
+
+Dependabot moves the version and the digest together, in a pull request of its own. Security CI scans
+every image on it, because `scripts/ci/select_container_scans.py` counts the pin as a scan input. By
+hand, take the digest from `docker buildx imagetools inspect aquasec/trivy:<version>`.
+
+Scripts that a step calls are not traced, for either rule.
 
 ## Pull requests save no Gradle cache
 

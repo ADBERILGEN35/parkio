@@ -168,6 +168,8 @@ Rollback safety rests on **immutable, content-addressable image tags**:
   major-version tags, and both are **kept current by Dependabot** (`github-actions` ecosystem).
   `scripts/ci/check_workflow_security.py` checks the pins in the workflows and in the composite
   actions under `.github/actions`.
+- The Trivy image is pinned by digest in one Dockerfile, which Dependabot moves, and it scans saved image
+  files. It never gets the Docker socket (`workflow-security.md`).
 - The release `concurrency` group uses `cancel-in-progress: false` so a release is never
   interrupted mid-flight.
 
