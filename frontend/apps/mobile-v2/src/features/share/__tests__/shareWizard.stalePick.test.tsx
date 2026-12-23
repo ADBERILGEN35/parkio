@@ -14,6 +14,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@/features/share/pickMedia', () => ({
   openAppSettings: jest.fn(),
   pickImageFromGallery: () => mockPickImage(),
+  takeLostGalleryPick: async () => null,
 }));
 
 jest.mock('@/features/share/prepareImage', () => ({

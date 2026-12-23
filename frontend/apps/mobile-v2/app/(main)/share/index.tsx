@@ -19,7 +19,12 @@ import { PhotoStep } from '@/features/share/steps/PhotoStep';
 import { ReviewStep } from '@/features/share/steps/ReviewStep';
 import { SuccessStep } from '@/features/share/steps/SuccessStep';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
-import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
+import {
+  openAppSettings,
+  pickImageFromGallery,
+  takeLostGalleryPick,
+  type MediaPickResult,
+} from '@/features/share/pickMedia';
 import { prepareFailureMessage } from '@/features/share/photoTooSmall';
 import { deleteAppOwnedDraftPhoto, draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { publishErrorMessage } from '@/features/share/publishErrorMessage';
@@ -68,11 +73,13 @@ export default function ShareWizardScreen() {
     markExitAllowed,
   } = useShareWizardBack({ allowSystemExit: Boolean(published), locked: publishPhase !== 'idle' });
 
-  const pickFromGallery = async () => {
+  const pickFromGallery = async (
+    pick: () => Promise<MediaPickResult> = pickImageFromGallery,
+  ) => {
     console.info('[ShareSheet] share wizard gallery bootstrap');
     const generation = useShareDraftStore.getState().generation;
     const selection = beginMediaSelection();
-    const result = await pickImageFromGallery();
+    const result = await pick();
     if (!useShareDraftStore.getState().isGenerationCurrent(generation)) {
       return;
     }
@@ -116,6 +123,8 @@ export default function ShareWizardScreen() {
       return;
     }
     bootstrapped.current = true;
+    const lostPickOrGallery = async () => (await takeLostGalleryPick()) ?? pickImageFromGallery();
+    const lostPickOnly = async () => (await takeLostGalleryPick()) ?? { status: 'cancelled' as const };
     const state = useShareDraftStore.getState();
     if (state.photo) {
       if (!draftPhotoExists(state.photo.uri)) {
@@ -123,18 +132,24 @@ export default function ShareWizardScreen() {
         state.setStep('photo');
         toast.show(t('share.draft.photoMissing'), 'error');
         if (params.source === 'gallery') {
-          void pickFromGallery();
+          void pickFromGallery(lostPickOrGallery);
         } else if (params.source === 'camera') {
           router.push('/(main)/share/camera');
         }
+      } else if (state.step === 'photo') {
+        void pickFromGallery(lostPickOnly);
       }
       return; // resuming a draft with a valid photo
     }
     state.setStep('photo');
     if (params.source === 'gallery') {
-      void pickFromGallery();
+      void pickFromGallery(lostPickOrGallery);
     } else if (params.source === 'camera') {
+      // An older pick must not turn up at the next visit of the gallery.
+      void takeLostGalleryPick();
       router.push('/(main)/share/camera');
+    } else {
+      void pickFromGallery(lostPickOnly);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
