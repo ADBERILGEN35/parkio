@@ -2,7 +2,8 @@
 
 Hosted-beta reachability for additional municipal open-data hosts:
 [municipal-open-data-egress.md](municipal-open-data-egress.md).
-Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`.
+Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`. That record is from the old
+Azure host; repeat the probe from the present one before asking a municipality for access.
 
 ## Hosted-beta Compose env bindings (DATA-WP-02C)
 
@@ -617,6 +618,18 @@ is published changes:
   - **Check:** the `municipal_sync_feed_unchanged_threshold` log line, then the source's own API
     response. Public freshness and counts are not affected, so a legitimately static feed (for example
     overnight) needs no action; a frozen upstream cache is for the source owner.
+- **MunicipalOccupancyRetentionRefused** — warning. The backup gate refused the daily occupancy clean-up
+  (04:00 UTC) in the last 26 hours, so `municipal_occupancy_snapshots` keeps growing.
+  - **Source:** `parkio_municipal_occupancy_retention_skipped_total`, which only the gate raises. It also
+    fires after a restart, when `MunicipalOccupancyRetentionStale` cannot: that one needs a success since the start.
+  - **Check:** the parking-service log line `municipal occupancy retention skipped trigger=… reason=…`.
+    `backup_stamp_dir_unset` and `backup_stamp_dir_missing`: the backup directory is not configured or not
+    mounted into the container. `backup_stamp_scan_failed`: it cannot be read. `backup_complete_missing`
+    and `backup_complete_stale`: no finished backup, or none that is recent enough.
+  - **Do not** switch the gate off to clear the alert. It resolves 26 hours after the last refusal.
+- **MunicipalOccupancyRetentionStale / MunicipalOccupancyRetentionFailures** — warning. No success for 36
+  hours although one succeeded since the start, or a run ended with an error (also a batch cut off by the
+  statement timeout). The log has the reason.
 - **İSPARK known access windows** (#523, owner option c) — `api.ibb.gov.tr` refuses the production
   host 15:00-17:00 and 22:00-06:00 UTC (18:00-20:00 and 01:00-09:00 Turkish time), so İSPARK runs
   fail with `connect_timeout` and stale occupancy is shown as stale.
@@ -639,7 +652,7 @@ Read-only ADMIN report for registry coverage and source health. **Default off** 
 (canonical, prod profile, hosted-beta Compose). Does not trigger sync, import, linking, or
 İZELMAN publication.
 
-1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=true` and restart parking-service (or
+1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=true` and recreate parking-service (or
    enable only for DATA-WP-15A on hosted-beta).
 2. Call with gateway JWT and ADMIN role (`X-User-Roles` includes `ADMIN` or `SUPER_ADMIN`):
    - Overall: `GET /api/v1/parking/admin/municipal/quality-report`
@@ -673,15 +686,31 @@ New runs classify I/O timeouts as `read_timeout` / `connect_timeout`. Schema/val
 
 ### Diagnostic checklist (bounded)
 
-1. `izumLastRunStatus` / `izumLastRunTimestamp`
-2. `izumLastSuccessTimestamp` / `izumSecondsSinceSuccess`
-3. `izumLastErrorCategory` (bounded taxonomy only)
-4. `izumConsecutiveFailures`
+1. Last runs with status, time and error category (bounded taxonomy only): the query below
+2. Age of the last success: `parkio_municipal_source_seconds_since_success`
+3. SLA state: `parkio_municipal_source_operational_state`
+4. Failed runs in a row: `parkio_municipal_source_consecutive_failures`
 5. Public facility `freshness` + null `availableSpaces` when STALE
 6. Scheduler flags (`municipal.enabled`, `izum.enabled`, `izum.scheduler-enabled`)
 7. Upstream reachability outside the app (without dumping payloads or tokens)
 
-Actuator: `/actuator/health` detail contributor `municipalSources` (always UP for liveness). Grafana: `parkio-municipal-source-health`.
+The metrics carry the label `source_key` and are on the Grafana dashboard `parkio-municipal-source-health`.
+Where Grafana does not run ([first steps](./alert-response-runbook.md#first-steps-any-alert)), put their names into Prometheus.
+`/actuator/health` answers only `UP` and says nothing about a source.
+
+Last 20 runs of one source (read only; put the `source_key` of the alert in place of İZUM's):
+
+```bash
+docker exec -i parkio-postgres-parking sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT r.started_at, r.completed_at, r.status, r.error_category,
+       r.records_received, r.records_accepted, r.records_rejected
+FROM municipal_source_sync_runs r
+JOIN municipal_data_sources s ON s.id = r.source_id
+WHERE s.source_key = 'izmir-izum-otoparklar'
+ORDER BY r.started_at DESC
+LIMIT 20;
+SQL
+```
 
 ### Recovery confirmation
 
@@ -803,7 +832,7 @@ POST /api/v1/parking/municipal/sources/osm-geofabrik-turkey/import?dryRun=true
 POST /api/v1/parking/municipal/sources/osm-geofabrik-turkey/import?dryRun=false
 ```
 
-Dry-run must not create OSM facilities. Mutating import must not create occupancy snapshots. Soft-deactivation of missing OSM elements runs only after a **complete successful** import; concurrent RUNNING sync skips; re-import reactivates previously soft-deactivated facilities.
+Dry-run must not create OSM facilities. Mutating import must not create occupancy snapshots. Soft-deactivation of missing OSM elements runs only after a **complete successful** import; concurrent RUNNING sync skips; re-import reactivates previously soft-deactivated facilities. An element with a broken geometry keeps its facility; `removalSkipped` in the quality report says that an import removed nothing, because it held an element without a readable identity (`unidentified_features`) or no readable element at all (`no_readable_features`).
 
 ### 6. Kill switches / rollback
 

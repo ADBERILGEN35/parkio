@@ -7,55 +7,72 @@ Paging architecture, secrets, silences, and the synthetic probe:
 
 ## First steps (any alert)
 
-1. Open Grafana (`http://127.0.0.1:3000` via SSH tunnel on the VPS).
-2. Check **Parkio - API Health** and **Parkio - Hosted Beta Overview** dashboards.
-3. `docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml ps`
-4. Inspect firing alert in Prometheus → **Alerts** or Alertmanager UI (`:9093`).
+1. `docker ps -a --filter name=parkio` on the host: what is not running or not healthy.
+2. The firing alert in Prometheus (`http://127.0.0.1:9090`, **Alerts**) or Alertmanager (`http://127.0.0.1:9093`), both through an SSH tunnel.
+3. The query of the alert in Prometheus. **Grafana is off in production** (decided 2026-12-22): where a runbook names a board, take the query of the panel from `docker/grafana/provisioning/dashboards/`. Whoever wants the boards starts it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB, needs `GRAFANA_ADMIN_PASSWORD` in the env file) and opens `http://127.0.0.1:3000` through an SSH tunnel.
 
-## GatewayDown {#gatewaydown}
+On the production host no service, database, Redis or MinIO publishes a port, and Loki, Promtail and Tempo are off. Ask a service from inside its container (`docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/...`) and read logs with `docker logs`.
+
+<a id="gatewaydown"></a>
+
+## GatewayDown
 
 - Confirm `gateway-service` container is up and healthy.
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
-- Review gateway logs in Loki (Grafana → **Parkio - Client and API Errors**).
+- `docker logs parkio-gateway-service-1 --since 30m`.
 - If OOM: check **Parkio - JVM** and host memory alerts.
 
-## CoreServiceDown {#coreservicedown}
+<a id="coreservicedown"></a>
+
+## CoreServiceDown
 
 - Identify which core service is down from the alert label.
 - `docker logs parkio-<service>-1 --tail 200`
 - Common causes: Flyway migration failure, DB unreachable, Kafka down, bad env secret.
 - If a bad deploy caused it, recover with a forward fix: a deploy of corrected pins. Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
 
-## Gateway5xx / GatewayHigh5xxRate {#gateway5xx}
+<a id="gateway5xx"></a>
+
+## Gateway5xx / GatewayHigh5xxRate
 
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
 - Verify Kafka and outbox dashboards if errors mention messaging.
+- `Gateway error 503 for <method> <path>` at WARN in the gateway log: the gateway could not reach the service
+  (connection refused, not opened in time or ended without an answer, or an unknown name), or an app dropped
+  its connection during an upload. The line names the cause. A few while a service restarts are normal. `500`
+  at ERROR with a stack trace is an unexpected failure, or an upload that the app broke off.
 - The rate also counts the gateway's own `503 ACCOUNT_SETUP_PENDING` (with `Retry-After: 2`): a signed-in
   account whose user-service profile does not exist yet (or no longer exists, after an erasure). The
   metric carries no error code, so these cannot be left out of the rule; a share of them that keeps
   the alert up means profiles are not being created: check user-service's consumption of the
   registration events (lag of `parkio.user`, auth-service's outbox, the DLT).
 
-## GatewayHighLatencyP95 / GatewayLatencyP95High {#gatewayhighlatencyp95}
+<a id="gatewayhighlatencyp95"></a>
+
+## GatewayHighLatencyP95 / GatewayLatencyP95High
 
 - Check host CPU/memory (**Parkio - Hosted Beta Overview** host row).
 - Check DB pool pending connections (**Parkio - PostgreSQL**).
 - Check Kafka consumer lag (**Parkio - Kafka**).
 
-## KafkaConsumerLagHigh / KafkaConsumerLagSustained {#kafkaconsumerlagsustained}
+<a id="kafkaconsumerlagsustained"></a><a id="kafkaconsumerlaghigh"></a>
+
+## KafkaConsumerLagHigh / KafkaConsumerLagSustained
 
 - Identify `consumergroup` and `topic` from the alert.
 - Restart the affected service after confirming Kafka is healthy.
 - If lag persists, inspect poison messages / DLT topics.
 
-## Outbox backlog / dead-letter {#outboxbacklog}
+<a id="outboxbacklog"></a>
+
+## Outbox backlog / dead-letter
 
 - **Parkio - Outbox and DLQ** dashboard.
 - For dead-letters: `scripts/outbox-deadletter-recovery.sh`
 - Erasure messages (event types `UserErasure*`, or `AccountErasureStuck`): see
   [Erasure messages](dlq-redrive-runbook.md#erasure-messages). Retry them; never acknowledge them.
-- For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first).
+- For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first; on the host with `--in-docker`, see the runbook).
 
 ## ErasureEvidenceBucketCheckFailing
 
@@ -136,22 +153,77 @@ Redis refused at least one command with OOM in the last 5 minutes (critical): th
 under [RedisMemoryHigh](#redismemoryhigh) are happening now. Follow its steps; when step 2 shows
 real load, raise the limit (step 3) before looking further.
 
-## Infra: Postgres / Redis / MinIO / ClamAV {#postgresdown}
+<a id="postgresdown"></a><a id="redisdown"></a><a id="miniodown"></a><a id="clamavdown"></a>
+
+## Infra: Postgres / Redis / MinIO / ClamAV
 
 | Alert | Check |
 |-------|--------|
 | PostgresDown | `docker compose ps postgres-*`; disk space; volume mounts |
-| RedisDown | `docker exec parkio-redis redis-cli ping` |
+| RedisDown | `docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'` |
 | RedisMemoryHigh, RedisWritesRefused | See [RedisMemoryHigh](#redismemoryhigh) below |
-| MinIODown | `curl http://127.0.0.1:9000/minio/health/live` (tunnel) |
+| MinIODown | `docker inspect --format '{{.State.Health.Status}}' parkio-minio` |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
 
-## Host disk / memory {#host}
+## GatewayRateLimitSpike
+
+Means: the gateway answered more than 60 requests a minute with 429 for 10 minutes.
+
+1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too.
+2. One client in a loop, or an attack on the sign-in ([AuthLoginFailuresHigh](../architecture/observability-metrics.md#runbook--authloginfailureshigh) fires with it): the limits do their work; block the address at the firewall if it goes on.
+3. Many ordinary people (an office, a campus or a mobile carrier shares one address): the limit is too tight. A changed `PARKIO_RL_*` value needs a recreated gateway-service.
+
+## NotificationDeliveryFailuresHigh
+
+Means: more than half of at least 6 delivery attempts of the push worker failed in 15 minutes. The notices stay in the app's list; only the push does not arrive.
+
+1. `docker logs parkio-notification-service-1 --since 30m 2>&1 | grep -i 'deliver\|expo\|push'`: a refused key or project concerns every phone, `DeviceNotRegistered` only old installations.
+2. The worker tries again by itself (`parkio_notification_delivery_retry_count_total`) and gives up on a message after its last attempt.
+
+## PublicAddressDown
+
+Means: this host has asked a public address every minute through DNS, TLS and Caddy, and for 5 minutes the answer was not the expected one (200 for the web and the API host, 403 for the media host).
+
+1. `curl -sSI https://app.parkio.dev/`, `https://api.parkio.dev/actuator/health` and `https://media.parkio.dev/` from another network. An answer there means that only the way from the host to its own address is broken.
+2. All three at once: Caddy, DNS or the firewall. `docker ps --filter name=caddy`, `docker logs parkio-caddy --tail 100`, then the DNS records and the firewall rule for 443.
+3. One of them: what is behind it. The web container, gateway-service ([GatewayDown](#gatewaydown)) or MinIO.
+4. The reason that the probe saw: `curl -s 'http://127.0.0.1:9115/probe?module=http_2xx&debug=true&target=https://app.parkio.dev/'` on the host.
+
+## PublicCertificateExpiresSoon
+
+Means: less than 14 days are left. Caddy renews 30 days before the end and tries again and again, so this has been failing for two weeks.
+
+1. `docker logs parkio-caddy 2>&1 | grep -iE 'acme|certificate|renew' | tail -50`: the reason, usually a closed port 80, a changed DNS record or a limit of the certificate authority.
+2. Correct it, then restart Caddy; it tries at once.
+
+## EmailDeliveryFailing
+
+Means: auth-service could not hand at least three letters to the e-mail provider in 30 minutes. People who register or reset a password see the usual answer and wait for a letter that does not come.
+
+1. `docker logs parkio-auth-service-1 --since 1h 2>&1 | grep -i 'resend\|email'`: 401 or 403 means the API key, 422 or "domain is not verified" the sender domain, 429 the limit of the plan, a timeout the network.
+2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container (`scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service`); a restart keeps the old one.
+3. Nothing is sent again by itself. People ask for a new letter in the app.
+
+The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.
+
+## MediaScanFailing
+
+Means: ClamAV takes connections, so [ClamAVDown](#postgresdown) stays quiet, but at least three scans in 15 minutes did not finish. Each of these uploads was refused with 503.
+
+1. `docker logs parkio-clamav --tail 100` and `docker stats --no-stream parkio-clamav`: a reload of the signatures takes a few minutes and ends by itself; memory at the limit does not.
+2. `docker logs parkio-media-service-1 --since 30m 2>&1 | grep -i 'scan\|clam'`.
+3. If it lasts longer than a reload, restart ClamAV and wait until it is healthy. Do not switch the scan off.
+
+<a id="host"></a>
+
+## Host disk / memory
 
 - See `docs/architecture/observability-metrics.md` host runbooks.
-- Prune Docker images/logs, verify backup retention, check Loki/Tempo volume growth.
+- Prune Docker images/logs, verify backup retention, check the growth of the Docker volumes (`docker system df -v`).
 
-## Parking session stale lifecycle {#parkingsessionschedulerfailures}
+<a id="parkingsessionschedulerfailures"></a>
+
+## Parking session stale lifecycle
 
 Alerts: `ParkingSessionSchedulerFailures`, `ParkingSessionAutoCompleteSpike`,
 `ParkingSessionSchedulerFailuresSustained` (formerly misnamed
@@ -163,8 +235,8 @@ Full playbooks: [parking-session-stale-runbook.md](./parking-session-stale-runbo
 Quick checks:
 
 ```bash
-curl -fsS http://127.0.0.1:8083/actuator/prometheus | rg parking_sessions_
-docker logs parkio-parking-service-1 --tail 200 | rg -i 'Stale parking-session|AUTO_COMPLETED|REMINDER_SENT'
+docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep parking_sessions_
+docker logs parkio-parking-service-1 --tail 200 | grep -iE 'Stale parking-session|AUTO_COMPLETED|REMINDER_SENT'
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml \
   ps parking-service notification-service analytics-service kafka postgres-parking
 ```
@@ -180,14 +252,18 @@ Feature-flag rollback (recreate parking-service after env change):
 `PARKIO_PARKING_SESSION_STALE_ENABLED=false` or disable reminders /
 auto-complete individually (see stale runbook).
 
-## HighJvmMemoryUsage {#highjvmmemoryusage}
+<a id="highjvmmemoryusage"></a>
+
+## HighJvmMemoryUsage
 
 - Heap >90% of max for 10m. Inspect Grafana **Parkio - JVM** and `docker stats`.
 - Safe first action: confirm no leak (steady climb vs a traffic spike). Restarting a JVM drops the symptom and loses in-memory state — do that only after checking health and current requests.
 - Do not raise heap without checking host `HostHighMemoryUsage*` (10 JVMs on one VPS).
 - Escalation: if the climb started after a recent deploy, recover with a forward fix (a deploy of corrected pins). A deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first (see the bad-deploy note above).
 
-## BackupFailed / BackupStale / offsite / encryption {#backupfailed}
+<a id="backupfailed"></a>
+
+## BackupFailed / BackupStale / offsite / encryption
 
 - Meaning: last backup **attempt metrics** say failed, stale, offsite-failed, or encryption off in production mode. File existence is not success.
 - Inspect: `parkio_backup_*` in Prometheus, `/var/log/parkio-backup.log`, `backup-artifacts/`.
@@ -195,7 +271,9 @@ auto-complete individually (see stale runbook).
 - Do not: disable encryption, skip offsite, or "fix" the alert by writing a fake `parkio_backup.prom`.
 - Escalation: [backup-runbook.md](./backup-runbook.md), [restore-runbook.md](./restore-runbook.md).
 
-## ParkioAlertingAcceptanceTest {#parkioalertingacceptancetest}
+<a id="parkioalertingacceptancetest"></a>
+
+## ParkioAlertingAcceptanceTest
 
 - Meaning: synthetic plumbing probe is armed. Not a product outage.
 - Inspect: who armed `parkio_alerting_acceptance_test`.
@@ -203,7 +281,9 @@ auto-complete individually (see stale runbook).
 - Do not leave it firing on hosted-beta.
 - Procedure: [alerting.md](./alerting.md#synthetic-acceptance).
 
-## Watchdog / heartbeat silence {#watchdog}
+<a id="watchdog"></a>
+
+## Watchdog / heartbeat silence
 
 - Meaning: the external dead-man's switch reports that the `Watchdog` heartbeat stopped. The alerting pipeline (host, Prometheus, Alertmanager or egress) is down or misconfigured. The `Watchdog` alert itself is never a page; it is meant to fire forever.
 - Inspect, in order: is the host reachable (SSH)? `docker compose ps` for `parkio-prometheus` and `parkio-alertmanager`; Alertmanager `/-/healthy` and `/api/v2/alerts` through the SSH tunnel (the list must contain `Watchdog`); `alertmanager_notifications_failed_total{integration="webhook"}` and the Alertmanager log for the heartbeat receiver error. **That log is not safe to share as is:** on a non-2xx answer (404 deleted check, 401/403 bad token, 429) Alertmanager v0.27.0 logs the full heartbeat URL, which for a ping-style switch is the credential; only transport errors are redacted. Redact before pasting it anywhere, for example `docker logs parkio-alertmanager 2>&1 | sed -E 's#https?://[^[:space:]"]+#<url>#g'`; the Bearer `PARKIO_ALERT_HEARTBEAT_SECRET` never appears in the log. Then check outbound HTTPS from the host to the switch, and whether `PARKIO_ALERT_HEARTBEAT_URL` or the switch's URL changed.
@@ -237,7 +317,7 @@ slack_biz waitlist inbox envelope count high. Consume or archive inbox JSON so e
 
 ## SlackBizDltGrowth
 
-Slack biz DLT table depth increased. Inspect `--list-dlt`; redrive or archive. Distinct from Kafka DLT growth alerts.
+Slack biz DLT table depth increased. Inspect `worker.py --list-dlt`, fix the cause, then send each event again with `worker.py --requeue-dead EVENT_ID --operator <name>` within 7 days. An event whose reason starts with `delivery_unknown:` may already stand in the channel: look there first, then use `worker.py --resolve-unknown` ([slack-biz-notifications.md](slack-biz-notifications.md#send-a-dead-event-again)). An event that nobody needs any more can stay: its copy is deleted after 30 days. Distinct from Kafka DLT growth alerts.
 
 ## SlackBizTextfileStale
 
@@ -257,7 +337,7 @@ Fires after 15 minutes of any of these conditions (#544, #599):
   - `PARKIO_SLACK_BIZ_ENABLED=true` was set in `slack-biz.conf.env` but the worker was not restarted. The export reads the conf on every run, but a worker started while delivery was disabled holds the lock and never heartbeats. Restart it: activation step 4 in [waitlist-slack-notifications.md](./waitlist-slack-notifications.md#rollout-each-phase-separately-authorised) includes the restart.
 
   `+Inf` means no worker holds the lock: it stopped cleanly or never started.
-- `parkio_slack_biz_oldest_queued_age_seconds > 900` while delivery is enabled: the oldest `queued` or `retry` row was admitted more than 15 minutes ago. The worker polls every 2s and the retry budget (5 attempts) ends a row within minutes, so a row this old means the worker takes no rows. This catches a worker that crash-loops after it takes the lock (SIGKILL, OOM, segfault): each start refreshes the heartbeat, so the first condition stays quiet, and the journal shows the restarts. The age reads 0 when no row waits. A backlog queued while delivery was disabled is old once delivery is enabled; it fires only if it takes longer than 15 minutes to drain, and the age falls as it drains.
+- `parkio_slack_biz_oldest_queued_age_seconds > 900` while delivery is enabled: the oldest `queued` or `retry` row was admitted more than 15 minutes ago. The worker polls every 2s and the retry budget (5 attempts) ends a row in less than 15 minutes, so a row this old means that the worker takes no rows, or that Slack asked for a longer pause (`Retry-After`: `last_error` of the row starts with `rate_limited:` or `http_`, and `next_attempt_at` shows the pause). This catches a worker that crash-loops after it takes the lock (SIGKILL, OOM, segfault): each start refreshes the heartbeat, so the first condition stays quiet, and the journal shows the restarts. The age reads 0 when no row waits. A backlog queued while delivery was disabled is old once delivery is enabled; it fires only if it takes longer than 15 minutes to drain, and the age falls as it drains.
 - `parkio_slack_biz_relay_db_open == 0`: neither `parkio-slack-biz-worker` nor `parkio-slack-biz-waitlist-consumer` holds the delivery DB open, and the last one closed cleanly (a stop, an error exit). This fires with delivery disabled too. The textfile export keeps publishing the counts from the checkpointed database (#488).
 
 `parkio_slack_biz_relay_db_open 1` does not prove a relay runs: a crash leaves the WAL side files behind, so the gauge stays 1 until a relay opens and closes the DB again.
@@ -281,7 +361,7 @@ sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civ
 
 The day's last Smart Return morning-prompt run in notification-service stopped before a batch came back short, in the last 24 hours (#769). With the default schedule (`PARKIO_SMART_RETURN_MORNING_PROMPT_CRON`), the day's last run is the 10:55 one, in `PARKIO_SMART_RETURN_SCHEDULER_ZONE` (Europe/Istanbul by default). Users may have been left: they got no prompt that day, and none of them gets a duplicate. A run earlier in the window that stops early never fires this, since the next run goes on with its users. The `reason` label says what stopped the run:
 
-- `batches` or `time`: the run reached its claim bound (`PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES`) or its time budget (`PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`). The backlog outlasted every run of the morning. Raise `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` (at most 500), the bound (at most 100) or the budget (at most 5m) in the host `.env`, then recreate notification-service; `docker/docker-compose.apps.yml` passes the four Smart Return variables through. `time` after a few batches points at a slow user-service: each prompt's locale lookup can wait out its 2s read timeout.
+- `batches` or `time`: the run reached its claim bound (`PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES`) or its time budget (`PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`). The backlog outlasted every run of the morning. Raise `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` (at most 500), the bound (at most 100) or the budget (at most 5m) in the host `.env`, then recreate notification-service; `docker/docker-compose.apps.yml` passes these variables through. `time` after a few batches points at a slow user-service: each prompt's locale lookup can wait out its 2s read timeout.
 - `failure`: the run stopped on a failed claim, a failed prompt or a user handed out twice. The failure's own WARN line comes before the run's "last run of the day" WARN. Fix that cause; see [SmartReturnMorningPromptFailuresRepeated](#smartreturnmorningpromptfailuresrepeated).
 
   A `failure` WARN with `batches=0` and `eligibleUsers=0` means the run's first claim failed while users that an earlier run left due that day were still due (#779): that run stopped with a full batch, and no later batch came back short.
@@ -328,7 +408,7 @@ sum by (category, error_type) (increase(parkio_ai_vision_provider_errors_total{s
 ```
 
 - `http_4xx`: the provider rejects every request. [AiVisionProviderRejectingRequests](#aivisionproviderrejectingrequests) fires too and names the fix.
-- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed.
+- `timeout`, `http_429` or `http_5xx` (`error_type` `api_error` or `overloaded_error` for claude): the provider is slow, rate limited or down. Check its status page. The breaker tries again every 30s and closes once calls succeed. If it stays open with `timeout` for claude while the provider is up and the image is older than #1059, restart ai-validation-service: one dropped connection can make every later call fail until then.
 - Only `unavailable`: the open breaker rejects the calls; the cause is in the categories that counted before it opened.
 
 For claude, each failed photo logs one WARN line with the HTTP status, error type, error code and request id, never the key. Gemini logs only the fail-closed line.
@@ -351,6 +431,7 @@ The vision provider answered with a non-retryable 4xx in the last 15m. Such an a
 | `not_found_error` (404) | model retired or misspelled | set `PARKIO_AI_VISION_CLAUDE_MODEL` to a current model, then recreate ai-validation-service |
 | `rate_limit_error` (429) | monthly spend limit reached (`errorCode=enforced_spend_limit_reached`) | raise the limit in the Claude Console; ordinary 429s are retried and count as `http_429` |
 | `invalid_request_error` (400) | the API rejected the request; low credit can also arrive as a 400 | the WARN line's request id identifies the request for Anthropic support |
+| `conflict_error` (409) | the request conflicts with another one | not expected: every photo check is a request of its own; report it |
 | `request_too_large` (413) | request over the size limit | not expected: the photo rendition is capped; report it |
 | `other` | gemini, or a type outside the list | read the logs |
 

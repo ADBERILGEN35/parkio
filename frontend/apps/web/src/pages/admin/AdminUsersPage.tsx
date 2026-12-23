@@ -8,6 +8,8 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { RefreshFailed } from './RefreshFailed';
+import { isReadRefused } from './adminPageHelpers';
 
 /** The search waits for a pause in typing before it asks auth-service. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -91,8 +93,8 @@ export function AdminUsersPage() {
     <PageShell title={t('users.title')}>
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('users.subtitle')}</p>
       <Card title={t('users.filters')}>
-        <div className="flex flex-col gap-sm md:flex-row md:items-end">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
+          <div className="min-w-0 flex-1 md:basis-64">
             <Input
               label={t('users.searchLabel')}
               value={draft}
@@ -110,7 +112,7 @@ export function AdminUsersPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('users.statusLabel')}</span>
             <select
-              className="h-11 rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >
@@ -128,9 +130,10 @@ export function AdminUsersPage() {
       </Card>
 
       <Card title={t('users.accounts')} className="mt-lg">
+        <RefreshFailed query={query} className="mb-md" />
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : query.isError ? (
+        ) : query.data === undefined || isReadRefused(query.error) ? (
           <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
           // A page past the last one (an old link or `?page=`): offer the last page instead.
@@ -151,7 +154,7 @@ export function AdminUsersPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-body-md">
+              <table className="w-full min-w-[40rem] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">
                     <th className="px-sm py-xs font-semibold">{t('users.table.email')}</th>
@@ -190,7 +193,7 @@ export function AdminUsersPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-md flex items-center justify-between gap-sm">
+            <div className="mt-md flex items-center justify-between gap-sm tight:flex-wrap">
               <p className="m-0 text-body-md text-on-surface-variant">
                 {t('users.pagination.summary', {
                   page: query.data.page + 1,
@@ -198,7 +201,7 @@ export function AdminUsersPage() {
                   total: query.data.totalElements,
                 })}
               </p>
-              <div className="flex gap-xs">
+              <div className="flex gap-xs tight:flex-wrap">
                 <Button
                   type="button"
                   variant="ghost"

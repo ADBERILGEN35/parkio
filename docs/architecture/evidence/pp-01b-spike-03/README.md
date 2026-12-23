@@ -6,7 +6,7 @@ Evidence snapshot: **2026-08-04**.
 
 | Item | Location | Class |
 |------|----------|-------|
-| Mode A report + contract | [`../pp-01b-spike-03-private-network-dns-tls.md`](../pp-01b-spike-03-private-network-dns-tls.md) | Deliverable |
+| Mode A report + contract | [`../pp-01b-spike-03-private-network-dns-tls.md`](../../pp-01b-spike-03-private-network-dns-tls.md) | Deliverable |
 | Production private-only guard | `platform/.../ProductionPrivateConnectivityGuard.java` | REPOSITORY FACT |
 | TLS IT | `PostgresTlsConnectivityIT` | Mode A runtime |
 | DNS contract tests | `DnsEndpointChangeContractTest` | Local contract |
@@ -22,7 +22,7 @@ Evidence snapshot: **2026-08-04**.
 | JDBC | `org.postgresql:postgresql:42.7.11` |
 | TLS policy | `verify-full` |
 | Required IT skipped | **0** |
-| Mode B | **Engineering Complete — Runtime Validation Deferred** — [final report](../pp-01b-mode-b-final-report.md); disposable stack destroyed 2026-08-05 |
+| Mode B | **Engineering Complete — Runtime Validation Deferred** — [final report](../../pp-01b-mode-b-final-report.md); disposable stack destroyed 2026-08-05 |
 | SPIKE-02 Mode B PostGIS | **DEFERRED** (regional vCPU quota) |
 | Public production | **NO-GO** |
 | Municipal production | **DISABLED** |

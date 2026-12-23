@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402
@@ -381,13 +385,51 @@ class Policy(unittest.TestCase):
         stale = {"allowed_skips": [{"workflow": "deploy.yml", "job": "Gone", "reason": "x"}],
                  "evidence": [{"workflow": "nope.yml", "job": "x", "label": "l", "pattern": "p", "min": 1}],
                  "ignore_workflows": ["ci-gate.yml"]}
-        problems = ci_gate.validate_policy(stale, WORKFLOWS)
-        self.assertEqual(problems, ["policy allowed_skips: deploy.yml has no job 'Gone'",
-                                    "policy evidence: no workflow nope.yml"])
+        self.assertEqual(ci_gate.validate_policy(stale, WORKFLOWS),
+                         {"allowed_skips": ["policy allowed_skips: deploy.yml has no job 'Gone'"],
+                          "evidence": ["policy evidence: no workflow nope.yml"], "ignore_workflows": []})
+
+    def test_an_entry_in_transition_may_name_a_job_that_is_not_there(self):
+        entry = {"workflow": "nope.yml", "job": "x", "transition": "added by the next pull request"}
+        for section in ("allowed_skips", "evidence"):
+            self.assertEqual(ci_gate.validate_policy({section: [entry]}, WORKFLOWS)[section], [])
+            self.assertEqual(len(ci_gate.validate_policy({section: [{**entry, "transition": ""}]}, WORKFLOWS)[section]), 1)
 
     def test_the_repository_policy_matches_the_repository_workflows(self):
         policy = json.loads(ci_gate.POLICY.read_text(encoding="utf-8"))
-        self.assertEqual(ci_gate.validate_policy(policy, ci_gate.load_workflows()), [])
+        stale = ci_gate.validate_policy(policy, ci_gate.load_workflows())
+        self.assertEqual(stale, {"allowed_skips": [], "evidence": [], "ignore_workflows": []})
+
+    def run_main(self, policy):
+        with tempfile.TemporaryDirectory() as tmp:
+            changed, path = Path(tmp, "changed.txt"), Path(tmp, "policy.json")
+            changed.write_text("README.md\n", encoding="utf-8")
+            path.write_text(json.dumps(policy), encoding="utf-8")
+            github = mock.Mock(latest_runs=lambda sha: {}, jobs=lambda run_id: [])
+            with mock.patch.object(ci_gate, "POLICY", path), mock.patch.object(ci_gate, "GitHub", return_value=github), \
+                    mock.patch.object(ci_gate, "load_workflows", return_value={}), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                code = ci_gate.main(["--repository", "o/r", "--head-sha", "x", "--base-ref", "api",
+                                     "--timeout-minutes", "0", "--changed-file-list", str(changed)])
+            return code, out.getvalue()
+
+    def test_a_stale_evidence_rule_fails_and_a_stale_skip_is_only_noted(self):
+        # The policy is the base branch's: a pull request that removes a job and its skip must be able to pass.
+        code, out = self.run_main({"evidence": [{"workflow": "gone.yml", "job": "x"}]})
+        self.assertEqual(code, 1)
+        self.assertIn("CI gate policy is stale:\n  policy evidence: no workflow gone.yml", out)
+        code, out = self.run_main({"allowed_skips": [{"workflow": "gone.yml", "job": "x", "reason": "r"}],
+                                   "ignore_workflows": ["old.yml"]})
+        self.assertEqual(code, 0, out)
+        self.assertIn("Note: policy allowed_skips: no workflow gone.yml", out)
+        self.assertIn("Note: policy ignore_workflows: no workflow old.yml", out)
+
+    def test_every_entry_in_transition_is_named_in_the_log(self):
+        entry = {"workflow": "next.yml", "job": "x", "reason": "r", "transition": "comes with the next pull request"}
+        for section in ("allowed_skips", "evidence"):
+            code, out = self.run_main({section: [entry]})
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"Note: policy {section}: next.yml / x is in transition: comes with the next pull request", out)
 
     def test_every_repository_workflow_filter_uses_supported_syntax(self):
         for name, workflow in ci_gate.load_workflows().items():
@@ -395,6 +437,108 @@ class Policy(unittest.TestCase):
             for key in ("paths", "paths-ignore", "branches", "branches-ignore"):
                 for pattern in trigger.get(key) or []:
                     ci_gate.glob_regex(pattern.lstrip("!"))  # raises on unsupported syntax
+
+
+class BaseBranchDecides(unittest.TestCase):
+    """The step of ci-gate.yml that takes the gate from the base branch, run in a small repository."""
+    FILES = ("scripts/ci/ci_gate.py", ".github/ci-gate-policy.json")
+
+    def setUp(self):
+        workflow = yaml.safe_load((ci_gate.WORKFLOWS / "ci-gate.yml").read_text(encoding="utf-8"))
+        self.steps = workflow["jobs"]["gate"]["steps"]
+        self.step = next(step for step in self.steps if step.get("id") == "base")
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.repo, self.temp = Path(tmp.name, "repo"), Path(tmp.name, "runner")
+        self.repo.mkdir()
+        self.temp.mkdir()
+        self.git("init", "-q", "-b", "api")
+        self.commit({**dict.fromkeys(self.FILES, "base"), ".github/workflows/w.yml": "base", "a.txt": "1"})
+
+    def git(self, *args):
+        command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "core.autocrlf=false", *args]
+        return subprocess.run(command, cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files):
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+
+    def pull_request(self, files, merge=True):
+        """Check out what GitHub does: the merge of a branch with these files into an api that moved on."""
+        self.git("switch", "-q", "-c", "topic")
+        self.commit(files)
+        head = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "api")
+        self.commit({"moved-on.txt": "x"})
+        self.git("update-ref", "refs/remotes/origin/api", "HEAD")
+        if merge:
+            self.git("merge", "-q", "--no-ff", "-m", "merge", "topic")
+        return head
+
+    def take(self, head):
+        output = self.temp / "output"
+        output.write_text("", encoding="utf-8")
+        result = subprocess.run([shutil.which("bash"), "-c", self.step["run"]], cwd=self.repo, capture_output=True, text=True,
+                                env={**os.environ, "HEAD_SHA": head, "BASE_REF": "api", "GITHUB_OUTPUT": output.as_posix(),
+                                     "RUNNER_TEMP": self.temp.as_posix()})
+        return result, output.read_text(encoding="utf-8")
+
+    def taken(self, name):
+        return (self.temp / "base-gate" / name).read_text(encoding="utf-8")
+
+    def test_a_pull_request_that_changes_the_gate_is_judged_by_the_base_version(self):
+        for file in self.FILES:
+            with self.subTest(file=file):
+                self.setUp()
+                result, output = self.take(self.pull_request({file: "own", ".github/workflows/w.yml": "own"}))
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([self.taken(name) for name in self.FILES], ["base", "base"])
+                self.assertEqual(self.taken(".github/workflows/w.yml"), "own")
+                self.assertEqual(output, "own=true\n")
+
+    def test_the_job_limit_leaves_room_for_both_versions(self):
+        job = yaml.safe_load((ci_gate.WORKFLOWS / "ci-gate.yml").read_text(encoding="utf-8"))["jobs"]["gate"]
+        waits = [int(step["run"].split("--timeout-minutes ")[1].split()[0]) for step in self.steps
+                 if "--timeout-minutes" in step.get("run", "")]
+        self.assertEqual(waits, [80, 5])
+        logs = len(waits) * ci_gate.LOG_RETRY_SECONDS / 60
+        self.assertGreaterEqual(job["timeout-minutes"], sum(waits) + logs + 5)  # 5 for the steps before
+
+    def test_another_pull_request_runs_no_version_of_its_own_and_lists_only_its_files(self):
+        result, output = self.take(self.pull_request({"a.txt": "2"}))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(output, "own=false\n")
+        self.assertEqual((self.temp / "changed-files.txt").read_text(encoding="utf-8").split(), ["a.txt"])
+
+    def test_it_fails_when_the_base_commit_or_its_gate_is_unknown(self):
+        head = self.pull_request({"a.txt": "2"})
+        self.assertNotEqual(self.take("0" * 40)[0].returncode, 0)
+        self.git("update-ref", "refs/remotes/origin/api", head)  # HEAD^1 is not on the base branch
+        self.assertNotEqual(self.take(head)[0].returncode, 0)
+        for case in ({"merge": False}, {"missing": True}):
+            with self.subTest(**case):
+                self.setUp()
+                if case.get("missing"):
+                    self.git("rm", "-q", self.FILES[1])
+                    self.git("commit", "-q", "-m", "x")
+                result, output = self.take(self.pull_request({"a.txt": "2"}, merge=case.get("merge", True)))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(output, "")
+
+    def test_the_base_version_judges_and_the_own_version_only_adds(self):
+        judge = self.steps[self.steps.index(self.step) + 1]
+        self.assertFalse({"if", "continue-on-error"} & (judge.keys() | self.step.keys()))
+        self.assertIn('python3 -I "$RUNNER_TEMP/base-gate/scripts/ci/ci_gate.py"', judge["run"])
+        extra = self.steps[-1]
+        self.assertEqual(extra["if"], "${{ !cancelled() && steps.base.outputs.own == 'true' }}")
+        self.assertTrue(extra["run"].startswith("python3 scripts/ci/ci_gate.py "))
+        self.assertNotIn("continue-on-error", extra)
+        for step in (judge, extra):
+            self.assertIn('--changed-file-list "$RUNNER_TEMP/changed-files.txt"', step["run"])
 
 
 class BackendIntegrationShards(unittest.TestCase):
@@ -568,7 +712,10 @@ class RestoreDrillSourceGuards(unittest.TestCase):
                 line = self.evidence_log({suite: tests[suite]})
                 (rule,) = [rule for rule in rules if ci_gate.evidence_count(line, rule["pattern"])]
                 self.assertEqual(ci_gate.evidence_count(line, rule["pattern"]), tests[suite])
-                self.assertEqual(rule["min"], tests[suite])
+                if rule.get("transition"):  # the next pull request removes tests or renames the job
+                    self.assertLessEqual(rule["min"], tests[suite])
+                else:
+                    self.assertEqual(rule["min"], tests[suite])
 
     def test_a_suite_that_runs_too_few_tests_fails_the_gate_on_its_own(self):
         expected = self.guard_job()

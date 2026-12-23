@@ -19,8 +19,8 @@ authoritative and this file must be updated in the same change.
 ## Transport & delivery
 
 - Events are produced via the **transactional outbox**: a row is written to the
-  producer's `outbox_events` table in the same transaction as the state change. A
-  relay (not yet implemented) publishes unpublished rows to **Kafka**.
+  producer's `outbox_events` table in the same transaction as the state change. The
+  service's relay (`*OutboxRelay`) publishes unpublished rows to **Kafka**.
 - Delivery is **at-least-once**. Consumers must be **idempotent** and deduplicate by
   `eventId` (via their `inbox_events` table). Redelivery must be safe.
 - Partition by the **aggregate id** to preserve per-entity ordering.
@@ -55,7 +55,9 @@ transport record with top-level JSON fields `eventId`, `eventType`,
 
 - **Identifiers**: UUID, serialized as a JSON string.
 - **Timestamps**: `occurredAt` is an instant, serialized ISO-8601 UTC (e.g.
-  `2026-06-07T12:00:00Z`).
+  `2026-06-07T12:00:00Z`) in payloads and in the Kafka header. The envelope's own `occurredAt`
+  is a **number** of seconds since 1970 (e.g. `1780833600.000000000`): the producer's Kafka
+  serializer writes it. Consumers read both forms.
 - **Enums**: serialized as their **name** string (e.g. `"AVAILABLE"`).
 - **Money/points**: integers (JSON number).
 - **`userId` semantics**: every `userId`/`ownerUserId`/`actorUserId`/`verifierUserId`
@@ -70,17 +72,17 @@ configured so the contracts above hold and evolve safely:
   subsets of producer payloads; unknown/new fields must be ignored (rule 4 below).
 - **`JavaTimeModule` registered** with **ISO-8601 timestamps**
   (`WRITE_DATES_AS_TIMESTAMPS = false`) so `Instant`/`occurredAt` round-trips as
-  `2026-06-07T12:00:00Z`, not an epoch number.
+  `2026-06-07T12:00:00Z`, not an epoch number. This is about payloads; for the envelope see
+  "Global conventions".
 - **Enums as strings** — producers serialize enums by `name()`; consumers read enum
   fields **as `String`** (not as a local enum copy) so unknown future enum values
   deserialize safely (treat as "other").
 - **Unknown future fields ignored** — never reject a payload for carrying a field the
   consumer doesn't know about.
 
-> Spring Boot's autoconfigured `ObjectMapper` already registers `JavaTimeModule` and
-> disables timestamp-numerics; consumers must additionally disable
-> `FAIL_ON_UNKNOWN_PROPERTIES` (the default is strict). The full Kafka consumer config is
-> **not** implemented yet — this section is the contract those consumers must honour.
+> Spring Boot's autoconfigured `ObjectMapper`, which every `*KafkaConsumer` uses, does all of this:
+> it registers `JavaTimeModule`, writes no numeric timestamps and ignores unknown properties. A
+> mapper built by hand (`new ObjectMapper()`) does none of it.
 
 ## Versioning & compatibility rules (apply to ALL events)
 
@@ -94,10 +96,8 @@ configured so the contracts above hold and evolve safely:
 5. A change that would violate 1–4 (rename, remove, repurpose, type change) is a
    **breaking change** and requires a **new event type / version** (e.g.
    `ParkingSpotClaimedV2`), with the old one kept until all consumers migrate.
-6. **Current version of every event below is `1`.** There is no explicit `version`
-   field in payloads yet; until the Kafka relay adds the recommended envelope
-   `version` (ai-context/06), treat all events as v1. Adding `version` later is an
-   additive change (rule 3).
+6. **Current version of every event below is `1`.** The envelope carries it as `version`;
+   payloads have no such field.
 
 ---
 
@@ -329,8 +329,8 @@ configured so the contracts above hold and evolve safely:
 ## MediaUploadedEvent
 
 - **Producer:** `media-service`
-- **Expected consumers:** `ai-validation-service` (advisory image analysis);
-  `parking-service` / `analytics-service` (planned). None wired yet.
+- **Consumer:** `ai-validation-service` (`MediaEventsKafkaConsumer`: checks the photo and publishes
+  `AiValidationCompleted` without a spot id).
 - **Envelope:** `aggregateType=Media`, `aggregateId=mediaId`, `eventType=MediaUploaded`.
 
 ### Payload schema
@@ -345,6 +345,7 @@ configured so the contracts above hold and evolve safely:
 | `contentType` | string | yes | Normalized stored MIME type. Uploads are currently re-encoded to `image/jpeg`. |
 | `fileSize` | integer | yes | Normalized stored size in bytes (> 0). |
 | `checksum` | string | yes | SHA-256 hex of the normalized stored content (duplicate-detection key). |
+| `claimedRegionX`, `claimedRegionY`, `claimedRegionWidth`, `claimedRegionHeight` | number | no | The part of the photo the uploader marked, as fractions of the image (0 to 1); all four `null` when nothing was marked. |
 | `occurredAt` | timestamp (UTC) | yes | When the upload was validated/stored. |
 
 - **Version:** 1.
@@ -353,8 +354,8 @@ configured so the contracts above hold and evolve safely:
 ## MediaRejectedEvent
 
 - **Producer:** `media-service`
-- **Expected consumers:** `moderation-service` / `analytics-service` (abuse signals);
-  `notification-service` (inform uploader). Planned; none wired yet.
+- **Consumer:** `moderation-service` (`MediaEventsKafkaConsumer`): opens a case for `IMAGE_SAFETY` and
+  `PARKING_RELEVANCE`, which media-service does not send today, and ignores every other type.
 - **Envelope:** `aggregateType=Media`, `aggregateId=mediaId`, `eventType=MediaRejected`.
 
 ### Payload schema
@@ -364,7 +365,7 @@ configured so the contracts above hold and evolve safely:
 | `eventId` | UUID (string) | yes | Unique event id; dedup key. |
 | `mediaId` | UUID (string) | yes | Correlation id for the rejection. No media row is persisted on rejection, so this is a **generated** id, not a stored media id. |
 | `ownerUserId` | UUID (string) | yes | The user whose upload was rejected. |
-| `validationType` | string (enum) | yes | Which check failed: `FILE_SIZE`, `MIME_TYPE`, `DUPLICATE`, `IMAGE_SAFETY`, `PARKING_RELEVANCE`. |
+| `validationType` | string (enum) | yes | Which check failed: `FILE_SIZE`, `MIME_TYPE`, `DUPLICATE`, `MALWARE_SCAN`, `IMAGE_SAFETY`, `PARKING_RELEVANCE` (the last two are reserved: nothing sends them today). |
 | `reason` | string | yes | Short human-readable reason. |
 | `checksum` | string | no | SHA-256 of the content; present for duplicate rejections, otherwise `null`. |
 | `occurredAt` | timestamp (UTC) | yes | When the rejection occurred. |
@@ -380,8 +381,8 @@ configured so the contracts above hold and evolve safely:
 All parking **spot** events share: `aggregateType=ParkingSpot`, `aggregateId=parkingSpotId`,
 and every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status`,
 `occurredAt`. Action events also carry `actorUserId` (the user who triggered it).
-`status` is the spot's status **after** the event: one of `ACTIVE`, `VERIFIED`,
-`SUSPICIOUS`, `FILLED`, `EXPIRED`, `REJECTED`.
+`status` is the spot's status **after** the event: one of `PENDING_VALIDATION`, `PENDING_REVIEW`,
+`ACTIVE`, `VERIFIED`, `SUSPICIOUS`, `FILLED`, `EXPIRED`, `REJECTED`, `REVIEW_FAILED`.
 
 ParkingSession lifecycle events use a separate aggregate/topic — see
 `ParkingSessionStartedEvent` / `Completed` / `Cancelled` below.
@@ -389,12 +390,15 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 ## ParkingSpotCreatedEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `gamification-service` (owner upload reward — wired);
-  `moderation-service` (spot owner for account erasure, #841 — wired);
+- **Expected consumers:** `ai-validation-service` (`ParkingEventsKafkaConsumer`: checks the photo for
+  the spot); `analytics-service` (`ParkingEventsKafkaConsumer`: counts the spot);
+  `gamification-service` (`ParkingEventsKafkaConsumer`: pays the owner's upload reward only when
+  `status` is already public, which no new spot is; `ParkingSpotActivated` pays it);
+  `moderation-service` (spot owner for account erasure, #841);
   `media-service` (`ParkingSpotEventsKafkaConsumer`, group `parkio.media.spot`, inbox dedupe:
   marks `mediaId` attached to the spot, so the owner's delete answers `409 MEDIA_IN_USE` and the
-  unattached-photo clean-up skips it; events without `mediaId` are ignored);
-  `notification-service`, `analytics-service` (planned).
+  unattached-photo clean-up skips it; events without `mediaId` are ignored).
+  `notification-service` receives it and creates no notice.
 - **Envelope:** `eventType=ParkingSpotCreated`.
 
 | Field | Type | Required | Meaning |
@@ -405,7 +409,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `mediaId` | UUID (string) | yes | External reference to the spot's photo (media-service). |
 | `latitude` | number | yes | WGS84 latitude. |
 | `longitude` | number | yes | WGS84 longitude. |
-| `status` | string (enum) | yes | `ACTIVE` at creation. |
+| `status` | string (enum) | yes | `PENDING_VALIDATION` at creation: the spot waits for the photo check and is not visible to others. |
 | `occurredAt` | timestamp (UTC) | yes | Creation time. |
 
 - **Version:** 1. **Compatibility:** append-only.
@@ -420,7 +424,8 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   copies `ownerUserId` onto a case, so the event cannot make anyone the target of a
   `ParkingSpotRejectedByModerator` penalty. It publishes nothing. An event without
   `parkingSpotId`, `ownerUserId` or `occurredAt` is logged and acknowledged. Do not re-emit this
-  event to backfill moderation-service: gamification would pay the upload reward again.
+  event to backfill moderation-service: the other consumers would count the spot and check its photo
+  again.
 
 ## ParkingSpotActivatedEvent
 
@@ -506,9 +511,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 ## ParkingSpotVerifiedEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `gamification-service` (owner +verifier rewards — wired);
-  `moderation-service` (opens a case for `ILLEGAL_OR_RISKY` — wired);
-  `notification-service`, `analytics-service` (planned).
+- **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (owner and verifier rewards for
+  `AVAILABLE`); `moderation-service` (opens a case for `ILLEGAL_OR_RISKY`); `analytics-service` (counts an
+  `AVAILABLE` one). `notification-service` ignores it.
 - **Envelope:** `eventType=ParkingSpotVerified`.
 
 | Field | Type | Required | Meaning |
@@ -547,10 +552,10 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 ## ParkingSpotClaimedEvent
 
 - **Producer:** `parking-service`
-- **Expected consumers:** `gamification-service` (owner +claimer rewards — wired);
-  `moderation-service` (records the spot's end for staff, `spotEndReason = CLAIMED`, case kept open;
-  a later `ParkingSpotClaimUndone` removes that record); `notification-service`,
-  `analytics-service` (planned).
+- **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (owner + claimer rewards);
+  `analytics-service` (counts the claim); `moderation-service` (records the spot's end for staff,
+  `spotEndReason = CLAIMED`, case kept open; a later `ParkingSpotClaimUndone` removes that
+  record). `notification-service` ignores it.
 - **Envelope:** `eventType=ParkingSpotClaimed`.
 - **Semantics:** a user **successfully claimed/parked in** the spot. This is the
   authoritative "spot taken by a user" signal (vs `ParkingSpotMarkedFilled`).
@@ -576,10 +581,11 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   expiry. Not emitted when the cancel keeps the spot taken: its lifetime ended, a moderator's
   rejection or the owner's suspension was recorded on it after the claim, or this user already
   took back a claim on this spot once.
-- **Expected consumers:** `gamification-service` (reverse the rewards of the claim it names,
-  planned); `notification-service` (one notice to the spot's owner, none to the claimer: see
-  "Decision notices: notification-service consumer"); `analytics-service` (planned). Until they
-  consume it, the claim's rewards stand.
+- **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (takes back the rewards of
+  the claim it names); `moderation-service` (removes the end recorded for the claim);
+  `notification-service` (one notice to the spot's owner, none to the claimer: see
+  "Decision notices: notification-service consumer"); `analytics-service` (takes the claim out of
+  its counts).
 - **Transport:** topic `parkio.parking.spot`, key `spotId`; `eventType=ParkingSpotClaimUndone`,
   `aggregateType=ParkingSpot`, `aggregateId=spotId`.
 
@@ -593,6 +599,10 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | When the claim was taken back. |
 
 - **Version:** 1. **Compatibility:** append-only.
+- **"Once" lasts as long as the parking record:** the earlier undo is remembered in that record. A driver
+  who deletes the cancelled record and claims the same spot again can take that claim back too, so a
+  consumer can see this event more than once for one spot and claimer, each with its own `claimedAt`
+  (owner decision D-H3, changed 2026-12-23).
 
 ## ParkingSessionStartedEvent
 
@@ -978,8 +988,14 @@ It names no user. **Version:** 1. **Compatibility:** append-only.
   group `parkio.gamification`) and `analytics-service` (`ParkingEventsKafkaConsumer`, group
   `parkio.analytics`) join it with `ParkingSpotRejectedByModerator` for the owner penalty and the
   rejection count; see "Rejection penalty and rejection count" below. Nobody is penalised from the
-  event alone: who is penalised still comes from the moderator decision. moderation-service and
-  ai-validation ignore the type. It is a type of its own rather than the legacy
+  event alone: who is penalised still comes from the moderator decision. `moderation-service`
+  (`ParkingEventsKafkaConsumer`, group `parkio.moderation`, inbox dedupe) acts on `source=AI` only: it
+  records the end of the spot's moderation (`spot_review_failures`, reason `AI_REJECTED`) and closes the
+  spot's open case and the open cases of the photos linked to it as `EXPIRED`, without a decision and
+  without an event. From then on a decision on the spot is refused with `409 CASE_EXPIRED` and no case
+  opens for it, so the order of this event and the AI result (another topic) does not matter. It
+  ignores `source=MODERATOR`: that decision was made there.
+  ai-validation-service ignores the type. It is a type of its own rather than the legacy
   `ParkingSpotRejected`, from which moderation-service opens a case.
 - **Transport:** topic `parkio.parking.spot`, key `parkingSpotId`;
   `eventType=ParkingSpotRejectionApplied`, `aggregateType=ParkingSpot`,
@@ -1280,14 +1296,18 @@ moderation-service and parking-service.
 ## AiValidationCompletedEvent
 
 - **Producer:** `ai-validation-service`
-- **Expected consumers:** `moderation-service` (advisory signal to open/inform a case),
-  `parking-service` (attach AI advisory, move spot to `AI_REVIEWED`),
-  `analytics-service`. Planned; none wired yet.
+- **Consumers:** `parking-service` (`AiValidationEventsKafkaConsumer`: decides about a spot that still
+  waits, see "Semantics") and `moderation-service` (`AiValidationEventsKafkaConsumer`: opens a case, see
+  "Consumer behavior" below).
 - **Envelope:** `aggregateType=AiValidationResult`, `aggregateId=mediaId`,
   `eventType=AiValidationCompleted`.
-- **Semantics:** an **advisory** result only (ai-context/02). It never rejects a spot
-  or bans a user — moderation/humans decide. `status=FAILED` means the image is clearly
-  unusable or not parking-related, not a rejection.
+- **Semantics:** ai-validation-service changes nothing itself; parking-service applies its policy to the
+  result (owner decision D-B4). For a spot that still waits (`PENDING_VALIDATION`, `PENDING_REVIEW`)
+  `PASSED` publishes it, `WARNING` sends it to a person, and `FAILED` (or `NOT_A_PARKING_SPOT` among the
+  risk types) **rejects it for good**, without a person: `ParkingSpotRejectionApplied` with `source=AI`.
+  ai-validation-service answers `FAILED` only for a photo that clearly shows no parking scene or cannot be
+  used, at confidence 0.95 or more (`ai-vision-validation.md`). Such a refusal costs the owner no points
+  and no trust. A result never changes a published or ended spot, and never touches an account.
 
 ### Payload schema
 
@@ -1296,13 +1316,15 @@ moderation-service and parking-service.
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `mediaId` | UUID (string) | yes | The analysed media object (external media-service id); also the partition key. |
 | `parkingSpotId` | UUID (string) | no | The spot the media belongs to, if known (null for a standalone media upload). |
-| `status` | string (enum) | yes | Advisory outcome: `PASSED`, `WARNING`, `FAILED`. |
+| `status` | string (enum) | yes | Outcome: `PASSED`, `WARNING`, `FAILED`. |
 | `emptySpaceConfidence` | integer | yes | 0-100 confidence an empty space is present. |
 | `legalRiskScore` | integer | yes | 0-100 estimated legal/placement risk (higher = riskier). |
 | `imageQualityScore` | integer | yes | 0-100 image quality (higher = better). |
 | `aiConfidence` | integer | yes | 0-100 overall confidence in the analysis. |
 | `detectedRiskTypes` | string[] (enum) | yes | Distinct detected risk types (`AiRiskType` names); may be empty. |
 | `occurredAt` | timestamp (UTC) | yes | When the validation completed. |
+| `rejectionReasonCode` | string | no | Why the photo was refused, as a code (parking-service keeps it with the rejection and maps an unknown one to a general reason); `null` otherwise. |
+| `policyVersion` | string | no | The version of the decision policy that produced the result; `null` in results older than the field. |
 
 ```json
 {
@@ -1326,15 +1348,16 @@ moderation-service and parking-service.
 ### Consumer behavior — `moderation-service`
 
 moderation-service's local DTO mirrors this schema exactly (`status` as `String`,
-`detectedRiskTypes` as `List<String>`). The advisory result **never auto-rejects**
-(ai-context/02); moderation only opens a review case when the signal is *meaningful*:
+`detectedRiskTypes` as `List<String>`). moderation-service never decides from a result: the automatic
+refusal is parking-service's. It opens a case only when the signal is *meaningful*:
 
 | AI signal | Moderation outcome |
 |-----------|--------------------|
 | `status=PASSED` | **No case.** |
-| `status=WARNING` with **no** legal/placement risk (e.g. only `LOW_IMAGE_QUALITY`) | **No case** (advisory only). |
+| `status=WARNING` with **no** legal/placement risk (e.g. only `LOW_IMAGE_QUALITY`) | **No case.** |
 | `status=WARNING` with a legal-risk `detectedRiskTypes` value **or** high `legalRiskScore` (≥ 50) | Opens an `ILLEGAL_OR_RISKY` case — `LOW`, or `MEDIUM` for an explicit legal-risk flag / `legalRiskScore` ≥ 75. |
-| `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT` | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case. |
+| `status=FAILED`, **or** `detectedRiskTypes` contains `NOT_A_PARKING_SPOT`, for a spot | Opens a `HIGH`-severity `NOT_A_PARKING_SPOT` case on the spot. When parking-service applies the refusal (a spot still waiting for its check), the case closes as `EXPIRED` (`ParkingSpotRejectionApplied`, `source=AI`); it stays for staff when the spot was published already, because then nothing else ends it. |
+| The same for a photo no spot uses | **No case:** there is nothing to decide, and a spot that takes the photo later gets a result of its own. |
 
 **`parkingSpotId` nullable behavior (#821):** ai-validation publishes this event twice for a
 spot photo: once for the upload (`parkingSpotId` null) and once for the spot. Both are keyed by
@@ -1357,7 +1380,7 @@ first. moderation-service gives the photo **one case, on the spot**:
   its own (from a report or a community verification), both stay open and a warning is logged.
 - A result with `parkingSpotId` null targets the linked spot when the media has one (for
   example a revalidation that arrives after the spot's result), otherwise `targetType=MEDIA`
-  (target = `mediaId`): a standalone media validation.
+  (target = `mediaId`): a standalone media validation, which opens a case only for a legal risk.
 
 A case is opened only if no active case already exists for that target (idempotent), and
 consumption is deduplicated by `eventId` via the inbox.
@@ -1562,7 +1585,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   `OWNER_SUSPENDED` in the status history and the event; a claim on one of the owner's spots that
   could still be taken back stays final. An `occurredAt` that is absent or the epoch (time unknown, as in
   auth's re-emission of old suspensions) counts as the moment of consumption, so it ends every open
-  spot of the owner. `UserRestored` brings nothing back. Setting
+  spot of the owner. A spot the owner shares after `occurredAt`, in the seconds until the gateway
+  knows of the suspension, is not ended: it runs out by itself, about ten minutes after its
+  publication, and staff can refuse it (owner decision D-B5). `UserRestored` brings nothing back. Setting
   `parkio.parking.suspension.end-open-spots`, default `true`),
   `moderation-service` (`ModerationActionsKafkaConsumer`, group `parkio.moderation`, D-A6): only a
   `UserSuspended` with `origin = "ADMIN_PANEL"` (auth-service's admin panel) is recorded, as a

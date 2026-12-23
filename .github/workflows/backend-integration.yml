@@ -105,7 +105,7 @@ jobs:
 
       - name: Log in to GHCR for private MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -122,6 +122,8 @@ jobs:
       # dispatch on api saves the entry that pull requests restore. The local build cache
       # (build-cache-1) stays out, so no task output carries over between runs. Pull requests only
       # restore it (#638): see the save step below.
+      # After a dependency change Backend CI's entry with the same key exists first (each push to api
+      # saves it, this job's own waits for the nightly run), so it comes before an older entry of this job.
       - name: Restore Gradle dependencies
         id: gradle-deps
         uses: actions/cache/restore@v6
@@ -132,6 +134,7 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-deps-backend-integration-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
+            gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
             gradle-deps-backend-integration-${{ runner.os }}-
 
       - name: Make Gradle wrapper executable

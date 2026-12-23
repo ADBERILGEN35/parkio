@@ -131,6 +131,9 @@ assert ci["jobs"]["build_web"]["environment"] == "release"
 assert "environment" not in ci["jobs"]["build"]
 build_step = [st for st in act["runs"]["steps"] if "build-push-action" in str(st.get("uses"))][0]
 assert build_step["with"]["push"] is False and build_step["with"]["load"] is True
+release = yaml.safe_load(open(f"{root}/.github/workflows/release.yml"))
+for env in (build_step["env"], release["env"]):                      # both would list the build arguments
+    assert env["DOCKER_BUILD_SUMMARY"] == env["DOCKER_BUILD_RECORD_UPLOAD"] == "false", env
 scan = [st for st in act["runs"]["steps"] if st.get("name", "").startswith("Scan")][0]["run"]
 assert "--severity CRITICAL --ignore-unfixed" in scan and "--pkg-types library --severity HIGH,CRITICAL --ignore-unfixed" in scan
 assert '--ignorefile "/work/${SRC}/.trivyignore.yaml"' in scan       # the source revision's exceptions
@@ -147,7 +150,7 @@ assert "path: tools" not in text and "tools/" not in text            # no checko
 assert "path: source" in text and "source_dir: source" in text
 assert "source_dir" in act["inputs"] and act["runs"]["steps"][2]["with"]["context"] == "${{ inputs.source_dir }}"
 policy = json.load(open(f"{root}/.github/ci-gate-policy.json"))
-skips = {e["job"] for e in policy["allowed_skips"] if e["workflow"] == "candidate-images.yml"}
+skips = {e["job"] for e in policy["allowed_skips"] if e["workflow"] == "candidate-images.yml" and not e.get("transition")}
 names = {ci["jobs"][j]["name"] for j in ci["jobs"] if j != "script-tests"}
 assert skips == names, skips ^ names                                 # every dispatch-only job is an allowed skip
 PY

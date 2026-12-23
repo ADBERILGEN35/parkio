@@ -97,7 +97,7 @@ public class AnalyticsApplicationService {
         this.clock = clock;
     }
 
-    // --- Event handlers (invoked directly for now; a Kafka consumer will call them) ---
+    // --- Event handlers (called by the Kafka consumers) ---
 
     public void handleParkingSpotCreated(ParkingSpotCreatedEvent event) {
         ingest(event.eventId(), AnalyticsMetricType.PARKING_CREATED, event.ownerUserId(),

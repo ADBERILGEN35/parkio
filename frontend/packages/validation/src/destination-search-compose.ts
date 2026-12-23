@@ -8,6 +8,7 @@ import type {
   PlaceIdentity,
   SavedPlaceKind,
 } from '@parkio/types';
+import { savedPlaceTitle } from './saved-place-title';
 
 const SOURCE_PRIORITY: Record<DestinationSearchSource, number> = {
   SAVED_PLACE: 0,
@@ -103,19 +104,6 @@ function toDestination(input: {
   };
 }
 
-function savedTitle(kind: SavedPlaceKind, label: string): string {
-  if (label.trim()) {
-    return label.trim();
-  }
-  if (kind === 'HOME') {
-    return 'Home';
-  }
-  if (kind === 'WORK') {
-    return 'Work';
-  }
-  return label;
-}
-
 function savedSortRank(kind: SavedPlaceKind): number {
   if (kind === 'HOME') {
     return 0;
@@ -163,7 +151,7 @@ export function composeDestinationSearch(
   });
 
   for (const place of saved) {
-    const title = savedTitle(place.kind, place.label);
+    const title = savedPlaceTitle(place, input.savedPlaceNames);
     if (active && !matchesQuery(query, title, place.subtitle)) {
       continue;
     }
@@ -188,6 +176,7 @@ export function composeDestinationSearch(
       title,
       subtitle: place.subtitle ?? null,
       savedPlaceKind: place.kind,
+      labelIsDefault: place.labelIsDefault,
       alsoFavourite: favouriteKeys.has(key),
       alsoRecent: recentKeys.has(key),
     });

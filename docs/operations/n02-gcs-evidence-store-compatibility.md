@@ -21,7 +21,7 @@ Source: `services/auth-service/.../durable/ObjectLockBucket.java` via MinIO Java
 | Failures | Wrapped as `DURABLE_RECORDING_UNAVAILABLE` (no secret leakage) |
 | Enablement | `parkio.privacy.account-erasure.durable-store.object-lock.enabled` **default off** |
 
-Retention duration in production remains **unset** until policy/legal basis exists. Tests use short synthetic GOVERNANCE/COMPLIANCE windows only. Discarded placeholder: 400 days. Engineering floor from current ops: offsite backup window **14 days** → technical floor ≥ **45 days** (14+30); recommended engineering floor before counsel **≥ 90 days**.
+Retention duration in production remains **unset** until policy/legal basis exists. Tests use short synthetic GOVERNANCE/COMPLIANCE windows only. Discarded placeholder: 400 days. Engineering floor from current ops: an offsite copy can be restored for up to **42 days** (35 days lifecycle and 7 days soft delete) → technical floor ≥ **72 days** (42+30); recommended engineering floor before counsel **≥ 90 days**.
 
 ## 2. Google Cloud documentation evidence
 

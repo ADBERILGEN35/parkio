@@ -7,6 +7,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,9 +37,15 @@ class ValidationResultRetentionJobTest {
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<ValidationResultRetentionJob> jobs = new ArrayList<>();
+
     private ValidationResultRetentionJob job(boolean dryRun, int batchSize, int maxBatches) {
-        return new ValidationResultRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
-                Clock.fixed(NOW, ZoneOffset.UTC), meters, true, dryRun, Duration.ofDays(90), batchSize, maxBatches);
+        ValidationResultRetentionJob job = new ValidationResultRetentionJob(jdbc,
+                new DataSourceTransactionManager(dataSource), Clock.fixed(NOW, ZoneOffset.UTC), meters, true, dryRun,
+                Duration.ofDays(90), batchSize, maxBatches);
+        jobs.add(job);
+        return job;
     }
 
     @Test

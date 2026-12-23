@@ -21,6 +21,7 @@ import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.ParkingSessionHistoryCursor;
 import com.parkio.parking.application.ParkingSessionHistoryPage;
 import com.parkio.parking.application.ParkingSessionService;
+import com.parkio.parking.application.ParkingSessionStaleBatchResult;
 import com.parkio.parking.application.ParkingSessionStaleRowProcessor;
 import com.parkio.parking.application.port.ParkingSessionRepository;
 import com.parkio.parking.domain.LegalStatus;
@@ -28,6 +29,7 @@ import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSession;
 import com.parkio.parking.domain.ParkingSessionCompletionReason;
 import com.parkio.parking.domain.ParkingSessionCompletionType;
+import com.parkio.parking.domain.ParkingSessionReminderStage;
 import com.parkio.parking.domain.ParkingSessionStatus;
 import com.parkio.parking.domain.ParkingSessionStalePolicy;
 import com.parkio.parking.domain.ParkingSource;
@@ -162,6 +164,7 @@ class ParkingSessionPostgisIntegrationTest {
 
     @BeforeEach
     void clearSessions() {
+        awaitFirstRunOfTheStaleSessionJob();
         jdbc.update("DELETE FROM idempotency_records");
         jdbc.update("DELETE FROM trust_snapshot");
         jdbc.update("DELETE FROM trust_ledger");
@@ -175,6 +178,18 @@ class ParkingSessionPostgisIntegrationTest {
         jdbc.update("DELETE FROM parking_spots");
         clearInvocations(repositoryAdapter, spotRepositoryAdapter);
         transaction = new TransactionTemplate(transactionManager);
+    }
+
+    /**
+     * The job runs once right after the context has started and then every hour. Some tests store sessions that are
+     * old enough for it: a late first run would remind or complete them.
+     */
+    private void awaitFirstRunOfTheStaleSessionJob() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (meterRegistry.get("parking.sessions.scheduler.duration").timer().count() == 0) {
+            assertThat(System.nanoTime() - deadline).as("the first scheduled run has not ended").isNegative();
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
     }
 
     @Test
@@ -395,6 +410,59 @@ class ParkingSessionPostgisIntegrationTest {
                 .isEqualTo(2);
     }
 
+    /** PC-4: the person confirms in the moment the job writes; only that session is left out of the page. */
+    @Test
+    void aSessionChangedWhileTheJobRemindsLeavesTheRestOfThePageAlone() {
+        Instant due = clock.instant().minus(ParkingSessionStalePolicy.defaults().confirmAfter());
+        ParkingSession contested = saveActiveSession(due.minusSeconds(120));
+        ParkingSession next = saveActiveSession(due.minusSeconds(60));
+        confirmedDuringTheNextSaveOf(contested);
+
+        assertThat(sessionService.sendDueRemindersPage(ParkingSessionReminderStage.FIRST, 10))
+                .isEqualTo(new ParkingSessionStaleBatchResult(2, 1));
+
+        assertThat(reminderStage(contested)).isZero();
+        assertThat(reminderStage(next)).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT aggregate_id FROM outbox_events WHERE event_type = "
+                + "'ParkingSessionReminderRequested'", UUID.class)).containsExactly(next.getId());
+    }
+
+    @Test
+    void aSessionChangedWhileTheJobEndsItLeavesTheRestOfThePageAlone() {
+        Instant due = clock.instant().minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter());
+        ParkingSession contested = saveActiveSession(due.minusSeconds(120));
+        ParkingSession next = saveActiveSession(due.minusSeconds(60));
+        confirmedDuringTheNextSaveOf(contested);
+
+        assertThat(sessionService.autoCompleteStaleSessionsPage(10))
+                .isEqualTo(new ParkingSessionStaleBatchResult(2, 1));
+
+        assertThat(storedStatus(contested)).isEqualTo("ACTIVE");
+        assertThat(storedStatus(next)).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForList("SELECT aggregate_id FROM outbox_events WHERE event_type = "
+                + "'ParkingSessionCompleted'", UUID.class)).containsExactly(next.getId());
+    }
+
+    /** Another transaction changes the session between the job's read and its write. */
+    private void confirmedDuringTheNextSaveOf(ParkingSession session) {
+        TransactionTemplate another = new TransactionTemplate(transactionManager);
+        another.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+        doAnswer(call -> {
+            another.executeWithoutResult(status -> jdbc.update(
+                    "UPDATE parking_sessions SET last_confirmed_at = now(), version = version + 1 WHERE id = ?",
+                    session.getId()));
+            return call.callRealMethod();
+        }).when(repositoryAdapter).save(argThat(saved -> saved != null && saved.getId().equals(session.getId())));
+    }
+
+    private int reminderStage(ParkingSession session) {
+        return jdbc.queryForObject("SELECT reminder_stage FROM parking_sessions WHERE id = ?", Integer.class, session.getId());
+    }
+
+    private String storedStatus(ParkingSession session) {
+        return jdbc.queryForObject("SELECT status FROM parking_sessions WHERE id = ?", String.class, session.getId());
+    }
+
     @Test
     void manualCompleteRacesSchedulerAutoCompleteAndExactlyOneWins() throws Exception {
         UUID userId = UUID.randomUUID();
@@ -422,7 +490,7 @@ class ParkingSessionPostgisIntegrationTest {
                 await(barrier);
                 try {
                     return staleRows.tryAutoComplete(sessionId, Instant.now()) ? "AUTO" : "SKIPPED";
-                } catch (RuntimeException exception) {
+                } catch (OptimisticLockingFailureException lostTheRace) {
                     return "SKIPPED";
                 }
             });
@@ -485,7 +553,7 @@ class ParkingSessionPostgisIntegrationTest {
                 await(barrier);
                 try {
                     return staleRows.tryAutoComplete(sessionId, Instant.now()) ? "AUTO" : "SKIPPED";
-                } catch (RuntimeException exception) {
+                } catch (OptimisticLockingFailureException lostTheRace) {
                     return "SKIPPED";
                 }
             });

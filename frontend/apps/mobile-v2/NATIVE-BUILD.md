@@ -98,8 +98,12 @@ distributed app. Never distribute it.
   to app messages); the share wizard with the camera, the gallery picker and the
   photo resize up to the upload; notifications (permission, token registration,
   one delivered notification with its icon); and `adb logcat` without `FATAL` or
-  `ReactNativeJS` errors. A start-up, signed-out smoke run passed on 2026-12-10
-  (x86_64, emulator); the signed-in part is still missing.
+  `ReactNativeJS` errors.
+- State of that run: everything but the push part passed on 2026-12-22, signed in,
+  without a new keep rule (x86_64 emulator, Android 16, against a local backend).
+  Token registration and a delivered notification are still missing: they need the
+  push setup (`google-services.json`), which no build has yet. The emulator's camera
+  gives a black picture in every build, so look at one real photo on a phone too.
 
 ## Verified app links
 

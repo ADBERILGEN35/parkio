@@ -8,7 +8,7 @@ account identifiers are stored in Git.
 
 | Item | Location | Class |
 |------|----------|-------|
-| Spike report (CLOSED) | [`../pp-01b-spike-01.md`](../pp-01b-spike-01.md) | Repository deliverable |
+| Spike report (CLOSED) | [`../pp-01b-spike-01.md`](../../pp-01b-spike-01.md) | Repository deliverable |
 | Region / ZR HA / `$` legend | [Microsoft Learn overview](https://learn.microsoft.com/en-us/azure/postgresql/overview#azure-regions) | EXTERNAL VERIFICATION — **revalidate before paid apply** |
 | HA / Burstable exclusion | [HA concepts](https://learn.microsoft.com/en-us/azure/postgresql/high-availability/concepts-high-availability) | EXTERNAL VERIFICATION — **revalidate** |
 | PITR retention 7–35d | [Backup concepts](https://learn.microsoft.com/en-us/azure/postgresql/backup-restore/concepts-backup-restore) | EXTERNAL VERIFICATION — **revalidate** |

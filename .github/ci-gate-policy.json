@@ -1,5 +1,5 @@
 {
-  "description": "Policy for scripts/ci/ci_gate.py. The required checks come from the workflows' pull_request triggers; this file only adds the workflows the gate does not wait for (itself, and evidence runs that are not merge checks: web-map-engines.yml), the jobs that skip by design and the log lines that prove tests ran. An entry naming a workflow or job that no longer exists fails the gate.",
+  "description": "Policy for scripts/ci/ci_gate.py. The required checks come from the workflows' pull_request triggers; this file only adds the workflows the gate does not wait for (itself, and evidence runs that are not merge checks: web-map-engines.yml), the jobs that skip by design and the log lines that prove tests ran. The base branch's copy decides (docs/operations/ci-gate.md). An evidence entry naming a workflow or job that does not exist fails the gate, unless it has a transition reason; a stale skip is only noted.",
   "ignore_workflows": ["ci-gate.yml", "web-map-engines.yml"],
   "allowed_skips": [
     {"workflow": "invite-production-deploy.yml", "job": "Non-deploy production runner acceptance", "reason": "runs only on a workflow_dispatch from api"},
@@ -25,7 +25,7 @@
     {"workflow": "frontend-ci.yml", "job": "Browser regression (e2e)", "reason": "path scope: no frontend/marketing paths; Frontend CI summary still required and fails closed on in-scope failures (#418)"}
   ],
   "evidence": [
-    {"workflow": "image-build-dependency-cache.yml", "job": "Read-only dependency cache tests (no Docker)", "label": "read-only dependency cache tests", "pattern": "Ran (\\d+) tests? in", "min": 31},
+    {"workflow": "image-build-dependency-cache.yml", "job": "Read-only dependency cache tests (no Docker)", "label": "read-only dependency cache tests", "pattern": "Ran (\\d+) tests? in", "min": 36},
     {"workflow": "backend-ci.yml", "job": "Build & unit tests", "label": "unit tests", "pattern": "Unit test evidence: (\\d+) tests", "min": 1},
     {"workflow": "backend-ci.yml", "job": "Build & unit tests", "label": "parking OpenAPI operations compared", "pattern": "OpenAPI contract comparison passed: parking-service \\((\\d+) operations", "min": 10},
     {"workflow": "backend-ci.yml", "job": "Build & unit tests", "label": "error catalogue codes", "pattern": "Error catalogue coverage passed: (\\d+) codes", "min": 100},

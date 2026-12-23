@@ -162,10 +162,42 @@ class WaitlistAdmissionPathTest {
         verify(repository, atLeastOnce()).withdrawByTokenHash(anyString(), any());
     }
 
+    /** Two presses at once: the one whose update comes second is told the same and sends no second notice. */
+    @Test
+    void aWithdrawalOvertakenByAnotherWithTheSameLinkSucceedsWithoutANotice() {
+        when(repository.findByWithdrawTokenHash(anyString()))
+                .thenReturn(Optional.of(rowWith(WaitlistStatus.CONFIRMED)))
+                .thenReturn(Optional.of(rowWith(WaitlistStatus.WITHDRAWN)));
+        when(repository.withdrawByTokenHash(anyString(), any())).thenReturn(false);
+
+        service.withdraw("some-link-value").block();
+
+        verifyNoInteractions(emailSender);
+    }
+
+    /** "You are off the list" is said only when the row says so. */
+    @Test
+    void aWithdrawalThatChangedNothingOnALiveRowIsNotReportedAsDone() {
+        when(repository.findByWithdrawTokenHash(anyString()))
+                .thenReturn(Optional.of(rowWith(WaitlistStatus.CONFIRMED)));
+        when(repository.withdrawByTokenHash(anyString(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.withdraw("some-link-value").block())
+                .isInstanceOf(WaitlistTokenException.class);
+    }
+
+    private WaitlistInterest rowWith(WaitlistStatus status) {
+        return row(status, 0, NOW.plus(Duration.ofHours(1)), NOW.minus(Duration.ofHours(1)));
+    }
+
     private WaitlistInterest pending(int resendCount, Instant expiresAt, Instant sentAt) {
+        return row(WaitlistStatus.PENDING, resendCount, expiresAt, sentAt);
+    }
+
+    private WaitlistInterest row(WaitlistStatus status, int resendCount, Instant expiresAt, Instant sentAt) {
         return new WaitlistInterest(UUID.randomUUID(), EMAIL, hasher.hash(EMAIL), NOW.minus(Duration.ofDays(3)),
                 NOW.minus(Duration.ofDays(3)), WaitlistConsentText.CURRENT_VERSION, null, null, null, "unit-test",
-                "en", WaitlistStatus.PENDING, "earlier-verification-hash", "earlier-withdraw-hash", expiresAt, sentAt,
+                "en", status, "earlier-verification-hash", "earlier-withdraw-hash", expiresAt, sentAt,
                 null, resendCount, 7L, null, null, "ip", null, NOW.minus(Duration.ofDays(3)));
     }
 

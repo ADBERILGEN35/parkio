@@ -10,6 +10,8 @@ import { adminKeys } from '@/data/keys';
 import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { RefreshFailed } from './RefreshFailed';
+import { isReadRefused } from './adminPageHelpers';
 
 const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
   '',
@@ -138,9 +140,10 @@ export function AdminWaitlistPage() {
 
       <Card title={t('waitlist.countsTitle')} className="mb-lg">
         <p className="mb-sm mt-0 text-body-md text-on-surface-variant">{t('waitlist.countsNote')}</p>
+        <RefreshFailed query={summaryQuery} className="mb-md" />
         {summaryQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : summaryQuery.isError ? (
+        ) : summaryQuery.data === undefined || isReadRefused(summaryQuery.error) ? (
           <RetryableErrorAlert
             error={summaryQuery.error}
             onRetry={summaryQuery.refetch}
@@ -157,11 +160,11 @@ export function AdminWaitlistPage() {
       </Card>
 
       <Card title={t('waitlist.filters')}>
-        <div className="flex flex-col gap-sm md:flex-row md:items-end">
+        <div className="flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('waitlist.statusLabel')}</span>
             <select
-              className="h-11 rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >
@@ -200,7 +203,7 @@ export function AdminWaitlistPage() {
             {t('common.reset')}
           </Button>
         </div>
-        <div className="mt-md flex flex-col gap-sm md:flex-row md:items-end">
+        <div className="mt-md flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
           <div>
             <Input
               label={t('waitlist.confirmedFrom')}
@@ -249,13 +252,14 @@ export function AdminWaitlistPage() {
       </Card>
 
       <Card title={t('waitlist.subscriptions')} className="mt-lg">
+        <RefreshFailed query={listQuery} className="mb-md" />
         {createdRangeInvalid ? (
           <p role="alert" className="m-0 text-body-md text-error">
             {t('waitlist.rangeInvalid')}
           </p>
         ) : listQuery.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : listQuery.isError ? (
+        ) : listQuery.data === undefined || isReadRefused(listQuery.error) ? (
           <RetryableErrorAlert error={listQuery.error} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
         ) : listQuery.data.content.length === 0 && page > 0 && listQuery.data.totalElements > 0 ? (
           // A page past the last one (an old link, or the last row changed status): offer the last page.
@@ -275,8 +279,14 @@ export function AdminWaitlistPage() {
           <EmptyState title={t('waitlist.emptyTitle')} description={t('waitlist.emptyDescription')} />
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left text-body-md">
+            {/* Scrolls sideways on a phone and holds no link, so it takes the focus and the arrow keys itself. */}
+            <div
+              role="region"
+              aria-label={t('waitlist.subscriptions')}
+              tabIndex={0}
+              className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+            >
+              <table className="w-full min-w-[45rem] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">
                     <th className="px-sm py-xs font-semibold">{t('waitlist.table.fullName')}</th>
@@ -313,7 +323,7 @@ export function AdminWaitlistPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-md flex items-center justify-between gap-sm">
+            <div className="mt-md flex items-center justify-between gap-sm tight:flex-wrap">
               <Button
                 type="button"
                 variant="ghost"

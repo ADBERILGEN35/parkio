@@ -98,7 +98,9 @@ permissions:
   packages: read
 
 concurrency:
-  group: backup-restore-drill-${{ github.ref }}
+  # A run that is started by hand or by master's scheduler has a group of its own: a merge into api must not
+  # cancel it (the scheduler reports a cancelled run as failed). Pushes and pull requests replace the older run.
+  group: backup-restore-drill-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -127,7 +129,7 @@ jobs:
 
       - name: Log in to GHCR for private MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

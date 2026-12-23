@@ -19,6 +19,7 @@ export const savedPlaceSchema = z
     id: z.string().uuid(),
     kind: savedPlaceKindSchema,
     label: z.string().min(1).max(512),
+    labelIsDefault: z.boolean().optional(),
     latitude: finiteNumberSchema.min(-90).max(90),
     longitude: finiteNumberSchema.min(-180).max(180),
     source: destinationSourceSchema,

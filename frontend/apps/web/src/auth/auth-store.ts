@@ -371,9 +371,12 @@ export function createAuthStore(): AuthStore {
       if (cleared) {
         // Remove credentials left by pre-memory-only Web builds. Active credentials
         // are owned by the runtime token adapter and are never written here.
-        if (typeof localStorage !== 'undefined') {
+        // Blocked or missing storage holds none, and must not stop a sign-out before its request.
+        try {
           localStorage.removeItem('parkio.accessToken');
           localStorage.removeItem('parkio.refreshToken');
+        } catch {
+          // ignore
         }
         // The pending registration profile is shared by this browser's tabs. Only an ending
         // session takes it along; an anonymous tab whose bootstrap found no session leaves it

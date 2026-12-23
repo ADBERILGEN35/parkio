@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DESKTOP_QUERY } from '@/lib/useMediaQuery';
 
 const CSS = readFileSync(resolve(__dirname, './index.css'), 'utf8');
 
@@ -64,8 +65,22 @@ interface ThemeExtension {
 }
 // The config is plain JavaScript without type declarations; a computed specifier keeps it untyped.
 const configUrl = pathToFileURL(resolve(__dirname, '../../tailwind.config.js')).href;
-const theme = ((await import(/* @vite-ignore */ configUrl)) as { default: { theme: { extend: ThemeExtension } } })
-  .default.theme.extend;
+const config = (
+  (await import(/* @vite-ignore */ configUrl)) as {
+    default: {
+      theme: { screens: Record<string, string>; extend: ThemeExtension };
+      plugins: Array<(api: { addVariant: (name: string, query: string) => void }) => void>;
+    };
+  }
+).default;
+const theme = config.theme.extend;
+
+/** A size at the browser's normal text size, in px: a rem is 16 px there. `min()` gives its first value. */
+function sizeInPx(size: string): number {
+  const [, value, unit] = /^(?:min\()?([\d.]+)(rem|px)/.exec(size) ?? [];
+  if (!value) throw new Error(`No size in ${size}`);
+  return Number(value) * (unit === 'rem' ? 16 : 1);
+}
 
 describe('Tailwind theme tokens', () => {
   it('defines every type-scale class the app uses', () => {
@@ -79,9 +94,9 @@ describe('Tailwind theme tokens', () => {
     const tooTight = Object.entries(theme.fontSize).filter(([, value]) => {
       const [size, options] = value as [string, { lineHeight: string }];
       const line = options.lineHeight.endsWith('px')
-        ? parseFloat(options.lineHeight) / parseFloat(size)
+        ? parseFloat(options.lineHeight) / sizeInPx(size)
         : Number(options.lineHeight);
-      return parseFloat(size) < 14 && line < 1.21;
+      return sizeInPx(size) < 14 && line < 1.21;
     });
     expect(tooTight.map(([name]) => name)).toEqual([]);
   });
@@ -89,6 +104,46 @@ describe('Tailwind theme tokens', () => {
   it('defines every elevation shadow the app uses', () => {
     const missing = [...usages(ELEVATION_CLASS)].filter(([name]) => !(name in theme.boxShadow));
     expect(missing).toEqual([]);
+  });
+});
+
+/**
+ * A reader who sets a larger text size in the browser changes the root font size (WCAG 1.4.4): only
+ * sizes in rem follow it. The widths where the layout changes count in rem too, so a window whose text
+ * is twice as large gets the layout of one half as wide, as it does when the page is zoomed (LK-8).
+ */
+describe('text follows the text size of the browser', () => {
+  it('gives every type-scale token in rem', () => {
+    const fixed = Object.entries(theme.fontSize).filter(
+      ([, value]) => !/^(min\()?[\d.]+rem/.test((value as [string])[0]),
+    );
+    expect(fixed.map(([name]) => name)).toEqual([]);
+  });
+
+  it('sets no text size in px in the app or the shared UI package', () => {
+    // `text-[min(1.25rem,28px)]` is fine: it follows the text size up to a bound.
+    const classes = [...usages(/(?<![\w-])(text-\[[\d.]+px\])/g)];
+    const styles = [...usages(/(?<![\w-])(font-?[sS]ize: ?['"]?[\d.]+px)/g)];
+    expect([...classes, ...styles]).toEqual([]);
+  });
+
+  it('changes the layout at the same widths in the classes, the stylesheet and the code', () => {
+    expect(Object.values(config.theme.screens).filter((width) => !width.endsWith('rem'))).toEqual([]);
+    expect(DESKTOP_QUERY).toBe(`(min-width: ${config.theme.screens.md})`);
+    const queries = [...CSS.matchAll(/@media \((?:min|max)-(?:width|height): ([^)]+)\)/g)].map((m) => m[1]);
+    expect(queries).toContain(config.theme.screens.md);
+    expect(queries.filter((width) => !width!.endsWith('rem'))).toEqual([]);
+    const inCode = [...usages(/(\((?:min|max)-(?:width|height): [\d.]+px\))/g)];
+    expect(inCode).toEqual([]);
+  });
+
+  it('keeps `tight:` for a phone with enlarged text: no window from 320 px gets it at the normal size', () => {
+    const variants = new Map<string, string>();
+    for (const plugin of config.plugins) plugin({ addVariant: (name, query) => variants.set(name, query) });
+    const [, width] = /^@media \(max-width: ([\d.]+)rem\)$/.exec(variants.get('tight') ?? '') ?? [];
+    expect(Number(width) * 16).toBeLessThan(320);
+    // A 390 px phone at 125 % is 19.5 rem wide.
+    expect(Number(width)).toBeGreaterThan(19.5);
   });
 });
 

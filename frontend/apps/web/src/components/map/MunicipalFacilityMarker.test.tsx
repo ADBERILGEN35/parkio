@@ -20,6 +20,26 @@ describe('MunicipalFacilityMarker', () => {
     expect(onSelect).toHaveBeenCalledWith('fac-1');
   });
 
+  // As the card of the same car park says it (LK-26).
+  it.each([
+    ['a municipality', { contributingSourceKeys: ['osm-geofabrik-turkey', 'izmir-izum-otoparklar'] }, 'Municipal parking facility'],
+    ['a municipality, by its label alone', { contributingSourceKeys: null, sourceLabel: 'İZELMAN roadside' }, 'Municipal parking facility'],
+    ['OpenStreetMap alone', { contributingSourceKeys: ['osm-geofabrik-turkey'] }, 'Car park'],
+  ])('names a car park known from %s', (_, source, kind) => {
+    const { unmount } = renderWithProviders(
+      <MunicipalFacilityMarker facility={makeMunicipalFacility(source)} selected={false} onSelect={() => undefined} />,
+    );
+    expect(screen.getByRole('button')).toHaveAccessibleName(`${kind}: Konak Otopark, Occupancy unknown`);
+    if (kind === 'Car park') expect(screen.getByRole('button')).not.toHaveTextContent(/municipal/i);
+    unmount();
+
+    const nameless = { ...source, displayName: null, addressText: null };
+    renderWithProviders(
+      <MunicipalFacilityMarker facility={makeMunicipalFacility(nameless)} selected={false} onSelect={() => undefined} />,
+    );
+    expect(screen.getByRole('button')).toHaveAccessibleName(`${kind}: ${kind}, Occupancy unknown`);
+  });
+
   it('marks selection state for accessibility', () => {
     renderWithProviders(
       <MunicipalFacilityMarker
@@ -108,7 +128,7 @@ describe('MunicipalFacilityMarker', () => {
     ])('shows a %s reading and names it', (_, overrides, shown, named) => {
       const marker = pin(overrides);
       expect(within(marker).getByTestId('municipal-facility-marker-occupancy')).toHaveTextContent(shown);
-      expect(marker).toHaveAccessibleName(`Municipal parking facility: Konak Otopark, ${named}`);
+      expect(marker).toHaveAccessibleName(`Car park: Konak Otopark, ${named}`);
     });
 
     it.each([
@@ -118,7 +138,7 @@ describe('MunicipalFacilityMarker', () => {
     ])('shows no number for an %s one, and says so in its name', (_, overrides, named) => {
       const marker = pin(overrides);
       expect(marker).not.toHaveTextContent('57');
-      expect(marker).toHaveAccessibleName(`Municipal parking facility: Konak Otopark, ${named}`);
+      expect(marker).toHaveAccessibleName(`Car park: Konak Otopark, ${named}`);
       expect(marker.className).not.toMatch(/opacity-/);
     });
   });

@@ -171,7 +171,9 @@ class DeliveryWorker:
     def _compute_delay(self, attempt: int, retry_after: float | None) -> float:
         if retry_after is not None and retry_after >= 0:
             return float(retry_after) + self.rng.uniform(0, 0.5)
-        base = min(60.0, (2 ** max(0, attempt - 1)))
+        # 2 s, 14 s, 98 s, then about 11 minutes: the default of five attempts outlasts a short outage. Together
+        # they stay below 900 s, the age at which SlackBizRelayStopped takes a row for one that nobody sends.
+        base = min(600.0, 2.0 * 7 ** max(0, attempt - 1))
         jitter = self.rng.uniform(0, base * 0.25)
         return base + jitter
 

@@ -14,6 +14,7 @@ import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.PasswordResetLimiter;
 import com.parkio.auth.application.VerificationResendLimiter;
+import com.parkio.auth.application.admin.AuditedAdminActions;
 import com.parkio.auth.application.command.ChangePasswordCommand;
 import com.parkio.auth.application.command.ForgotPasswordCommand;
 import com.parkio.auth.application.command.LoginCommand;
@@ -43,6 +44,7 @@ import com.zaxxer.hikari.HikariPoolMXBean;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -102,6 +104,9 @@ class EmailDeliveryTransactionalPostgresIT {
 
     @Autowired
     private AuthApplicationService authService;
+
+    @Autowired
+    private AuditedAdminActions adminActions;
 
     @Autowired
     private AuthUserRepository authUsers;
@@ -292,6 +297,62 @@ class EmailDeliveryTransactionalPostgresIT {
         authService.resetPassword(new ResetPasswordCommand(lastResetToken.get(), "Testtest-testtest-3C", client));
 
         assertThat(heldDuring).isEmpty();
+    }
+
+    /** AU-9: nor while an operator's resend asks the cooldown store and the provider; link and audit row follow. */
+    @Test
+    void noPooledConnectionIsHeldWhileAnOperatorsResendIsSent() throws Exception {
+        String email = "tx-pool-operator-" + UUID.randomUUID() + "@example.com";
+        authService.register(new RegisterCommand(email, PASSWORD));
+        UUID target = authUsers.findByEmail(email).orElseThrow().id();
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        List<String> heldDuring = new CopyOnWriteArrayList<>();
+        doAnswer(invocation -> {
+            if (pool.getActiveConnections() > 0) {
+                heldDuring.add(invocation.getMethod().getName());
+            }
+            return true;
+        }).when(verificationResendLimiter).tryAcquire(anyString());
+        doAnswer(invocation -> {
+            if (pool.getActiveConnections() > 0) {
+                heldDuring.add(invocation.getMethod().getName());
+            }
+            lastVerificationToken.set(invocation.getArgument(1));
+            return null;
+        }).when(emailVerificationSender).sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
+
+        adminActions.resendVerification(UUID.randomUUID(), Set.of("ADMIN"), target, "support ticket");
+
+        assertThat(heldDuring).isEmpty();
+        assertThat(auditResultsFor(target)).containsExactly("SUCCESS");
+        assertThat(authService.verifyEmail(new VerifyEmailCommand(lastVerificationToken.get())).emailVerified())
+                .isTrue();
+    }
+
+    /** A refused one leaves the earlier link and one row that says so. */
+    @Test
+    void anOperatorsRefusedResendKeepsTheEarlierLinkAndIsAuditedAsAFailure() {
+        String email = "tx-refused-operator-" + UUID.randomUUID() + "@example.com";
+        authService.register(new RegisterCommand(email, PASSWORD));
+        String earlier = lastVerificationToken.get();
+        UUID target = authUsers.findByEmail(email).orElseThrow().id();
+        doThrow(EmailDeliveryException.refused("provider 429 (rate_limited)"))
+                .when(emailVerificationSender)
+                .sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
+
+        assertThatThrownBy(() -> adminActions.resendVerification(
+                UUID.randomUUID(), Set.of("ADMIN"), target, "support ticket"))
+                .isInstanceOf(EmailDeliveryException.class);
+
+        verify(verificationResendLimiter).release(email);
+        assertThat(auditResultsFor(target)).containsExactly("FAILURE");
+        assertThat(authService.verifyEmail(new VerifyEmailCommand(earlier)).emailVerified()).isTrue();
+    }
+
+    private List<String> auditResultsFor(UUID target) {
+        return jdbc.queryForList(
+                "SELECT result FROM admin_audit_events WHERE target_resource_id = ? ORDER BY occurred_at",
+                String.class, target);
     }
 
     @Test

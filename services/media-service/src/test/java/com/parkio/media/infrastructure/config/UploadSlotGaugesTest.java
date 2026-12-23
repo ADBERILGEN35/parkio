@@ -11,7 +11,7 @@ class UploadSlotGaugesTest {
 
     private static final long MIB = 1024 * 1024;
 
-    /** The hosted container: 768 MB at 65 %, 12 MiB left outside the heap, one slot of two configured. */
+    /** 768 MB at the 65 % of the other services: 12 MiB left outside the heap, one slot of two configured. */
     @Test
     void theGaugesCarryTheSlotsTheConfiguredCountAndTheHeadroomOutsideTheHeap() {
         SimpleMeterRegistry registry = register(OptionalLong.of(768 * MIB));

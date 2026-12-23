@@ -45,7 +45,7 @@ def render(store: DeliveryStore, when: float | None = None, *, delivery_enabled:
     else:
         heartbeat_age = str(max(0, int(now - float(lock["heartbeat_at"]))))
     # A row waits as queued or retry until the worker takes it, and the retry budget ends every row
-    # within minutes. A worker that crash-loops after taking the lock refreshes the heartbeat on every
+    # in less than 15 minutes. A worker that crash-loops after taking the lock refreshes the heartbeat on every
     # start, yet takes no row, so this age keeps growing (#599). An empty queue reads 0.
     if oldest["t"] is None:
         queued_age = 0

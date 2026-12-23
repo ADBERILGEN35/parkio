@@ -214,9 +214,12 @@ export function LoginPage() {
           {...register('password')}
         />
 
-        <div className="flex items-center justify-between gap-sm">
+        <div className="flex items-center justify-between gap-sm tight:flex-wrap">
           <p className="m-0 text-label-md text-on-surface-variant">{t('auth:login.sessionHint')}</p>
-          <Link to="/forgot-password" className="text-label-md font-semibold text-primary hover:underline">
+          <Link
+            to="/forgot-password"
+            className="shrink-0 whitespace-nowrap text-label-md font-semibold text-primary hover:underline"
+          >
             {t('auth:login.forgotPassword')}
           </Link>
         </div>
@@ -235,7 +238,7 @@ export function LoginPage() {
         <div>
           <Button type="submit" disabled={isSubmitting} className="w-full">
             {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
-            {isSubmitting ? null : <Icon name="arrow_forward" className="text-[18px] leading-none" />}
+            {isSubmitting ? null : <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />}
           </Button>
           {/* In place before it speaks, so screen readers announce the wait. */}
           <p

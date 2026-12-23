@@ -41,6 +41,24 @@ class PrometheusEndpointTest {
                 .contains("parkio_gateway_rate_limit_rejected_count");
     }
 
+    /** The latency alerts of the gateway read these buckets; without the setting there are none. */
+    @Test
+    void requestDurationsHaveTheBucketsOfTheLatencyAlerts() {
+        metricsClient().get().uri("/actuator/health").exchange();
+
+        byte[] body = metricsClient().get().uri("/actuator/prometheus")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(new String(body).lines()
+                .filter(line -> line.startsWith("http_server_requests_seconds_bucket")))
+                .anyMatch(line -> line.contains("le=\"1.0\""))
+                .anyMatch(line -> line.contains("le=\"2.0\""));
+    }
+
     /**
      * CL-F28: the public edge (Caddy) adds {@code X-Forwarded-*} to everything it relays;
      * Prometheus scrapes directly without them. A relayed request must not get the metrics.

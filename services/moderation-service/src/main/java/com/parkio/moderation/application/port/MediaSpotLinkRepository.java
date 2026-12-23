@@ -1,6 +1,7 @@
 package com.parkio.moderation.application.port;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,4 +21,7 @@ public interface MediaSpotLinkRepository {
 
     /** The spot the media belongs to, if a result has linked them. */
     Optional<UUID> findSpotOf(UUID mediaId);
+
+    /** The media objects linked to the spot; normally one. */
+    List<UUID> findMediaOf(UUID parkingSpotId);
 }

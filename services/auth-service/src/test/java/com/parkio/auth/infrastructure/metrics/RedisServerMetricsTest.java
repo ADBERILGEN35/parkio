@@ -28,6 +28,8 @@ class RedisServerMetricsTest {
     private final AtomicInteger asked = new AtomicInteger();
     private final AtomicLong nanos = new AtomicLong();
     private boolean unreachable;
+    /** Micrometer holds the source of a gauge weakly, so the test keeps it. */
+    private RedisServerMetrics metrics;
 
     @BeforeEach
     void setUp() {
@@ -42,7 +44,7 @@ class RedisServerMetricsTest {
         });
         memory("1048576", "268435456");
         errors(null);
-        new RedisServerMetrics(redis, registry, nanos::get);
+        metrics = new RedisServerMetrics(redis, registry, nanos::get);
     }
 
     @Test

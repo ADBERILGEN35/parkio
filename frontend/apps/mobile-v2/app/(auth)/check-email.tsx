@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
@@ -31,18 +31,27 @@ export default function CheckEmailScreen() {
   const toast = useToast();
   const params = useLocalSearchParams<{ email?: string }>();
   const email = typeof params.email === 'string' ? params.email : '';
-  const [cooldown, setCooldown] = useState(
-    () => verificationResendWaitSeconds(email) || AFTER_REGISTRATION_WAIT_S,
+  const [now, setNow] = useState(() => Date.now());
+  const [resendAt, setResendAt] = useState(
+    () => now + (verificationResendWaitSeconds(email, now) || AFTER_REGISTRATION_WAIT_S) * 1000,
   );
+  const cooldown = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const [sending, setSending] = useState(false);
 
+  // By the clock: timers stand still in the background, where the person reads the mail.
+  const waiting = cooldown > 0;
   useEffect(() => {
-    if (cooldown <= 0) {
-      return;
-    }
-    const id = setInterval(() => setCooldown((value) => value - 1), 1000);
-    return () => clearInterval(id);
-  }, [cooldown]);
+    if (!waiting) return undefined;
+    const readClock = () => setNow(Date.now());
+    const id = setInterval(readClock, 1000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') readClock();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [waiting]);
 
   const resend = async () => {
     setSending(true);
@@ -50,7 +59,9 @@ export default function CheckEmailScreen() {
       await authApi.resendVerification({ email, locale });
       recordVerificationResend(email);
       toast.show(t('auth.checkEmail.resent'), 'success');
-      setCooldown(verificationResendWaitSeconds(email));
+      const sentAt = Date.now();
+      setNow(sentAt);
+      setResendAt(sentAt + verificationResendWaitSeconds(email, sentAt) * 1000);
     } catch (raw) {
       toast.show(describeApiError(raw, t).message, 'error');
     } finally {
