@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { RouteAccessibility } from './RouteAccessibility';
+import { focusPageContent } from './routeFocus';
 import { createTestAppRuntime, createTestQueryClient, renderWithProviders } from '@/test/utils';
 
 function TestRoutes({ initialPath }: { initialPath: string }) {
@@ -101,6 +102,76 @@ describe('RouteAccessibility', () => {
     const heading = await screen.findByRole('heading', { name: 'Find parking' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
+
+  describe('before the first frame', () => {
+    /** A page with a field, and a navigation bar that stays on every page. */
+    function renderWithNavigation(initialPath: string) {
+      render(
+        <MemoryRouter initialEntries={[initialPath]} useTransitions={false}>
+          <Routes>
+            <Route element={<RouteAccessibility />}>
+              <Route
+                element={
+                  <>
+                    <nav>
+                      <Link to="/login">Sign in</Link>
+                    </nav>
+                    <Outlet />
+                  </>
+                }
+              >
+                <Route path="/map" element={<main><h1>Find parking</h1></main>} />
+                <Route path="/login" element={<main><h1>Welcome back</h1><input aria-label="Password" /></main>} />
+              </Route>
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+
+    function followLink() {
+      const link = screen.getByRole('link', { name: 'Sign in' });
+      link.focus();
+      fireEvent.click(link);
+      return link;
+    }
+
+    /** The frame asked for here comes after the one in which the route takes the focus. */
+    const firstFrame = () =>
+      act(() => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve())));
+
+    it.each(['on a page load', 'after a link'])('leaves the focus in the field chosen %s', async (arrival) => {
+      renderWithNavigation(arrival === 'after a link' ? '/map' : '/login');
+      if (arrival === 'after a link') followLink();
+
+      const field = screen.getByLabelText('Password');
+      field.focus();
+      await firstFrame();
+
+      expect(field).toHaveFocus();
+    });
+
+    it('takes the focus from the link that was pressed, also when the link stays', async () => {
+      renderWithNavigation('/map');
+      const link = followLink();
+      expect(link).toHaveFocus();
+
+      await firstFrame();
+
+      expect(link).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Welcome back' })).toHaveFocus();
+    });
+
+    it('takes the focus when nothing has it any more', async () => {
+      renderWithNavigation('/map');
+      followLink().blur();
+      expect(document.body).toHaveFocus();
+
+      await firstFrame();
+
+      expect(screen.getByRole('heading', { name: 'Welcome back' })).toHaveFocus();
+    });
+  });
 });
 
 /**
@@ -177,6 +248,18 @@ describe('RouteAccessibility on a lazy route', () => {
       await waitFor(() => expect(page).toHaveFocus());
     },
   );
+
+  // The "Try again" of a failed read gives its focus to the page like this when it goes away.
+  it('goes on to the page when the app itself focused the loading page before the first frame', async () => {
+    const { deliverChunk } = renderLazyProfile(<h1>Loading…</h1>);
+    focusPageContent();
+    expect(screen.getByRole('heading', { name: 'Loading…' })).toHaveFocus();
+    await nextFrame();
+
+    await deliverChunk();
+
+    expect(await screen.findByRole('heading', { name: 'Your profile' })).toHaveFocus();
+  });
 
   it('leaves focus where the user moved it while the chunk loads', async () => {
     const { deliverChunk } = renderLazyProfile(<h1>Loading…</h1>);
