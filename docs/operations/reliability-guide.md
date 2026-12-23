@@ -40,15 +40,15 @@ Why not higher:
 
 | Service | PostgreSQL | Kafka | Redis | MinIO | HTTP dependencies |
 |---|---|---|---|---|---|
-| gateway-service | none | none | hard dependency for rate limiting; fail-closed operationally | none | auth-service JWKS/session epoch and user-service status; protected traffic fails closed on dependency outage |
+| gateway-service | waiting list only (`postgres-gateway`): sign-up, confirmation and its notices fail; the routes do not use it | none | hard dependency for rate limiting; fail-closed operationally | none | auth-service JWKS/session epoch and user-service status; protected traffic fails closed on dependency outage |
 | auth-service | hard dependency; readiness down and auth flows unavailable | outbox relay stalls; inbound moderation consumer pauses/retries/DLTs poison records | hard dependency for throttles/session support | none | Resend only when email provider is `resend`; bounded and fail-fast |
 | user-service | hard dependency; readiness down and profile flows unavailable | outbox relay stalls; auth-user consumer retries/DLTs poison records | none | none | none |
-| parking-service | hard dependency; readiness down and parking/search writes unavailable | outbox relay stalls; moderation consumer retries/DLTs poison records | best-effort geocoding cache; degrades to cache miss | none | media-service access-url client; geocoding provider with timeout/rate-limit/bulkhead/circuit-breaker |
+| parking-service | hard dependency; readiness down and parking/search writes unavailable | outbox relay stalls; moderation consumer retries/DLTs poison records | best-effort geocoding cache; degrades to cache miss | none | media-service access-url client; user-service favourites (300 ms budget and circuit breaker, ranking goes on without them); moderation-service spot holds (without an answer the clean-up of ended spots deletes nothing); municipal sources (a failed fetch keeps the last data); geocoding provider with timeout/rate-limit/bulkhead/circuit-breaker |
 | media-service | hard dependency; readiness down and media metadata unavailable | outbox relay stalls | none | hard dependency for object operations; uploads/access URLs fail fast | ClamAV scanner fail-closed with connect/read timeout |
 | gamification-service | hard dependency; readiness down | parking consumer retries/DLTs poison records; outbox relay stalls | none | none | none |
 | notification-service | hard dependency; readiness down | gamification consumer retries/DLTs poison records | none | none | push provider is currently noop/disabled provider; retry backlog is bounded by scheduled batch settings |
 | moderation-service | hard dependency; readiness down | media and AI validation consumers retry/DLT poison records; outbox relay stalls | none | none | none |
-| ai-validation-service | hard dependency; readiness down | media consumer retries/DLT poison records; outbox relay stalls | none | none | no external AI provider is wired in the current code path |
+| ai-validation-service | hard dependency; readiness down | media consumer retries/DLT poison records; outbox relay stalls | none | none | media-service for the photo; the AI provider (Claude in production) behind a circuit breaker. When either fails, the photo waits for a moderator ([ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery)) |
 | analytics-service | hard dependency; readiness down | gamification consumer retries/DLT poison records | none | none | none |
 
 ## Failure Matrix
@@ -56,7 +56,7 @@ Why not higher:
 | Failure | Expected behavior | Recovery signal | Residual risk |
 |---|---|---|---|
 | PostgreSQL dies | Affected service readiness becomes unhealthy; in-flight DB calls fail; outbox/inbox data remains durable up to last committed transaction | DB container healthy, Flyway/JPA reconnect, service readiness healthy | no HA/PITR in local Compose; active requests fail |
-| Kafka dies | Outbox rows remain unpublished and retry/dead-letter after configured attempts; consumers stop receiving; startup does not fail because Kafka admin fail-fast is disabled | Kafka healthy, relays publish backlog, consumer lag drains | single broker means broker loss stalls async processing |
+| Kafka dies | Outbox rows remain unpublished. The first 15 minutes of an outage count no attempt; after that rows are dead-lettered when their attempts are used up (kept, and can be sent again); consumers stop receiving; startup does not fail because Kafka admin fail-fast is disabled | Kafka healthy, relays publish backlog, consumer lag drains | single broker means broker loss stalls async processing |
 | Redis dies | gateway rate limiting dependency is lost; auth/parking Redis uses fail according to local adapter behavior; Redis-dependent checks recover on reconnect | Redis healthy, gateway/auth/parking readiness and logs stable | gateway limiter can fail open at library level, so Redis is operationally treated as required |
 | MinIO dies | media object operations fail fast; metadata DB transactions are not redesigned; uploads/access URL generation fail until storage returns | MinIO healthy; media readiness and object operations recover | no replicated object store in Compose |
 | Downstream microservice dies | gateway route to that service fails; protected account/session checks fail closed; async events remain durable via Kafka/outbox | service health returns, gateway routes succeed | no service mesh retry/circuit breaker on general gateway routes |
@@ -84,7 +84,7 @@ Why not higher:
 | JDBC/Hikari | bounded connection/validation timeout; no app-level retry loop |
 | MinIO/S3 | bounded connect/read/write/call timeout; no app-level retry loop |
 | ClamAV | bounded connect/read timeout; fail-closed |
-| AI providers | none currently wired |
+| AI provider | one retry on a timeout, 429 or 5xx (`Retry-After` honoured up to 2 s); circuit breaker; a photo that still fails goes to a moderator |
 
 ## Timeout Review
 
@@ -101,16 +101,16 @@ Explicit timeouts now exist for:
 - media-service ClamAV scanner;
 - media-service MinIO/S3-compatible SDK client.
 
-Known timeout gap: Spring Cloud Gateway route-level response timeouts are not yet
-configured per route. This is a P2.2 follow-up because it changes edge behavior
-for every proxied API and should be tuned with real latency data.
+The gateway waits 2 s for a connection and 30 s for an answer, 120 s on the media route
+([gateway-timeout-governance.md](gateway-timeout-governance.md)).
 
 ## Circuit Breaker Review
 
-Only the geocoding provider currently uses Resilience4j. It is a good fit because
-the provider is third-party, non-critical, rate-limited, and safely degradable.
+Three calls have a Resilience4j breaker: the geocoding provider, the favourites lookup of
+parking-service in user-service, and the AI provider of ai-validation-service. All three can fail
+without stopping the request behind them.
 
-Current configuration:
+Configuration of the geocoding breaker:
 
 - count-based sliding window of 10 calls;
 - minimum 5 calls;
@@ -186,8 +186,8 @@ on demand, weekly, and for PRs that touch runtime-sensitive files.
 ## Known Failure Modes
 
 - A stuck external provider can still consume request budget until its timeout
-  fires; geocoding has a bulkhead, but general gateway routes do not yet.
-- A sustained Kafka outage grows outbox backlog and eventually dead-letters rows.
+  fires; geocoding has a bulkhead, the gateway routes have only their response timeout.
+- A Kafka outage of more than 15 minutes grows the outbox backlog and eventually dead-letters rows.
 - A slow consumer can lag even though poison records route to DLT.
 - Single-node disk exhaustion can affect every stateful service.
 - Runtime validation and chaos validation require Docker; local WSL environments
@@ -195,7 +195,7 @@ on demand, weekly, and for PRs that touch runtime-sensitive files.
 
 ## P2.2 Backlog
 
-1. Add route-level gateway connect/response timeouts with per-route defaults.
+1. Tune the gateway response timeouts (30 s, media 120 s) with real latency data.
 2. Add latency-injection chaos scenarios, not just container stop/start.
 3. Add a soak/load profile that records pool utilization, GC, Kafka lag, and p95/p99.
 4. Move stateful dependencies to managed HA services for public production.
