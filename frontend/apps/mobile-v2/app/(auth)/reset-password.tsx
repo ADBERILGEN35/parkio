@@ -18,10 +18,12 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 /**
  * The reset ended every session of the account on the server, so the one on this phone goes too, as
- * in the browser. Never a reason to call the reset itself failed.
+ * in the browser. A session started while the answer was on its way stays. Never a reason to call
+ * the reset itself failed.
  */
-async function leaveOldSession(): Promise<void> {
-  if (useAuthStore.getState().status === 'anonymous') return;
+async function leaveOldSession(generationAtStart: number): Promise<void> {
+  const { status, sessionGeneration } = useAuthStore.getState();
+  if (status === 'anonymous' || sessionGeneration !== generationAtStart) return;
   await unregisterPushToken().catch(() => undefined);
   await signOut().catch(() => undefined);
 }
@@ -69,8 +71,9 @@ export default function ResetPasswordScreen() {
     }
     setSubmitting(true);
     try {
+      const { sessionGeneration } = useAuthStore.getState();
       await authApi.resetPassword({ token, newPassword: password });
-      await leaveOldSession();
+      await leaveOldSession(sessionGeneration);
       setSuccess(true);
     } catch (raw) {
       setError(describeApiError(raw, t));

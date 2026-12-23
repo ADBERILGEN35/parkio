@@ -76,6 +76,17 @@ describe('mail links while somebody is signed in', () => {
     },
   );
 
+  it('leaves a session alone that was started while the answer was on its way', async () => {
+    useAuthStore.setState({ status: 'authenticated' });
+    let answer: () => void = () => undefined;
+    mockReset.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+    await resetPassword();
+    act(() => useAuthStore.setState((state) => ({ sessionGeneration: state.sessionGeneration + 1 })));
+    await act(async () => answer());
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(mockUnregister).not.toHaveBeenCalled();
+  });
+
   it('shows the success also when the clean-up fails', async () => {
     useAuthStore.setState({ status: 'authenticated' });
     mockUnregister.mockRejectedValue(new Error('offline'));
