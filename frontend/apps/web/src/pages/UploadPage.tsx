@@ -1607,9 +1607,14 @@ function ReviewRow({
 function SuccessPanel({ spot }: { spot: Spot }) {
   const { t } = useTranslation('media');
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // The button that shared the spot, which had the focus, is gone.
+  // The button that shared the spot, which had the focus, is gone. Safari does not focus a pressed
+  // button but the page around it.
   useEffect(() => {
-    if (headingRef.current) moveLostFocus(headingRef.current);
+    const heading = headingRef.current;
+    if (!heading) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.contains(heading)) focused.blur();
+    moveLostFocus(heading);
   }, []);
   return (
     <Surface level="raised" className="rounded-3xl p-lg">

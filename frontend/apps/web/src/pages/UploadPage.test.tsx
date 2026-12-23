@@ -1809,6 +1809,18 @@ describe('UploadPage', () => {
     expect(showSuccess).not.toHaveBeenCalled();
   });
 
+  it('takes the keyboard there when the press left it on the page around the form, as in Safari (LK-28)', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    const { container } = renderUpload();
+    await advanceToReview(userEvent.setup());
+    container.tabIndex = 0;
+    container.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByRole('heading', { name: 'Spot created' })).toHaveFocus();
+  });
+
   it('tells a user who has left the form by then that the spot was created (LK-28)', async () => {
     vi.mocked(showSuccess).mockClear();
     vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
