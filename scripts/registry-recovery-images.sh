@@ -19,7 +19,8 @@
 #       pull must be refused by the registry for lack of access (its error text says denied,
 #       unauthorized, forbidden, or GHCR's "manifest unknown" for a hidden private manifest); any
 #       other failure (network, daemon, timeout) fails the check, so an outage cannot pass as a
-#       denial. Exit 0 only when all of them are denied.
+#       denial. The images in PUBLIC_RE are public on purpose: they must be pulled, not refused.
+#       Exit 0 only when every image behaves as listed.
 #
 # Reads only. Never prints a credential: it does not log in and does not read the docker config.
 set -euo pipefail
@@ -46,6 +47,10 @@ done
 FILE_SET="$ROOT/docker/compose.production.files"
 ENV_EXAMPLE="$ROOT/docker/.env.example"
 REGISTRY_RE='ghcr\.io/adberilgen35/parkio/[a-z0-9._-]+@sha256:[0-9a-f]{64}'
+# Public on purpose (docs/operations/minio-upgrade-runbook.md, section 1): the MinIO pair of the
+# 2026-12 upgrade holds only public software. Everything else in the inventory is private; an image
+# that turns public without a line here fails the denial check.
+PUBLIC_RE='^ghcr\.io/adberilgen35/parkio/(minio-server|minio-client)@'
 # What a registry says when the credential may not read the package. GHCR hides private
 # manifests from a token without access: a logged-in but unauthorized pull by digest gets
 # "manifest unknown" (observed on PR #299, run 37661969390), not "denied", so that text counts
@@ -120,10 +125,10 @@ summary_row() {
 pull_images() {
   local refs
   refs="$(list_images)"
-  local total=0 ok=0 failed=0
+  local total=0 ok=0 failed=0 public=0
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     if [ "$EXPECT_DENIED" -eq 1 ]; then
-      printf '## Registry pull recovery: pulls that must be denied\n\n| Image | Result | Detail |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '## Registry pull recovery: pulls without read access\n\n| Image | Result | Detail |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
     else
       printf '## Registry pull recovery: pinned private images\n\n| Image | Result | Platform |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
     fi
@@ -134,7 +139,17 @@ pull_images() {
     total=$((total + 1))
     local pull_err
     if [ "$EXPECT_DENIED" -eq 1 ]; then
-      if pull_err="$(docker pull --quiet "$ref" </dev/null 2>&1 >/dev/null)"; then
+      if printf '%s\n' "$ref" | grep -qE "$PUBLIC_RE"; then
+        if pull_err="$(docker pull --quiet "$ref" </dev/null 2>&1 >/dev/null)"; then
+          echo "OK public: $ref"
+          summary_row "$ref" "pulled" "public on purpose"
+          public=$((public + 1))
+        else
+          echo "FAIL: could not pull $ref, which is public on purpose: $(printf '%s' "$pull_err" | tail -n 1)" >&2
+          summary_row "$ref" "pull FAILED" "$(printf '%s' "$pull_err" | tail -n 1 | cut -c1-120)"
+          failed=$((failed + 1))
+        fi
+      elif pull_err="$(docker pull --quiet "$ref" </dev/null 2>&1 >/dev/null)"; then
         echo "FAIL: pulled $ref although this credential must have no read access" >&2
         summary_row "$ref" "PULLED (unexpected)" "credential has read access"
         failed=$((failed + 1))
@@ -184,7 +199,7 @@ pull_images() {
     exit 1
   fi
   if [ "$EXPECT_DENIED" -eq 1 ]; then
-    echo "registry pull recovery: ${ok}/${total} pulls denied as required, ${failed} unexpectedly allowed"
+    echo "registry pull recovery: ${ok}/$((total - public)) pulls denied as required, ${public} public on purpose, ${failed} not as expected"
   else
     echo "registry pull recovery: ${ok}/${total} images pulled with the pinned digest on linux/amd64, ${failed} failed"
   fi

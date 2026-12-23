@@ -1,6 +1,6 @@
 # MinIO upgrade runbook: September 2024 to the Chainguard fork
 
-**Status (2026-12-23):** prepared, not published and not deployed.
+**Status (2026-12-24):** published as `2026-12-21-2` (run 51446533677), and every pin of the repository names the pair. The production host still runs the September 2024 images until step 3.
 
 | Step | Where | Interruption |
 |---|---|---|

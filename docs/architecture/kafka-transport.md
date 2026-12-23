@@ -429,7 +429,7 @@ are tagged `integration`, so they are opt-in:
   `./gradlew :services:media-service:integrationTest`, etc.
 - Images currently match local Compose: Kafka `confluentinc/cp-kafka:7.7.1`,
   PostGIS `postgis/postgis:16-3.4`, PostgreSQL `postgres:16-alpine`, and MinIO
-  `ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c`.
+  `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b`.
 - **Docker handling:** without Docker, container suites are discovered and
   **skipped** (not failed) — convenient locally. CI passes
   `-Pparkio.integrationTest.requireDocker=true`, which makes the `integrationTest`

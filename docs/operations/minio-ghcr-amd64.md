@@ -1,7 +1,15 @@
 # Private GHCR linux/amd64 MinIO pins
 
-These September 2024 images get no more fixes. Their replacement is prepared in
-[minio-upgrade-runbook.md](minio-upgrade-runbook.md).
+The September 2024 images get no more fixes. The compose files, scripts, workflows and tests name their replacement,
+which `minio-upgrade-drill.yml` built from source, scanned, drilled and published (run 51446533677):
+
+| Role | Version | Published GHCR platform manifest |
+| --- | --- | --- |
+| server | `RELEASE.2026-12-21T00-09-29Z` | `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b` |
+| mc | `RELEASE.2025-08-13T08-35-41Z` with updated dependencies | `ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51` |
+
+How to publish, move the pins, upgrade the host and go back: [minio-upgrade-runbook.md](minio-upgrade-runbook.md).
+The rest of this page is about the September 2024 images. They stay the way back.
 
 Upstream attribution: MinIO is AGPLv3. The server image license extracted from
 layer `sha256:7eb10b7b511b26d3be66c93054882f00f38464bebba2026a18fed0d37af6a3f0`

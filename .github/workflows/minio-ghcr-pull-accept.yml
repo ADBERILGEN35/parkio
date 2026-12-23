@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MINIO_IMAGE: ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c
-  MINIO_MC_IMAGE: ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf
+  MINIO_IMAGE: ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b
+  MINIO_MC_IMAGE: ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51
 
 jobs:
   pull-accept:
@@ -62,7 +62,7 @@ jobs:
           mc_id="$(docker image inspect --format '{{index .RepoDigests 0}}' "$MINIO_MC_IMAGE")"
           echo "server digest ref: $server_id"
           echo "mc digest ref: $mc_id"
-          echo "$server_id" | grep -F "sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c"
-          echo "$mc_id" | grep -F "sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf"
+          echo "$server_id" | grep -F "sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b"
+          echo "$mc_id" | grep -F "sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51"
           docker image inspect --format '{{.Os}}/{{.Architecture}}' "$MINIO_IMAGE" | grep -x 'linux/amd64'
           docker image inspect --format '{{.Os}}/{{.Architecture}}' "$MINIO_MC_IMAGE" | grep -x 'linux/amd64'
