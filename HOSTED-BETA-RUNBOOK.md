@@ -4,6 +4,11 @@ Single-operator runbook for deploying Parkio hosted beta on one VPS after Oracle
 capacity is available. This is deployment readiness, not public production. Do
 not use this as a high-availability production plan.
 
+> **The running production host is not deployed this way.** It uses the digest pins in
+> `docker/compose.production.files`, the env file `docker/.env.azure-hosted-beta` and the wrapper
+> `scripts/parkio-prod-compose.sh`; see [deploy-runbook.md](docs/beta/deploy-runbook.md). The script
+> `scripts/deploy-hosted-beta.sh` below is for a new host of your own.
+
 ## Printable One-Page Cheat Sheet
 
 ```bash
@@ -47,10 +52,8 @@ ssh -L 3000:localhost:3000 -L 9090:localhost:9090 -L 9093:localhost:9093 \
     -L 3100:localhost:3100 -L 3200:localhost:3200 -L 9308:localhost:9308 \
     <user>@<vps-ip>
 
-# 7. Backup and rollback
+# 7. Backup. A bad release: forward fix, see "Rollback Checklist"
 PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh
-PARKIO_ENV_FILE=docker/.env PARKIO_GATEWAY_URL=https://<PARKIO_DOMAIN> \
-  ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/<previous>.json
 ```
 
 ## Current Deployment Model
@@ -65,7 +68,7 @@ PARKIO_ENV_FILE=docker/.env PARKIO_GATEWAY_URL=https://<PARKIO_DOMAIN> \
 | Data | One PostgreSQL container per service, Redis, Kafka, MinIO |
 | Observability | Prometheus, Grafana, Loki, Promtail, Tempo, Alertmanager |
 | Admin access | SSH tunnel only for observability and loopback-bound exporters |
-| Rollback | Manifest-based rollback to existing immutable `sha-<gitsha>` images |
+| Bad release | Forward fix with corrected digest pins; the rollback script is refused |
 | Backups | Logical Postgres dumps plus MinIO mirror and JSON manifest |
 
 Recommended host from repository sizing docs: 8 vCPU / 24 GB RAM. If the
@@ -577,42 +580,19 @@ Scope options:
 
 ## Rollback Checklist
 
-Rollback does not rebuild. It requires the previous `sha-<gitsha>` images to
-exist locally or be pulled and tagged correctly.
+Every app service is pinned by digest, so there is no quick way back: on a live host
+`scripts/rollback-hosted-beta.sh` is refused (exit 3) before it changes anything. Recover from a bad
+release with a **forward fix**: put corrected digests into the pin files, merge, check that commit out on
+the host and recreate only the affected services:
 
-1. Choose previous manifest:
+```bash
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
+  scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
+```
 
-   ```bash
-   ls -1 deploy-artifacts/deploy-*.json
-   ```
-
-2. Dry run:
-
-   ```bash
-   PARKIO_ENV_FILE=docker/.env \
-   ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/<previous>.json --dry-run
-   ```
-
-3. Execute:
-
-   ```bash
-   PARKIO_ENV_FILE=docker/.env \
-   PARKIO_GATEWAY_URL=https://<PARKIO_DOMAIN> \
-   PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 \
-   ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/<previous>.json
-   ```
-
-4. Verify:
-
-   ```bash
-   jq -r .gitSha deploy-artifacts/current.json
-   PARKIO_REAL_USER_PASSWORD='<from the secret store>' \
-   PARKIO_GATEWAY_URL=https://<PARKIO_DOMAIN> \
-   PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 \
-   ./scripts/smoke-hosted-beta.sh
-   ```
-
-Estimated rollback time: 3-8 minutes if previous images exist locally.
+An older digest is a forward fix too, but only when its release evidence (`docs/releases/pin-evidence-*.md`)
+names it as a rollback: some releases say `none`, because an older image cannot read the newer data.
+Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
 
 ## Incident Checklist
 
@@ -648,7 +628,7 @@ Estimated rollback time: 3-8 minutes if previous images exist locally.
 4. Decide:
 
    - Config mistake: fix `.env`, rerun preflight, redeploy.
-   - Bad release: rollback by manifest.
+   - Bad release: forward fix, see "Rollback Checklist".
    - Data corruption/loss: restore from backup after explicit approval.
    - Resource saturation: reduce traffic, restart affected service, move
      observability off-box, or scale host.
@@ -667,8 +647,7 @@ Estimated rollback time: 3-8 minutes if previous images exist locally.
 | Spot moderation lifecycle validation | See `docs/operations/spot-moderation-lifecycle-runbook.md`. |
 | Backup | `PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh` |
 | Restore dry run | `PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest backup-artifacts/backup-current.json --dry-run` |
-| Rollback dry run | `PARKIO_ENV_FILE=docker/.env ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/<previous>.json --dry-run` |
-| Rollback | `PARKIO_ENV_FILE=docker/.env PARKIO_GATEWAY_URL=https://<api-host> PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/<previous>.json` |
+| Bad release | Forward fix, see "Rollback Checklist" |
 
 Obsolete for hosted beta:
 

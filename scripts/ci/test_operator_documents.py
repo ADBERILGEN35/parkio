@@ -79,6 +79,11 @@ class OperatorDocumentsTest(unittest.TestCase):
                     with self.subTest(document=name, line=line.strip()[:120]):
                         self.assertEqual(set(), ports - published)
 
+    def test_the_operator_guide_teaches_no_refused_rollback(self):
+        guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md")
+        self.assertNotRegex(guide, r"rollback-hosted-beta\.sh[^\n]*--manifest|rollback by manifest")
+        self.assertIn("docs/beta/rollback-runbook.md", guide)
+
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
         for path in sorted(OPERATIONS.rglob("*.md")):
