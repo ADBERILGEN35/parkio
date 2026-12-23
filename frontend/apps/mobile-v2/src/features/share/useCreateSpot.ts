@@ -4,7 +4,6 @@ import { isParkioApiError } from '@parkio/api-client';
 import type { CreateSpotRequest, Spot } from '@parkio/types';
 import { parkingKeys } from '@/data/keys';
 import { parkingApi } from '@/services/api';
-import { createDraftIdempotencyKey } from './draftIdempotencyKey';
 import { useShareDraftStore } from './state/shareDraftStore';
 import { deleteDraftPhoto } from './prepareImage';
 
@@ -24,7 +23,6 @@ export type PublishPhase = 'idle' | 'publishing' | 'waitingMedia';
 export function useCreateSpot() {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<PublishPhase>('idle');
-  const [draftKeys] = useState(createDraftIdempotencyKey);
   const mountedRef = useRef(true);
   const delayAbortRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const delayRejectRef = useRef<((reason?: unknown) => void) | null>(null);
@@ -65,7 +63,7 @@ export function useCreateSpot() {
       legalStatus: draft.legalStatus,
       ...(draft.violationReasons.length > 0 ? { violationReasons: draft.violationReasons } : {}),
     };
-    const idempotencyKey = draftKeys.keyFor(request);
+    const idempotencyKey = draft.publishKeyFor(request);
 
     setPhase('publishing');
     try {
@@ -74,7 +72,6 @@ export function useCreateSpot() {
       for (;;) {
         try {
           const spot = await parkingApi.createParkingSpot(request, idempotencyKey);
-          draftKeys.reset();
           // Draft is spent — clear storage and the persisted photo copy. Not when it was given up
           // while this ran: the draft and the photo there now are another share's (MM-1).
           const ownDraft = useShareDraftStore.getState().isGenerationCurrent(draft.generation);
@@ -116,7 +113,7 @@ export function useCreateSpot() {
         setPhase('idle');
       }
     }
-  }, [draftKeys, queryClient]);
+  }, [queryClient]);
 
   return { publish, phase };
 }
