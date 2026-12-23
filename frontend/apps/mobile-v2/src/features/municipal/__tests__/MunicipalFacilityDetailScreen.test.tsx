@@ -278,6 +278,10 @@ describe('MunicipalFacilityDetailScreen', () => {
     const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
     expect(getByText('Tesis bulunamadı')).toBeTruthy();
     expect(queryByText('Tekrar dene')).toBeNull();
+    // Opened by a link there is nothing to go back to.
+    mockCanGoBack.mockReturnValue(false);
+    fireEvent.press(getByText('Geri'));
+    expect(mockReplace).toHaveBeenCalledWith('/(main)/(tabs)/map');
   });
   describe('load states that are not "not found" (#683)', () => {
     const body = (code: string) => ({

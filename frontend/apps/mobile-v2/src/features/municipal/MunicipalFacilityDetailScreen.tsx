@@ -220,7 +220,7 @@ export function MunicipalFacilityDetailScreen() {
           title={t('map.municipal.detail.notFound')}
           body={t('map.municipal.detail.notFoundBody')}
           ctaLabel={t('common.back')}
-          onCtaPress={() => router.back()}
+          onCtaPress={backToMap}
         />
       ) : showError ? (
         <EmptyState
