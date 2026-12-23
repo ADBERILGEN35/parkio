@@ -9,6 +9,10 @@ export const API_BASE = frontendConfig.apiBaseUrl;
 export const server = setupServer(
   // Existing auth-page tests exercise OPEN behavior. Individual closed-mode tests override this.
   http.get(/\/api\/v1\/auth\/registration-mode$/, () => HttpResponse.json({ mode: 'OPEN' })),
+  // Account deletion is switched off, as it is on every server until the owner turns it on.
+  http.get(/\/api\/v1\/account\/deletion-status$/, () =>
+    HttpResponse.json(apiErrorBody('ACCOUNT_ERASURE_DISABLED', 'Account deletion is off.'), { status: 403 }),
+  ),
 );
 
 export function apiErrorBody(code: string, message: string, traceId = 'trace-test') {

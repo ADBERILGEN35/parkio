@@ -1,17 +1,19 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { isParkioSdkError } from '@parkio/api-client';
+import { accountDeletionTexts } from '@parkio/types';
 import { passwordRequirementState, type ChangePasswordFormValues } from '@parkio/validation';
 import { Button, Icon, SoftBadge } from '@parkio/ui';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { performLogout } from '@/auth/logout';
 import { useAuthStore } from '@/auth/store';
 import { PasswordInput } from '@/components/auth/PasswordInput';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { useAccountDeletionStatusQuery } from '@/data/hooks/useAccountDeletionStatusQuery';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { enumLabel } from '@/lib/format';
@@ -21,6 +23,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
+import { ROUTE_IDS, getRoutePath } from '@/routing/route-manifest';
 import { accountStatusTone } from './accountVisuals';
 
 /**
@@ -33,7 +36,7 @@ export function AccountCard() {
     authSession,
     sdk: { authApi },
   } = useAppRuntime();
-  const { t } = useTranslation(['settings', 'common', 'validation', 'errors']);
+  const { t, i18n } = useTranslation(['settings', 'common', 'validation', 'errors']);
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const roles = useAuthStore((s) => s.roles);
@@ -51,6 +54,7 @@ export function AccountCard() {
 
   // Best-effort enrichment only — already cached by ImpactHero, never blocks sign-out.
   const profile = useMyProfileQuery();
+  const deletion = useAccountDeletionStatusQuery();
   const {
     register,
     handleSubmit,
@@ -233,6 +237,17 @@ export function AccountCard() {
             </Button>
           </div>
         </div>
+
+        {/* Only once the server has said that it offers deletion. */}
+        {deletion.data?.status ? (
+          <Link
+            to={getRoutePath(ROUTE_IDS.DELETE_ACCOUNT)}
+            className="mt-md inline-flex min-h-11 items-center gap-xs text-label-md font-semibold text-error hover:underline"
+          >
+            <Icon name="delete" className="text-[18px] leading-none" />
+            {accountDeletionTexts(i18n.language === 'en' ? 'en' : 'tr').entry}
+          </Link>
+        ) : null}
       </div>
     </SettingsSectionCard>
   );
