@@ -252,11 +252,11 @@ async function checkPublicStaticSurface() {
   if (unknown.status !== 404) failures.push(`${unknownPath} must be 404, got HTTP ${unknown.status}`);
 
   // The path alone: the container does not see the visitor's https, so a full address would be wrong.
-  const changePassword = await fetch(`${baseUrl}/.well-known/change-password`, { redirect: 'manual' });
-  const changePasswordLocation = changePassword.headers.get('location') ?? '(none)';
-  if (changePassword.status !== 302 || changePasswordLocation !== '/profile') {
+  const profileRedirect = await fetch(`${baseUrl}/.well-known/change-password`, { redirect: 'manual' });
+  const profileRedirectTarget = profileRedirect.headers.get('location') ?? '(none)';
+  if (profileRedirect.status !== 302 || profileRedirectTarget !== '/profile') {
     failures.push(
-      `/.well-known/change-password must be a 302 to /profile, got HTTP ${changePassword.status} ${changePasswordLocation}`,
+      `/.well-known/change-password must be a 302 to /profile, got HTTP ${profileRedirect.status} ${profileRedirectTarget}`,
     );
   }
 
