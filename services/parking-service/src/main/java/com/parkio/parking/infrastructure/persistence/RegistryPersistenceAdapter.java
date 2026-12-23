@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.RegistryPersistencePort;
+import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import com.parkio.parking.externalsource.registry.FieldProvenanceSelection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -136,9 +137,12 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
     }
 
     @Override
-    public void attachSourceLinksAndSupersede(
+    public boolean attachSourceLinksAndSupersede(
             Candidate candidate, UUID chosenFacilityId, String reviewer, Instant now) {
         lockLinks(candidate);
+        if (mergedElsewhere(candidate)) {
+            return false;
+        }
         moveLink(candidate.sourceKeyA(), candidate.externalIdA(), chosenFacilityId, now);
         moveLink(candidate.sourceKeyB(), candidate.externalIdB(), chosenFacilityId, now);
         UUID superseded = chosenFacilityId.equals(candidate.facilityAId())
@@ -170,6 +174,7 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
                     .update();
         }
     }
+        return true;
 
     @Override
     public void reopenLink(Candidate candidate, String reviewer, Instant now) {
@@ -276,6 +281,22 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
                 .param("externalIdB", candidate.externalIdB())
                 .query(UUID.class)
                 .list();
+    }
+
+    /**
+     * Another candidate, of the same two car parks or with a third one, may have merged one of them already:
+     * accepting this one as well could switch off the car park that the earlier accept had kept.
+     */
+    private boolean mergedElsewhere(Candidate candidate) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                  SELECT 1 FROM municipal_parking_facilities
+                  WHERE id IN (:facilityA,:facilityB) AND lifecycle_state='SUPERSEDED')
+                """)
+                .param("facilityA", candidate.facilityAId())
+                .param("facilityB", candidate.facilityBId())
+                .query(Boolean.class)
+                .single();
     }
 
     private void moveLink(String sourceKey, String externalId, UUID facilityId, Instant now) {

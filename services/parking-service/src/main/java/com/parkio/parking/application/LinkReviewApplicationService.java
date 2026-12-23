@@ -73,7 +73,10 @@ public class LinkReviewApplicationService {
         RegistryPersistencePort.Candidate updated = persistence.review(
                 id, expectedVersion, "ACCEPTED", requireReviewer(reviewer),
                 "reviewed_multi_signal_link", chosenFacilityId, now);
-        persistence.attachSourceLinksAndSupersede(candidate, chosenFacilityId, reviewer, now);
+        if (!persistence.attachSourceLinksAndSupersede(candidate, chosenFacilityId, reviewer, now)) {
+            throw new IllegalStateException(
+                    "One of the two car parks is already merged by another candidate; reopen that one first");
+        }
         metrics.review(candidate.sourceFamilyPair(), "ACCEPTED", candidate.algorithmVersion());
         return updated;
     }

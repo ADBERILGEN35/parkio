@@ -262,6 +262,27 @@ class LinkReviewIngestRacePostgresIT {
     }
 
     @Test
+    /** A changed name or position stores a second candidate for the same two car parks. */
+    @Test
+    void anotherCandidateOfAMergedPairCannotHideBothCarParks() {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID kept = seed(izumSource, record("izum-twice", "Twice Otopark", "hash-1"));
+        UUID merged = seed(osmSource, record("osm-twice", "Twice Otopark", "hash-osm"));
+        UUID first = candidate(kept, "izum-twice", merged, "osm-twice");
+        jdbc.update("UPDATE municipal_link_candidates SET source_version_a='v0' WHERE id=?", first);
+        UUID second = candidate(kept, "izum-twice", merged, "osm-twice");
+        review.accept(first, 0L, kept, "reviewer");
+
+        assertThatThrownBy(() -> review.accept(second, 0L, merged, "reviewer"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("merged by another candidate");
+
+        assertThat(jdbc.queryForMap("SELECT lifecycle_state, active FROM municipal_parking_facilities WHERE id=?",
+                kept)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
+        assertThat(jdbc.queryForObject("SELECT review_state FROM municipal_link_candidates WHERE id=?",
+                String.class, second)).isEqualTo("PENDING");
+    }
+
     void anOsmImportDoesNotWriteOverTheMunicipalValuesOfALinkedCarPark() {
         UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
         UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
