@@ -279,7 +279,13 @@ export function AdminWaitlistPage() {
           <EmptyState title={t('waitlist.emptyTitle')} description={t('waitlist.emptyDescription')} />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* Scrolls sideways on a phone and holds no link, so it takes the focus and the arrow keys itself. */}
+            <div
+              role="region"
+              aria-label={t('waitlist.subscriptions')}
+              tabIndex={0}
+              className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+            >
               <table className="w-full min-w-[720px] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">

@@ -226,6 +226,7 @@ function DailyCard() {
         <EmptyState icon="calendar_month" title={t('daily.emptyTitle')} />
       ) : (
         <DataTable
+          label={t('daily.title')}
           headers={[
             t('daily.headers.date'),
             t('daily.headers.metric'),
@@ -258,6 +259,7 @@ function DailyCard() {
         <p className="m-0 text-body-md text-on-surface-variant">{t('refunds.empty')}</p>
       ) : (
         <DataTable
+          label={t('refunds.title')}
           headers={[
             t('daily.headers.date'),
             t('refunds.headers.penaltyRefunds'),
@@ -303,6 +305,7 @@ function ParkingCard() {
         <EmptyState icon="filter_alt" title={t('parking.emptyTitle')} />
       ) : (
         <DataTable
+          label={t('parking.title')}
           headers={[t('parking.headers.metric'), t('parking.headers.events'), t('parking.headers.sum')]}
         >
           {query.data.map((row) => (
@@ -340,6 +343,7 @@ function MetricsCard() {
         <EmptyState icon="analytics" title={t('metrics.emptyTitle')} />
       ) : (
         <DataTable
+          label={t('metrics.title')}
           headers={[
             t('metrics.headers.metric'),
             t('metrics.headers.totalCount'),
@@ -450,6 +454,7 @@ function UserLookupCard() {
       ) : (
         <div className="mt-md">
           <DataTable
+            label={t('userLookup.title')}
             headers={[
               t('userLookup.headers.metric'),
               t('userLookup.headers.events'),
@@ -483,9 +488,15 @@ function newestDayFirst<T extends { date: string; metricType?: string }>(rows: T
 /* Table primitives                                                           */
 /* ------------------------------------------------------------------------- */
 
-function DataTable({ headers, children }: { headers: string[]; children: ReactNode }) {
+/** Scrolls sideways on a phone and holds no link, so it takes the focus and the arrow keys itself. */
+function DataTable({ label, headers, children }: { label: string; headers: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto">
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+    >
       <table className="w-full border-collapse text-body-md">
         <thead>
           <tr>

@@ -23,6 +23,8 @@ const CASE = {
   resolvedAt: null,
 };
 
+const pageOf = (row: object) => ({ content: [row], page: 0, size: 20, totalElements: 1, totalPages: 1 });
+
 const ANSWERS: Record<string, unknown> = {
   '/admin/dashboard': {
     totalUsers: 1_284_500,
@@ -55,7 +57,32 @@ const ANSWERS: Record<string, unknown> = {
     recentAuditEvents: [],
   },
   '/admin/users': { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 },
-  '/admin/audit-events': { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 },
+  '/admin/audit-events': pageOf({
+    id: 'event-1',
+    occurredAt: `${DAY}T09:00:00Z`,
+    actorUserId: USER_ID,
+    actorEmail: 'admin@parkio.dev',
+    actorRoles: 'ADMIN',
+    actionType: 'ADMIN_USER_REACTIVATED',
+    targetResourceType: 'AuthUser',
+    targetResourceId: DRIVER_ID,
+    targetEmail: LONG_EMAIL,
+    result: 'SUCCESS',
+    reason: 'asked by phone',
+    correlationId: 'corr-1',
+  }),
+  '/waitlist/admin/summary': { pending: 0, confirmed: 1, withdrawn: 0, total: 1 },
+  '/waitlist/admin': pageOf({
+    id: '0b8f6c3a-0000-4000-8000-0000000000f2',
+    email: 'waiting@example.test',
+    fullName: null,
+    status: 'CONFIRMED',
+    locale: 'tr',
+    source: 'parkio.dev-landing',
+    createdAt: `${DAY}T09:00:00Z`,
+    confirmedAt: `${DAY}T09:05:00Z`,
+    withdrawnAt: null,
+  }),
   '/analytics/overview': {
     totalParkingCreated: 1_284_500,
     totalParkingVerified: 1_184_500,
@@ -101,6 +128,13 @@ const ANSWERS: Record<string, unknown> = {
   '/notifications/me/unread-count': { count: 0 },
 };
 
+/** Opens a page with its own fonts in place: they arrive after the first text and change what is measured. */
+async function openWithFonts(page: Page, path: string) {
+  await page.goto(path);
+  const loaded = await page.evaluate(async () => (await Promise.all([...document.fonts].map((f) => f.load()))).length);
+  expect(loaded).toBeGreaterThan(0);
+}
+
 /** An administrator's session in front of made-up answers; what is not listed answers 404. */
 async function openStaffPage(page: Page, path: string, width: number, locale: 'tr' | 'en') {
   const me = { id: USER_ID, email: 'admin@parkio.dev', status: 'ACTIVE', roles: ['ADMIN'] };
@@ -127,7 +161,7 @@ async function openStaffPage(page: Page, path: string, width: number, locale: 't
     if (asked in ANSWERS) return json(ANSWERS[asked]);
     return json({ code: 'NOT_MOCKED', message: asked }, 404);
   });
-  await page.goto(path);
+  await openWithFonts(page, path);
 }
 
 /** By how many pixels the page is wider than the window. */
@@ -186,7 +220,7 @@ test.describe('Staff pages on phones and tablets', () => {
       await openStaffPage(page, '/admin', width, 'tr');
       await expect(page.getByText('1.284.500')).toHaveCount(2);
       expect(await cutNumbers(page)).toEqual([]);
-      await page.goto('/admin/analytics');
+      await openWithFonts(page, '/admin/analytics');
       await expect(page.getByText('12.284.500')).toBeVisible();
       expect(await cutNumbers(page)).toEqual([]);
     });
@@ -246,6 +280,36 @@ test.describe('Staff pages on phones and tablets', () => {
     await time.evaluate((el) => (el.style.width = 'min-content'));
     expect(await brokenWords(time)).toEqual([]);
   });
+
+  for (const [path, links] of [
+    [`/admin/users/${DRIVER_ID}`, 1],
+    ['/admin/audit', 2],
+    ['/admin/system', 3],
+  ] as const) {
+    test(`a link beside other text is underlined at ${path}`, async ({ page }) => {
+      await openStaffPage(page, path, 360, 'tr');
+      // Its colour alone does not set it apart from the text.
+      const besideText = page.locator('main a').and(page.locator('xpath=//*[../text()[normalize-space()]]'));
+      await expect(besideText).toHaveCount(links);
+      const lines = await besideText.evaluateAll((all) => all.map((el) => getComputedStyle(el).textDecorationLine));
+      expect(new Set(lines)).toEqual(new Set(['underline']));
+    });
+  }
+
+  for (const [path, table] of [
+    ['/admin/analytics', 'Günlük anlık görüntüler'],
+    ['/admin/waitlist', 'Abonelikler'],
+  ] as const) {
+    test(`the keyboard scrolls the table at ${path}`, async ({ page }) => {
+      await openStaffPage(page, path, 360, 'tr');
+      const box = page.getByRole('region', { name: table });
+      await expect(box).toBeVisible();
+      expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+      await box.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => box.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    });
+  }
 
   for (const width of [360, 768]) {
     test(`a day of the daily table stands in one line at ${width} px`, async ({ page }) => {

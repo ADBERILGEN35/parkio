@@ -233,7 +233,7 @@ export function AdminUserDetailPage() {
   return (
     <PageShell title={user.email}>
       <p className="mb-lg mt-0 font-mono text-body-md text-on-surface-variant">
-        <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+        <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary underline">
           {t('users.detail.breadcrumbUsers')}
         </Link>{' '}
         / {user.id}

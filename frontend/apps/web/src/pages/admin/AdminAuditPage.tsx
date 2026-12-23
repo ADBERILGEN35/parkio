@@ -28,7 +28,7 @@ function AccountLink({ id, email }: { id: string; email: string | null | undefin
     <Link
       to={`/admin/users/${id}`}
       title={id}
-      className={cn('text-primary no-underline hover:underline', !email && 'font-mono')}
+      className={cn('text-primary underline', !email && 'font-mono')}
     >
       {email ?? id}
     </Link>
