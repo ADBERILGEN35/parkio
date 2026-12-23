@@ -8,7 +8,7 @@
 Nothing here builds. A tag that already names another image is never moved: an image is recognised by
 its id, which is the digest of its config in the registry. That needs Docker's overlay2 store (ubuntu-24.04).
 The packages are the workflow's own: `parkio/minio` and `parkio/mc` hold the September 2024 images and are
-read-only for GitHub Actions. They have to stay private, which the last check after a push makes sure of.
+read-only for GitHub Actions. GitHub creates them public, and they hold only public software.
 docs/operations/minio-upgrade-runbook.md, section 1.
 """
 from __future__ import annotations
@@ -109,7 +109,7 @@ def published_digest(reference: str, image_id: str) -> str | None:
 
 
 def anonymous_answer(name: str) -> int:
-    """What GHCR answers to someone without a login who asks to pull `name`."""
+    """What GHCR answers to someone without a login who asks to pull `name`: 403 if there is no such package."""
     package = f"{REGISTRY}/{name}".removeprefix("ghcr.io/")
     try:
         with urllib.request.urlopen(f"https://ghcr.io/token?service=ghcr.io&scope=repository:{package}:pull", timeout=30) as reply:
@@ -117,7 +117,7 @@ def anonymous_answer(name: str) -> int:
     except urllib.error.HTTPError as error:
         return error.code
     except OSError as error:
-        raise Refused(f"could not ask GHCR whether parkio/{name} is private: {error}") from error
+        raise Refused(f"could not ask GHCR whether parkio/{name} exists: {error}") from error
 
 
 def publish(folder: Path, target: Path, env: dict[str, str]) -> None:
@@ -146,12 +146,6 @@ def publish(folder: Path, target: Path, env: dict[str, str]) -> None:
         record["images"][name] = {"image_id": image["image_id"], "tag": tags[name], "digest": digests[name],
                                   "pin": f"{REGISTRY}/{name}@{digests[name]}"}
         print(f"{name}: {record['images'][name]['pin']}")
-        answer = anonymous_answer(name)
-        if answer == 200:
-            raise Refused(f"parkio/{name} is public, and GitHub cannot make it private again; do not re-run this job, "
-                          "see section 1 of docs/operations/minio-upgrade-runbook.md")
-        if answer not in (401, 403):
-            raise Refused(f"parkio/{name} is not shown to be private (GHCR answers {answer} without a login); re-run this job")
     target.mkdir(parents=True)
     (target / "minio-images.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     lines = [f"# MinIO images `{env['PUBLISH_TAG']}`, {PLATFORM}, built from `{env['GITHUB_SHA']}`", "",

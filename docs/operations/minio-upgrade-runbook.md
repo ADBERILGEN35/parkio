@@ -51,12 +51,12 @@ It pushes to two packages of its own, `parkio/minio-server` and `parkio/minio-cl
 4. The job's summary shows both digests. The artifact `minio-published` keeps them for 90 days with the image ids, the platform, the tag and the commit.
 
 - **A tag is never moved.** If the tag already names another image, the job stops before it pushes anything. Every new run builds new images, so publish a second build under a new tag, for example `2026-12-21-2`.
-- **The packages have to stay private.** After each push the job asks GHCR without a login. If it says that a package is public, stop and do not re-run: GitHub cannot make a public package private again. The owner decides: delete the package, or accept that it is public (it holds only public software), which needs a change of this check.
+- **The packages are public.** GitHub creates them that way when a workflow of a public repository pushes them, and a public package cannot be made private again. The owner accepted this on 2026-12-23: they hold only public software, built by the public [`docker/minio/Dockerfile`](../../docker/minio/Dockerfile), and no setting or key of Parkio. The September 2024 images and the application images stay private.
 - **After any other failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set, or the job is skipped.
 
 ### Without the workflow
 
-Only if GitHub Actions can not publish. Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. If the push is refused because the workflow already created the package, give your account write access in its settings. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
+Only if GitHub Actions can not publish. Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. If the push is refused because the workflow already created the package, give your account write access in its settings. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
 
 ```bash
 TAG=2026-12-21

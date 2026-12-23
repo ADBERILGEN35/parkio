@@ -174,12 +174,12 @@ class Publication(unittest.TestCase):
         self.docker.arrives_as = lambda image_id: OTHER
         self.assert_refused(self.publish, "names another image")
 
-    def test_a_package_that_others_can_read_is_an_error(self):
+    def test_a_public_package_is_published_and_a_second_tag_added(self):
         publication.export(self.saved, ENV)
-        for self.anonymous.return_value, words in ((200, "minio-server is public"), (503, "not shown to be private")):
-            self.assert_refused(self.publish, words)
-        self.anonymous.side_effect = lambda name: 200 if name == "minio-client" else 401
-        self.assert_refused(self.publish, "parkio/minio-client is public")
+        self.anonymous.return_value = 200
+        self.docker.registry[TAGS["minio-server"].replace(ENV["PUBLISH_TAG"], "earlier")] = OTHER
+        self.assertEqual(set(self.publish()["images"]), {"minio-server", "minio-client"})
+        self.assertEqual(self.docker.pushed, [TAGS["minio-server"], TAGS["minio-client"]])
 
     def test_another_store_or_platform_is_refused(self):
         for name, value in (("driver", "overlayfs"), ("platform", "linux/arm64")):
