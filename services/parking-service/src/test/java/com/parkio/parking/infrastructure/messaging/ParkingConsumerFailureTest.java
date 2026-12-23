@@ -20,4 +20,15 @@ class ParkingConsumerFailureTest extends ConsumerFailureContract {
     protected String deadLetterTopic() {
         return ParkingKafkaConsumerConfig.DLT_PARKING;
     }
+
+    /** Ten seconds of attempts for every failure other than the database's (CL-N12). */
+    @Override
+    protected int attemptsForAnUnreadableRecord() {
+        return 6;
+    }
+
+    @Override
+    protected int attemptsForAnyOtherFailure() {
+        return 6;
+    }
 }

@@ -21,6 +21,7 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.util.backoff.FixedBackOff;
 
 /** Kafka listener wiring for authoritative moderation actions consumed by parking. */
 @Configuration
@@ -87,7 +88,9 @@ public class ParkingKafkaConsumerConfig {
                 super.accept(record, consumer, exception);
             }
         };
-        factory.setCommonErrorHandler(ConsumerErrorHandling.errorHandler(recoverer));
+        factory.setCommonErrorHandler(
+                // CL-N12: longer backoff/retries for transient erasure/handler blips; poison still DLT-bounded.
+                ConsumerErrorHandling.errorHandler(recoverer, new FixedBackOff(2000L, 5L)));
         return factory;
     }
 }

@@ -170,7 +170,8 @@ the same five minutes):
 | Any other failure, an unreadable record included | three, 500 ms apart | `parkio.dlt.<service>` |
 
 Two services try other failures for longer, because their events change an account: auth-service about two minutes
-and user-service about one minute. Both give up an unreadable record at once.
+and user-service about one minute. Both give up an unreadable record at once. parking-service gives every other
+failure six attempts, 2 s apart.
 
 What a pause does to the records behind it:
 
