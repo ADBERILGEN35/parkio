@@ -244,7 +244,7 @@ describe('unread notification count', () => {
     renderWithClient(<Harness withList />);
     expect(await screen.findByLabelText('Profil, 2 okunmamış bildirim')).toBeTruthy();
 
-    fireEvent.press(await screen.findByLabelText('Bildirim n-0'));
+    fireEvent.press(await screen.findByLabelText('Bildirim n-0. Parkio'));
 
     expect(await screen.findByLabelText('Profil, 1 okunmamış bildirim')).toBeTruthy();
     expect(markRead).toHaveBeenCalledWith('n-0');
@@ -253,7 +253,7 @@ describe('unread notification count', () => {
   it('marks every notification read with one request, past the 50 the list holds', async () => {
     serve(120);
     renderWithClient(<Harness withList />);
-    expect(await screen.findByLabelText('Bildirim n-0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim n-0. Parkio')).toBeTruthy();
     expect(await screen.findByLabelText('Profil, 120 okunmamış bildirim')).toBeTruthy();
     const listFetches = getMyNotifications.mock.calls.length;
 
@@ -276,7 +276,7 @@ describe('unread notification count', () => {
       ...Array.from({ length: 70 }, (_, index) => notification(`n-${index}`, 'SENT')),
     ]);
     renderWithClient(<Harness withList />);
-    expect(await screen.findByLabelText('Bildirim r-0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim r-0. Parkio')).toBeTruthy();
     expect(await screen.findByLabelText('Profil, 70 okunmamış bildirim')).toBeTruthy();
     // The unread filter says where they are instead of claiming there are none.
     fireEvent.press(screen.getByText('Okunmamış'));
@@ -294,7 +294,7 @@ describe('unread notification count', () => {
     serve(3);
     markAllRead.mockRejectedValueOnce(new NetworkError());
     renderWithClient(<Harness withList />);
-    expect(await screen.findByLabelText('Bildirim n-0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim n-0. Parkio')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
 
@@ -329,7 +329,7 @@ describe('unread notification count', () => {
       )
       .mockRejectedValueOnce(new NetworkError());
     renderWithClient(<Harness withList />);
-    expect(await screen.findByLabelText('Bildirim n-0')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim n-0. Parkio')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Tümünü okundu işaretle'));
 
@@ -361,7 +361,7 @@ describe('unread notification count', () => {
     server.arrive('n-new');
     view.rerender(<Harness withList />);
 
-    expect(await screen.findByLabelText('Bildirim n-new')).toBeTruthy();
+    expect(await screen.findByLabelText('Bildirim n-new. Parkio')).toBeTruthy();
     expect(await screen.findByLabelText('Profil, 2 okunmamış bildirim')).toBeTruthy();
   });
 });

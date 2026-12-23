@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Avatar } from '@/components/ui/Avatar';
+import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { ListRow } from '@/components/ui/ListRow';
@@ -22,7 +23,7 @@ import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { formatDate } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
-import { usersApi } from '@/services/api';
+import { chooseAccountLocale } from '@/services/accountLocale';
 import { signOut } from '@/services/auth';
 import { unregisterPushToken } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
@@ -108,10 +109,21 @@ export default function ProfileScreen() {
         {/* Trust / level / points */}
         <View style={styles.statsRow}>
           <Card tone={1} shadow={false} padding={12} style={styles.statTile}>
-            <TrustRing score={stats.data?.trustScore ?? 100} size={52} strokeWidth={4} />
-            <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-              {t(`trust.${trustBandOf(stats.data?.trustScore ?? 100)}`)}
-            </AppText>
+            {stats.data ? (
+              <>
+                <TrustRing score={stats.data.trustScore} size={52} strokeWidth={4} />
+                <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
+                  {t(`trust.${trustBandOf(stats.data.trustScore)}`)}
+                </AppText>
+              </>
+            ) : (
+              <View accessible style={styles.statTileContent}>
+                <AppText variant="headlineMd">—</AppText>
+                <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                  {t('profile.stats.trust')}
+                </AppText>
+              </View>
+            )}
           </Card>
           <Card tone={1} shadow={false} padding={12} style={styles.statTile}>
             {/* One stop per tile, with its name: "Seviye 3", not "3" then "Seviye" (MPROF-10). */}
@@ -143,6 +155,21 @@ export default function ProfileScreen() {
             </View>
           </Card>
         </View>
+        {stats.isError && !stats.data ? (
+          <View style={styles.statsError}>
+            <AppText variant="bodySm" color={colors.error} accessibilityRole="alert" style={styles.statsErrorText}>
+              {t('profile.stats.loadError')}
+            </AppText>
+            <Button
+              label={t('common.retry')}
+              variant="tonal"
+              size="sm"
+              block={false}
+              loading={stats.isFetching}
+              onPress={() => void stats.refetch()}
+            />
+          </View>
+        ) : null}
 
         {/* Account */}
         <Card style={styles.menuCard}>
@@ -242,8 +269,8 @@ export default function ProfileScreen() {
         onSelect={(value) => {
           setLocale(value);
           setLanguageSheet(false);
-          // Mirror to backend prefs so emails/pushes localize too (best-effort).
-          void usersApi.updateMyPreferences({ preferredLocale: value }).catch(() => undefined);
+          // The account's language too, so emails and pushes follow it.
+          void chooseAccountLocale(value);
         }}
       />
       <OptionSheet
@@ -281,6 +308,8 @@ const styles = StyleSheet.create({
   hero: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 8 },
   heroLabels: { flex: 1, gap: 2 },
   statsRow: { flexDirection: 'row', gap: 8 },
+  statsError: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statsErrorText: { flex: 1 },
   statTile: { flex: 1, alignItems: 'center', gap: 6, justifyContent: 'center' },
   statTileContent: { alignSelf: 'stretch', alignItems: 'center', gap: 6 },
   menuCard: { gap: 2 },

@@ -5,7 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { PulseMotif } from '@/components/ui/PulseMotif';
-import { RadiusDiagram } from '@/components/ui/RadiusDiagram';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -14,13 +13,13 @@ interface Slide {
   key: string;
   titleKey: TranslationKey;
   bodyKey: TranslationKey;
-  visual: 'pulse' | 'photoPulse' | 'radius';
+  visual: 'pulse' | 'photoPulse';
 }
 
 const SLIDES: Slide[] = [
   { key: 'discover', titleKey: 'onboarding.slide1.title', bodyKey: 'onboarding.slide1.body', visual: 'pulse' },
   { key: 'share', titleKey: 'onboarding.slide2.title', bodyKey: 'onboarding.slide2.body', visual: 'photoPulse' },
-  { key: 'levels', titleKey: 'onboarding.slide3.title', bodyKey: 'onboarding.slide3.body', visual: 'radius' },
+  { key: 'levels', titleKey: 'onboarding.slide3.title', bodyKey: 'onboarding.slide3.body', visual: 'pulse' },
 ];
 
 /** Three value slides on the pulse motif (brief §12.1.2–4). */
@@ -78,15 +77,7 @@ export default function SlidesScreen() {
         renderItem={({ item }) => (
           <View style={[styles.slide, { width }]}>
             <View style={styles.visual}>
-              {item.visual === 'radius' ? (
-                <RadiusDiagram
-                  currentLabel="1200 m"
-                  nextLabel={`${t('common.level')} 4 · 1800 m`}
-                  height={220}
-                />
-              ) : (
-                <PulseMotif size={230} rings={item.visual === 'photoPulse' ? 4 : 3} />
-              )}
+              <PulseMotif size={230} rings={item.visual === 'photoPulse' ? 4 : 3} />
             </View>
             <AppText variant="headlineLg" align="center">
               {t(item.titleKey)}

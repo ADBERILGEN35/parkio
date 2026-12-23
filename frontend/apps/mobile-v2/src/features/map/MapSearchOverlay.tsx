@@ -16,9 +16,8 @@ import { usePlaceSearch, useRecentSearches } from './hooks';
 import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MapSearchOverlayProps {
-  /** Radius/level chip content, e.g. "1200 m · Sv 3". */
+  /** How far around the search centre the map asks. */
   radiusChip: string | null;
-  onRadiusChipPress: () => void;
   showSearchArea: boolean;
   onSearchArea: () => void;
   onLocate: () => void;
@@ -42,7 +41,6 @@ export interface MapSearchOverlayProps {
  */
 export function MapSearchOverlay({
   radiusChip,
-  onRadiusChipPress,
   showSearchArea,
   onSearchArea,
   onLocate,
@@ -132,14 +130,14 @@ export function MapSearchOverlay({
       {!showPanel && (
         <View style={styles.chipsRow} pointerEvents="box-none">
           {radiusChip ? (
-            <Pressable onPress={onRadiusChipPress} accessibilityRole="button" accessibilityLabel={radiusChip}>
+            <View accessible accessibilityLabel={t('map.radiusChip', { radius: radiusChip })}>
               <Glass radius={999} contentStyle={styles.chipContent}>
                 <MaterialCommunityIcons name="radar" size={14} color={colors.primaryInk} />
                 <AppText variant="labelSm" tabular color={colors.onSurface}>
                   {radiusChip}
                 </AppText>
               </Glass>
-            </Pressable>
+            </View>
           ) : null}
           {showSearchArea ? (
             <Pressable onPress={onSearchArea} accessibilityRole="button" accessibilityLabel={t('map.searchThisArea')}>

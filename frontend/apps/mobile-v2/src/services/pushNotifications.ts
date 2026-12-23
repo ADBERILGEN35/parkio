@@ -115,6 +115,10 @@ function recordFailure(sessionEpoch: number): void {
   failures = { sessionEpoch, count, lastAt: Date.now() };
 }
 
+function failedIn(sessionEpoch: number): boolean {
+  return failures?.sessionEpoch === sessionEpoch;
+}
+
 function backingOff(sessionEpoch: number): boolean {
   if (!failures || failures.sessionEpoch !== sessionEpoch) return false;
   return Date.now() - failures.lastAt < retryDelayMs(failures.count);
@@ -292,6 +296,8 @@ async function attemptRegistration(
     }
     unconfirmed = null;
     failures = null;
+    stopOwedRelease?.();
+    stopOwedRelease = null;
     registration = {
       token: expoToken.data,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -357,7 +363,8 @@ export function hasPushRegistration(): boolean {
 /**
  * Best-effort deactivation on logout so a signed-out device stops receiving pushes. Finishes
  * within {@link PUSH_UNREGISTER_LIMIT_MS}, so sign-out never waits long on the network, and a
- * request refused meanwhile is part of the sign-out, not a session the server ended.
+ * request refused meanwhile is part of the sign-out, not a session the server ended. When the server
+ * could not be told, this device gives the token up itself once the session has ended (MC-12).
  */
 export async function unregisterPushToken(): Promise<void> {
   const release = useAuthStore.getState().beginUserSignOut();
@@ -373,31 +380,37 @@ export async function unregisterPushToken(): Promise<void> {
       settle();
     }, PUSH_UNREGISTER_LIMIT_MS);
   });
+  let told = false;
   try {
-    await Promise.race([deactivateThisSessionsToken(sessionEpoch, stale), limit]);
+    told = await Promise.race([deactivateThisSessionsToken(sessionEpoch, stale), limit.then(() => false)]);
   } finally {
     if (timer) clearTimeout(timer);
+    if (!told) releaseOnceSignedOut(sessionEpoch);
     release();
   }
 }
 
+/** True when the server holds no active token of this session any more, as far as this run knows. */
 async function deactivateThisSessionsToken(
   sessionEpoch: number,
   stale: () => boolean,
-): Promise<void> {
+): Promise<boolean> {
   // Read before any wait: this session's registration, token and running attempt.
   let backendTokenId = registration?.backendTokenId ?? null;
   const pendingFor = () =>
     unconfirmed && unconfirmed.sessionEpoch === sessionEpoch ? unconfirmed.token : null;
   let pending = pendingFor();
   const running = attemptInFlight?.sessionEpoch === sessionEpoch ? attemptInFlight.promise : null;
+  // Nothing got through in this run: the token of an earlier run may still be active there.
+  let notReached = failedIn(sessionEpoch);
   forgetRegistration();
   failures = null;
   try {
     if (running) {
       // A registration still running for this session would otherwise land after the sign-out.
       const late = await running.catch(() => null);
-      if (stale()) return;
+      if (stale()) return false;
+      notReached ||= failedIn(sessionEpoch);
       backendTokenId = late?.backendTokenId ?? backendTokenId;
       pending = pending ?? pendingFor();
       forgetRegistration();
@@ -409,14 +422,34 @@ async function deactivateThisSessionsToken(
         pending,
         Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
       );
-      if (stale()) return;
+      if (stale()) return false;
       backendTokenId = confirmed.id;
     }
-    if (!backendTokenId) return;
+    if (!backendTokenId) return !notReached;
     await notificationsApi.deactivateDeviceToken(backendTokenId);
+    return true;
   } catch (error) {
     console.warn('[push] token deactivation failed', error);
+    return false;
   }
+}
+
+/** Stops waiting for the end of a session whose token the server could not be told to drop. */
+let stopOwedRelease: (() => void) | null = null;
+
+/** Not before the session ends: a refused password change keeps it, and registers the token again. */
+function releaseOnceSignedOut(sessionEpoch: number): void {
+  stopOwedRelease?.();
+  stopOwedRelease = null;
+  const releaseIfOver = () => {
+    const state = useAuthStore.getState();
+    if (state.sessionEpoch === sessionEpoch) return false;
+    stopOwedRelease?.();
+    stopOwedRelease = null;
+    if (state.status === 'anonymous') void releasePushTokenOnDevice();
+    return true;
+  };
+  if (!releaseIfOver()) stopOwedRelease = useAuthStore.subscribe(releaseIfOver);
 }
 
 /**

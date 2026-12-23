@@ -8,7 +8,6 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
-import { applyPendingProfile } from '@/features/auth/pendingProfile';
 import {
   clearPendingAuthGateIntent,
   peekPendingAuthGateIntent,
@@ -80,7 +79,6 @@ export default function LoginScreen() {
       const response = await authApi.login(parsed.data);
       await adoptSession(response);
       trackProductEvent('auth_login_api_succeeded');
-      void applyPendingProfile(response.user.email);
       clearPendingAuthGateIntent();
       if (pending?.intent === 'google-maps') {
         const mapsResult = await openGoogleMapsDirections(pending.latitude, pending.longitude);
@@ -159,6 +157,7 @@ export default function LoginScreen() {
           label={t('auth.login.notVerifiedCta')}
           variant="tonal"
           size="md"
+          wrapLabel
           onPress={resendVerification}
         />
       )}

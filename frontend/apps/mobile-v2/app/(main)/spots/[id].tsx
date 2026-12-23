@@ -304,11 +304,7 @@ export default function SpotDetailScreen() {
         <View style={styles.body}>
           {structuredRejection && (
             <View style={styles.ownerCard}>
-              <DecisionCard
-                rejection={rejection}
-                status={spot.status}
-                confidenceScore={ownSpot?.confidenceScore}
-              />
+              <DecisionCard rejection={rejection} status={spot.status} />
             </View>
           )}
 

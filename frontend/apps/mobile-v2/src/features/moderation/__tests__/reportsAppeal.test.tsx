@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { NetworkError } from '@parkio/api-client';
 import type { AppNotification, CaseAboutMe } from '@parkio/types';
 import ReportsScreen from '../../../../app/(main)/reports';
 import NotificationsScreen from '../../../../app/(main)/notifications';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { moderationApi, notificationsApi } from '@/services/api';
@@ -63,7 +65,7 @@ function renderScreen(ui: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
-  return render(
+  render(
     <SafeAreaProvider
       initialMetrics={{
         frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -79,6 +81,7 @@ function renderScreen(ui: ReactNode) {
       </ThemeProvider>
     </SafeAreaProvider>,
   );
+  return client;
 }
 
 describe('#667 decisions about the user and their appeals', () => {
@@ -144,6 +147,26 @@ describe('#667 decisions about the user and their appeals', () => {
     );
   });
 
+  // MC-08: closed meanwhile, a failure would be said nowhere and the appeal would look sent.
+  it('stays open while the appeal is being sent, so that a failure is said', async () => {
+    getCasesAboutMe.mockResolvedValue([appealable]);
+    let fail: (reason: Error) => void = () => undefined;
+    createAppeal.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+    renderScreen(<ReportsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(await screen.findByLabelText('İtiraz et'));
+    fireEvent.press(screen.getByLabelText('İtirazı gönder'));
+    await waitFor(() => expect(createAppeal).toHaveBeenCalledTimes(1));
+    fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await act(async () => fail(new NetworkError('offline')));
+
+    expect(screen.getByTestId('appeal-case-id')).toBeTruthy();
+    expect(screen.getByText(tr['common.error.network'])).toBeTruthy();
+    fireEvent.press(screen.getByTestId('sheet-backdrop'));
+    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).toBeNull());
+  });
+
   it('shows the error of the decisions list with a retry, not an empty state', async () => {
     getCasesAboutMe.mockRejectedValueOnce(new Error('Network Error'));
     renderScreen(<ReportsScreen />);
@@ -175,7 +198,7 @@ describe('#667 decisions about the user and their appeals', () => {
       markRead.mockResolvedValue({ ...decision, status: 'READ' });
       renderScreen(<NotificationsScreen />);
 
-      fireEvent.press(await screen.findByLabelText('Güncelleme'));
+      fireEvent.press(await screen.findByLabelText(/^Güncelleme\. Hesabınızla ilgili/));
 
       expect(mockPush).toHaveBeenCalledWith(`/(main)/reports?caseId=${DECISION_CASE_ID}`);
     });
@@ -195,6 +218,28 @@ describe('#667 decisions about the user and their appeals', () => {
       await waitFor(() =>
         expect(createAppeal).toHaveBeenCalledWith({ caseId: DECISION_CASE_ID, note: 'Spam yapmadım' }),
       );
+    });
+
+    // RVP-6: the list can say meanwhile that no appeal is possible any more.
+    it('keeps the form it opened, and the note, when the list is read again', async () => {
+      mockParams.caseId = DECISION_CASE_ID;
+      getCasesAboutMe.mockResolvedValue([appealable]);
+      const client = renderScreen(<ReportsScreen />);
+      fireEvent.changeText(
+        await screen.findByPlaceholderText('Kararın neden hatalı olduğunu açıklayın…'),
+        'Spam yapmadım',
+      );
+
+      getCasesAboutMe.mockResolvedValue([{ ...appealable, appealable: false }]);
+      const offer = () => screen.queryAllByLabelText('İtiraz et', { includeHiddenElements: true });
+      expect(offer()).toHaveLength(1);
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await waitFor(() => expect(offer()).toHaveLength(0));
+
+      expect(screen.getByTestId('appeal-case-id')).toHaveTextContent(DECISION_CASE_ID);
+      expect(screen.getByDisplayValue('Spam yapmadım')).toBeTruthy();
     });
 
     it('a notified case that was already appealed opens no appeal', async () => {

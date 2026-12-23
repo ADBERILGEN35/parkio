@@ -16,6 +16,7 @@ import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
 import { installGlobalErrorHandlers } from '@/services/appErrors';
+import { sendUnsentLocale } from '@/services/accountLocale';
 import { bootstrapSession } from '@/services/auth';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import { watchAccountLeaves } from '@/features/auth/perUserState';
@@ -69,7 +70,7 @@ function RootNavigator() {
   const pathname = usePathname();
   const segments = useSegments();
   const theme = useTheme();
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -114,7 +115,8 @@ function RootNavigator() {
     trackScreenViewed(route);
   }, [pathname, segments]);
 
-  const ready = fontsLoaded && authStatus !== 'bootstrapping' && onboardingHydrated;
+  // Without room to copy them (a full phone) the system font is used, not the splash for ever.
+  const ready = (fontsLoaded || fontError !== null) && authStatus !== 'bootstrapping' && onboardingHydrated;
 
   useEffect(() => {
     if (ready) {
@@ -127,11 +129,13 @@ function RootNavigator() {
   useEffect(() => {
     if (authStatus !== 'authenticated') return undefined;
     void registerForPushNotifications();
+    void sendUnsentLocale();
     // A failed registration is tried again when the app returns to the foreground (with a
     // back-off inside the service); it does nothing once registered.
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void registerForPushNotifications({ retry: true });
+        void sendUnsentLocale();
       }
     });
     return () => sub.remove();

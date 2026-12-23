@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQuery } from '@tanstack/react-query';
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
@@ -19,6 +20,7 @@ import type {
 } from '@parkio/types';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { appConfig } from '@/config/env';
+import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MapSearchOverlay } from '@/features/map/MapSearchOverlay';
 import {
@@ -30,6 +32,7 @@ import {
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
+import { COMMUNITY_SEARCH_RADIUS_METERS, COMMUNITY_SEARCH_RESULT_LIMIT } from '@/features/map/searchLimits';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import {
   areaStatusKey,
@@ -274,7 +277,7 @@ export default function MapScreen() {
     });
   }, [activeParkingSession.data, moveCamera]);
 
-  // The level's result limit is for community spots; municipal results are not capped by it (#683).
+  // Municipal results have their own limit (#683).
   const municipalResultLimit = MUNICIPAL_NEARBY_RESULT_LIMIT;
   const municipalRadiusMeters = municipalFilters.radiusMeters;
   const municipalLayerActive = municipalDiscovery && municipalFilters.layerEnabled;
@@ -283,19 +286,30 @@ export default function MapScreen() {
   const effectiveSearchCenter = assistant.destination
     ? { lat: assistant.destination.latitude, lng: assistant.destination.longitude }
     : searchCenter;
+  const smartReturn = useSmartReturn();
+
+  // Opened from the return notification (#780): the return outcome, parking around the saved home, comes
+  // first. The morning prompt waits until the visitor dismisses it or leaves the map; a later open asks.
+  const navigation = useNavigation();
+  const searchParams = useLocalSearchParams<{ smartReturn?: string }>();
+  const returnOutcome = searchParams[SMART_RETURN_OUTCOME_PARAM] === '1';
+  const homeLatitude = smartReturn.data?.homeLatitude ?? null;
+  const homeLongitude = smartReturn.data?.homeLongitude ?? null;
+  const showReturnOutcome =
+    returnOutcome && Boolean(smartReturn.data?.enabled) && homeLatitude !== null && homeLongitude !== null;
+  // The return notification was sent for a search with this distance: the map asks the same (EN-3).
+  const returnDistance = useQuery({ ...myPreferencesQueryOptions(), enabled: showReturnOutcome });
+  const returnDistanceSettled =
+    !showReturnOutcome || !returnDistance.isPending || returnDistance.fetchStatus === 'paused';
   const communityRadius = assistant.destination
     ? ASSISTANT_RECOMMEND_RADIUS_METERS
-    : policy.data?.searchRadiusMeters;
-
-  // The level's radius and limit apply from the first search: without them the server uses its
-  // own defaults, and the pins change again once the policy arrives. A failed policy read, or one
-  // paused for a connection (offline cold start, so the search can say it is offline), falls back
-  // to those defaults.
-  const policySettled = !policy.isPending || policy.fetchStatus === 'paused';
+    : showReturnOutcome
+      ? (returnDistance.data?.preferredRadiusMeters ?? COMMUNITY_SEARCH_RADIUS_METERS)
+      : COMMUNITY_SEARCH_RADIUS_METERS;
   const nearby = useNearbySpots(
-    policySettled || assistant.destination ? effectiveSearchCenter : null,
+    returnDistanceSettled || assistant.destination ? effectiveSearchCenter : null,
     communityRadius,
-    policy.data?.resultLimit,
+    COMMUNITY_SEARCH_RESULT_LIMIT,
     { active: focused },
   );
   const spots = useMemo(() => nearby.data ?? [], [nearby.data]);
@@ -335,17 +349,6 @@ export default function MapScreen() {
   );
   const municipalFacilities = municipalPipeline.facilities;
 
-  const smartReturn = useSmartReturn();
-
-  // Opened from the return notification (#780): the return outcome, parking around the saved home, comes
-  // first. The morning prompt waits until the visitor dismisses it or leaves the map; a later open asks.
-  const navigation = useNavigation();
-  const searchParams = useLocalSearchParams<{ smartReturn?: string }>();
-  const returnOutcome = searchParams[SMART_RETURN_OUTCOME_PARAM] === '1';
-  const homeLatitude = smartReturn.data?.homeLatitude ?? null;
-  const homeLongitude = smartReturn.data?.homeLongitude ?? null;
-  const showReturnOutcome =
-    returnOutcome && Boolean(smartReturn.data?.enabled) && homeLatitude !== null && homeLongitude !== null;
   // Read through refs, so the focus effect below is stable and its cleanup runs only on leaving the map.
   const navigationRef = useRef(navigation);
   const returnOutcomeRef = useRef(returnOutcome);
@@ -811,14 +814,7 @@ export default function MapScreen() {
       smartReturn.data?.todayStatus === 'RETURN_CHECK_IN_PROGRESS') &&
     !bannerDismissed;
 
-  const radiusChip = policy.data
-    ? t('map.radiusChip', {
-        radius: formatRadius(policy.data.searchRadiusMeters, locale),
-        level: policy.data.currentLevel,
-      })
-    : null;
-
-  const radiusOnlyLabel = policy.data ? formatRadius(policy.data.searchRadiusMeters, locale) : null;
+  const radiusLabel = formatRadius(communityRadius, locale);
 
   const sheetOpen = Boolean(selectedSpot || selectedMunicipal);
   const showMunicipalSummary =
@@ -904,8 +900,7 @@ export default function MapScreen() {
         onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
       >
         <MapSearchOverlay
-          radiusChip={radiusChip}
-          onRadiusChipPress={() => router.push('/(main)/impact')}
+          radiusChip={radiusLabel}
           showSearchArea={
             movedAway || needsAreaSearch || (approximateLocation && !assistant.destination)
           }
@@ -1031,8 +1026,7 @@ export default function MapScreen() {
 
       <MapAreaStatusSheet
         visible={showEmptyCard}
-        radiusLabel={radiusOnlyLabel}
-        level={policy.data?.currentLevel ?? null}
+        radiusLabel={radiusLabel}
         lastRefreshedAt={nearby.dataUpdatedAt ? new Date(nearby.dataUpdatedAt) : null}
         onShare={() => openShareSheet('map-empty-cta')}
         closeOnBack={focused}
