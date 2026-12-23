@@ -2570,7 +2570,7 @@ function MapView({
         >
           <div className="pointer-events-auto flex h-full min-h-0 flex-col glass-panel shadow-sheet-left animate-slide-in-right rounded-l-[2rem]">
             <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto p-md hide-scrollbar">{discovery}</div>
-            <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm" />
+            <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm text-[11px]" />
           </div>
         </section>
       ) : (
@@ -2579,7 +2579,7 @@ function MapView({
           onStateChange={handleSheetStateChange}
           ariaLabel={t('sheet.searchResultsAria')}
           handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
-          peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" />}
+          peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" className="text-[11px]" />}
           topInset={sheetTopInset}
           contentBeside={sheetBesideMap}
           onRevealedHeightChange={handleSheetHeightChange}
