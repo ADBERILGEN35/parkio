@@ -23,6 +23,17 @@ public final class CanonicalFieldPrecedencePolicy {
         return maySupplyLiveOccupancy(sourceKey);
     }
 
+    /**
+     * Whose values a car park shows when several sources are linked to it: a live municipal feed goes before
+     * İZELMAN's static inventory, and both before OSM. Sources of one rank write in the order they arrive.
+     */
+    public static int rank(String sourceKey) {
+        if (MunicipalSourceIdentity.isOsm(sourceKey)) {
+            return 0;
+        }
+        return MunicipalSourceIdentity.isIzelman(sourceKey) ? 1 : 2;
+    }
+
     public static String preferName(String municipal, String osm) {
         return firstNonBlank(municipal, osm);
     }
@@ -99,7 +110,7 @@ public final class CanonicalFieldPrecedencePolicy {
         return MUNICIPAL_FAMILIES.contains(sourceFamily(sourceKey));
     }
 
-    private static boolean isRestrictive(MunicipalAccessClassification value) {
+    public static boolean isRestrictive(MunicipalAccessClassification value) {
         return value == MunicipalAccessClassification.PRIVATE
                 || value == MunicipalAccessClassification.RESIDENTS
                 || value == MunicipalAccessClassification.RESTRICTED;

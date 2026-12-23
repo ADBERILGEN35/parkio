@@ -47,8 +47,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * A reviewer accepts a link candidate while the sync of one of its records is writing that record, in either order.
  * Both must complete, the record's link must end on the chosen facility with the other one superseded, and the sync
- * must not add a facility of its own. A reopen takes the links in the same order. Also which decisions an accepted
- * pair still takes.
+ * must not add a facility of its own. A reopen takes the links in the same order. Also what a sync writes to a car
+ * park that several sources are linked to, and which decisions an accepted pair still takes.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -259,6 +259,81 @@ class LinkReviewIngestRacePostgresIT {
         assertThat(linkedFacility(osmSource, "osm-decided")).isEqualTo(merged);
         assertThat(jdbc.queryForMap("SELECT lifecycle_state, active FROM municipal_parking_facilities WHERE id=?",
                 merged)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
+    }
+
+    @Test
+    void anOsmImportDoesNotWriteOverTheMunicipalValuesOfALinkedCarPark() {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        NormalizedMunicipalFacility izum = new NormalizedMunicipalFacility(
+                "izum-kept", "Izmir Belediyesi", MunicipalFacilityType.OFF_STREET, "Kept Otopark", "Ataturk Cd. 1",
+                38.4237, 27.1428, 100, MunicipalAccessClassification.PUBLIC, Map.of(), "hash-1");
+        UUID kept = ingestWriter.persistLiveAdapterFacility(izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
+                izum, null, Instant.now()).facilityId();
+        UUID merged = seed(osmSource, osm("osm-merged", "yes", MunicipalAccessClassification.PUBLIC));
+        review.accept(candidate(kept, "izum-kept", merged, "osm-merged"), 0L, kept, "reviewer");
+        Map<String, Object> before = sharedColumns(kept);
+
+        var imported = ingestWriter.persistOsmFacility(
+                osmSource, osm("osm-merged", "yes", MunicipalAccessClassification.PUBLIC), true, Instant.now());
+
+        assertThat(imported.facilityId()).isEqualTo(kept);
+        assertThat(sharedColumns(kept)).isEqualTo(before);
+        assertThat(before).containsEntry("display_name", "Kept Otopark").containsEntry("address_text", "Ataturk Cd. 1");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_facility_field_provenance "
+                + "WHERE facility_id=? AND source_key=?", Integer.class, kept, OsmGeofabrikSourceKeys.SOURCE_KEY))
+                .as("OSM claims a field that shows the municipal value").isZero();
+
+        // The stricter access wins, whichever source writes last, and goes when OSM no longer says it.
+        ingestWriter.persistOsmFacility(
+                osmSource, osm("osm-merged", "private", MunicipalAccessClassification.PRIVATE), true, Instant.now());
+        assertThat(sharedColumns(kept)).containsEntry("access_classification", "PRIVATE")
+                .containsEntry("display_name", "Kept Otopark");
+        ingestWriter.persistLiveAdapterFacility(
+                izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY, izum, null, Instant.now());
+        assertThat(sharedColumns(kept)).containsEntry("access_classification", "PRIVATE");
+        ingestWriter.persistOsmFacility(
+                osmSource, osm("osm-merged", "yes", MunicipalAccessClassification.PUBLIC), true, Instant.now());
+        ingestWriter.persistLiveAdapterFacility(
+                izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY, izum, null, Instant.now());
+        assertThat(sharedColumns(kept)).isEqualTo(before);
+
+        // A municipal record that is gone holds nothing back.
+        jdbc.update("UPDATE municipal_facility_source_links SET active=false WHERE source_id=? AND external_id=?",
+                izumSource, "izum-kept");
+        ingestWriter.persistOsmFacility(
+                osmSource, osm("osm-merged", "yes", MunicipalAccessClassification.PUBLIC), true, Instant.now());
+        assertThat(sharedColumns(kept)).containsEntry("display_name", "Osm Adi").containsEntry("capacity_total", 12);
+    }
+
+    @Test
+    void aMunicipalSyncWritesItsValuesOverThoseOfALinkedOsmCarPark() {
+        UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
+        UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        UUID merged = seed(izumSource, record("izum-joins", "Municipal Otopark", "hash-1"));
+        UUID kept = seed(osmSource, osm("osm-kept", "yes", MunicipalAccessClassification.PUBLIC));
+        review.accept(candidate(merged, "izum-joins", kept, "osm-kept"), 0L, kept, "reviewer");
+
+        ingestWriter.persistLiveAdapterFacility(izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
+                record("izum-joins", "Municipal Otopark", "hash-2"), null, Instant.now());
+
+        assertThat(sharedColumns(kept)).containsEntry("display_name", "Municipal Otopark")
+                .containsEntry("capacity_total", 100);
+    }
+
+    private Map<String, Object> sharedColumns(UUID facility) {
+        return jdbc.queryForMap("""
+                SELECT operator_name, facility_type, display_name, address_text, latitude, longitude,
+                       capacity_total, access_classification
+                FROM municipal_parking_facilities WHERE id=?
+                """, facility);
+    }
+
+    private static NormalizedMunicipalFacility osm(
+            String externalId, String accessTag, MunicipalAccessClassification access) {
+        return new NormalizedMunicipalFacility(
+                externalId, "Osm Isletme", MunicipalFacilityType.UNKNOWN, "Osm Adi", null, 38.4239, 27.1431, 12, access,
+                Map.of("tags", Map.of("amenity", "parking", "access", accessTag)), "hash-" + accessTag);
     }
 
     private UUID linkedFacility(UUID sourceId, String externalId) {

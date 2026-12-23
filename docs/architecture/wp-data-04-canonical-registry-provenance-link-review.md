@@ -27,6 +27,10 @@ enable public publication. `CanonicalFieldPrecedencePolicy` is the central polic
 - AGING/HISTORICAL tariffs never become CURRENT;
 - source publication gates remain independent, and IZELMAN publication remains off by default.
 
+An import of a source leaves the shared columns of a car park alone while an active link of a source
+that goes before it exists (live municipal feeds, then İZELMAN, then OSM). It claims no field
+provenance there, and only takes over a restrictive access.
+
 ## Candidate generation and review
 
 `LinkCandidatePolicy` supports IZUM-OSM, IZUM-IZELMAN, and OSM-IZELMAN. Distance alone and name
