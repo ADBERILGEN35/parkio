@@ -110,7 +110,6 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Off-street');
     expect(screen.getByTestId('municipal-facility-operator')).toHaveTextContent('İBB');
     expect(screen.getAllByText('OpenStreetMap').length).toBeGreaterThanOrEqual(1);
@@ -356,6 +355,17 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByTestId('municipal-occupancy-available')).not.toBeInTheDocument();
     expect(screen.queryByTestId('municipal-occupancy-occupied')).not.toBeInTheDocument();
     expect(screen.queryByText(/ETA|traffic|directions/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['osm-geofabrik-turkey', 'Car park', 'Car park'],
+    ['izmir-izum-otoparklar', 'Municipal parking', 'Municipal parking facility'],
+  ])('calls a car park from %s "%s" (LK-26)', async (source, kind, name) => {
+    stubFacility({ contributingSourceKeys: [source], displayName: null, addressText: null });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(name);
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent(new RegExp(`${kind}$`));
   });
 
   it('hides optional facility info and contact when values are absent', async () => {

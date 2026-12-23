@@ -1912,7 +1912,8 @@ describe('MapPage municipal discovery (WEB-MUNI-01)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'stub-select-first-facility' }));
     expect(await screen.findByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
+    // The fixture's only source is OpenStreetMap.
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent('Car park');
   });
 
   it('sends explicit municipal radiusMeters=5000 without changing community radius query', async () => {

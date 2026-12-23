@@ -20,6 +20,7 @@ import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQuer
 import { useMunicipalFacilityDetailQuery } from '@/data/hooks/useParkingQueries';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { FavouriteParkingToggle } from '@/features/smart-parking-assistant/FavouriteParkingToggle';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
@@ -297,10 +298,11 @@ function FacilityDetailBody({
   const activeSessionQuery = useActiveParkingSessionQuery({ enabled: isAuthenticated });
   const hasActive =
     isAuthenticated && activeSessionQuery.data?.status === 'ACTIVE';
+  const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
+    t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   // The page owns the clock: a detail left open stops calling aged occupancy live (#669).
   const nowMs = useDiscoveryClock();
   const freshnessClock = useMemo(() => ({ nowMs, receivedAtMs }), [nowMs, receivedAtMs]);
@@ -316,8 +318,8 @@ function FacilityDetailBody({
     >
       <header className="flex flex-col gap-sm" data-testid="municipal-facility-header">
         <div className="flex flex-wrap items-center gap-xs">
-          <SoftBadge tone="success" icon="garage" className="w-fit">
-            {t('municipal.inventoryLabel')}
+          <SoftBadge tone="success" icon="garage" className="w-fit" data-testid="facility-kind">
+            {t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet')}
           </SoftBadge>
           {dataSourceLabels.map((label) => (
             <SoftBadge key={label} tone="neutral" className="w-fit" data-testid="municipal-source-badge">

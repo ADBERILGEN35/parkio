@@ -16,7 +16,6 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
 
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
-    expect(screen.getByText('Municipal parking')).toBeInTheDocument();
     expect(screen.getByText('Konak Otopark')).toBeInTheDocument();
     expect(screen.getByText('OpenStreetMap')).toBeInTheDocument();
     expect(screen.getByText('Static facility information')).toBeInTheDocument();
@@ -31,6 +30,27 @@ describe('SelectedMunicipalFacilityPreview', () => {
 
     fireEvent.click(screen.getByLabelText('Close preview'));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['only OpenStreetMap', { contributingSourceKeys: ['osm-geofabrik-turkey'] }, false],
+    ['a source without a name', { contributingSourceKeys: null, sourceLabel: 'Somebody' }, false],
+    ['a municipality', { contributingSourceKeys: ['izmir-izum-otoparklar'] }, true],
+    ['a municipality and OpenStreetMap', { contributingSourceKeys: ['osm-geofabrik-turkey', 'konya-bb-otopark-bilgileri'] }, true],
+    ['a municipality, by its label alone', { contributingSourceKeys: null, sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM' }, true],
+  ])('calls a car park municipal only with a municipal source: %s (LK-26)', (_source, facility, municipal) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility(facility)} onClose={() => undefined} />,
+    );
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent(municipal ? /Municipal parking$/ : /Car park$/);
+  });
+
+  it('gives a car park without a name and address no municipal name it has no source for (LK-26)', () => {
+    const nameless = { displayName: null, addressText: null };
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility(nameless)} onClose={() => undefined} />,
+    );
+    expect(screen.queryByText('Municipal parking facility')).not.toBeInTheDocument();
   });
 
   it('does not offer claim or community spot actions', () => {
