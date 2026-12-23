@@ -291,7 +291,7 @@ radius is always logged; the server decides, not a client parameter. `RetentionC
 (default 30 days) in bounded batches of `batch-size` rows per table per run, oldest first, on the same
 schedule as the outbox and inbox cleanup; V42 adds the `created_at` indexes the range scan uses. The
 cleanup is **off by default** (`PARKIO_LOCATION_LOG_RETENTION_ENABLED=false`): once enabled, every
-run deletes up to `batch-size` rows per table (default 1000, `PARKIO_RETENTION_BATCH_SIZE`, shared with
+run deletes up to `batch-size` rows per table (default 5000, `PARKIO_RETENTION_BATCH_SIZE`, shared with
 the outbox and inbox cleanup) that are older than the retention, so an existing backlog drains at that
 rate per run (hourly by default) rather than in one shot; enabling it is a release step with its own
 authorization, not a code default. The retention duration is validated at startup even while the

@@ -66,7 +66,8 @@ class RewardObservabilityConfigTest {
                 "parkio_parking_reward_disposition_total",
                 "parkio_parking_reward_evaluation_success_total",
                 "parkio_parking_reward_contribution_produced_total",
-                "parkio_parking_reward_evaluation_duration_seconds_bucket");
+                "parkio_parking_reward_evaluation_duration_seconds_count",
+                "parkio_parking_reward_evaluation_duration_seconds_sum");
         ObjectMapper objectMapper = new ObjectMapper();
         JsonNode dashboard = objectMapper.readTree(
                 Files.readString(resolve("docker/grafana/provisioning/dashboards/parkio-reward-shadow.json"), StandardCharsets.UTF_8));

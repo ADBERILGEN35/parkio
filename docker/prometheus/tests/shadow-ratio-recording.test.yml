@@ -1,0 +1,100 @@
+# The "rate" series of the shadow engines and of the municipal sources are shares of what came in, also when
+# only a few events arrive in an hour. Without events there is no sample, so a panel shows no false 0 %.
+rule_files:
+  - ../trust-shadow-recording-rules.yml
+  - ../fraud-shadow-recording-rules.yml
+  - ../reward-shadow-recording-rules.yml
+  - ../exposure-shadow-recording-rules.yml
+  - ../continuous-calibration-recording-rules.yml
+  - ../municipal-source-health-recording-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: three events in five minutes give the share of three, and none give no sample
+    interval: 1m
+    input_series:
+      - series: 'parkio_parking_trust_outcome_received_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_trust_update_success_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_trust_update_duplicate_total'
+        values: "0x26"
+      - series: 'parkio_parking_trust_update_failure_total'
+        values: "0x26"
+      - series: 'parkio_parking_trust_evidence_produced_total'
+        values: "0 2 4 6 6 6 6x20"
+      - series: 'parkio_parking_trust_evidence_skipped_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_fraud_candidate_received_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_fraud_evaluation_success_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_calibration_candidate_received_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_calibration_observation_success_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_reward_outcome_received_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_reward_evaluation_success_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_exposure_request_sampled_total'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_parking_exposure_evaluation_success_total{same_top1="true"}'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_municipal_sync_runs_total{source_key="izmir-izum-otoparklar",status="SUCCESS"}'
+        values: "0 1 2 3 3 3 3x20"
+      - series: 'parkio_municipal_sync_runs_total{source_key="izmir-izum-otoparklar",status="FAILED"}'
+        values: "0 1 2 3 3 3 3x20"
+    promql_expr_test:
+      - expr: parkio:trust_shadow:success_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:trust_shadow:success_rate5m'
+            value: 1
+      - expr: parkio:trust_shadow:failure_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:trust_shadow:failure_rate5m'
+            value: 0
+      - expr: parkio:trust_shadow:eligible_ratio5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:trust_shadow:eligible_ratio5m'
+            value: 0.5
+      - expr: parkio:fraud_shadow:success_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:fraud_shadow:success_rate5m'
+            value: 1
+      - expr: parkio:continuous_calibration:success_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:continuous_calibration:success_rate5m'
+            value: 1
+      - expr: parkio:reward_shadow:success_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:reward_shadow:success_rate5m'
+            value: 1
+      - expr: parkio:exposure_shadow:success_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:exposure_shadow:success_rate5m'
+            value: 1
+      - expr: parkio:exposure_shadow:same_top1_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:exposure_shadow:same_top1_rate5m'
+            value: 1
+      - expr: parkio:municipal_source:failure_rate5m
+        eval_time: 5m
+        exp_samples:
+          - labels: 'parkio:municipal_source:failure_rate5m{source_key="izmir-izum-otoparklar"}'
+            value: 0.5
+      - expr: parkio:trust_shadow:success_rate5m
+        eval_time: 20m
+        exp_samples: []
+      - expr: parkio:municipal_source:failure_rate5m
+        eval_time: 20m
+        exp_samples: []

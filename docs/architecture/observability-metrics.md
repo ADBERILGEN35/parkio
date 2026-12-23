@@ -35,7 +35,7 @@ automatically in addition to the custom metrics below.
 ## Custom metric catalogue
 
 Prometheus rendering replaces dots with underscores and suffixes counters with
-`_total` (e.g. `parkio.auth.login.success.count` → `parkio_auth_login_success_count_total`).
+`_total` (e.g. `parkio.media.upload.count` → `parkio_media_upload_count_total`).
 
 ### Outbox / inbox (every service with an outbox and/or inbox)
 
@@ -129,7 +129,9 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.sync.schema_mismatch` | counter | Schema-contract failures (`schema_contract` or legacy `contract`). |
 | `parkio.municipal.sync.retries_exhausted` | counter | Final FAILED runs after client retries (bounded `error_category`). |
 | `parkio.municipal.sync.reconciliation_skipped` | counter | Runs whose feed was smaller than the active set and was not reconciled: the incomplete-snapshot guard skipped it, or invalid rows made it untrustworthy (`reason=incomplete_snapshot`, İZUM; CL-F22). |
-| `parkio.municipal.sync.consecutive_incomplete_snapshots` | gauge | Such runs in a row, reset by a completed run without one; in memory, 0 after a restart. Alert `MunicipalIzumIncompleteSnapshotsRepeated` at 3. |
+| `parkio.municipal.sync.consecutive_incomplete_snapshots` | gauge | Such runs in a row, reset by a completed run without one; in memory, 0 after a restart. Read by alert `MunicipalIncompleteSnapshotsRepeated` at 3 for the sources other than İZUM. |
+| `parkio.municipal.sync.consecutive_unexplained_snapshots` | gauge | The same runs, without an İZUM run whose whole gap is on the known-absences list (`parkio.municipal.izum.known-absences`); reset by any other completed run; in memory, 0 after a restart. Alert `MunicipalIzumIncompleteSnapshotsRepeated` at 3. |
+| `parkio.municipal.sync.known_absent_facilities` | gauge | İZUM: car parks missing from the last completed run's feed whose absence is recorded and not yet due for review. Never carries the car park id; the run names them in `municipal_sync_missing_facilities`. |
 | `parkio.municipal.sync.unchanged_feed_seconds` | gauge | İZUM and İSPARK: seconds the feed has repeated its previous run unchanged, as of the last completed run; 0 after a change. In memory, so after a restart it counts from the previous run. Operator only: public freshness does not use it (CL-F22, owner option C). |
 | `parkio.municipal.sync.unchanged_feed_threshold_seconds` | gauge | The configured `unchanged-feed-alert-after` per source (default 4h; 0 disables). Alert `MunicipalFeedUnchangedTooLong` fires when the age reaches it. |
 | `parkio.municipal.izum.unknown_status` | counter | İZUM records per sync run whose status is neither `Opened` nor `Closed` (any case): `kind=unrecognised`, or `kind=missing` when absent or blank; label `source_key`. They stay open, as before, and the value is never a label: the first sighting of each value after a start is logged once, sanitised and capped at 40 characters. The feed's status vocabulary is not verified (CL-F22). |
@@ -155,7 +157,8 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.ops.district_coverage.anomalies` | counter | DATA-WP-18; labels: `anomaly_type` (`overlap`), `outcome` |
 
 Health indicator `municipalSources` always contributes **UP** (municipal data is
-non-critical). Details include enablement, scheduler flag, consecutive failures,
+non-critical). `/actuator/health` does not show its details; use the metrics, the dashboard and the
+[runbook](../operations/municipal-parking-source-runbook.md). The details include enablement, scheduler flag, consecutive failures,
 seconds since success, bounded `izumLastErrorCategory`, operational SLA state,
 occupancy freshness, and legacy `izumStatus` (`disabled`, `healthy`, `aging`,
 `stale`, `never_synced`, `failing`, `schema_mismatch`, …).
@@ -179,7 +182,7 @@ gain `_total`).
 | `parking_sessions_confirmation_total` | counter | Owner confirm-active heartbeats. |
 | `parking_sessions_reminder_sent_total{stage}` | counter | Reminder outbox publishes; `stage=FIRST\|SECOND` only. |
 | `parking_sessions_scheduler_processed_total` | counter | Candidate rows examined by the stale scheduler. |
-| `parking_sessions_scheduler_failed_total` | counter | Scheduler tick failures. |
+| `parking_sessions_scheduler_failed_total` | counter | Scheduler ticks that failed, or in which at least one session failed (one count per tick). |
 | `parking_sessions_scheduler_duration_seconds_*` | timer | Wall time of a full stale-session scheduler tick. |
 | `parking_sessions_retention_deleted_total` | counter | Terminal rows deleted by retention (when enabled). |
 
@@ -256,11 +259,11 @@ Bounded enum tags only — never spot IDs or user IDs. See
 
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
-| `parkio_parking_outcome_evaluation_total` | counter | `policy_version` | Evaluations recorded |
 | `parkio_parking_outcome_classification_total` | counter | `policy_version`, `classification` | `OutcomeClassification` |
 | `parkio_parking_outcome_validation_window_total` | counter | `policy_version`, `open` | Evaluations while window open |
 | `parkio_parking_outcome_expired_without_evidence_total` | counter | `policy_version` | Expired with no post-publish evidence |
-| `parkio_parking_outcome_evaluation_duration_seconds_*` | timer | `policy_version` | Evaluation duration |
+| `parkio_parking_outcome_evaluation_failure_total` | counter | `policy_version`, `failure_stage` | Triggers that could not be processed |
+| `parkio_parking_outcome_processing_duration_seconds_*` | timer | `policy_version` | Duration of the processing of one trigger |
 
 Hot-path orchestration is not wired in WP-05.10; metrics activate when an observer records evaluations.
 
@@ -445,8 +448,9 @@ Validation:
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `parkio.auth.login.success.count` | counter | Successful logins. |
-| `parkio.auth.login.failure.count` | counter | Failed logins (bad credentials, suspended account, ...). A spike suggests credential stuffing. |
+| `login_success` | counter | Successful logins (`login_success_total`). |
+| `login_failures` | counter | Failed logins (bad credentials, suspended account, ...) (`login_failures_total`). A spike suggests credential stuffing. |
+| `login_lockouts` | counter | Logins refused because the account is locked after too many failures (`login_lockouts_total`). |
 
 No email, user id, or other PII is ever used as a tag.
 
@@ -566,15 +570,18 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `HostHighCpuUsageCritical` | critical | CPU used % > 95 | host CPU averaged >95% for 10m |
 | `HostHighCpuUsage` | warning | CPU used % > 85 | host CPU averaged >85% for 10m |
 | `HighJvmMemoryUsage` | warning | heap used/max > 0.9 | heap >90% for 10m |
-| `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5 | >50% uploads rejected over 15m |
-| `AuthLoginFailuresHigh` | warning | `rate(login_failure) > 0.2/s` | ~>12 failed logins/min for 10m |
+| `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5, at least 6 attempts | >50% uploads rejected over 15m |
+| `AuthLoginFailuresHigh` | warning | `rate(login_failures_total) > 0.2/s` | ~>12 failed logins/min for 10m |
+| `EmailDeliveryFailing` | warning | `increase(email_failed_total[30m])`, 3 or more | letters that the provider did not take |
+| `MediaScanFailing` | warning | `increase(media_scan_failed_total[15m])`, 3 or more | uploads refused with 503 because the malware scan did not finish |
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
-| `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5 | >50% deliveries fail over 15m |
+| `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5, at least 6 attempts | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |
 | `AiVisionCircuitBreakerOpen` | critical | `resilience4j_circuitbreaker_state{name=~"geminiVision\|claudeVision",state="closed"} == 0` and provider errors in 15m | the vision provider breaker stays open or half-open for 10m while calls fail: every photo goes to review ([ai-vision-validation.md](./ai-vision-validation.md#observability)) |
 | `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |
 | `AiVisionFailClosedShareHigh` | warning | `increase(parkio_ai_vision_validations_total{outcome="FAIL_CLOSED"}[1d])` over the non-`REUSED` validations > 0.5, with at least 3 validations, one `FAIL_CLOSED` in the last 6h, and the provider exported in the last 1h | most photos of the last day failed closed, for 10m, for a reason the two alerts above miss: refusals, truncated or malformed answers, media fetch failures, provider errors too few to open the breaker |
 | `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
+| `ParkioSpotExpiredBeforeApproval` | critical | `increase(parkio_parking_expired_before_approved_count_total[1h]) > 0` | a spot ended without ever having been published |
 | `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing

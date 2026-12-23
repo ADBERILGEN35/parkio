@@ -23,6 +23,7 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.municipal.izum.max-response-size` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_SIZE` | 16MB |
 | `parkio.municipal.izum.max-response-time` | `PARKIO_MUNICIPAL_IZUM_MAX_RESPONSE_TIME` | 50s |
 | `parkio.municipal.izum.unchanged-feed-alert-after` | `PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER` | 4h |
+| `parkio.municipal.izum.known-absences` | `PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES` | NEDAP-TR-IZM-024:2026-11-10:2026-12-22 |
 | `parkio.municipal.ispark.enabled` | `PARKIO_MUNICIPAL_ISPARK_ENABLED` | false |
 | `parkio.municipal.ispark.scheduler-enabled` | `PARKIO_MUNICIPAL_ISPARK_SCHEDULER_ENABLED` | false |
 | `parkio.municipal.ispark.operating-mode` | `PARKIO_MUNICIPAL_ISPARK_OPERATING_MODE` | SCHEDULED |
@@ -525,11 +526,16 @@ is published changes:
 - **MunicipalIzumIncompleteSnapshotsRepeated** (CL-F22) — warning.
   - **Trigger:** three İZUM runs in a row returned fewer facilities than are active and were not
     reconciled, so the missing facilities stayed active. Either the incomplete-snapshot guard skipped
-    them, or invalid rows made the feed untrustworthy for reconciliation.
-  - **Source:** `parkio_municipal_sync_consecutive_incomplete_snapshots`. A completed run that is
-    not such a run resets it; a failed run leaves it unchanged. The counter is
+    them, or invalid rows made the feed untrustworthy for reconciliation. A run whose whole gap is
+    recorded under "Known İZUM absences" below does not count.
+  - **Source:** `parkio_municipal_sync_consecutive_unexplained_snapshots`. A completed run that is
+    not such a run resets it; a failed run leaves it unchanged. A parking-service without that gauge is
+    read through `parkio_municipal_sync_consecutive_incomplete_snapshots`, which also counts the runs
+    with only known absences. The counter of all of them is
     `parkio_municipal_sync_reconciliation_skipped_total{reason="incomplete_snapshot"}`.
   - **Restart:** the gauge lives in memory, so a parking-service restart starts it again at 0.
+  - **Which car parks:** every such run logs
+    `municipal_sync_missing_facilities sourceKey=… rejected=… known=… knownIds="…" unexplained=… unexplainedIds="…"`.
   - **Check:** the `municipal_sync_skip_reconcile_incomplete_snapshot` log lines (guard skips) and
     `municipal_sync_skip_reconcile_untrusted_snapshot` (invalid or duplicate rows), both with
     previouslyActive, accepted, received and authoritativeValid. Then decide whether the feed is
@@ -544,6 +550,41 @@ is published changes:
     then `municipal_sync_records_refused_not_logged`). The same record rejected on every run keeps
     the runs at PARTIAL_SUCCESS; once it is the same small set for three runs, removals resume (see
     MunicipalIncompleteSnapshotsRepeated below), while a smaller İZUM list still removes nothing.
+  - **Known İZUM absences:** the city's feed can leave a car park out for months (#523). Such a gap is
+    recorded, so that the alert is quiet about it and still fires for the next one.
+    - **Where:** `PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES`, comma separated entries
+      `externalId:lastSeen:acknowledged`, both ISO dates in UTC. The current list is the default in
+      `application.yml`, the production Compose overlay and the settings table above (a test keeps the three
+      equal); the host's env file replaces the whole list. An empty value brings the default back; to clear
+      the list, set `none`. It is read at startup, so recreate parking-service after a change.
+    - **An entry ends by itself:** when the car park was seen after `lastSeen` (it came back, and leaving
+      again is a new absence), and 45 days after `acknowledged`. The 45 days are fixed in the code. From
+      then on the absence counts again and the alert fires.
+    - **It never covers** another car park, a run that rejected a record, or an entry that cannot be read,
+      is acknowledged in the future, or is acknowledged on or before the day of `lastSeen`. An unreadable
+      entry logs `municipal_known_absence_ignored position=… reason=unreadable` at startup. A car park that is
+      missing while the same record is rejected on every run therefore keeps the alert firing until the record
+      is accepted again.
+    - **To add one:** read the last sightings from the parking database, copy the UTC date of
+      `last_seen_at` into `lastSeen`, and use today's UTC date for `acknowledged` (between
+      00:00 and 03:00 in Türkiye that is still yesterday's date):
+
+      ```sql
+      SELECT l.external_id, l.last_seen_at AT TIME ZONE 'UTC' AS last_seen_utc
+      FROM municipal_facility_source_links l
+      JOIN municipal_data_sources d ON d.id = l.source_id
+      WHERE d.source_key = 'izmir-izum-otoparklar' AND l.active
+      ORDER BY l.last_seen_at;
+      ```
+
+      Do not record a car park that comes and goes: the entry ends at its next sighting.
+    - **When the review is due:** ask the city again. If the car park is still expected back, set a new
+      `acknowledged` date. If it closed, deactivate it by hand and remove the entry (`none` when it was
+      the only one).
+    - **Still visible:** `parkio_municipal_sync_known_absent_facilities`, the "IZUM known absences" and
+      "IZUM unexplained snapshots" panels of the municipal source health dashboard, and the log line above.
+    - **What people see:** the car park stays on the map without a number. A reading older than the source's
+      stale limit is served with freshness `STALE` and without free or occupied spaces.
 - **MunicipalIncompleteSnapshotsRepeated** (decision D-P10) — warning, every authoritative list other
   than İZUM (İSPARK, ANPARK).
   - **Trigger:** three runs in a row received records but could not reconcile, so car parks that left
@@ -576,6 +617,18 @@ is published changes:
   - **Check:** the `municipal_sync_feed_unchanged_threshold` log line, then the source's own API
     response. Public freshness and counts are not affected, so a legitimately static feed (for example
     overnight) needs no action; a frozen upstream cache is for the source owner.
+- **MunicipalOccupancyRetentionRefused** — warning. The backup gate refused the daily occupancy clean-up
+  (04:00 UTC) in the last 26 hours, so `municipal_occupancy_snapshots` keeps growing.
+  - **Source:** `parkio_municipal_occupancy_retention_skipped_total`, which only the gate raises. It also
+    fires after a restart, when `MunicipalOccupancyRetentionStale` cannot: that one needs a success since the start.
+  - **Check:** the parking-service log line `municipal occupancy retention skipped trigger=… reason=…`.
+    `backup_stamp_dir_unset` and `backup_stamp_dir_missing`: the backup directory is not configured or not
+    mounted into the container. `backup_stamp_scan_failed`: it cannot be read. `backup_complete_missing`
+    and `backup_complete_stale`: no finished backup, or none that is recent enough.
+  - **Do not** switch the gate off to clear the alert. It resolves 26 hours after the last refusal.
+- **MunicipalOccupancyRetentionStale / MunicipalOccupancyRetentionFailures** — warning. No success for 36
+  hours although one succeeded since the start, or a run ended with an error (also a batch cut off by the
+  statement timeout). The log has the reason.
 - **İSPARK known access windows** (#523, owner option c) — `api.ibb.gov.tr` refuses the production
   host 15:00-17:00 and 22:00-06:00 UTC (18:00-20:00 and 01:00-09:00 Turkish time), so İSPARK runs
   fail with `connect_timeout` and stale occupancy is shown as stale.
@@ -598,7 +651,7 @@ Read-only ADMIN report for registry coverage and source health. **Default off** 
 (canonical, prod profile, hosted-beta Compose). Does not trigger sync, import, linking, or
 İZELMAN publication.
 
-1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=true` and restart parking-service (or
+1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=true` and recreate parking-service (or
    enable only for DATA-WP-15A on hosted-beta).
 2. Call with gateway JWT and ADMIN role (`X-User-Roles` includes `ADMIN` or `SUPER_ADMIN`):
    - Overall: `GET /api/v1/parking/admin/municipal/quality-report`
@@ -632,15 +685,31 @@ New runs classify I/O timeouts as `read_timeout` / `connect_timeout`. Schema/val
 
 ### Diagnostic checklist (bounded)
 
-1. `izumLastRunStatus` / `izumLastRunTimestamp`
-2. `izumLastSuccessTimestamp` / `izumSecondsSinceSuccess`
-3. `izumLastErrorCategory` (bounded taxonomy only)
-4. `izumConsecutiveFailures`
+1. Last runs with status, time and error category (bounded taxonomy only): the query below
+2. Age of the last success: `parkio_municipal_source_seconds_since_success`
+3. SLA state: `parkio_municipal_source_operational_state`
+4. Failed runs in a row: `parkio_municipal_source_consecutive_failures`
 5. Public facility `freshness` + null `availableSpaces` when STALE
 6. Scheduler flags (`municipal.enabled`, `izum.enabled`, `izum.scheduler-enabled`)
 7. Upstream reachability outside the app (without dumping payloads or tokens)
 
-Actuator: `/actuator/health` detail contributor `municipalSources` (always UP for liveness). Grafana: `parkio-municipal-source-health`.
+The metrics carry the label `source_key` and are on the Grafana dashboard `parkio-municipal-source-health`.
+Where Grafana does not run ([first steps](./alert-response-runbook.md#first-steps-any-alert)), put their names into Prometheus.
+`/actuator/health` answers only `UP` and says nothing about a source.
+
+Last 20 runs of one source (read only; put the `source_key` of the alert in place of İZUM's):
+
+```bash
+docker exec -i parkio-postgres-parking sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT r.started_at, r.completed_at, r.status, r.error_category,
+       r.records_received, r.records_accepted, r.records_rejected
+FROM municipal_source_sync_runs r
+JOIN municipal_data_sources s ON s.id = r.source_id
+WHERE s.source_key = 'izmir-izum-otoparklar'
+ORDER BY r.started_at DESC
+LIMIT 20;
+SQL
+```
 
 ### Recovery confirmation
 

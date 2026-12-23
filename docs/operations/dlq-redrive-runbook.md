@@ -293,7 +293,7 @@ Safety controls:
 After retry/redrive:
 
 1. Check service logs by `eventId` and `correlationId`.
-2. Check Tempo using the OTel `traceId` from logs or `traceparent`.
+2. Search the logs of the services for the `traceId` or `traceparent` (`docker logs ... | grep <traceId>`; Tempo is off in production).
 3. Confirm `parkio_outbox_deadlettered_count` returns to 0 for outbox recovery.
 4. Confirm Kafka exporter DLT retained offset depth stops growing. DLT records remain until topic retention removes them; depth may not immediately go to zero.
 5. Confirm target consumer inbox/dedup table contains the `eventId` when processing succeeds.
