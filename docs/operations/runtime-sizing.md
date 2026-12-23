@@ -30,12 +30,12 @@ overlay. `scripts/ci/test_operator_documents.py` compares this table with those 
 | prometheus | 576 MB | keeps 7 days |
 | minio | 512 MB | |
 | redis | 384 MB | |
+| caddy | 256 MB | a burst of parallel requests stopped it at 96 MB ([edge-proxy-upgrade.md](edge-proxy-upgrade.md#memory)) |
 | grafana | 224 MB | in the file set, but not running on the host |
 | kafka-exporter, alertmanager | 128 MB | |
-| caddy | 96 MB | |
 | node-exporter, blackbox-exporter, web | 64 MB | |
 
-Loki, Tempo and Promtail are off. The limits add up to 15,936 MB, about 97 % of a 16 GB host
+Loki, Tempo and Promtail are off. The limits add up to 16,096 MB, about 98 % of a 16 GB host
 (16,384 MB), so the 85 % rule below is **not** kept there. That was accepted for the beta
 ([AZURE-GO-NO-GO.md](../azure/AZURE-GO-NO-GO.md), decision 5): the limits are ceilings, and the services
 use far less in normal operation. Read `HostHighMemoryUsage` with that in mind, and give a new

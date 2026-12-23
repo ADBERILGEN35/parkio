@@ -25,6 +25,8 @@
 #      that key is then left out of the comparison.
 #      Also accepted once (media_storage_account_move.py): media-service goes from MinIO's root
 #      account to the account minio-setup creates for it.
+#      Also accepted once (edge_memory_move.py): the memory limit of caddy goes from 96 MiB to
+#      exactly 256 MiB; only that key is then left out of the comparison.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -668,6 +670,7 @@ from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_mov
 # #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
 # that exact move, and only that key, is compared away; any other healthcheck change still fails.
 from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
+import edge_memory_move
 import media_storage_account_move
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
@@ -693,6 +696,9 @@ for svc, (old, new) in sorted(start_period_moves.items()):
 media_account_move = media_storage_account_move.accepted(base["services"], dis["services"])
 if media_account_move:
     print("      accepted media storage account: media-service root -> the account minio-setup creates")
+edge_memory_moved = edge_memory_move.accepted(base["services"], dis["services"])
+if edge_memory_moved:
+    print("      accepted memory limit: caddy 96 MiB -> 256 MiB")
 
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
@@ -708,6 +714,9 @@ dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_mov
 if media_account_move:
     base_cmp["services"] = media_storage_account_move.without_move(base_cmp["services"])
     dis_cmp["services"] = media_storage_account_move.without_move(dis_cmp["services"])
+if edge_memory_moved:
+    base_cmp["services"] = edge_memory_move.without_limit(base_cmp["services"])
+    dis_cmp["services"] = edge_memory_move.without_limit(dis_cmp["services"])
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):

@@ -17,7 +17,7 @@ default decides there too; `scripts/test-canonical-production-file-set.sh` fails
 
 ## What 2.11.9 changes
 
-The same 313 requests went to both versions, with the committed Caddyfile, the limits of the production overlay
+The same 313 requests went to both versions, with the committed Caddyfile, the limits of production at that time
 (96 MB, half a CPU, read-only root, one capability) and a stub in place of the gateway, the web container and
 MinIO. Status, headers, bodies and what reached the stub were compared. Both versions turn the Caddyfile into the
 same configuration. Unchanged: page, API and media answers, CORS, the forwarded headers and the client address,
@@ -43,6 +43,14 @@ the blocked paths, the redirect from HTTP, 502 while a container behind the prox
 A slow answer of the gateway and a pause within an answer are not affected by the new time limits (tested with
 75 seconds).
 
+## Memory
+
+The container has 256 MB, 96 MB before this upgrade. With 96 MB the kernel stopped both versions (exit 137) during
+this burst: 30 connections with 20 pages each, nine browsers with 30 files each and three photos of 10 MB, all at the
+same moment. With 256 MB both answer every request of it (peak 187 MB with 2.11.9, 223 MB with 2.8.4), and 2.11.9
+also answers 2.7 times as much. `GOMEMLIMIT` is not set: 2.11.9 reads the limit of its container and takes 90 % of it
+(`GOMEMLIMIT is updated` in its log).
+
 ## Applying it on the host
 
 The certificates stay in the `caddy-data` volume; both versions use the same files, so no new certificate is
@@ -62,7 +70,8 @@ ordered in either direction. HTTPS is away for a few seconds on all three hosts.
    docker run --rm --network none --entrypoint caddy "$NEW" version    # v2.11.9
    ```
 
-2. Replace only Caddy. The new container also gets the checked-out Caddyfile, so no restart is needed for it.
+2. Replace only Caddy. The new container also gets the checked-out Caddyfile and the memory limit, so no restart is
+   needed for them.
 
    ```bash
    ./scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps caddy
@@ -72,14 +81,14 @@ ordered in either direction. HTTPS is away for a few seconds on all three hosts.
 3. Check it:
 
    ```bash
-   docker inspect parkio-caddy --format '{{.Config.Image}} {{.State.Health.Status}} restarts={{.RestartCount}}'
+   docker inspect parkio-caddy --format '{{.Config.Image}} {{.State.Health.Status}} restarts={{.RestartCount}} memory={{.HostConfig.Memory}}'
    docker logs parkio-caddy 2>&1 | grep -c '"msg":"obtaining certificate"'    # 0
    for host in <web host> <api host> <media host>; do
      curl -sS -o /dev/null -D - "https://$host/" | grep -i -E '^(HTTP|server:|via:)'
    done
    ```
 
-   The web host answers 200, the API host 401 or 404 (the gateway), the media host 403 (Caddy itself), and no line
+   The memory is 268435456 bytes. The web host answers 200, the API host 401 or 404 (the gateway), the media host 403 (Caddy itself), and no line
    starts with `server:` or `via:`. Then sign in once in the web app and upload one photo.
 
 ## Way back
