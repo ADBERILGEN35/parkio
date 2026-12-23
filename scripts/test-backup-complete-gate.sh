@@ -1155,6 +1155,7 @@ for line in "SERVICE=gateway" "DUMP_FILE=${WORK}/verify-gateway.sql.gz.enc" "KEE
     bad "an env file ${name}= line must stop verify-backup.sh before it creates a database (rc=${rc})"
   fi
 done
+export PARKIO_DRILL_CONFIRM=local-or-ci # everything here runs against stubs
 for line in "TARGET_SERVICE=gateway" "FROM_DIR=${WORK}" "KEEP_BACKUPS=yes" "KEEP_CANARIES=yes" "ALL_SERVICES=auth" \
     "ROOT_DIR=${other_checkout}" "SCRIPT_DIR=${other_checkout}" "ENV_FILE=${WORK}/other.env"; do
   name="${line%%=*}"
@@ -1169,7 +1170,7 @@ for line in "TARGET_SERVICE=gateway" "FROM_DIR=${WORK}" "KEEP_BACKUPS=yes" "KEEP
     bad "an env file ${name}= line must stop restore-drill.sh before it seeds or backs up anything (rc=${rc})"
   fi
 done
-# The other two drills that the backup runbook runs with the production env file. restore-drill-minio.sh
+# The other two drills of the backup runbook. restore-drill-minio.sh
 # sources its library after the env file, so the stand-in checkout gets one that records that it ran.
 mkdir -p "${other_checkout}/scripts/lib"
 printf ': > "${FAKE_LIB_MARKER:?}"\n' > "${other_checkout}/scripts/lib/backup-common.sh"
