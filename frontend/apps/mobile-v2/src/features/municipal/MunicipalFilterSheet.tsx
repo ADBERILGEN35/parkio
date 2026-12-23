@@ -26,6 +26,9 @@ import {
   type MunicipalSourceFilter,
 } from './municipalFilterModel';
 
+/** 0 is React Native's "no limit": with large system text a label takes the lines it needs. */
+const WHOLE_LABEL = 0;
+
 export interface MunicipalFilterSheetProps {
   visible: boolean;
   onClose: () => void;
@@ -74,7 +77,7 @@ export function MunicipalFilterSheet({
   ];
 
   return (
-    <Sheet visible={visible} onClose={onClose} title={t('map.municipal.filters.title')}>
+    <Sheet visible={visible} onClose={onClose} title={t('map.municipal.filters.title')} scrollable>
       <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.scrollInner}>
         <View
           style={[styles.layerRow, { backgroundColor: colors.surfaceContainer1, borderRadius: radius.input + 4 }]}
@@ -108,7 +111,7 @@ export function MunicipalFilterSheet({
               key={option.value}
               label={option.label}
               size="sm"
-              numberOfLines={2}
+              numberOfLines={WHOLE_LABEL}
               selected={filters.source === option.value}
               onPress={() => onSourceChange(option.value)}
               style={styles.chip}
@@ -125,6 +128,7 @@ export function MunicipalFilterSheet({
               key={option.value}
               label={option.label}
               size="sm"
+              numberOfLines={WHOLE_LABEL}
               selected={filters.occupancy === option.value}
               onPress={() => onOccupancyChange(option.value)}
               style={styles.chip}
@@ -141,6 +145,7 @@ export function MunicipalFilterSheet({
               key={meters}
               label={formatMunicipalRadiusLabel(meters, locale)}
               size="sm"
+              numberOfLines={WHOLE_LABEL}
               selected={filters.radiusMeters === meters}
               onPress={() => onRadiusChange(meters)}
               style={styles.chip}
