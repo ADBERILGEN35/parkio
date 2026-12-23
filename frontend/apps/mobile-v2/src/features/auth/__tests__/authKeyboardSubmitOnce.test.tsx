@@ -28,7 +28,6 @@ jest.mock('@/services/auth', () => ({
   SessionPersistenceFailure: class SessionPersistenceFailure extends Error {},
 }));
 jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }));
-jest.mock('@/features/auth/pendingProfile', () => ({ applyPendingProfile: jest.fn(async () => undefined) }));
 
 function never<T>(): Promise<T> {
   return new Promise<T>(() => undefined);

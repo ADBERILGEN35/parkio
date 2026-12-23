@@ -143,10 +143,16 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
       clearPendingAuthGateIntent();
       return null;
     }
+    // The new refresh token is valid on the server; where it is kept nowhere it is ended, best
+    // effort: the sign-out that made this answer late could only send the replaced one (AU-1).
+    const newRefreshToken = result.refreshToken;
+    const endUnusedToken = () => void authApi.logout(newRefreshToken).catch(() => undefined);
     if (sessionEndedSinceStart()) {
+      endUnusedToken();
       return FOR_ENDED_SESSION;
     }
     if (getSecureStoreGeneration() !== generationAtStart) {
+      endUnusedToken();
       return null;
     }
     const rotatedSession = {
@@ -165,13 +171,13 @@ async function refreshAndAdoptSession(): Promise<string | null | typeof FOR_ENDE
       // The session ends here, durable record included: the api client calls no onAuthFailure
       // for a request whose session has ended meanwhile (#786), so nothing else clears it.
       tokenStorage.clearTokens();
-      // The new refresh token is valid on the server but kept nowhere: revoke it, best effort.
-      void authApi.logout(result.refreshToken).catch(() => undefined);
+      endUnusedToken();
       useAuthStore.getState().clearSession('expired');
       clearPendingAuthGateIntent();
       return null;
     }
     if (sessionEndedSinceStart()) {
+      endUnusedToken();
       await tokenStorage.clearDurable();
       clearPendingAuthGateIntent();
       return FOR_ENDED_SESSION;

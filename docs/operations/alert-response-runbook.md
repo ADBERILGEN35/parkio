@@ -38,6 +38,10 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
 - Verify Kafka and outbox dashboards if errors mention messaging.
+- `Gateway error 503 for <method> <path>` at WARN in the gateway log: the gateway could not reach the service
+  (connection refused, not opened in time or ended without an answer, or an unknown name), or an app dropped
+  its connection during an upload. The line names the cause. A few while a service restarts are normal. `500`
+  at ERROR with a stack trace is an unexpected failure, or an upload that the app broke off.
 - The rate also counts the gateway's own `503 ACCOUNT_SETUP_PENDING` (with `Retry-After: 2`): a signed-in
   account whose user-service profile does not exist yet (or no longer exists, after an erasure). The
   metric carries no error code, so these cannot be left out of the rule; a share of them that keeps

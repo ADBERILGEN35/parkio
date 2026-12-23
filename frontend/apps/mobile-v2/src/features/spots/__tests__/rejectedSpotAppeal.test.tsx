@@ -77,6 +77,26 @@ describe('a rejected spot offers no appeal', () => {
     expect(screen.queryByLabelText('İtiraz et')).toBeNull();
   });
 
+  // RVP-M1: the score is the community's trust in the spot (1.0 until somebody reports it).
+  it('does not call the trust in the spot the confidence of the photo check', async () => {
+    getMySpots.mockResolvedValue([
+      rejectedSpot({
+        confidenceScore: 1,
+        rejection: {
+          code: 'CLEARLY_UNRELATED_CONTENT',
+          source: 'AI_POLICY',
+          rejectedAt: '2026-06-13T11:00:00Z',
+          rejectedBy: null,
+          policyVersion: null,
+        },
+      }),
+    ]);
+    renderWithProviders(<SpotDetailScreen />);
+
+    expect(await screen.findByTestId('moderation-decision-card')).toBeTruthy();
+    expect(screen.queryByText('AI güveni')).toBeNull();
+  });
+
   it('on the detail of a moderator rejection', async () => {
     getMySpots.mockResolvedValue([
       rejectedSpot({

@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { AuthScreen } from '@/features/auth/AuthScreen';
@@ -45,6 +46,9 @@ export default function VerifyEmailScreen() {
   }, [linkToken]);
 
   const error = verifyMutation.isError ? describeApiError(verifyMutation.error, t) : null;
+  useAnnounceOnIos(error?.message);
+  // The server refused the link itself: sending it again cannot help.
+  const linkRefused = error?.code === 'INVALID_VERIFICATION_TOKEN';
   const verifying = linkToken !== '' && (verifyMutation.isIdle || verifyMutation.isPending);
 
   const resend = async () => {
@@ -98,7 +102,12 @@ export default function VerifyEmailScreen() {
         <>
           {error && (
             <View style={styles.errorBlock}>
-              <AppText variant="bodyMd" color={theme.colors.error}>
+              <AppText
+                variant="bodyMd"
+                color={theme.colors.error}
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+              >
                 {error.message}
               </AppText>
               {error.traceId ? (
@@ -108,9 +117,21 @@ export default function VerifyEmailScreen() {
               ) : null}
             </View>
           )}
-          <Button label={t('onboarding.welcome.signIn')} onPress={() => router.replace('/(auth)/login')} />
+          {error && !linkRefused ? (
+            <Button label={t('common.retry')} onPress={() => verifyMutation.mutate(linkToken)} />
+          ) : null}
+          <Button
+            label={t('onboarding.welcome.signIn')}
+            variant={error && !linkRefused ? 'tonal' : 'primary'}
+            onPress={() => router.replace('/(auth)/login')}
+          />
           {(error || email) && (
-            <Button label={t('auth.login.notVerifiedCta')} variant="ghost" onPress={() => void resend()} />
+            <Button
+              label={t('auth.login.notVerifiedCta')}
+              variant="ghost"
+              wrapLabel
+              onPress={() => void resend()}
+            />
           )}
         </>
       )}

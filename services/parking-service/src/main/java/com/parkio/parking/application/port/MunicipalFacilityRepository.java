@@ -33,7 +33,8 @@ public interface MunicipalFacilityRepository {
                     staleAfterSeconds, primarySourceKey, linkedSourceKeys, accessClassification, null);
         }
     }
-    record Upserted(UUID id, boolean inserted, boolean changed) {}
+    /** {@code showsThisSource} is false when the car park keeps the values of a linked source that goes before. */
+    record Upserted(UUID id, boolean inserted, boolean changed, boolean showsThisSource) {}
     Upserted upsert(UUID sourceId, NormalizedMunicipalFacility facility, Instant now);
 
     /** The nearest facilities with an active link to one of {@code sourceKeys}; others do not count towards the limit. */
