@@ -40,7 +40,7 @@ SERVICES="auth,gateway,user,parking,media,gamification,notification,moderation,a
 WITH_MINIO=0
 TICKET=""
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:16.10}"
-MINIO_IMAGE="${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c}"
+MINIO_IMAGE="${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
