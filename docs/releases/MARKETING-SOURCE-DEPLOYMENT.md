@@ -37,18 +37,24 @@ guess additional social profiles.
 Public Explore is live. Marketing CTAs must use:
 
 ```text
-CTA: Explore parking / Park alanı keşfet
+CTA: Open the map / Haritayı aç
 Target: https://app.parkio.dev/explore
-Context: Account registration remains closed. · no account required for Explore.
+Context: the map needs no account; registration is closed right now.
 Secondary: Sign in → https://app.parkio.dev/
-Secondary (registration notify): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
+Secondary (waitlist): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
 ```
 
 Turkish is the default document language for a fresh visit. Persist explicit language choice in
-`localStorage` key `parkio.marketing.locale`. Keep Explore as the primary acquisition CTA.
-The waitlist collects email only for “notify when registration opens” with double opt-in via
-gateway APIs (`/waitlist`, `/waitlist/confirm`, `/waitlist/withdraw`). Do not use create-account
-as the primary CTA.
+`localStorage` key `parkio.marketing.locale`. Keep the map as the primary acquisition CTA.
+The waitlist collects the full name and the email address, only to tell people when registration
+opens, with double opt-in via gateway APIs (`/waitlist`, `/waitlist/confirm`, `/waitlist/withdraw`).
+Do not use create-account as the primary CTA. The day registration opens, and the mail to the waitlist:
+[waitlist-registration-opens.md](../operations/waitlist-registration-opens.md).
+
+The texts stand in `web/marketing/i18n.js` in both languages, and the Turkish ones also in the HTML,
+for readers without JavaScript. `web/marketing/landing.texts.test.mjs` keeps the two the same and
+refuses inside words, city names and a second name for the waitlist. A changed shared asset needs a
+new `?v=` on all six pages.
 
 ## Manual deployment boundary
 

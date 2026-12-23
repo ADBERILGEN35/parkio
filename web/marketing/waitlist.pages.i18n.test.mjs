@@ -54,9 +54,9 @@ test('confirm and withdraw pages wire all visible copy through i18n keys', () =>
   for (const html of [confirmHtml, withdrawHtml]) {
     assert.match(html, /data-i18n="brand\.tagline"/);
     assert.match(html, /data-i18n="waitlist\.page\.kicker"/);
-    assert.match(html, /i18n\.js\?v=w01n3/);
-    assert.match(html, /waitlist\.js\?v=w01n3/);
-    assert.match(html, /styles\.css\?v=w01n3/);
+    assert.match(html, /i18n\.js\?v=w02n1/);
+    assert.match(html, /waitlist\.js\?v=w02n1/);
+    assert.match(html, /styles\.css\?v=w02n1/);
     assert.doesNotMatch(html, /GET istekleri/);
     assert.doesNotMatch(html, /Alternatif silme talepleri/);
   }
@@ -75,9 +75,9 @@ test('confirm and withdraw pages name their title key and run no inline script (
 test('the document title follows data-i18n-title, else meta.title', () => {
   const confirm = createSandbox('', { i18nTitle: 'waitlist.page.confirm.title' });
   confirm.ParkioI18n.applyLocale('en');
-  assert.equal(confirm.document.title, 'Parkio | Confirm notification list');
+  assert.equal(confirm.document.title, 'Parkio | Waitlist confirmation');
   confirm.ParkioI18n.applyLocale('tr');
-  assert.equal(confirm.document.title, 'Parkio | Bildirim listesi onayı');
+  assert.equal(confirm.document.title, 'Parkio | Bekleme listesi onayı');
 
   const home = createSandbox();
   home.ParkioI18n.applyLocale('en');
@@ -88,20 +88,20 @@ test('EN dictionary localizes confirm/withdraw chrome without HTTP jargon', () =
   const i18n = loadI18n('?lang=en');
   i18n.applyLocale(i18n.linkLocale() || 'en');
   assert.equal(i18n.resolveLocale(), 'en');
-  assert.equal(i18n.t('en', 'brand.tagline'), 'Parking intelligence');
-  assert.equal(i18n.t('en', 'waitlist.page.kicker'), 'Registration notice');
+  assert.equal(i18n.t('en', 'brand.tagline'), 'Parking map');
+  assert.equal(i18n.t('en', 'waitlist.page.kicker'), 'Waitlist');
   assert.equal(
     i18n.t('en', 'waitlist.page.confirm.note'),
-    'Press Confirm to complete your subscription. Support: info@parkio.dev',
+    'If you have a question, write to us: info@parkio.dev',
   );
   assert.equal(
     i18n.t('en', 'waitlist.page.withdraw.note'),
-    'For support or deletion requests: info@parkio.dev',
+    'If you have a question or want your details deleted, write to us: info@parkio.dev',
   );
   assert.doesNotMatch(i18n.t('en', 'waitlist.page.confirm.note'), /GET/i);
   assert.equal(
     i18n.t('tr', 'waitlist.page.confirm.note'),
-    'Kaydınızı tamamlamak için onay düğmesine basın. Destek: info@parkio.dev',
+    'Bir sorunuz varsa bize yazın: info@parkio.dev',
   );
 });
 
@@ -109,8 +109,8 @@ test('TR dictionary keeps confirm/withdraw guidance without implementation terms
   const i18n = loadI18n('?lang=tr');
   i18n.applyLocale(i18n.linkLocale() || 'tr');
   assert.equal(i18n.resolveLocale(), 'tr');
-  assert.equal(i18n.t('tr', 'brand.tagline'), 'Park zekâsı');
-  assert.equal(i18n.t('tr', 'waitlist.page.kicker'), 'Kayıt bildirimi');
+  assert.equal(i18n.t('tr', 'brand.tagline'), 'Park haritası');
+  assert.equal(i18n.t('tr', 'waitlist.page.kicker'), 'Bekleme listesi');
   assert.doesNotMatch(i18n.t('tr', 'waitlist.page.confirm.note'), /GET/i);
   assert.doesNotMatch(i18n.t('tr', 'waitlist.page.withdraw.note'), /Alternatif silme talepleri/);
 });
@@ -118,7 +118,7 @@ test('TR dictionary keeps confirm/withdraw guidance without implementation terms
 test('token action success copy comes from i18n keys', () => {
   assert.match(waitlistJs, /waitlist\.page\.confirm\.success/);
   assert.match(waitlistJs, /waitlist\.page\.withdraw\.success/);
-  assert.doesNotMatch(waitlistJs, /Your email is confirmed on the registration notification list/);
+  assert.doesNotMatch(waitlistJs, /You are on the waitlist/);
 });
 
 test('link lang seeds initial locale; switcher can change afterward', () => {
@@ -145,13 +145,10 @@ test('the landing page names the live address once and its contact line in the p
   const { DICT } = loadI18n();
   const html = readFileSync(resolve(root, 'index.html'), 'utf8');
   for (const locale of ['tr', 'en']) assert.doesNotMatch(DICT[locale]['status.note'], /parkio\.dev/, locale);
-  const contact = html.slice(html.indexOf('id="contact"'), html.indexOf('</aside>', html.indexOf('id="contact"')));
-  const words = { domain: ['Alan adı', 'Domain'], product: ['Ürün', 'Product'], company: ['Şirket', 'Company'],
-    linkedin: ['LinkedIn’de Parkio', 'Parkio on LinkedIn'] };
-  for (const [name, [tr, en]] of Object.entries(words)) {
-    assert.ok(contact.includes(`data-i18n="about.contact.${name}">${tr}</`), name);
-    assert.deepEqual([DICT.tr[`about.contact.${name}`], DICT.en[`about.contact.${name}`]], [tr, en]);
-  }
+  assert.equal([...html.matchAll(/>app\.parkio\.dev\/explore</g)].length, 1);
+  const contact = html.slice(html.indexOf('id="contact"'), html.indexOf('</section>', html.indexOf('id="contact"')));
+  assert.ok(contact.includes('data-i18n="about.contact.linkedin">LinkedIn’de Parkio</'));
+  assert.equal(DICT.en['about.contact.linkedin'], 'Parkio on LinkedIn');
 });
 
 test('the 404 page is Turkish first, with one English line, and needs no script', () => {
@@ -160,7 +157,8 @@ test('the 404 page is Turkish first, with one English line, and needs no script'
   assert.match(html, /<title>Sayfa bulunamadı \| Parkio<\/title>/);
   assert.match(html, /<h1>Bu sayfa bulunamadı\.<\/h1>/);
   assert.equal([...html.matchAll(/ lang="en"/g)].length, 1);
-  assert.ok(html.indexOf('Park alanı keşfet') < html.indexOf('<p lang="en">'));
+  const map = html.indexOf('>Haritayı aç<');
+  assert.ok(map > 0 && map < html.indexOf('<p lang="en">'));
   assert.doesNotMatch(html, /<script/);
 });
 

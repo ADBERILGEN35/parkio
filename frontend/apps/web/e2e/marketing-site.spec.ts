@@ -2,7 +2,7 @@ import { expect, request, test, type Browser, type Page } from '@playwright/test
 
 const REQUIRED_CRAWLER_COPY = [
   'Oğuzhan Taşyaran',
-  'Park alanı keşfet',
+  'Haritayı aç',
   'https://www.linkedin.com/in/oguzhan-tasyaran/',
   'https://www.linkedin.com/company/parkio-app',
   'https://app.parkio.dev/explore',
@@ -63,7 +63,7 @@ test('remains substantive with JavaScript disabled in Turkish', async ({ browser
     await page.goto(baseURL ?? '/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Oğuzhan Taşyaran' })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Park alanı keşfet/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /Haritayı aç/i }).first()).toBeVisible();
     await expect(page.locator('#waitlist-form')).toBeVisible();
     await expect(page.locator('#waitlist-email')).toBeVisible();
   } finally {
@@ -89,7 +89,7 @@ test('hero waitlist CTA targets the form and nav uses waitlist labels', async ({
   await expect(heroCta).toBeVisible();
   await expect(heroCta).toHaveAttribute('href', '#waitlist');
   await expect(heroCta).toHaveText(/Bekleme listesine katıl/i);
-  await expect(page.getByRole('navigation', { name: /Ana navigasyon|Primary navigation/i }).getByRole('link', { name: /Bekleme listesi/i })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: /Ana menü|Main menu/i }).getByRole('link', { name: /Bekleme listesi/i })).toBeVisible();
   await expect(page.locator('#primary-product-cta')).toBeVisible();
   await expect(page.getByRole('contentinfo').getByRole('link', { name: /Giriş yap/i })).toBeVisible();
   await heroCta.click();
@@ -180,6 +180,30 @@ test('the explicit delivery-failure code is reported as a saved signup (CL-F19)'
     'data-feedback-key',
     'waitlist.error.delivery',
   );
+});
+
+test('the keyboard stays where it was when the server refuses a signup (AY-23)', async ({ page, baseURL }) => {
+  await mockWaitlistApi(page, 503, '', 'text/plain');
+  await submitWaitlist(page, baseURL);
+  const send = page.locator('#waitlist-form button[type="submit"]');
+  await expect(send).toBeFocused();
+
+  await page.locator('#waitlist-email').press('Enter');
+  await expect(page.locator('[data-waitlist-feedback]')).toHaveAttribute('data-feedback-key', 'waitlist.error.generic');
+  await expect(send).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#waitlist-email')).toBeFocused();
+});
+
+test('a missing name is told once, at its field (AY-23)', async ({ page, baseURL }) => {
+  await page.goto(`${baseURL ?? '/'}#waitlist`);
+  const status = page.locator('[data-waitlist-feedback]');
+  await expect(status, 'a live region is there before it has something to say').toHaveCSS('display', 'block');
+  await page.locator('#waitlist-form button[type="submit"]').click();
+  await expect(page.locator('#waitlist-full-name')).toBeFocused();
+  await expect(page.getByText('Adınızı ve soyadınızı yazın.')).toHaveCount(1);
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(page.getByText('Enter your full name.')).toHaveCount(1);
+  await expect(page.getByText('Adınızı ve soyadınızı yazın.')).toHaveCount(0);
 });
 
 // CL-F18: the browser sends the consent flag and the registered consent text version with the signup,
@@ -337,17 +361,74 @@ test('the served CSP blocks an injected inline script', async ({ page, baseURL }
 
 test('waitlist pages localize their title without inline script', async ({ page, baseURL }) => {
   await page.goto(`${baseURL}/waitlist/confirm/`);
-  await expect(page).toHaveTitle('Parkio | Bildirim listesi onayı');
+  await expect(page).toHaveTitle('Parkio | Bekleme listesi onayı');
   await page.getByRole('button', { name: 'EN', exact: true }).click();
-  await expect(page).toHaveTitle('Parkio | Confirm notification list');
+  await expect(page).toHaveTitle('Parkio | Waitlist confirmation');
 
   await page.goto(`${baseURL}/waitlist/unsubscribe/?lang=tr`);
-  await expect(page).toHaveTitle('Parkio | Bildirim listesinden çıkış');
+  await expect(page).toHaveTitle('Parkio | Bekleme listesinden çıkış');
   await page.getByRole('button', { name: 'EN', exact: true }).click();
-  await expect(page).toHaveTitle('Parkio | Leave notification list');
+  await expect(page).toHaveTitle('Parkio | Leave the waitlist');
 });
 
-for (const width of [360, 390, 768, 1440]) {
+test('a phone reaches every section from the menu (AY-23)', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(baseURL ?? '/');
+  const button = page.getByRole('button', { name: 'Menü', exact: true });
+  const menu = page.getByRole('navigation', { name: 'Ana menü' });
+  await expect(menu).toBeHidden();
+
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByRole('link')).toHaveText([
+    'Özellikler',
+    'Nasıl çalışır',
+    'Kaynaklar',
+    'Bekleme listesi',
+    'İş modeli',
+    'Sırada ne var',
+    'Kurucu',
+  ]);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await menu.getByRole('link', { name: 'Kaynaklar' }).click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Bilgi nereden geliyor?' })).toBeInViewport();
+});
+
+test('letters at 200 % stay inside the page and are not covered by the header', async ({ page, baseURL }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+  for (const [width, height] of [
+    [1280, 720],
+    [640, 360],
+    [390, 844],
+    [320, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const lang of ['tr', 'en']) {
+      await page.goto(`${baseURL}/?lang=${lang}`);
+      const layout = await page.evaluate(() => {
+        window.scrollTo(0, 1500);
+        return {
+          letters: getComputedStyle(document.querySelector('.hero-lede')!).fontSize,
+          documentWidth: document.documentElement.scrollWidth,
+          covered: Math.max(0, document.querySelector('.site-header')!.getBoundingClientRect().bottom),
+        };
+      });
+      const at = `${width}x${height} ${lang}`;
+      expect(parseFloat(layout.letters), at).toBeGreaterThanOrEqual(34);
+      expect(layout.documentWidth, at).toBeLessThanOrEqual(width);
+      expect(layout.covered, at).toBeLessThanOrEqual(height / 4);
+    }
+  }
+});
+
+for (const width of [320, 360, 390, 768, 1024, 1440]) {
   test(`has no horizontal overflow or clipped primary CTA at ${width}px`, async ({ browser, baseURL }) => {
     await assertResponsiveLayout(browser, baseURL ?? '/', width);
   });

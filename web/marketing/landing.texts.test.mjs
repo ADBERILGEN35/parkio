@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const root = dirname(fileURLToPath(import.meta.url));
+const read = (file) => readFileSync(resolve(root, file), 'utf8').replaceAll('\r\n', '\n');
+
+const sandbox = {};
+sandbox.window = sandbox;
+sandbox.globalThis = sandbox;
+vm.runInNewContext(read('i18n.js'), sandbox);
+const DICT = sandbox.ParkioI18n.DICT;
+
+const PAGES = ['index.html', 'waitlist/confirm/index.html', 'waitlist/unsubscribe/index.html'];
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+const attributesOf = (source) =>
+  Object.fromEntries([...source.matchAll(/([a-zA-Z][\w-]*)(?:="([^"]*)")?/g)].map(([, name, value]) => [name, value ?? '']));
+
+/** Every element of a page with its attributes, its own text and its parent. */
+function elementsOf(html) {
+  const elements = [];
+  const open = [];
+  const source = html.replace(/<!--[\s\S]*?-->/g, '').replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/g, '$1</script>');
+  for (const [, closing, name, attributes, text] of source.matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>([^<]*)/g)) {
+    if (closing) {
+      while (open.length && open.pop().name !== name);
+    } else {
+      const element = { name, attributes: attributesOf(attributes), text: '', parent: open.at(-1), children: 0 };
+      if (element.parent) element.parent.children += 1;
+      elements.push(element);
+      if (!VOID.has(name) && !attributes.endsWith('/')) open.push(element);
+    }
+    if (open.length) open.at(-1).text += text;
+  }
+  return elements;
+}
+
+const pages = Object.fromEntries(PAGES.map((page) => [page, { html: read(page), elements: elementsOf(read(page)) }]));
+const everyText = (locale) => Object.entries(DICT[locale]);
+// The consent sentence is a versioned legal text (waitlist.consent-version.test.mjs).
+const pageTexts = (locale) => everyText(locale).filter(([key]) => key !== 'waitlist.consent');
+
+test('the page says the same before the script runs as after it', () => {
+  for (const [page, { html, elements }] of Object.entries(pages)) {
+    for (const { name, attributes, text, children } of elements) {
+      const key = attributes['data-i18n'];
+      if (!key) continue;
+      const attribute = attributes['data-i18n-attr'];
+      if (attribute) {
+        assert.equal(attributes[attribute], DICT.tr[key], `${page}: ${attribute} ${key}`);
+      } else {
+        assert.equal(children, 0, `${page}: the script would delete what stands inside <${name}> ${key}`);
+        assert.equal(text.trim(), DICT.tr[key], `${page}: ${key}`);
+      }
+    }
+    const titleKey = elements.find(({ name }) => name === 'html').attributes['data-i18n-title'] ?? 'meta.title';
+    assert.equal(html.match(/<title>([^<]*)<\/title>/)[1], DICT.tr[titleKey], page);
+  }
+});
+
+test('no text without a use, no use without a text, both languages complete', () => {
+  const used = new Set(['meta.title', 'meta.description']);
+  for (const { elements } of Object.values(pages)) {
+    for (const { attributes } of elements) {
+      for (const name of ['data-i18n', 'data-i18n-title']) if (attributes[name]) used.add(attributes[name]);
+    }
+  }
+  for (const [, key] of read('waitlist.js').matchAll(/'(waitlist\.[\w.]+)'/g)) used.add(key);
+  const keys = Object.keys(DICT.tr);
+  assert.deepEqual(keys.filter((key) => !used.has(key)), [], 'texts nobody shows');
+  assert.deepEqual([...used].filter((key) => !DICT.tr[key]), [], 'uses without a text');
+  assert.deepEqual(Object.keys(DICT.en), keys, 'both languages have the same texts');
+});
+
+test('every visible word follows the language, except names and addresses', () => {
+  const names = ['', 'Parkio', 'OT', 'P', '↗', 'TR', 'EN', 'Oğuzhan Taşyaran', 'info@parkio.dev', 'app.parkio.dev/explore',
+    'parkio.dev · info@parkio.dev'];
+  for (const [page, { elements }] of Object.entries(pages)) {
+    for (const { name, attributes, text } of elements) {
+      if (!('data-i18n' in attributes) && name !== 'title') {
+        assert.ok(names.includes(text.trim()), `${page}: <${name}> "${text.trim()}" stays in one language`);
+      }
+      for (const attribute of ['aria-label', 'title', 'placeholder', 'alt']) {
+        if (!attributes[attribute]) continue;
+        assert.equal(attributes['data-i18n-attr'], attribute, `${page}: ${attribute}="${attributes[attribute]}" stays in one language`);
+      }
+    }
+  }
+});
+
+test('search results and shared links are Turkish and fit', () => {
+  const metas = pages['index.html'].elements.filter(({ name }) => name === 'meta').map(({ attributes }) => attributes);
+  const content = (name) => metas.find((meta) => meta.name === name || meta.property === name)?.content;
+  for (const name of ['og:title', 'twitter:title']) assert.equal(content(name), DICT.tr['meta.title'], name);
+  for (const name of ['description', 'og:description', 'twitter:description']) {
+    assert.equal(content(name), DICT.tr['meta.description'], name);
+  }
+  assert.equal(content('og:locale'), 'tr_TR');
+  assert.equal(content('og:image:alt'), content('twitter:image:alt'));
+  for (const locale of ['tr', 'en']) {
+    assert.ok(DICT[locale]['meta.title'].length <= 60, `${locale} title`);
+    const { length } = DICT[locale]['meta.description'];
+    assert.ok(length >= 70 && length <= 160, `${locale} description has ${length} characters`);
+  }
+  const graph = JSON.parse(pages['index.html'].html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+  const manifest = JSON.parse(read('site.webmanifest'));
+  assert.equal(manifest.lang, 'tr');
+  for (const text of [content('og:image:alt'), manifest.description, graph.find((node) => node['@type'] === 'WebApplication').description]) {
+    assert.match(text, /[çğıöşü]/, text);
+    assert.doesNotMatch(text, /\b(the|with|and|parking)\b/i, text);
+  }
+});
+
+test('the waiting list has one name', () => {
+  for (const [key, text] of pageTexts('tr')) {
+    assert.doesNotMatch(text, /bildirim list|kayıt bildirim|abonelik|bekleme sırası/i, `tr ${key}`);
+  }
+  for (const [key, text] of pageTexts('en')) {
+    assert.doesNotMatch(text, /notification list|waiting list|subscription|registration notice/i, `en ${key}`);
+  }
+});
+
+test('no inside words', () => {
+  const inside = {
+    tr: /explore|salt okunur|anonim|atıf|tazelik|bayat|zek[aâ]|sözleşme|bağlam|kontrollü|sinyal|altyapı|hipotez|doluluk|müsaitlik|toplulaştır|sağlayıcı|kimliği doğrulan|öz sermaye|canlı/i,
+    en: /\bexplore\b|read-only|anonymous|attribution|fresh|stale|intelligence|contract|\bcontext\b|controlled|signal|infrastructure|hypothes|occupancy|bounded|provider|NOT_EXECUTED|authenticated|self-funded|\blive\b/i,
+  };
+  for (const [locale, words] of Object.entries(inside)) {
+    for (const [key, text] of everyText(locale)) assert.doesNotMatch(text, words, `${locale} ${key}`);
+  }
+  assert.doesNotMatch(read('404.html').replace(/href="[^"]*"/g, ''), inside.tr);
+});
+
+test('no city, no amount of money, no promise of a place', () => {
+  // Whether the page names cities is the owner's decision.
+  const cities = /istanbul|i̇stanbul|ankara|izmir|i̇zmir|bursa|antalya|adana|konya|kocaeli|gaziantep|eskişehir|İSPARK|İZELMAN/i;
+  const money = /₺|\bTL\b|\blira|[$€£]/i;
+  for (const locale of ['tr', 'en']) {
+    for (const [key, text] of everyText(locale)) {
+      assert.doesNotMatch(text, cities, `${locale} ${key}`);
+      assert.doesNotMatch(text, money, `${locale} ${key}`);
+      if (key !== 'faq.q6') assert.doesNotMatch(text, /garanti|guarantee|rezerv|\breserve\b/i, `${locale} ${key}`);
+    }
+  }
+  assert.match(DICT.tr['faq.a6'], /^Hayır\./);
+  assert.match(DICT.en['faq.a6'], /^No\./);
+});
+
+test('letters that the stylesheet turns into capitals never hold a foreign name', () => {
+  // In Turkish text "Parkio" would become "PARKİO".
+  const capitals = [...read('styles.css').matchAll(/([^{}]+)\{[^{}]*text-transform:uppercase/g)].flatMap(([, selector]) =>
+    [...selector.matchAll(/\.([\w-]+)/g)].map(([, name]) => name),
+  );
+  assert.ok(capitals.includes('kicker'));
+  for (const [page, { elements }] of Object.entries(pages)) {
+    for (const element of elements) {
+      for (let node = element; node; node = node.parent) {
+        if (!(node.attributes.class ?? '').split(' ').some((name) => capitals.includes(name))) continue;
+        assert.doesNotMatch(element.text, /Parkio|LinkedIn/, `${page}: "${element.text.trim()}"`);
+      }
+    }
+  }
+});
+
+test('the headings go down one step at a time', () => {
+  for (const [page, { elements }] of Object.entries(pages)) {
+    const levels = elements.filter(({ name }) => /^h[1-6]$/.test(name)).map(({ name }) => Number(name[1]));
+    assert.equal(levels[0], 1, page);
+    assert.equal(levels.filter((level) => level === 1).length, 1, page);
+    levels.forEach((level, index) => assert.ok(index === 0 || level <= levels[index - 1] + 1, `${page}: heading ${index + 1}`));
+  }
+});
+
+test('the menu of small screens belongs to the links it opens', () => {
+  const { elements } = pages['index.html'];
+  const button = elements.find(({ attributes }) => 'data-menu-button' in attributes);
+  assert.equal(button.attributes['aria-expanded'], 'false');
+  assert.ok('hidden' in button.attributes, 'without the script there is nothing to press');
+  const links = elements.find(({ attributes }) => attributes.id === button.attributes['aria-controls']);
+  assert.equal(links.name, 'nav');
+});

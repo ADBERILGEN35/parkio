@@ -35,6 +35,7 @@ const requiredFiles = [
   'styles.css',
   'i18n.js',
   'waitlist.js',
+  'menu.js',
   'privacy/index.html',
   'terms/index.html',
   'waitlist/confirm/index.html',
@@ -86,7 +87,7 @@ const exactContent = [
   'https://www.linkedin.com/company/parkio-app',
   'https://app.parkio.dev/explore',
   'id="waitlist"',
-  'Park alanı keşfet',
+  'Haritayı aç',
 ];
 exactContent.forEach((value) => check(index.includes(value), `Required marketing content missing: ${value}`));
 
@@ -97,7 +98,7 @@ for (const anchor of ['#product', '#how', '#trust', '#business', '#roadmap', '#a
 
 for (const ctaId of ['header-product-cta', 'primary-product-cta', 'today-product-cta']) {
   const pattern = new RegExp(
-    `<a[^>]*id="${ctaId}"[^>]*href="https://app\\.parkio\\.dev/explore"[^>]*>[\\s\\S]*?Park alanı keşfet`,
+    `<a[^>]*id="${ctaId}"[^>]*href="https://app\\.parkio\\.dev/explore"[^>]*>[\\s\\S]*?Haritayı aç`,
     'i',
   );
   check(pattern.test(index), `Post-enable Explore CTA contract failed for ${ctaId}.`);
