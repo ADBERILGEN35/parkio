@@ -47,6 +47,7 @@ export default function ShareWizardScreen() {
   const { colors } = theme;
 
   const step = useShareDraftStore((s) => s.step);
+  const generation = useShareDraftStore((s) => s.generation);
   const photo = useShareDraftStore((s) => s.photo);
   const location = useShareDraftStore((s) => s.location);
   const legalStatus = useShareDraftStore((s) => s.legalStatus);
@@ -236,7 +237,8 @@ export default function ShareWizardScreen() {
         </AppText>
       </View>
       <View style={styles.progress}>
-        <WizardProgress steps={stepLabels} activeIndex={stepIndex} />
+        {/* A new draft is a new wizard: the emptied one after publishing is no step to read out. */}
+        <WizardProgress key={generation} steps={stepLabels} activeIndex={stepIndex} />
       </View>
 
       <KeyboardSpace ios>
