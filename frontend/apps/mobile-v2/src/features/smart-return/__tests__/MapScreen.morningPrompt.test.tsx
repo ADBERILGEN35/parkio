@@ -412,6 +412,32 @@ describe('MapScreen morning prompt after the app was away (#737)', () => {
     }
   }
 
+  // MM-16: the map stays mounted behind the other tabs for days.
+  it('brings a closed plan banner back with the plan of the next day', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 10, 29, 12, 0, 0) });
+    const plan = (day: number, date: string) => ({
+      ...mockSettings,
+      lastPromptDate: date,
+      todayStatus: 'LEFT_BY_CAR' as const,
+      todayExpectedReturnAt: new Date(2026, 10, day, 18, day).toISOString(),
+      todayDate: date,
+    });
+    serveSmartReturn(plan(29, '2026-11-29'));
+    const view = renderWithProviders(<MapScreen />);
+    await settle();
+    expect(view.getByText('Akıllı Dönüş 18:29')).toBeTruthy();
+    fireEvent.press(view.getAllByLabelText('Kapat')[0]);
+    expect(view.queryByText('Akıllı Dönüş 18:29')).toBeNull();
+
+    serveSmartReturn(plan(30, '2026-11-30'));
+    await sleepUntil(new Date(2026, 10, 30, 12, 0, 0));
+    await act(async () => {
+      await view.queryClient.invalidateQueries();
+    });
+    await settle();
+    expect(view.getByText('Akıllı Dönüş 18:30')).toBeTruthy();
+  });
+
   it('asks the first time the app is back at or after 05:00, also when the day rolled over before the phone slept', async () => {
     jest.useFakeTimers({ now: new Date(2026, 10, 29, 23, 59, 30) });
     serveSmartReturn({

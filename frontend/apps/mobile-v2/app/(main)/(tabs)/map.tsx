@@ -220,7 +220,8 @@ export default function MapScreen() {
   const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
   const [permissionDismissed, setPermissionDismissed] = useState(false);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
+  // The day the plan banner was closed on: this tab stays mounted, and the next day has its own plan.
+  const [bannerClosedOn, setBannerClosedOn] = useState<string | null>(null);
   const [promptVisible, setPromptVisible] = useState(false);
   const [municipalFilterSheetOpen, setMunicipalFilterSheetOpen] = useState(false);
   // Location failures are explained (#683): the notice stays until dismissed or a fix arrives.
@@ -823,7 +824,7 @@ export default function MapScreen() {
     Boolean(smartReturn.data?.enabled) &&
     (smartReturn.data?.todayStatus === 'LEFT_BY_CAR' ||
       smartReturn.data?.todayStatus === 'RETURN_CHECK_IN_PROGRESS') &&
-    !bannerDismissed;
+    bannerClosedOn !== promptDay;
 
   const radiusLabel = formatRadius(communityRadius, locale);
 
@@ -968,7 +969,7 @@ export default function MapScreen() {
           <SmartReturnBanner
             settings={smartReturn.data}
             onPress={() => router.push('/(main)/smart-return')}
-            onDismiss={() => setBannerDismissed(true)}
+            onDismiss={() => setBannerClosedOn(promptDay)}
           />
         ) : null}
         <ActiveParkingSessionBanner />
