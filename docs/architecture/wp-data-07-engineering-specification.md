@@ -129,7 +129,8 @@ GET /facilities/nearby
         v
 MunicipalFacilityQueryService (publication filter)
         |
-        +-- bounded overfetch of discoverable candidates
+        +-- bounded overfetch of discoverable candidates (the query reads only publishable sources,
+        |   so hidden car parks do not use up the limit)
         +-- DiscoveryPresentationPolicy (query-time only)
         |      1) pair classification (IZUM_OSM only)
         |      2) hard-conflict veto

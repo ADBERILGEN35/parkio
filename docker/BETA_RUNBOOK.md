@@ -224,8 +224,9 @@ See `frontend/README.md` §"Real-stack E2E" for details.
 - **First build is slow** (~5-6 min) because all 10 Java services compile in Docker.
 - **OpenStreetMap tiles** need internet; offline = blank map (the rest still works).
 - **Empty map on a fresh DB:** there are no seeded spots — create one first.
-- **ai-validation-service** is advisory only; its read endpoints return empty lists
-  until advisory events are produced. This does not block the core loop.
+- **ai-validation-service** checks every photo of a spot. With a real provider it publishes a photo of a
+  parking place, refuses by itself one that is clearly no parking scene or unusable (confidence of at
+  least 0.95) and sends the rest to a person. The local default (`PARKIO_AI_VISION_PROVIDER=heuristic`) calls no provider.
 
 ---
 

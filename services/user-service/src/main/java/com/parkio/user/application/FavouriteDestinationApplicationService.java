@@ -47,7 +47,7 @@ public class FavouriteDestinationApplicationService {
             PlaceDestinationSource source,
             PlaceIdentity placeIdentity,
             String subtitle) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         FavouriteDestination candidate = FavouriteDestination.create(
                 profileId, label, latitude, longitude, source, placeIdentity, subtitle, clock.instant());
         var existing = favourites.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey());
@@ -57,7 +57,7 @@ public class FavouriteDestinationApplicationService {
         if (favourites.countByUserProfileId(profileId) >= FavouriteDestination.MAX_PER_USER) {
             throw new UserException(UserErrorCode.FAVOURITE_LIMIT_EXCEEDED);
         }
-        // A concurrent identical request (double tap, two devices) may insert it first: then this one returns it.
+        // During a release an older instance, without the list lock, may insert the same one: then this returns it.
         favourites.insertIfAbsent(candidate);
         return favourites.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey())
                 .orElseThrow(() -> new UserException(UserErrorCode.FAVOURITE_CONFLICT));

@@ -35,7 +35,7 @@ automatically in addition to the custom metrics below.
 ## Custom metric catalogue
 
 Prometheus rendering replaces dots with underscores and suffixes counters with
-`_total` (e.g. `parkio.auth.login.success.count` → `parkio_auth_login_success_count_total`).
+`_total` (e.g. `parkio.media.upload.count` → `parkio_media_upload_count_total`).
 
 ### Outbox / inbox (every service with an outbox and/or inbox)
 
@@ -157,7 +157,8 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.ops.district_coverage.anomalies` | counter | DATA-WP-18; labels: `anomaly_type` (`overlap`), `outcome` |
 
 Health indicator `municipalSources` always contributes **UP** (municipal data is
-non-critical). Details include enablement, scheduler flag, consecutive failures,
+non-critical). `/actuator/health` does not show its details; use the metrics, the dashboard and the
+[runbook](../operations/municipal-parking-source-runbook.md). The details include enablement, scheduler flag, consecutive failures,
 seconds since success, bounded `izumLastErrorCategory`, operational SLA state,
 occupancy freshness, and legacy `izumStatus` (`disabled`, `healthy`, `aging`,
 `stale`, `never_synced`, `failing`, `schema_mismatch`, …).
@@ -258,11 +259,11 @@ Bounded enum tags only — never spot IDs or user IDs. See
 
 | Metric (Prometheus) | Type | Tags | Meaning |
 |---|---|---|---|
-| `parkio_parking_outcome_evaluation_total` | counter | `policy_version` | Evaluations recorded |
 | `parkio_parking_outcome_classification_total` | counter | `policy_version`, `classification` | `OutcomeClassification` |
 | `parkio_parking_outcome_validation_window_total` | counter | `policy_version`, `open` | Evaluations while window open |
 | `parkio_parking_outcome_expired_without_evidence_total` | counter | `policy_version` | Expired with no post-publish evidence |
-| `parkio_parking_outcome_evaluation_duration_seconds_*` | timer | `policy_version` | Evaluation duration |
+| `parkio_parking_outcome_evaluation_failure_total` | counter | `policy_version`, `failure_stage` | Triggers that could not be processed |
+| `parkio_parking_outcome_processing_duration_seconds_*` | timer | `policy_version` | Duration of the processing of one trigger |
 
 Hot-path orchestration is not wired in WP-05.10; metrics activate when an observer records evaluations.
 
@@ -447,8 +448,9 @@ Validation:
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `parkio.auth.login.success.count` | counter | Successful logins. |
-| `parkio.auth.login.failure.count` | counter | Failed logins (bad credentials, suspended account, ...). A spike suggests credential stuffing. |
+| `login_success` | counter | Successful logins (`login_success_total`). |
+| `login_failures` | counter | Failed logins (bad credentials, suspended account, ...) (`login_failures_total`). A spike suggests credential stuffing. |
+| `login_lockouts` | counter | Logins refused because the account is locked after too many failures (`login_lockouts_total`). |
 
 No email, user id, or other PII is ever used as a tag.
 
@@ -568,15 +570,18 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `HostHighCpuUsageCritical` | critical | CPU used % > 95 | host CPU averaged >95% for 10m |
 | `HostHighCpuUsage` | warning | CPU used % > 85 | host CPU averaged >85% for 10m |
 | `HighJvmMemoryUsage` | warning | heap used/max > 0.9 | heap >90% for 10m |
-| `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5 | >50% uploads rejected over 15m |
-| `AuthLoginFailuresHigh` | warning | `rate(login_failure) > 0.2/s` | ~>12 failed logins/min for 10m |
+| `MediaUploadFailuresHigh` | warning | rejects / attempts > 0.5, at least 6 attempts | >50% uploads rejected over 15m |
+| `AuthLoginFailuresHigh` | warning | `rate(login_failures_total) > 0.2/s` | ~>12 failed logins/min for 10m |
+| `EmailDeliveryFailing` | warning | `increase(email_failed_total[30m])`, 3 or more | letters that the provider did not take |
+| `MediaScanFailing` | warning | `increase(media_scan_failed_total[15m])`, 3 or more | uploads refused with 503 because the malware scan did not finish |
 | `GatewayRateLimitSpike` | warning | `rate(rate_limit_rejected) > 1/s` | >60 × 429/min for 10m |
-| `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5 | >50% deliveries fail over 15m |
+| `NotificationDeliveryFailuresHigh` | warning | worker failures / attempts > 0.5, at least 6 attempts | >50% deliveries fail over 15m |
 | `KafkaConsumerLagHigh` | warning | lag > 100 | beta-sized early warning for consumer lag |
 | `AiVisionCircuitBreakerOpen` | critical | `resilience4j_circuitbreaker_state{name=~"geminiVision\|claudeVision",state="closed"} == 0` and provider errors in 15m | the vision provider breaker stays open or half-open for 10m while calls fail: every photo goes to review ([ai-vision-validation.md](./ai-vision-validation.md#observability)) |
 | `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |
 | `AiVisionFailClosedShareHigh` | warning | `increase(parkio_ai_vision_validations_total{outcome="FAIL_CLOSED"}[1d])` over the non-`REUSED` validations > 0.5, with at least 3 validations, one `FAIL_CLOSED` in the last 6h, and the provider exported in the last 1h | most photos of the last day failed closed, for 10m, for a reason the two alerts above miss: refusals, truncated or malformed answers, media fetch failures, provider errors too few to open the breaker |
 | `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
+| `ParkioSpotExpiredBeforeApproval` | critical | `increase(parkio_parking_expired_before_approved_count_total[1h]) > 0` | a spot ended without ever having been published |
 | `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing
@@ -897,7 +902,9 @@ you act.
 1. Identify the DLT topic from the alert label, e.g. `parkio.dlt.notification`.
 2. Inspect the owning consumer service logs around the first DLT timestamp and look for poison
    record / deserialization / handler errors.
-3. Dry-run the DLT redrive tool before any replay:
+3. Dry-run the DLT redrive tool before any replay. On the production host the tool needs its libraries first and
+   runs with `--in-docker` instead of `--bootstrap-servers`
+   ([dead-letter runbook](../operations/dlq-redrive-runbook.md#running-the-kafka-tool-on-the-production-host)):
 
    ```bash
    scripts/kafka-dlt-redrive.sh \
@@ -921,6 +928,9 @@ you act.
 
    The tool preserves original headers and adds `parkio-redrive-*` audit headers. Otherwise leave
    the DLT retained and escalate; do not blindly replay poison records.
+
+5. The alert stays on until the record's retention ends, also after a redrive. Silence it for this one topic:
+   [A handled dead letter keeps the alert on](../operations/dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on).
 
 ### Runbook — `KafkaConsumerLagHigh`
 

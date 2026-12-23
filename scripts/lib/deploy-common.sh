@@ -198,9 +198,9 @@ parkio_configure_deployment_profile() {
       # N-10: overlay policy hosted-beta — shared helper never appends Civo Alertmanager/non-root
       # (those are policy civo / parkio-prod-compose.sh only). Disabled observability list is shared.
       PARKIO_COMPOSE_FILES="$(parkio_canonical_compose_files)" || return 2
-      mapfile -t _n10_overlays < <(parkio_select_production_overlays "$(parkio_repo_root)" hosted-beta "${PARKIO_COMPOSE_FILES_LIST:-$(parkio_repo_root)/docker/compose.production.files}") || return 2
-      if [ "${#_n10_overlays[@]}" -ne 0 ]; then
-        echo "ERROR: hosted-beta overlay policy returned Civo overlays: ${_n10_overlays[*]}" >&2
+      _n10_overlays="$(parkio_select_production_overlays "$(parkio_repo_root)" hosted-beta "${PARKIO_COMPOSE_FILES_LIST:-$(parkio_repo_root)/docker/compose.production.files}")" || return 2
+      if [ -n "$_n10_overlays" ]; then
+        echo "ERROR: hosted-beta overlay policy returned Civo overlays: $_n10_overlays" >&2
         return 2
       fi
       unset _n10_overlays
@@ -216,9 +216,9 @@ parkio_configure_deployment_profile() {
       # labels; every digest pin in the list comes later and still wins.
       # N-10: overlay policy hosted-beta — Civo overlays stay on the civo policy path only.
       PARKIO_COMPOSE_FILES="$(parkio_azure_compose_files)" || return 2
-      mapfile -t _n10_overlays < <(parkio_select_production_overlays "$(parkio_repo_root)" hosted-beta "${PARKIO_COMPOSE_FILES_LIST:-$(parkio_repo_root)/docker/compose.production.files}") || return 2
-      if [ "${#_n10_overlays[@]}" -ne 0 ]; then
-        echo "ERROR: azure-hosted-beta overlay policy returned Civo overlays: ${_n10_overlays[*]}" >&2
+      _n10_overlays="$(parkio_select_production_overlays "$(parkio_repo_root)" hosted-beta "${PARKIO_COMPOSE_FILES_LIST:-$(parkio_repo_root)/docker/compose.production.files}")" || return 2
+      if [ -n "$_n10_overlays" ]; then
+        echo "ERROR: azure-hosted-beta overlay policy returned Civo overlays: $_n10_overlays" >&2
         return 2
       fi
       unset _n10_overlays

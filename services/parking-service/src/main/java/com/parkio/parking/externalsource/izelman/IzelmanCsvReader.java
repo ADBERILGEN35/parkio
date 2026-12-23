@@ -9,10 +9,12 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -44,7 +46,8 @@ public class IzelmanCsvReader {
                     rejectFormula(value, record.getRecordNumber());
                     row.put(headers.get(i), value);
                 }
-                rows.add(Map.copyOf(row));
+                // Not Map.copyOf: its order changes with every start of the JVM, and tariff bands follow the columns.
+                rows.add(Collections.unmodifiableMap(row));
             }
             return new ParsedCsv(decoded.encoding(), delimiter, List.copyOf(headers), List.copyOf(rows),
                     sha256(String.join("|", headers).getBytes(StandardCharsets.UTF_8)));
@@ -86,6 +89,11 @@ public class IzelmanCsvReader {
 
     private static long count(String value, char needle) {
         return value.chars().filter(c -> c == needle).count();
+    }
+
+    /** Hash of a row's content, the same for every order of its columns and in every process. */
+    static String recordHash(Map<String, String> row) {
+        return sha256(new TreeMap<>(row).toString().getBytes(StandardCharsets.UTF_8));
     }
 
     public static String sha256(byte[] value) {

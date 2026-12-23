@@ -313,11 +313,13 @@ public final class AuthUser {
     }
 
     /**
-     * Restores a suspended account to active (moderation-driven) and forgets the decision behind the
-     * suspension. Returns {@code false} when the event is stale and was ignored.
+     * Lifts a suspension (moderation-driven) and forgets the decision behind it: the account is active again, or
+     * waits for its verification as before when its address was never verified. Returns {@code false} when the
+     * event is stale and was ignored.
      */
     public boolean restore(Instant occurredAt) {
-        if (!applyModerationStatus(AuthUserStatus.ACTIVE, occurredAt)) {
+        AuthUserStatus restored = emailVerified ? AuthUserStatus.ACTIVE : AuthUserStatus.PENDING_VERIFICATION;
+        if (!applyModerationStatus(restored, occurredAt)) {
             return false;
         }
         this.suspensionCaseId = null;

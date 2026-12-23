@@ -1,7 +1,6 @@
 package com.parkio.parking.externalsource.izelman;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +77,7 @@ public class IzelmanTariffMapper {
                 currentness,
                 original,
                 List.copyOf(bands),
-                IzelmanCsvReader.sha256(canonicalRowBytes(row)));
+                IzelmanCsvReader.recordHash(row));
     }
 
     /** Exposed for dry-run quality reporting. */
@@ -236,14 +235,6 @@ public class IzelmanTariffMapper {
             }
         }
         return null;
-    }
-
-    private static byte[] canonicalRowBytes(Map<String, String> row) {
-        StringBuilder sb = new StringBuilder();
-        for (var entry : row.entrySet()) {
-            sb.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
-        }
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private record BandDraft(
