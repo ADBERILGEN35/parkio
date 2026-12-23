@@ -8,6 +8,7 @@ updated 2026-10-21**.
 **Store compatibility:** `docs/operations/n02-gcs-evidence-store-compatibility.md` (Route B —
 narrow GCS Object Retention Lock adapter preferred after real-provider validation; interim
 default-off MinIO Object Lock adapter retained for synthetic tests).
+**Design built on this matrix:** [production-recovery-coverage-design.md](production-recovery-coverage-design.md).
 **Isolated drill (FIXED, not production acceptance):** #296 — not production acceptance.
 
 ## 1. What already exists (do not recreate)

@@ -466,5 +466,6 @@ Steps 1 to 3 can run in parallel. The rest are ordered.
 - [disaster-recovery-runbook.md](../operations/disaster-recovery-runbook.md): refusals, RPO/RTO status
 - [recovery-evidence-contract.md](../operations/recovery-evidence-contract.md): evidence format, erasure set, unknown tail, operator inputs (§9)
 - [f27-production-recovery-coverage-design-matrix.md](../operations/f27-production-recovery-coverage-design-matrix.md): negative cases, recorded owner decisions, order (§6)
+- [production-recovery-coverage-design.md](../operations/production-recovery-coverage-design.md): the technical choices made from these options, and what stays with the owner
 - [n02-gcs-evidence-store-compatibility.md](../operations/n02-gcs-evidence-store-compatibility.md) and [n02-gcs-evidence-adapter-design.md](../operations/n02-gcs-evidence-adapter-design.md): route and adapter contract
 - Issues: [#365](https://github.com/ADBERILGEN35/parkio/issues/365), [#483](https://github.com/ADBERILGEN35/parkio/issues/483), [#493](https://github.com/ADBERILGEN35/parkio/issues/493), [#494](https://github.com/ADBERILGEN35/parkio/issues/494), [#520](https://github.com/ADBERILGEN35/parkio/issues/520); offsite `gcs` kind: [PR #575](https://github.com/ADBERILGEN35/parkio/pull/575)
