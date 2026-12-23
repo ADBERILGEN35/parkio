@@ -189,6 +189,31 @@ test.describe('/map panels', () => {
     });
   }
 
+  test('leave the shadow of the cards room beside their round corners', async ({ page }) => {
+    await openMap(page, SIZES[0]);
+    await page.getByRole('button', { name: /Search results, half/ }).press('ArrowDown');
+    const card = page.getByTestId('park-here-start');
+    for (const { width, height } of [SIZES[0], SIZES[3], SIZES[4]]) {
+      await page.setViewportSize({ width, height });
+      await expect(card).toBeVisible();
+      // From the card to what cuts it off: the nearest ancestor that scrolls.
+      const room = () =>
+        card.evaluate((element) => {
+          let scroller = element.parentElement!;
+          while (getComputedStyle(scroller).overflowY !== 'auto') scroller = scroller.parentElement!;
+          const [inner, outer] = [element.getBoundingClientRect(), scroller.getBoundingClientRect()];
+          return Math.min(
+            inner.top - outer.top,
+            inner.left - outer.left,
+            outer.right - inner.right,
+            outer.bottom - inner.bottom,
+          );
+        });
+      // Polled: the card slides in.
+      await expect.poll(room, `${width}x${height}`).toBeGreaterThanOrEqual(8);
+    }
+  });
+
   for (const { width, height } of [SIZES[0], SIZES[1]]) {
     test(`do not move the page while it loads at ${width}x${height}`, async ({ page }) => {
       await openMap(page, { width, height });

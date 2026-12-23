@@ -216,6 +216,8 @@ const SHEET_TOP_GAP = 8;
 const PHONE_TOAST_ROOM = 88;
 /** Gap in px between the collapsed sheet and the cards above it. */
 const PHONE_CARD_GAP = 8;
+/** Room in px above and below the cards inside their scroller, which would cut off their shadow (LK-23). */
+const CARD_SHADOW_ROOM = 8;
 /** On a desktop: the panels' distance in px from the page's edges, and the gap between the search panel and the cards. */
 const DESKTOP_EDGE = 16;
 const DESKTOP_CARD_GAP = 8;
@@ -902,7 +904,7 @@ function MapView({
   const nextInsets = useMemo((): MapViewInsets => {
     if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH, bottom: 0, left: 0 };
     if (sheetBesideMap) return { top: 0, right: 0, bottom: 0, left: overlayWidth };
-    const cards = cardsHeight > 0 ? cardsHeight + PHONE_CARD_GAP : 0;
+    const cards = cardsHeight > 0 ? cardsHeight - 2 * CARD_SHADOW_ROOM + PHONE_CARD_GAP : 0;
     return { top: sheetTopInset, right: 0, bottom: sheetSize.height + cards, left: 0 };
   }, [isDesktop, overlayWidth, cardsHeight, sheetBesideMap, sheetSize.height, sheetTopInset]);
   const mapRoom = isDesktop || mapHeight === null ? Infinity : mapHeight - nextInsets.top - nextInsets.bottom;
@@ -2523,7 +2525,7 @@ function MapView({
             data-testid={isDesktop ? 'map-desktop-card-stack' : 'map-phone-card-stack'}
             className={cn(
               'pointer-events-none absolute z-[1060] flex flex-col justify-end',
-              isDesktop ? 'left-md' : cn('left-0 px-sm', sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0'),
+              isDesktop ? 'left-0' : cn('left-0', sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0'),
             )}
             style={
               isDesktop
@@ -2540,11 +2542,17 @@ function MapView({
             <div
               ref={setCardScroller}
               className={cn(
-                'max-h-full overflow-y-auto overflow-x-hidden overscroll-contain',
-                // The mouse gets a scrollbar beside the cards, which keep their width.
-                isDesktop ? 'thin-scrollbar pointer-events-auto pr-md' : 'mx-auto w-full max-w-[430px]',
+                'shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain',
+                // The mouse gets a scrollbar beside the cards, which keep their width. On a phone the cards
+                // are 430 px wide at most, 8 px from the edges, in a scroller as wide as the page.
+                isDesktop ? 'thin-scrollbar pointer-events-auto px-md' : 'px-[max(0.5rem,calc(50%-215px))]',
                 selectedCardKey !== null && 'flex flex-col-reverse',
               )}
+              style={{
+                paddingBlock: CARD_SHADOW_ROOM,
+                marginBlock: -CARD_SHADOW_ROOM,
+                maxHeight: `calc(100% + ${2 * CARD_SHADOW_ROOM}px)`,
+              }}
             >
               {stack}
             </div>
