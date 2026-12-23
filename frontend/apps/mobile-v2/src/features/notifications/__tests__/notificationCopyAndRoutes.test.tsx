@@ -68,6 +68,9 @@ function renderScreen(ui: ReactNode) {
   );
 }
 
+/** The row's label is its title and its text (MC-04). */
+const rowOf = (title: string) => screen.findByLabelText(new RegExp(`^${title}\\. .`));
+
 beforeEach(() => {
   jest.clearAllMocks();
   api.getMyUnreadCount.mockResolvedValue({ count: 0 });
@@ -84,7 +87,7 @@ describe('notification links', () => {
     ]);
     renderScreen(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByLabelText('Link test'));
+    fireEvent.press(await rowOf('Link test'));
 
     expect(mockPush).toHaveBeenCalledWith(route);
   });
@@ -95,7 +98,7 @@ describe('notification links', () => {
     ]);
     renderScreen(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByLabelText('Paylaşımınız incelenemedi'));
+    fireEvent.press(await rowOf('Paylaşımınız incelenemedi'));
 
     expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/my-spots');
   });
@@ -112,7 +115,7 @@ describe('notification links', () => {
     ]);
     renderScreen(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByLabelText('Paylaşımınız yayında'));
+    fireEvent.press(await rowOf('Paylaşımınız yayında'));
 
     expect(mockPush).toHaveBeenCalledWith(`/(main)/spots/${SPOT_ID}`);
   });
@@ -126,7 +129,7 @@ describe('notification links', () => {
     ]);
     renderScreen(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByLabelText('Paylaşımınız yayında'));
+    fireEvent.press(await rowOf('Paylaşımınız yayında'));
 
     expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/my-spots');
   });
@@ -458,7 +461,7 @@ describe('appealAcceptedNotRestored', () => {
     ).toBeTruthy();
     expect(screen.queryByText(storedEn.body)).toBeNull();
     fireEvent.press(screen.getByText('Moderasyon'));
-    fireEvent.press(await screen.findByLabelText('İtiraz güncellemesi'));
+    fireEvent.press(await rowOf('İtiraz güncellemesi'));
     expect(mockPush).toHaveBeenCalledWith('/(main)/reports');
   });
 
@@ -495,7 +498,7 @@ describe('decision notice links', () => {
     api.getMyNotifications.mockResolvedValue([notification({ type, metadata })]);
     renderScreen(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByLabelText(title));
+    fireEvent.press(await rowOf(title));
 
     expect(mockPush).toHaveBeenCalledWith(route);
   });

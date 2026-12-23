@@ -322,7 +322,8 @@ export default function NotificationsScreen() {
                 scaleTo={0.98}
                 onPress={() => open(item)}
                 accessibilityRole="button"
-                accessibilityLabel={copy.title}
+                // No other screen shows the text, so a screen reader hears it here.
+                accessibilityLabel={`${copy.title}. ${copy.body}`}
               >
                 <View
                   style={[
@@ -343,7 +344,7 @@ export default function NotificationsScreen() {
                     >
                       {copy.title}
                     </AppText>
-                    <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={2}>
+                    <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                       {copy.body}
                     </AppText>
                     <AppText variant="labelSm" color={colors.outline}>
