@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { GEOCODING_QUERY_MAX_LENGTH, type GeocodeResult } from '@/lib/geocoding';
 import { placeAreaLabel } from '@/lib/placeSuggestions';
 import {
+  AUTOCOMPLETE_MIN_CHARS,
   usePlaceAutocomplete,
   type AutocompleteStatus,
   type PlaceSearchFn,
@@ -325,6 +326,12 @@ function SuggestionsDropdown({
           <SkeletonBlock className="h-4 w-2/3" rounded="full" />
           <SkeletonBlock className="h-3 w-1/2" rounded="full" />
         </div>
+      ) : null}
+      {status === 'tooShort' ? (
+        // An alert, not the polite region: this text arrives together with the list that holds it.
+        <p role="alert" className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
+          {t('placeSearchTooShort', { min: AUTOCOMPLETE_MIN_CHARS })}
+        </p>
       ) : null}
       {/* One polite region, there from the first key press and empty while loading, says each
           answer once: the count, nothing found, or a failure. */}

@@ -6,7 +6,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { PlaceSearch } from './PlaceSearch';
 
 const BUSY = 'Search is busy right now. Try again in a moment.';
@@ -125,6 +125,39 @@ describe('PlaceSearch', () => {
     expect(await screen.findByText(BUSY)).toBeInTheDocument();
     expect(screen.queryByText('No places found')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['en', 'Search location', 'Type at least 3 characters', 'Could not load suggestions'],
+    ['tr', 'Konum ara', 'En az 3 karakter yazın', 'Öneriler yüklenemedi'],
+  ] as const)(
+    'asks for three characters instead of sending two and reporting a failure, %s (CT-4)',
+    async (locale, label, hint, failure) => {
+      await withLocale(locale);
+      let requests = 0;
+      server.use(
+        http.get(`${API_BASE}/geocoding/search`, () => {
+          requests += 1;
+          return HttpResponse.json({ message: 'Query must be between 3 and 256 characters.' }, { status: 400 });
+        }),
+      );
+      renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+      const input = screen.getByLabelText(label);
+      const user = userEvent.setup();
+      await user.type(input, 'Of{Enter}');
+      // Longer than the wait before a failed lookup is sent again.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      expect(requests).toBe(0);
+      expect(screen.queryByText(failure)).not.toBeInTheDocument();
+      // The list opens with this text in it: only an alert is spoken when it arrives that way.
+      expect(screen.getByRole('alert')).toHaveTextContent(hint);
+      expect(input).toHaveFocus();
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+
+      await user.type(input, '{Backspace}');
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    },
+  );
 
   describe('pressed before the suggestions arrive', () => {
     /** Types and presses the button at once, while the typed lookup is still on its way. */
