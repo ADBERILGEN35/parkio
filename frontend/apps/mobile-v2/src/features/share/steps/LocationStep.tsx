@@ -206,10 +206,14 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
           }}
           style={styles.map}
         />
-        {/* Fixed center teardrop pin (bottom tip = the exact point). */}
-        <View pointerEvents="none" style={styles.pinWrap}>
-          <MaterialCommunityIcons name="map-marker" size={40} color={colors.primary} style={styles.pin} />
-          <View style={[styles.pinDot, { backgroundColor: colors.primary }]} />
+        {/* Fixed teardrop pin: its tip stands on the centre of the map, the point that is stored. */}
+        <View pointerEvents="none" style={styles.pinWrap} testID="share-center-pin">
+          <MaterialCommunityIcons
+            name="map-marker"
+            size={40}
+            color={colors.primary}
+            testID="share-center-pin-icon"
+          />
         </View>
         <View style={styles.mapActions} pointerEvents="box-none">
           <Chip
@@ -298,12 +302,11 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    bottom: 0,
+    // The tip is at 22/24 of the 40 dp icon, 16.7 dp under its middle (MM-4).
+    bottom: 33,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pin: { marginBottom: 32 },
-  pinDot: { width: 5, height: 5, borderRadius: 2.5, marginTop: -34, opacity: 0.5 },
   mapActions: { position: 'absolute', bottom: 10, left: 10 },
   placeRow: {
     flexDirection: 'row',
