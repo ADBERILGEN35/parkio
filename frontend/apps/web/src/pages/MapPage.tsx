@@ -647,6 +647,23 @@ function MapView({
     isAuthenticated && activeSessionQuery.data?.status === 'ACTIVE'
       ? activeSessionQuery.data
       : null;
+  // The record's card, which may ask whether the car is still there, shows only while the phone sheet is
+  // down, so the page's first search does not open the sheet over a running record (LK-4). A record that
+  // is known only after that search takes the sheet down again, unless the user has used it or searched.
+  const recordKnown = !activeSessionQuery.isPending;
+  const recordRuns = activeSession !== null;
+  const recordRef = useRef({ known: false, runs: false });
+  const sheetAwaitsRecordRef = useRef(false);
+  useLayoutEffect(() => {
+    recordRef.current = { known: recordKnown, runs: recordRuns };
+    if (!sheetAwaitsRecordRef.current) return;
+    sheetAwaitsRecordRef.current = false;
+    if (recordRuns) setSheetState('collapsed');
+  }, [recordKnown, recordRuns]);
+  const handleSheetStateChange = useCallback((state: SheetState) => {
+    sheetAwaitsRecordRef.current = false;
+    setSheetState(state);
+  }, []);
   const parkedCarCoords = useMemo(() => {
     if (!activeSession) return null;
     if (!isUsableParkedCoordinate(activeSession.latitude, activeSession.longitude)) return null;
@@ -1238,6 +1255,7 @@ function MapView({
       }: { reveal?: boolean; defaultCenter?: boolean; counted?: boolean } = {},
     ) => {
       searchCommittedRef.current = true;
+      sheetAwaitsRecordRef.current = false;
       defaultCenterSearchRef.current = defaultCenter;
       mapMovedSinceDefaultSearchRef.current = false;
       if (!counted) questionRef.current += 1;
@@ -1563,15 +1581,12 @@ function MapView({
           setMapZoom(approximate ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM);
           setRecenterRequest((request) => request + 1);
           setCenterSource({ kind: 'location' });
-          // A selection restored from the URL keeps the phone sheet down for its preview, and a late
-          // position that replaces the quiet default-centre search stays quiet too.
-          runSearch(
-            { lat, lng, ...optional },
-            {
-              reveal: !(initial && (restoredSelection || searchCommittedRef.current)),
-              counted: true,
-            },
-          );
+          // A selection restored from the URL keeps the phone sheet down for its preview, a running
+          // record for its card, and a late position that replaces the quiet default-centre search stays
+          // quiet too.
+          const quiet = restoredSelection || searchCommittedRef.current || recordRef.current.runs;
+          runSearch({ lat, lng, ...optional }, { reveal: !(initial && quiet), counted: true });
+          sheetAwaitsRecordRef.current = initial && !recordRef.current.known;
           if (approximate) {
             setGeoStatus('error');
             setGeoError(t('geoApproximate'));
@@ -2553,7 +2568,7 @@ function MapView({
       ) : (
         <BottomSheet
           state={sheetState}
-          onStateChange={setSheetState}
+          onStateChange={handleSheetStateChange}
           ariaLabel={t('sheet.searchResultsAria')}
           handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
           peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" />}

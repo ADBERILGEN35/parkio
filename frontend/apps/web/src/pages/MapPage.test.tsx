@@ -2336,6 +2336,114 @@ describe('MapPage Parking Session (ACTIVE restore)', () => {
     });
   });
 
+  describe('and the phone sheet, which the first position opens (LK-4)', () => {
+    const FOUND = { coords: { latitude: 38.5, longitude: 27.2, accuracy: 10 } } as GeolocationPosition;
+    const sheet = (state: string) => screen.findByRole('button', { name: new RegExp(`Search results, ${state}`) });
+
+    /** The page with the record's answer and the position held back, for the test to give. */
+    async function openPage(record: typeof activeParkingSession | null) {
+      const position = { found: () => undefined as void, refused: () => undefined as void };
+      const answer = { record: () => undefined as void };
+      const held = new Promise<void>((resolve) => {
+        answer.record = resolve;
+      });
+      stubGeolocation({
+        getCurrentPosition: (success, error) => {
+          position.found = () => act(() => success(FOUND));
+          position.refused = () => act(() => error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError));
+        },
+      });
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/sessions/active`, async () => {
+          await held;
+          return record ? HttpResponse.json(record) : new HttpResponse(null, { status: 204 });
+        }),
+      );
+      renderWithProviders(<MapPage />);
+      await sheet('collapsed');
+      return {
+        findPosition: () => position.found(),
+        refusePosition: () => position.refused(),
+        answerRecord: () => answer.record(),
+      };
+    }
+
+    it('stays down over a running record, whose card shows', async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      answerRecord();
+      expect(await screen.findByTestId('active-parking-session-card')).toBeInTheDocument();
+
+      findPosition();
+      await expectSettledMapSheetSummary(/No/);
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.5,27.2');
+      expect(await sheet('collapsed')).toBeInTheDocument();
+      expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
+    });
+
+    it('goes down again for a record that is known after the position', async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      findPosition();
+      expect(await sheet('half')).toBeInTheDocument();
+
+      answerRecord();
+      expect(await screen.findByTestId('active-parking-session-card')).toBeInTheDocument();
+      expect(await sheet('collapsed')).toBeInTheDocument();
+    });
+
+    it('stays where the user put it when the record comes', async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      const user = userEvent.setup();
+      findPosition();
+      await user.click(await sheet('half'));
+      expect(await sheet('expanded')).toBeInTheDocument();
+
+      answerRecord();
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('expanded')).toBeInTheDocument();
+    });
+
+    it('stays open for a position the user asked for when the record comes', async () => {
+      const { answerRecord, findPosition, refusePosition } = await openPage(activeParkingSession);
+      refusePosition();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Use my location' }));
+      findPosition();
+      expect(await sheet('half')).toBeInTheDocument();
+
+      answerRecord();
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('half')).toBeInTheDocument();
+    });
+
+    it("stays open for the results of the user's own search when the record comes", async () => {
+      const { answerRecord, findPosition } = await openPage(activeParkingSession);
+      const user = userEvent.setup();
+      findPosition();
+      await sheet('half');
+      await openSearchOptions(user);
+      await user.click(screen.getByRole('button', { name: 'Search nearby' }));
+
+      answerRecord();
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('half')).toBeInTheDocument();
+    });
+
+    it.each(['before', 'after'])('stays open without a record, known %s the position, also when one starts later', async (order) => {
+      const { answerRecord, findPosition } = await openPage(null);
+      const [first, second] = order === 'before' ? [answerRecord, findPosition] : [findPosition, answerRecord];
+      first();
+      await wait(50);
+      second();
+      expect(await sheet('half')).toBeInTheDocument();
+      await waitFor(() => expect(runtime.queryClient.getQueryData(parkingKeys.activeSession())).toBeNull());
+
+      // Started elsewhere, on another device of theirs: the results they look at stay.
+      act(() => runtime.queryClient.setQueryData(parkingKeys.activeSession(), activeParkingSession));
+      expect(await screen.findByTestId('stub-parked-car')).toBeInTheDocument();
+      expect(await sheet('half')).toBeInTheDocument();
+    });
+  });
+
   it('keeps the Active card when coordinates are unusable and hides Park Here', async () => {
     const coords = await import('@/components/map/parkedCarCoords');
     const spy = vi.spyOn(coords, 'isUsableParkedCoordinate').mockReturnValue(false);
