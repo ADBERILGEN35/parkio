@@ -65,7 +65,8 @@ class ExposureObservabilityConfigTest {
                 "parkio_parking_exposure_replay_mismatch_total",
                 "parkio_parking_exposure_candidate_evaluated_total",
                 "parkio_parking_exposure_evaluation_success_total",
-                "parkio_parking_exposure_evaluation_duration_seconds_bucket");
+                "parkio_parking_exposure_evaluation_duration_seconds_count",
+                "parkio_parking_exposure_evaluation_duration_seconds_sum");
         ObjectMapper objectMapper = new ObjectMapper();
         JsonNode dashboard = objectMapper.readTree(
                 Files.readString(resolve("docker/grafana/provisioning/dashboards/parkio-exposure-shadow.json"), StandardCharsets.UTF_8));

@@ -28,6 +28,8 @@ test -f "$ROOT/$NONROOT_OVERLAY" || fail "missing $NONROOT_OVERLAY"
 
 azure="$(awk '/azure-hosted-beta\)/,/;;/' "$ROOT/scripts/lib/deploy-common.sh")"
 printf '%s\n' "$azure" | grep -q 'civo-alertmanager' && fail "Azure profile list includes the Civo overlay"
+grep -q 'prometheus/targets' "$ROOT/docker/docker-compose.azure-hosted-beta.yml" \
+  && fail "the shared overlay mounts the public probe targets of this one host"
 printf '%s\n' "$azure" | grep -q 'civo-nonroot' && fail "Azure profile list includes the Civo non-root overlay"
 printf '%s\n' "$azure" | grep -q 'parkio_hosted_beta_disabled_observability_services' \
   || fail "Azure profile no longer uses shared helper for disabled observability services"
@@ -85,7 +87,11 @@ if isinstance(env, list):
 value = str(env.get("PARKIO_ALERT_REQUIRE_RECEIVER", ""))
 if value.lower() not in {"true", "1", "yes"}:
     raise SystemExit("FAIL: PARKIO_ALERT_REQUIRE_RECEIVER is not enabled")
-print("canonical Civo render: alertmanager present, loki/promtail/tempo absent, receiver required")
+targets = [v for v in services["prometheus"].get("volumes") or [] if v.get("target") == "/etc/prometheus/targets"]
+if len(targets) != 1 or not targets[0].get("read_only") \
+        or not targets[0]["source"].replace("\\", "/").endswith("/docker/prometheus/targets"):
+    raise SystemExit("FAIL: prometheus does not read docker/prometheus/targets (job blackbox-public)")
+print("canonical Civo render: alertmanager present, loki/promtail/tempo absent, receiver required, public probes mounted")
 PY
 
 # A caller-supplied file list that is not the hosted-beta production set must

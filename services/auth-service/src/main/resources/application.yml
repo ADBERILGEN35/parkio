@@ -12,7 +12,8 @@ spring:
     producer:
       acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # Envelopes as JSON, text as it is: a dead letter is the text its listener received.
+      value-serializer: com.parkio.platform.messaging.EventValueSerializer
       properties:
         enable.idempotence: true
         delivery.timeout.ms: ${SPRING_KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:30000}
@@ -180,6 +181,14 @@ parkio:
       dry-run: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_DRY_RUN:true}
       retention: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION:P30D}
       batch-size: ${PARKIO_AUTH_REGISTRATION_INVITE_RETENTION_BATCH_SIZE:1000}
+    # Audit rows about an erased account (PRIV-001, "Admin audit log"): this long after the deletion was requested
+    # and after the row was written, the typed reason, the correlation ids and every id or address in the details
+    # are cleared; the row stays with who did what, when and the result. Same shape: dry run, one batch per run.
+    erased-account-audit-retention:
+      enabled: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED:true}
+      dry-run: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_DRY_RUN:true}
+      retention: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION:P90D}
+      batch-size: ${PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE:1000}
     login:
       throttle:
         # D-D2: a throttled password check (sign-in, change-password, account deletion) answers 429 RATE_LIMITED

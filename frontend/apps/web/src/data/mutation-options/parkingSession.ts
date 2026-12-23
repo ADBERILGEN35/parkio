@@ -7,6 +7,7 @@ import {
   setActiveParkingSession,
   syncAfterParkingSessionTerminal,
 } from '@/data/parking/sessionCache';
+import { forgetClaimIntent } from './parking';
 
 /**
  * ParkingSession mutation options (data layer). Each factory owns its own
@@ -46,6 +47,7 @@ export function createCancelParkingSessionMutationOptions(sdk: ParkioSdk, queryC
     mutationFn: (sessionId: string): Promise<ParkingSessionResponse> =>
       sdk.parkingApi.cancelParkingSession(sessionId, createIdempotencyKey()),
     onSuccess: async (result: ParkingSessionResponse) => {
+      if (result.spotId) forgetClaimIntent(result.spotId);
       await syncAfterParkingSessionTerminal(queryClient, result);
     },
   };

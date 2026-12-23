@@ -67,14 +67,14 @@
     },
     {
       "id": 7,
-      "title": "Evaluation Duration p95",
+      "title": "Evaluation Duration, average",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
       "datasource": { "type": "prometheus", "uid": "parkio-prometheus" },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(parkio_parking_fraud_evaluation_duration_seconds_bucket[5m])) by (le))",
-          "legendFormat": "p95"
+          "expr": "sum(rate(parkio_parking_fraud_evaluation_duration_seconds_sum[5m])) / sum(rate(parkio_parking_fraud_evaluation_duration_seconds_count[5m]))",
+          "legendFormat": "average"
         }
       ]
     }
