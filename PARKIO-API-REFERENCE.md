@@ -158,6 +158,8 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 
 `sourceListDate` (`YYYY-MM-DD`, also on streets) is the day of the city's list a row was copied from: İZELMAN's car parks and streets come from lists of November 2022, so show the date with them. It is null for İZUM and İSPARK, which are read live, and for OpenStreetMap. Streets have no reading time: their `updatedAt`, and `dataUpdatedAt` in the public answer, are null.
 
+`displayName` is written for people: İZELMAN's capitals become "Konak Katlı", a car park behind a barrier that the city lists as "H" is "Mustafa Kemal Sahil Bulvarı, H bloğu", and İZUM's running numbers ("14 Plevne Bul. …") are left out. Ids and `addressText` stay as the city gives them. `sourceLabel` is a key, not a text: translate it, and compare it after folding `İ` and `ı` to `I`.
+
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|

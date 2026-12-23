@@ -360,9 +360,31 @@ class MunicipalFacilityQueryServiceTest {
                 254, false, false, "label", "attribution", 300, 900, recordKey, linked,
                 MunicipalAccessClassification.PUBLIC, null,
                 new MunicipalFacilityRepository.SourceRecord(
-                        recordKey, "{}", Instant.parse("2022-11-25T00:00:00Z")))));
+                        recordKey, "id", "{}", Instant.parse("2022-11-25T00:00:00Z")))));
         return service(facilities, mock(MunicipalOccupancySnapshotRepository.class), municipal, izelman)
                 .findById(id).orElseThrow().facts().listDate();
+    }
+
+    @Test
+    void theNamesOfTheAnswersAreWrittenForPeople() {
+        UUID id = UUID.randomUUID();
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var row = new MunicipalFacilityRepository.Facility(
+                id, "14 Plevne Bul. Yol Kenarı Otopark", "İZELMAN A.Ş", MunicipalFacilityType.ON_STREET, "",
+                38.4, 27.1, 110, false, false, "label", "attribution", 300, 900,
+                MunicipalSourceIdentity.IZUM, Set.of(MunicipalSourceIdentity.IZUM),
+                MunicipalAccessClassification.PUBLIC, null,
+                new MunicipalFacilityRepository.SourceRecord(
+                        MunicipalSourceIdentity.IZUM, "NEDAP-TR-IZM-014", "{}", null));
+        when(facilities.findById(id)).thenReturn(Optional.of(row));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
+        var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class),
+                new MunicipalSourceProperties(), new IzelmanProperties());
+
+        assertThat(service.findById(id).orElseThrow().displayName()).isEqualTo("Plevne Bul. Yol Kenarı Otopark");
+        assertThat(service.nearby(38.4, 27.1, 1000, 10))
+                .extracting(MunicipalFacilityQueryService.FacilityView::displayName)
+                .containsExactly("Plevne Bul. Yol Kenarı Otopark");
     }
 
     @ParameterizedTest
@@ -391,7 +413,7 @@ class MunicipalFacilityQueryServiceTest {
                 100, false, false, "label", "attribution", 300, 900, sourceKey, Set.of(sourceKey),
                 MunicipalAccessClassification.PUBLIC,
                 MunicipalSourceIdentity.isIspark(sourceKey) ? metadata : null,
-                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata, null));
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", metadata, null));
         when(facilities.findById(id)).thenReturn(Optional.of(facility));
         when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(facility));
         when(snapshots.latestForFacility(id)).thenReturn(Optional.of(

@@ -4,6 +4,7 @@ import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
+import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
@@ -54,9 +55,9 @@ public class PublicExploreQueryService {
     public static final int DEFAULT_LIMIT = 6;
     public static final int MAX_LIMIT = 6;
 
+    /** Released web versions tell a street by this value, so it stays as it is; clients translate it. */
     public static final String IZELMAN_ROADSIDE_SOURCE_LABEL = "İZELMAN roadside";
-    public static final String IZELMAN_ROADSIDE_ATTRIBUTION =
-            "İzmir Metropolitan Municipality / İZELMAN A.Ş.";
+    public static final String IZELMAN_ROADSIDE_ATTRIBUTION = ParkingProviderCatalog.IZELMAN_ATTRIBUTION;
 
     public record FacilityView(
             UUID id,
@@ -259,7 +260,7 @@ public class PublicExploreQueryService {
 
         return new FacilityView(
                 facility.id(),
-                facility.displayName(),
+                facility.shownName(),
                 facility.operatorName(),
                 facility.facilityType(),
                 facility.addressText(),
@@ -280,7 +281,8 @@ public class PublicExploreQueryService {
     static FacilityView projectRoadside(RoadsideDiscoveryQueryPort.RoadsideSegment segment) {
         return new FacilityView(
                 segment.id(),
-                segment.displayName(),
+                MunicipalDisplayNamePolicy.displayName(
+                        IzelmanSourceKeys.ROADSIDE, null, segment.displayName(), segment.addressText()),
                 "İZELMAN A.Ş.",
                 MunicipalFacilityType.ON_STREET,
                 segment.addressText(),

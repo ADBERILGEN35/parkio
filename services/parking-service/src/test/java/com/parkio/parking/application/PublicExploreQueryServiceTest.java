@@ -2,6 +2,7 @@ package com.parkio.parking.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -20,6 +21,7 @@ import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.time.Clock;
@@ -619,7 +621,7 @@ class PublicExploreQueryServiceTest {
                 "ignored", "ignored", 300, 900, sourceKey,
                 Set.of(sourceKey), MunicipalAccessClassification.PUBLIC,
                 MunicipalSourceIdentity.isIspark(sourceKey) ? metadata : null,
-                new MunicipalFacilityRepository.SourceRecord(sourceKey, metadata, null));
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", metadata, null));
     }
 
     private static PublicExploreQueryService.FacilityView discoverRecordOf(
@@ -630,7 +632,7 @@ class PublicExploreQueryServiceTest {
                 "Konak, Izmir", 38.4237, 27.1428, 120, false, false,
                 "ignored", "ignored", 300, 900, sourceKey,
                 Set.of(sourceKey), MunicipalAccessClassification.PUBLIC, null,
-                new MunicipalFacilityRepository.SourceRecord(sourceKey, "{}", contentAt));
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", "{}", contentAt));
         when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
                 .thenReturn(List.of(row));
         return service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies(family))
@@ -650,6 +652,43 @@ class PublicExploreQueryServiceTest {
 
         assertThat(view.facts().listDate()).isEqualTo(day);
         assertThat(view.dataUpdatedAt()).isNull();
+        assertThat(view.sourceLabel()).isEqualTo("Izmir Buyuksehir Belediyesi / IZELMAN");
+        assertThat(view.attribution()).isEqualTo("İzmir Metropolitan Municipality / İZELMAN A.Ş.");
+    }
+
+    /** The id stays the id of the listed name; only what people read changes. */
+    @Test
+    void theNamesOfTheAnswerAreWrittenForPeople() {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        UUID barrier = UUID.randomUUID();
+        UUID izum = UUID.randomUUID();
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+                .thenReturn(List.of(
+                        namedFacility(barrier, IzelmanSourceKeys.BARRIER, "id", "H",
+                                "MUSTAFA KEMAL SAHİL BULVARI (99/1 SK İLE  SADIK BEY DURAĞI CİVARI )"),
+                        namedFacility(izum, MunicipalSourceIdentity.IZUM, "NEDAP-TR-IZM-014",
+                                "14 Plevne Bul. Yol Kenarı Otopark", "")));
+
+        var answer = service(facilities, mock(MunicipalOccupancySnapshotRepository.class),
+                enabledFamilies("IZUM", "IZELMAN"))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null)).facilities();
+
+        assertThat(answer).extracting(
+                        PublicExploreQueryService.FacilityView::id, PublicExploreQueryService.FacilityView::displayName)
+                .containsExactlyInAnyOrder(
+                        tuple(barrier, "Mustafa Kemal Sahil Bulvarı, H bloğu"),
+                        tuple(izum, "Plevne Bul. Yol Kenarı Otopark"));
+        assertThat(answer).extracting(PublicExploreQueryService.FacilityView::addressText)
+                .contains("MUSTAFA KEMAL SAHİL BULVARI (99/1 SK İLE  SADIK BEY DURAĞI CİVARI )");
+    }
+
+    private static MunicipalFacilityRepository.Facility namedFacility(
+            UUID id, String sourceKey, String externalId, String name, String address) {
+        return new MunicipalFacilityRepository.Facility(
+                id, name, "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, address, 38.4237, 27.1428, 110,
+                false, false, "ignored", "ignored", 300, 900, sourceKey, Set.of(sourceKey),
+                MunicipalAccessClassification.PUBLIC, null,
+                new MunicipalFacilityRepository.SourceRecord(sourceKey, externalId, "{}", null));
     }
 
     @ParameterizedTest
@@ -671,6 +710,7 @@ class PublicExploreQueryServiceTest {
                 UUID.randomUUID(), "1393 SK.", "1393 SK. ÜZERİNDEKİ OTOPARK CEPLERİ", 38.43, 27.14, 61,
                 Instant.parse("2022-11-25T00:00:00Z")));
 
+        assertThat(view.displayName()).isEqualTo("1393 Sk.");
         assertThat(view.facts().listDate()).isEqualTo(LocalDate.parse("2022-11-25"));
         assertThat(view.dataUpdatedAt()).isNull();
     }

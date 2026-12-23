@@ -35,6 +35,12 @@ CSV parsing supports UTF-8, UTF-8 BOM, and Windows-1254, detects comma/semicolon
 the header, and rejects formula-like cells. External IDs hash dataset key, normalized
 name, six-decimal coordinates, and district.
 
+The database keeps the name as the list writes it ("KONAK KATLI", "H"), because the ids are
+built from it and a corrected row finds its car park by it. Answers carry the name people read,
+made by `MunicipalDisplayNamePolicy` when a row is read: "Konak Katlı", "Mustafa Kemal Sahil
+Bulvarı, H bloğu". `src/test/resources/fixtures/municipal/izelman/display-names.txt` lists all
+99 names of the four lists beside each other; look through it after a new list.
+
 ## Flags and operator procedure
 
 All `parkio.municipal.izelman.*` flags default false. Import, facility publication,

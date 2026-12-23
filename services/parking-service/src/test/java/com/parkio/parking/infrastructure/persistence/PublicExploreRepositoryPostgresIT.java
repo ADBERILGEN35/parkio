@@ -196,7 +196,8 @@ class PublicExploreRepositoryPostgresIT {
                 .param("key", MunicipalSourceIdentity.IZUM).update();
         UUID id = included.getFirst();
         var expected = new MunicipalFacilityRepository.SourceRecord(
-                MunicipalSourceIdentity.IZUM, "{\"status\":\"Closed\"}", Instant.parse("2022-11-25T00:00:00Z"));
+                MunicipalSourceIdentity.IZUM, "public-in-0", "{\"status\":\"Closed\"}",
+                Instant.parse("2022-11-25T00:00:00Z"));
 
         assertThat(facilities.publicExploreNearby(38.4237, 27.1428, 500, 6, IZUM_KEYS))
                 .filteredOn(row -> row.id().equals(id))

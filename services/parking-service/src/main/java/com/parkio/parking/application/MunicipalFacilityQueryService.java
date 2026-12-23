@@ -247,7 +247,7 @@ public class MunicipalFacilityQueryService {
         String availabilitySource = available == null ? null : liveSource;
         return new FacilityView(
                 facility.id(),
-                facility.displayName(),
+                facility.shownName(),
                 facility.operatorName(),
                 facility.facilityType(),
                 facility.addressText(),

@@ -108,7 +108,7 @@ class RoadsideParkingControllerTimestamptzIT {
         assertThat(views).hasSize(1);
         RoadsideParkingController.RoadsideView view = views.getFirst();
         assertThat(view.id()).isEqualTo(SEGMENT_ID);
-        assertThat(view.displayName()).isEqualTo("LİMAN -3");
+        assertThat(view.displayName()).isEqualTo("Liman - 3");
         assertThat(view.availableSpaces()).isNull();
         assertThat(view.sourceAgeClassification()).isEqualTo("HISTORICAL");
     }

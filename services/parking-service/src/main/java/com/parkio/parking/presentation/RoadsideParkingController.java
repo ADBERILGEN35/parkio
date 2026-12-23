@@ -1,5 +1,6 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import java.time.Instant;
@@ -53,7 +54,10 @@ public class RoadsideParkingController {
                 .query((rs, row) -> {
                     java.sql.Timestamp contentAt = rs.getTimestamp("source_content_at");
                     return new RoadsideView(
-                        rs.getObject("id", UUID.class), rs.getString("display_name"), rs.getString("district"),
+                        rs.getObject("id", UUID.class),
+                        MunicipalDisplayNamePolicy.displayName(IzelmanSourceKeys.ROADSIDE, null,
+                                rs.getString("display_name"), rs.getString("address_or_description")),
+                        rs.getString("district"),
                         rs.getString("neighborhood"), rs.getString("address_or_description"),
                         rs.getDouble("latitude"), rs.getDouble("longitude"),
                         (Integer) rs.getObject("capacity_total"), null, rs.getString("source_age_classification"),
