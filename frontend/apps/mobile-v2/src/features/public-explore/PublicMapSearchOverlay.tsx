@@ -149,8 +149,8 @@ export function PublicMapSearchOverlay({
             </AppText>
           ) : null}
 
-          {searching && places.isFetching ? (
-            <View style={styles.loadingBlock} accessibilityLiveRegion="polite">
+          {searching && (places.isFetching || loadState === 'loading') ? (
+            <View testID="public-search-loading" style={styles.loadingBlock} accessibilityLiveRegion="polite">
               <Skeleton height={18} width="80%" />
               <Skeleton height={18} width="60%" />
             </View>

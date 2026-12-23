@@ -58,6 +58,15 @@ describe('PublicMapSearchOverlay', () => {
     expect(onClearDestination).toHaveBeenCalledTimes(1);
   });
 
+  it('shows that it searches from the first moment, before the request goes out', () => {
+    mockPublicSearch.mockReturnValue(search({ fetchStatus: 'idle' }));
+    const { input, getByTestId, queryByText } = renderOverlay();
+    fireEvent(input, 'focus');
+    fireEvent.changeText(input, 'Alsancak');
+    expect(getByTestId('public-search-loading')).toBeTruthy();
+    expect(queryByText(tr['publicExplore.search.noResults'])).toBeNull();
+  });
+
   // M-D7
   it.each([
     ['holds the search back', { fetchStatus: 'paused' }],

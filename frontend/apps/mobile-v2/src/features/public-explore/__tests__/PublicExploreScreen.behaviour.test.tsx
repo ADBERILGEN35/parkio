@@ -23,7 +23,7 @@ let mockMapProps: {
   onMoveEnd?: (event: { lat: number; lng: number; zoom: number; byGesture: boolean }) => void;
 } = {};
 const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
-let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void } = {};
+let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void; near?: object | null } = {};
 let mockLocation: Record<string, unknown> = {};
 
 jest.mock('@tanstack/react-query', () => {
@@ -287,6 +287,13 @@ describe('PublicExploreScreen map behaviour', () => {
     mockLocation = location();
     view.rerender(<PublicExploreScreen />);
     expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
+  });
+
+  it('tells the place search where the map stands', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 41.01, lng: 28.97, zoom: 14, byGesture: true }));
+    expect(mockOverlayProps.near).toEqual({ lat: 41.01, lng: 28.97 });
   });
 
   // M-D7: TanStack holds a request back without a network; that is neither an answer nor an error.

@@ -28,7 +28,11 @@ import {
   recentDestinationsQueryOptions,
   savedPlacesQueryOptions,
 } from '@/data/query-options/places';
-import { discoveryFailureCopyKey, discoveryFailureKind } from '@/features/map/discoveryQueryState';
+import {
+  discoveryFailureCopyKey,
+  discoveryFailureKind,
+  discoveryLoadState,
+} from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
@@ -169,8 +173,13 @@ function DestinationSearchBody({
 
   const showGeocodeLoading = query.trim().length >= GEOCODE_MIN && places.isFetching;
   // A place search that failed is not "nothing found" (MMAP-20, E2E-M1-10): say so, offer a retry.
+  // So is one that waits for a connection.
+  const waitsForNetwork = discoveryLoadState(places) === 'offline';
   const geocodeFailed =
-    query.trim().length >= GEOCODE_MIN && !showGeocodeLoading && places.isError && !places.data;
+    query.trim().length >= GEOCODE_MIN &&
+    !showGeocodeLoading &&
+    !places.data &&
+    (places.isError || waitsForNetwork);
   const emptyActive =
     query.trim().length >= GEOCODE_MIN &&
     !showGeocodeLoading &&
@@ -234,7 +243,11 @@ function DestinationSearchBody({
       {geocodeFailed ? (
         <View style={styles.failure} accessibilityLiveRegion="polite">
           <AppText variant="bodyMd" color={colors.onSurface}>
-            {t(discoveryFailureCopyKey(discoveryFailureKind(places.error), 'map.search.error'))}
+            {t(discoveryFailureCopyKey(
+                waitsForNetwork ? 'offline' : discoveryFailureKind(places.error),
+                'map.search.error',
+              ),
+            )}
           </AppText>
           <Button
             label={t('map.state.retry')}
