@@ -279,7 +279,7 @@ checks every database connection, not the broker. Against another broker:
   `parkio.privacy.erasure` history into the restored copy;
 - `KafkaAdmin` creates auth's topics there if they are missing;
 - the ACK consumer's error handler (the listener factory's `DefaultErrorHandler`) republishes a
-  record it cannot process, after two retries and with exception headers, to `parkio.dlt.auth` on
+  record it cannot process, after its retries and with exception headers, to `parkio.dlt.auth` on
   that broker. This is not a restored outbox row, but it is written to whatever broker is
   configured (PR #295 review N15).
 
