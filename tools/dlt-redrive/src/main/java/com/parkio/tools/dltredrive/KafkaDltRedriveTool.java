@@ -315,8 +315,8 @@ public final class KafkaDltRedriveTool {
         return props;
     }
 
-    private static Map<String, Object> recordLog(Options options, ConsumerRecord<byte[], byte[]> record) {
-        Map<String, Object> fields = new HashMap<>();
+    static Map<String, Object> recordLog(Options options, ConsumerRecord<byte[], byte[]> record) {
+        Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("sourceTopic", record.topic());
         fields.put("sourcePartition", record.partition());
         fields.put("sourceOffset", record.offset());

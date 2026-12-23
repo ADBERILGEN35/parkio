@@ -155,7 +155,8 @@ Steps:
    ```
 
 4. For a DLT record, run the redrive back to `parkio.privacy.erasure` as a dry run first,
-   here from notification's DLT:
+   here from notification's DLT. On the production host put `--in-docker` first and leave
+   `--bootstrap-servers` out ([how](#running-the-kafka-tool-on-the-production-host)):
 
    ```bash
    scripts/kafka-dlt-redrive.sh --bootstrap-servers localhost:29092 \
@@ -233,9 +234,54 @@ confirmed gone and every write of unknown outcome has been observed
 5. **Record** in the incident: the request id, the auth user id, the job's attempts and
    `last_error`, the cause, and who decided what.
 
+## Running the Kafka tool on the production host
+
+Kafka has no open port on the host, and there is no build there. `--in-docker` runs the built tool in the network
+`parkio-backend` against `kafka:9092`, with the Java of the notification-service image that is already on the host.
+It pulls nothing, publishes no port, and is limited to 384 MB.
+
+1. On a workstation, in a checkout of the current `api`, build the tool and pack its libraries (about 25 MB):
+
+   ```bash
+   ./gradlew :tools:dlt-redrive:installDist
+   tar -C tools/dlt-redrive/build/install/dlt-redrive -czf dlt-redrive-lib.tgz lib
+   ```
+
+2. Copy `dlt-redrive-lib.tgz` to the host and unpack it there. The tool runs as uid 10001, so the files must be
+   readable for everyone:
+
+   ```bash
+   mkdir -p /tmp/dlt-redrive && tar -xzf dlt-redrive-lib.tgz -C /tmp/dlt-redrive && chmod -R a+rX /tmp/dlt-redrive
+   ```
+
+3. Dry run, in `/opt/parkio`:
+
+   ```bash
+   sudo PARKIO_DLT_REDRIVE_LIB=/tmp/dlt-redrive/lib scripts/kafka-dlt-redrive.sh --in-docker \
+     --source-topic parkio.dlt.notification --target-topic parkio.parking.spot --max-records 10
+   ```
+
+4. The same selection for real:
+
+   ```bash
+   sudo PARKIO_OPERATOR=<name> PARKIO_DLT_REDRIVE_LIB=/tmp/dlt-redrive/lib scripts/kafka-dlt-redrive.sh --in-docker \
+     --execute --source-topic parkio.dlt.notification --target-topic parkio.parking.spot --max-records 10 \
+     --reason "notification consumer fixed"
+   ```
+
+5. Remove `/tmp/dlt-redrive` and the archive.
+
+Every other `kafka-dlt-redrive.sh` command on this page works the same way on the host: start the line as in step 3
+or 4, put `--in-docker` first and leave `--bootstrap-servers` out.
+
+If the host's checkout has no `--in-docker` yet, the script answers with a Gradle error and has done nothing. A
+letter that would expire before the next release (14 days) need not wait for it: copy `scripts/kafka-dlt-redrive.sh`
+to the host with the archive and run the copy. With `PARKIO_DLT_REDRIVE_LIB` set it needs nothing from the checkout.
+
 ## Kafka DLT Dry-Run
 
-Always inspect first:
+These commands are for a broker with an open port, such as the local stack; on the production host use the section
+above. Always inspect first:
 
 ```bash
 scripts/kafka-dlt-redrive.sh \
@@ -263,11 +309,11 @@ scripts/kafka-dlt-redrive.sh \
 
 `--from-offset`/`--to-offset` need `--partition` and must lie within that partition's current offsets; a partition that does not exist, an empty or reversed range, a blank `--event-id` and any unknown option (for example `--partitions`) are refused before anything is read or written. Run the same selection with `--execute` after the dry-run output matches what you intend to replay.
 
-What the last two fields of a line and the `SUMMARY` line say:
+What the last two fields of a `DRY_RUN` line and the `SUMMARY` line say:
 
 | Field | Meaning | What to do |
 |---|---|---|
-| `unwrapped=0 redrivable=true` | the value is the event as its topic carried it | redrive |
+| `unwrapped=0 redrivable=true` | the value is the event as its topic carried it. The attempts and the original topic are checked only with `--execute` | redrive |
 | `unwrapped=<n> redrivable=true` | the value was stored as a JSON string, `n` layers deep; the tool sends the event inside | redrive |
 | `redrivable=false` | there is no JSON object inside, so no consumer could read it. `--execute` refuses the whole selection | leave it out of the selection and escalate: the producer sent something unreadable |
 | `SUMMARY records=… unwrapped=… notRedrivable=…` | how many records the selection holds, how many of them get unwrapped, how many cannot be redriven | `notRedrivable` must be 0 before `--execute` |
@@ -284,7 +330,8 @@ for every letter in the topics, whichever image wrote it, also for one written d
 rollback to an older image.
 
 - **Use the tool of this version or a later one.** `scripts/kafka-dlt-redrive.sh` builds it from the checkout it
-  runs in. If the dry run prints no `SUMMARY` line, the tool is too old: do not run it with `--execute`.
+  runs in; `--in-docker` takes the libraries you built. If the dry run lists records but prints no `SUMMARY` line, the tool is too
+  old: do not run it with `--execute`.
 - **One event, several letters.** After an old redrive the same `eventId` can lie in the DLT of every service that
   reads the topic. Redrive one of them, not all: one record on the original topic reaches every consumer group,
   and a consumer that has handled the event ignores it. Look for the `eventId` in the other DLTs first

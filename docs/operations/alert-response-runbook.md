@@ -55,7 +55,7 @@ Paging architecture, secrets, silences, and the synthetic probe:
 - For dead-letters: `scripts/outbox-deadletter-recovery.sh`
 - Erasure messages (event types `UserErasure*`, or `AccountErasureStuck`): see
   [Erasure messages](dlq-redrive-runbook.md#erasure-messages). Retry them; never acknowledge them.
-- For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first).
+- For Kafka DLT: `scripts/kafka-dlt-redrive.sh` (dry-run first; on the host with `--in-docker`, see the runbook).
 
 ## ErasureEvidenceBucketCheckFailing
 

@@ -42,6 +42,14 @@ class KafkaDltRedriveToolTest {
         assertThat(header(redriven.headers(), "parkio-redrive-attempt")).isEqualTo("1");
     }
 
+    /** The runbook tells the operator to read the end of the line. */
+    @Test
+    void theLineOfARecordEndsWithWhatTheToolThinksOfItsValue() {
+        assertThat(KafkaDltRedriveTool.recordLog(options(), record(1, 42L, TARGET)).toString())
+                .startsWith("{sourceTopic=" + DLT + ", sourcePartition=1, sourceOffset=42, ")
+                .endsWith(", unwrapped=0, redrivable=true}");
+    }
+
     @Test
     void matchingBatchPassesPreflightAndRetainsPayloadHeadersAndTarget() {
         KafkaDltRedriveTool.Options options = options();

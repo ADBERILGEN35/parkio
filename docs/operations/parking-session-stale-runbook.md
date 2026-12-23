@@ -248,7 +248,7 @@ docker exec parkio-kafka kafka-consumer-groups \
 2. Restart that consumer service after broker health is OK.
 3. Inspect DLT depth:
    `sum by (topic) (kafka_topic_partition_current_offset{topic=~"parkio\\.dlt\\..+"} - kafka_topic_partition_oldest_offset{topic=~"parkio\\.dlt\\..+"})`
-4. Redrive with `scripts/kafka-dlt-redrive.sh` (dry-run first).
+4. Redrive with `scripts/kafka-dlt-redrive.sh` (dry-run first; on the host with `--in-docker`, see `dlq-redrive-runbook.md`).
 
 ### 5. Analytics failures
 
