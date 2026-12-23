@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 import com.parkio.auth.application.AccountErasureApplicationService;
+import com.parkio.auth.application.AccountErasureApplicationService.OperatorDeletion;
 import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.admin.AdminApplicationService;
+import com.parkio.auth.application.admin.OperatorAccountDeletionService;
 import com.parkio.auth.application.port.AuthUserRepository;
 import com.parkio.auth.application.port.PasswordHasher;
 import com.parkio.auth.application.port.RefreshTokenRepository;
@@ -25,6 +28,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -89,6 +94,7 @@ class AccountDeletionPostgresIT {
     }
 
     @Autowired private AccountErasureApplicationService erasure;
+    @Autowired private OperatorAccountDeletionService operator;
     @Autowired private AdminApplicationService admin;
     @Autowired private AuthUserRepository users;
     @Autowired private RoleJpaRepository roles;
@@ -220,6 +226,153 @@ class AccountDeletionPostgresIT {
         assertRefused(AuthErrorCode.CONFLICT, () -> erasure.requestDeletion(user.id(), PASSWORD));
 
         assertUntouched(user);
+    }
+
+    /** AU-2: apart from the password check, an operator's deletion is the owner's own one. */
+    @Test
+    void anOperatorsDeletionLeavesTheSameBehindAsTheOwnersOwn() {
+        AuthUser byOwner = withASessionAndAResetLink(seed(RoleName.USER, AuthUserStatus.ACTIVE));
+        AuthUser byOperator = withASessionAndAResetLink(seed(RoleName.USER, AuthUserStatus.SUSPENDED));
+
+        erasure.requestDeletion(byOwner.id(), PASSWORD);
+        OperatorDeletion deletion = operator.delete(
+                byOperator.id(), " " + byOperator.email().toUpperCase(Locale.ROOT), false);
+
+        assertThat(deletion.started()).isTrue();
+        assertThat(deletion.status()).isEqualTo("IN_PROGRESS");
+        assertThat(whatADeletionLeaves(byOperator)).isEqualTo(whatADeletionLeaves(byOwner))
+                .containsEntry("account", "ERASURE_IN_PROGRESS +1")
+                .containsEntry("requests", "IN_PROGRESS")
+                .containsEntry("tombstones", 1L)
+                .containsEntry("events", "UserErasureRequested")
+                .containsEntry("sessions", "ACCOUNT_ERASURE")
+                .containsEntry("open_reset_links", 0L);
+        verify(loginFailures).forgetAccount(byOperator.email());
+        assertThat(jdbc.queryForList("SELECT action_type, result, actor_user_id::text, actor_roles FROM "
+                + "admin_audit_events WHERE target_resource_id = ?", byOperator.id()))
+                .singleElement().satisfies(row -> assertThat(row.values().stream().map(String::valueOf)).containsExactly(
+                        "ADMIN_USER_DELETION_REQUESTED", "SUCCESS", "00000000-0000-0000-0000-000000000000",
+                        "HOST_COMMAND"));
+    }
+
+    @Test
+    void aSecondRunOfTheOperatorReportsTheDeletionAndAddsNothing() {
+        AuthUser user = seed(RoleName.USER, AuthUserStatus.SUSPENDED);
+        UUID requestId = operator.delete(user.id(), user.email(), false).requestId();
+        Map<String, Object> afterTheFirst = whatADeletionLeaves(user);
+
+        assertThat(operator.delete(user.id(), user.email(), false))
+                .isEqualTo(new OperatorDeletion(requestId, "IN_PROGRESS", false));
+        assertThat(operator.delete(user.id(), user.email(), true))
+                .isEqualTo(new OperatorDeletion(requestId, "IN_PROGRESS", false));
+
+        assertThat(whatADeletionLeaves(user)).isEqualTo(afterTheFirst);
+        assertThat(auditRows(user)).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AuthUserStatus.class, names = {"PENDING_VERIFICATION", "ACTIVE", "SUSPENDED", "BANNED"})
+    void aDryRunOfTheOperatorSaysThatADeletionCouldStartAndChangesNothing(AuthUserStatus status) {
+        AuthUser user = seed(RoleName.USER, status);
+
+        assertThat(operator.delete(user.id(), user.email(), true)).isEqualTo(new OperatorDeletion(null, "NONE", false));
+
+        assertUntouched(user);
+        assertThat(auditRows(user)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theOperatorCannotDeleteTheLastActiveSuperAdminOrAnUnknownAccount(boolean dryRun) {
+        AuthUser last = seed(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE);
+
+        assertRefused(AuthErrorCode.LAST_SUPER_ADMIN, () -> operator.delete(last.id(), last.email(), dryRun));
+        assertRefused(AuthErrorCode.USER_NOT_FOUND, () -> operator.delete(UUID.randomUUID(), last.email(), dryRun));
+
+        assertUntouched(last);
+        assertThat(auditRows(last)).isZero();
+    }
+
+    /** An id copied from another request must not delete that person's account. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anIdAndAnAddressOfTwoAccountsDeleteNeither(boolean dryRun) {
+        AuthUser asked = seed(RoleName.USER, AuthUserStatus.SUSPENDED);
+        AuthUser another = seed(RoleName.USER, AuthUserStatus.SUSPENDED);
+
+        assertRefused(AuthErrorCode.USER_NOT_FOUND, () -> operator.delete(another.id(), asked.email(), dryRun));
+
+        assertUntouched(asked);
+        assertUntouched(another);
+        assertThat(auditRows(another)).isZero();
+
+        operator.delete(another.id(), another.email(), false);
+        assertRefused(AuthErrorCode.USER_NOT_FOUND, () -> operator.delete(another.id(), asked.email(), dryRun));
+    }
+
+    /** The address is gone once a deletion is complete, so a later run can only read its state. */
+    @Test
+    void aRunAfterTheDeletionIsCompleteReportsIt() {
+        AuthUser user = seed(RoleName.USER, AuthUserStatus.SUSPENDED);
+        UUID requestId = operator.delete(user.id(), user.email(), false).requestId();
+        jdbc.update("UPDATE erasure_requests SET status = 'COMPLETE' WHERE id = ?", requestId);
+        jdbc.update("UPDATE auth_users SET status = 'ERASED', email = ? WHERE id = ?",
+                "erased-" + user.id() + "@invalid.localhost", user.id());
+
+        assertThat(operator.delete(user.id(), user.email(), false))
+                .isEqualTo(new OperatorDeletion(requestId, "COMPLETE", false));
+        assertThat(auditRows(user)).isEqualTo(1);
+    }
+
+    /** The suspended holder cannot act, so another active one is enough. */
+    @Test
+    void aSuspendedSuperAdminCanBeDeletedWhileAnotherOneIsActive() {
+        seed(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE);
+        AuthUser suspended = seed(RoleName.SUPER_ADMIN, AuthUserStatus.SUSPENDED);
+
+        assertThat(operator.delete(suspended.id(), suspended.email(), false).started()).isTrue();
+    }
+
+    /** A restored database can hold an account that is locked for its deletion without a request (PRIV-001). */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anAccountLockedWithoutARequestIsLeftToTheRestoreReplay(boolean dryRun) {
+        AuthUser user = seed(RoleName.USER, AuthUserStatus.ERASURE_IN_PROGRESS);
+
+        assertRefused(AuthErrorCode.ACCOUNT_ERASURE_IN_PROGRESS,
+                () -> operator.delete(user.id(), user.email(), dryRun));
+    }
+
+    private AuthUser withASessionAndAResetLink(AuthUser user) {
+        jdbc.update("INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, token_family_id, "
+                        + "family_started_at) VALUES (?, ?, ?, now() + interval '1 day', ?, now())",
+                UUID.randomUUID(), user.id(), "session-of-" + user.id(), UUID.randomUUID());
+        jdbc.update("INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) "
+                + "VALUES (?, ?, ?, now() + interval '1 hour', now())",
+                UUID.randomUUID(), user.id(), "reset-of-" + user.id());
+        return user;
+    }
+
+    /** Everything a deletion request writes, without ids and times. */
+    private Map<String, Object> whatADeletionLeaves(AuthUser user) {
+        return jdbc.queryForMap("""
+                SELECT (SELECT status || ' +' || (session_epoch - ?) FROM auth_users WHERE id = u.id) AS account,
+                       (SELECT string_agg(status || coalesce(durable_recording_status, ''), ',')
+                          FROM erasure_requests WHERE auth_user_id = u.id) AS requests,
+                       (SELECT count(*) FROM erased_user_tombstones WHERE auth_user_id = u.id) AS tombstones,
+                       (SELECT string_agg(event_type, ',') FROM outbox_events
+                         WHERE payload LIKE '%' || u.id || '%') AS events,
+                       (SELECT string_agg(revoked_reason, ',') FROM refresh_tokens
+                         WHERE user_id = u.id AND revoked) AS sessions,
+                       (SELECT count(*) FROM password_reset_tokens
+                         WHERE user_id = u.id AND consumed_at IS NULL) AS open_reset_links
+                  FROM auth_users u WHERE u.id = ?
+                """, user.sessionEpoch(), user.id());
+    }
+
+    private long auditRows(AuthUser user) {
+        return jdbc.queryForObject("SELECT count(*) FROM admin_audit_events WHERE target_resource_id = ?",
+                Long.class, user.id());
     }
 
     private void assertUntouched(AuthUser user) {

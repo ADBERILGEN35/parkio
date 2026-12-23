@@ -39,6 +39,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -69,6 +70,10 @@ public class AccountErasureApplicationService {
             "notification",
             "analytics",
             "ai-validation");
+
+    /** A deletion in one of these states is reported, never started again. */
+    private static final Set<String> OPEN_OR_DONE =
+            Set.of("REQUESTED", "IN_PROGRESS", "FAILED_RETRYING", "COMPLETE");
 
     private static final Logger log = LoggerFactory.getLogger(AccountErasureApplicationService.class);
     private static final Duration DEFAULT_WORKER_BASE_BACKOFF = Duration.ofSeconds(5);
@@ -257,27 +262,79 @@ public class AccountErasureApplicationService {
 
     private AccountDeletionStatusView startDeletion(AuthUser proven) {
         UUID principalUserId = proven.id();
-        Instant now = erasureTime();
         AuthUser user = lockForDeletion(principalUserId);
         // The password proven before the lock must still be the account's: a change or reset committed since wins.
         if (!user.passwordHash().equals(proven.passwordHash())) {
             throw new AuthException(AuthErrorCode.CONFLICT);
         }
-        var existing = requests.findFirstByAuthUserIdOrderByRequestedAtDesc(principalUserId);
+        Optional<ErasureRequestEntity> existing = openOrDoneRequest(principalUserId);
         if (existing.isPresent()) {
-            String status = existing.get().getStatus();
-            if ("COMPLETE".equals(status) || "IN_PROGRESS".equals(status) || "REQUESTED".equals(status)
-                    || "FAILED_RETRYING".equals(status)) {
-                if (durableRecordingEnabled && "PENDING_DURABLE".equals(existing.get().getDurableRecordingStatus())) {
-                    schedulePersistAfterCommit(existing.get().getId());
-                }
-                return new AccountDeletionStatusView(existing.get().getId(), publicStatus(existing.get()));
+            if (durableRecordingEnabled && "PENDING_DURABLE".equals(existing.get().getDurableRecordingStatus())) {
+                schedulePersistAfterCommit(existing.get().getId());
             }
+            return new AccountDeletionStatusView(existing.get().getId(), publicStatus(existing.get()));
         }
-        ensureNotLastActiveSuperAdmin(user);
-        if (!user.beginErasure(now)) {
+        ensureDeletable(user);
+        UUID requestId = begin(user);
+        if (durableRecordingEnabled) {
+            schedulePersistAfterCommit(requestId);
+        }
+        forgetLoginThrottleAfterCommit(user.email(), requestId);
+        return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+    }
+
+    /**
+     * Starts the deletion of an account whose owner asked for it by e-mail, for an operator who has checked that
+     * (docs/operations/account-deletion-by-email.md). Everything but the password check is as in
+     * {@link #requestDeletion}, for an account of any status. With durable recording on, the request's record is
+     * left to the retry worker of the running service: the command has no evidence store.
+     *
+     * @param storedEmail the address stored with the account. An id alone could be another person's by mistake, so
+     *     both must name the same account. An erased account has no address any more; it only reports its deletion.
+     * @param dryRun makes every check and changes nothing
+     */
+    @Transactional
+    public OperatorDeletion requestDeletionByOperator(UUID userId, String storedEmail, boolean dryRun) {
+        if (!enabled) {
+            throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_DISABLED);
+        }
+        AuthUser user = lockForDeletion(userId);
+        if (user.status() != AuthUserStatus.ERASED && !user.email().equals(AuthUser.normalizeEmail(storedEmail))) {
+            throw new AuthException(AuthErrorCode.USER_NOT_FOUND);
+        }
+        Optional<ErasureRequestEntity> existing = openOrDoneRequest(userId);
+        if (existing.isPresent()) {
+            return new OperatorDeletion(existing.get().getId(), publicStatus(existing.get()), false);
+        }
+        ensureDeletable(user);
+        if (dryRun) {
+            return new OperatorDeletion(null, "NONE", false);
+        }
+        UUID requestId = begin(user);
+        forgetLoginThrottleAfterCommit(user.email(), requestId);
+        return new OperatorDeletion(requestId, "IN_PROGRESS", true);
+    }
+
+    /** {@code requestId} is null when there is no deletion: a dry run found that one could start. */
+    public record OperatorDeletion(UUID requestId, String status, boolean started) {
+    }
+
+    private Optional<ErasureRequestEntity> openOrDoneRequest(UUID userId) {
+        return requests.findFirstByAuthUserIdOrderByRequestedAtDesc(userId)
+                .filter(request -> OPEN_OR_DONE.contains(request.getStatus()));
+    }
+
+    private void ensureDeletable(AuthUser user) {
+        if (user.status().isErasureLocked()) {
             throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_IN_PROGRESS);
         }
+        ensureNotLastActiveSuperAdmin(user);
+    }
+
+    /** Locks the account, ends its sessions and asks every participant to erase its share. */
+    private UUID begin(AuthUser user) {
+        Instant now = erasureTime();
+        user.beginErasure(now);
         users.save(user);
         refreshTokens.revokeAllActiveForUser(user.id(), RefreshTokenRevocationReason.ACCOUNT_ERASURE, now);
         passwordResets.consumeActiveForUser(user.id(), now);
@@ -291,11 +348,7 @@ public class AccountErasureApplicationService {
         outbox.append(UserErasureRequestedEvent.of(requestId, user.id(), now));
         metrics.requested();
         log.info("erasure requested requestId={} service=auth status=IN_PROGRESS", requestId);
-        if (durableRecordingEnabled) {
-            schedulePersistAfterCommit(requestId);
-        }
-        forgetLoginThrottleAfterCommit(user.email(), requestId);
-        return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+        return requestId;
     }
 
     /**

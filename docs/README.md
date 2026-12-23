@@ -23,6 +23,7 @@ Read these in order if you are evaluating the project:
 | Hosted beta | [../HOSTED-BETA-RUNBOOK.md](../HOSTED-BETA-RUNBOOK.md) | Single operator deploy, rollback, backup, incident, and env guide |
 | Operations | [operations/HOSTED-BETA-INFRASTRUCTURE-PLAN.md](operations/HOSTED-BETA-INFRASTRUCTURE-PLAN.md) | Infrastructure, backups, DR, alerts, runtime validation |
 | Administration | [operations/ADMIN-PANEL.md](operations/ADMIN-PANEL.md) | Admin RBAC, APIs, audit, SUPER_ADMIN bootstrap, web `/admin` |
+| Account deletion by e-mail | [operations/account-deletion-by-email.md](operations/account-deletion-by-email.md) | Checking who asks, the one-shot command, reading its state |
 | Certification | [certification/FINAL-PRODUCTION-CERTIFICATION.md](certification/FINAL-PRODUCTION-CERTIFICATION.md) | Evidence-backed readiness decisions |
 | Releases | [releases/RC1-READINESS.md](releases/RC1-READINESS.md) | Release notes, checklists, known issues |
 | Startup | [startup/README.md](startup/README.md) | Executive summary, market, GTM, accelerator packages, roadmap |

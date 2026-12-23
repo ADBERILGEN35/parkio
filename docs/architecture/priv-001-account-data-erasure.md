@@ -35,6 +35,9 @@ Coordinator: **auth-service**. It does not write other service databases.
 - `DELETE /api/v1/account` — JWT + password confirmation; user id from token only
 - `GET /api/v1/account/deletion-status`
 - The last active SUPER_ADMIN is refused (`409 LAST_SUPER_ADMIN`), as for a suspension or a role change
+- No endpoint for an administrator. For somebody who asks by e-mail and cannot sign in, an operator runs a one-shot
+  command on the host; it starts the same deletion without the password check, needs the same switch and takes the id and the stored address
+  ([account-deletion-by-email.md](../operations/account-deletion-by-email.md))
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
   (`X-Gateway-Auth`)
