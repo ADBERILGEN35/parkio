@@ -63,11 +63,6 @@
       "title": "Moderatör notu",
       "aria": "Moderatör notu"
     },
-    "confidence": {
-      "title": "AI güveni",
-      "aria": "AI güveni (destekleyici bilgi)",
-      "supporting": "Yalnızca destekleyici bilgidir — kararın yerini almaz."
-    },
     "technical": {
       "title": "Teknik ayrıntılar",
       "provider": "Sağlayıcı",
