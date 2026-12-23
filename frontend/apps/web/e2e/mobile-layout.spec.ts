@@ -363,6 +363,52 @@ test.describe('Mobile layout integrity', () => {
     expect(short).toEqual([]);
   });
 
+  test('the buttons of a parking history row keep their words in one line, inside the button', async ({ page }) => {
+    await page.route('**/api/v1/parking/sessions/history**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: '0b8f6c3a-0000-0000-0000-0000000000a1',
+              status: 'COMPLETED',
+              parkingSource: 'MANUAL',
+              latitude: 38.42,
+              longitude: 27.14,
+              startedAt: '2026-06-11T09:00:00Z',
+              endedAt: '2026-06-11T10:00:00Z',
+              estimatedFee: null,
+              lastConfirmedAt: null,
+              completionType: 'MANUAL',
+            },
+          ],
+          nextCursor: null,
+        }),
+      }),
+    );
+    await login(page);
+    await page.goto('/profile?section=parking-history');
+    const row = page.getByTestId('parking-history-open-maps').locator('..');
+    await expect(row).toBeVisible();
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 740 });
+      const wrong = await row.getByRole('button').evaluateAll((buttons) =>
+        buttons
+          .map((button) => {
+            const words = document.createRange();
+            words.selectNodeContents(button);
+            const inside = words.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
+            return { name: button.textContent, lines: inside.height, left: inside.left - box.left, right: box.right - inside.right };
+          })
+          .filter(({ lines, left, right }) => lines > 24 || left < 8 || right < 8),
+      );
+      expect(wrong, `${width} px`).toEqual([]);
+      await assertNoDocumentOverflow(page);
+    }
+  });
+
   test('notification filters scroll without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);

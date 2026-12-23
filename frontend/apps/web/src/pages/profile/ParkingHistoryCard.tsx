@@ -533,7 +533,7 @@ function ParkingHistoryRow({
           <Button
             type="button"
             variant="secondary"
-            className="min-w-0 flex-1"
+            className="flex-auto whitespace-nowrap"
             disabled={rowDisabled || !coordsValid}
             aria-label={t('parkingHistory.openMapsA11y')}
             data-testid="parking-history-open-maps"
@@ -545,7 +545,7 @@ function ParkingHistoryRow({
           <Button
             type="button"
             variant="secondary"
-            className="min-w-0 flex-1"
+            className="flex-auto whitespace-nowrap"
             disabled={rowDisabled || !coordsValid}
             aria-label={t('parkingHistory.shareA11y')}
             data-testid="parking-history-share"
@@ -559,7 +559,7 @@ function ParkingHistoryRow({
               ref={deleteRef}
               type="button"
               variant="ghost"
-              className="min-w-0 flex-1 text-on-surface-variant"
+              className="flex-auto whitespace-nowrap text-on-surface-variant"
               disabled={rowDisabled}
               aria-label={t('parkingHistory.deleteA11y')}
               data-testid="parking-history-delete"
