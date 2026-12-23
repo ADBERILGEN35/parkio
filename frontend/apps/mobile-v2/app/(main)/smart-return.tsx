@@ -11,12 +11,14 @@ import { Chip } from '@/components/ui/Chip';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { IconButton } from '@/components/ui/IconButton';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
+import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import { SmartReturnDistanceCard } from '@/features/smart-return/SmartReturnDistanceCard';
 import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
@@ -292,30 +294,17 @@ export default function SmartReturnScreen() {
   );
 }
 
-function HomePickerModal({
-  visible,
-  initial,
-  label,
-  onChangeLabel,
-  onCancel,
-  onConfirm,
-}: {
+interface HomePickerProps {
   visible: boolean;
   initial: LatLng | null;
   label: string;
   onChangeLabel: (value: string) => void;
   onCancel: () => void;
   onConfirm: (center: LatLng) => void;
-}) {
-  const theme = useTheme();
-  const t = useT();
+}
+
+function HomePickerModal({ visible, onCancel, ...picker }: HomePickerProps) {
   const device = useLocation();
-  const mapRef = useRef<MapSurfaceHandle>(null);
-  const [center, setCenter] = useState<LatLng | null>(initial);
-  const { colors } = theme;
-
-  const start = initial ?? device.position ?? DEFAULT_MAP_CENTER;
-
   return (
     <Modal
       visible={visible}
@@ -324,15 +313,46 @@ function HomePickerModal({
       navigationBarTranslucent
       onRequestClose={onCancel}
     >
-      <SafeAreaView style={[styles.pickerSafe, { backgroundColor: colors.background }]}>
-        <ScreenHeader title={t('smartReturn.setHome')} onBack={onCancel} />
+      {/* Mounted with each opening, so nothing of a cancelled choice is left (S-D8). */}
+      <HomePicker device={device} onCancel={onCancel} {...picker} />
+    </Modal>
+  );
+}
+
+function HomePicker({
+  device,
+  initial,
+  label,
+  onChangeLabel,
+  onCancel,
+  onConfirm,
+}: Omit<HomePickerProps, 'visible'> & { device: ReturnType<typeof useLocation> }) {
+  const theme = useTheme();
+  const t = useT();
+  const mapRef = useRef<MapSurfaceHandle>(null);
+  // The map reads its first centre once. What is saved is always what it shows: a position that
+  // arrives later moves neither.
+  const [start] = useState<LatLng>(initial ?? device.position ?? DEFAULT_MAP_CENTER);
+  const [center, setCenter] = useState<LatLng>(start);
+  const { failed: locateFailed, clear: clearLocateFailed, locate } = useGoToMyLocation(device);
+  const { colors } = theme;
+
+  return (
+    <SafeAreaView style={[styles.pickerSafe, { backgroundColor: colors.background }]}>
+      <ScreenHeader title={t('smartReturn.setHome')} onBack={onCancel} />
+      {/* A modal window is not resized for the keyboard: the map gives way instead. */}
+      <KeyboardSpace ios testID="home-picker-keyboard">
         <View style={styles.pickerMapWrap}>
           <MapSurface
             ref={mapRef}
             initialCenter={start}
             initialZoom={initial ? LOCATED_ZOOM : DEFAULT_PICKER_ZOOM}
             interactiveSpots={false}
-            onMoveEnd={(event) => setCenter({ lat: event.lat, lng: event.lng })}
+            onMoveEnd={(event) => {
+              // Not for the move that a resized map reports, by this text or the keyboard.
+              if (event.byGesture) clearLocateFailed();
+              setCenter({ lat: event.lat, lng: event.lng });
+            }}
             style={styles.pickerMap}
           />
           <View pointerEvents="none" style={styles.pickerPin}>
@@ -346,19 +366,28 @@ function HomePickerModal({
               elevated
               accessibilityLabel={t('share.location.useMyLocation')}
               onPress={() => {
-                void (device.status === 'granted' ? device.refresh() : device.request()).then(
-                  (position) => {
-                    if (position) {
-                      mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM });
-                      setCenter(position);
-                    }
-                  },
-                );
+                void locate({ pressed: true }).then((position) => {
+                  if (position) {
+                    mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM });
+                    setCenter(position);
+                  }
+                });
               }}
             />
           </View>
         </View>
         <View style={styles.pickerFooter}>
+          {locateFailed ? (
+            // A toast would stay behind this modal window.
+            <View accessibilityLiveRegion="polite">
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('share.gps.unavailable')}
+              </AppText>
+              <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                {t('share.gps.byHand')}
+              </AppText>
+            </View>
+          ) : null}
           <TextField
             label={t('smartReturn.home')}
             placeholder={t('smartReturn.homeLabelPlaceholder')}
@@ -367,11 +396,11 @@ function HomePickerModal({
           />
           <Button
             label={t('common.save')}
-            onPress={() => onConfirm(center ?? start)}
+            onPress={() => onConfirm(center)}
           />
         </View>
-      </SafeAreaView>
-    </Modal>
+      </KeyboardSpace>
+    </SafeAreaView>
   );
 }
 

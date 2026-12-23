@@ -30,6 +30,7 @@ dependencies {
     runtimeOnly(libs.postgresql)
 
     testImplementation(libs.spring.boot.starter.test)
+    testImplementation(testFixtures(project(":platform:parkio-platform")))
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testImplementation(libs.spring.boot.starter.restclient.test)
     testImplementation(libs.testcontainers.kafka)

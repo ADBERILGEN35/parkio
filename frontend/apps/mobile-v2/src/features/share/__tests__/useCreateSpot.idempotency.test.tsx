@@ -96,7 +96,7 @@ async function publish(hook: ReturnType<typeof renderCreateSpot>): Promise<{ spo
   const outcome: { spot?: Spot; error?: unknown } = {};
   await act(async () => {
     try {
-      outcome.spot = await hook.result.current.publish();
+      outcome.spot = (await hook.result.current.publish()) ?? undefined;
     } catch (error) {
       outcome.error = error;
     }
@@ -175,5 +175,35 @@ describe('useCreateSpot: one idempotency key per request body (#719)', () => {
 
     expect(createParkingSpot.mock.calls[1][0]).toEqual(createParkingSpot.mock.calls[0][0]);
     expect(keys[1]).not.toBe(keys[0]);
+  });
+});
+
+/** MM-1: an answer that arrives after its draft was given up belongs to no draft on the phone. */
+describe('useCreateSpot when the draft changes while the request runs', () => {
+  it('leaves the draft that was started meanwhile alone', async () => {
+    startDraft();
+    let answer: (spot: Spot) => void = () => undefined;
+    let sent: CreateSpotRequest | undefined;
+    createParkingSpot.mockReset();
+    createParkingSpot.mockImplementation((request: CreateSpotRequest) => {
+      sent = request;
+      return new Promise<Spot>((resolve) => (answer = resolve));
+    });
+    const hook = renderCreateSpot();
+    let running: Promise<Spot | null> = Promise.resolve(null);
+    act(() => {
+      running = hook.result.current.publish();
+    });
+
+    await act(async () => {
+      await useShareDraftStore.getState().cancelAndClear();
+    });
+    act(() => useShareDraftStore.getState().setPhoto({ uri: 'file://second.jpg', width: 1, height: 1 }));
+    await act(async () => {
+      answer(spotFor('spot-1', sent!));
+      expect(await running).toBeNull();
+    });
+
+    expect(useShareDraftStore.getState().photo?.uri).toBe('file://second.jpg');
   });
 });

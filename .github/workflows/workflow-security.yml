@@ -1,21 +1,35 @@
 # Workflow security (CL-F40): third-party actions pinned to commit SHAs (docker actions to
 # digests), no dispatch input or event field substituted into a script, Java set up before Gradle,
-# and no Gradle cache saved on a pull request (#653). See scripts/ci/check_workflow_security.py for
-# the rules and their exemptions.
+# no Gradle cache saved on a pull request (#653), and cosign at its pinned version. It covers the
+# composite actions too. See scripts/ci/check_workflow_security.py for the rules and their exemptions.
 name: Workflow security
 
 on:
   pull_request:
     paths:
+      - ".github/actions/**"
       - ".github/workflows/**"
       - "scripts/ci/check_workflow_security.py"
       - "scripts/ci/test_check_workflow_security.py"
+      - "docs/operations/minio-upgrade-runbook.md"
+      - "scripts/ci/assert-minio-image-pins.sh"
+      - "scripts/ci/publish_minio_images.py"
+      - "scripts/ci/test_publish_minio_images.py"
+      - "scripts/ci/test_release_workflow.py"
+      - "scripts/lib/cosign-pin.env"
   push:
     branches: [api, master]
     paths:
+      - ".github/actions/**"
       - ".github/workflows/**"
       - "scripts/ci/check_workflow_security.py"
       - "scripts/ci/test_check_workflow_security.py"
+      - "docs/operations/minio-upgrade-runbook.md"
+      - "scripts/ci/assert-minio-image-pins.sh"
+      - "scripts/ci/publish_minio_images.py"
+      - "scripts/ci/test_publish_minio_images.py"
+      - "scripts/ci/test_release_workflow.py"
+      - "scripts/lib/cosign-pin.env"
   workflow_dispatch:
 
 concurrency:
@@ -44,5 +58,11 @@ jobs:
       - name: Checker unit tests
         run: python3 -m unittest scripts/ci/test_check_workflow_security.py
 
-      - name: Check every workflow
+      - name: Release workflow tests
+        run: python3 -m unittest scripts/ci/test_release_workflow.py
+
+      - name: MinIO publication tests
+        run: python3 -m unittest scripts/ci/test_publish_minio_images.py
+
+      - name: Check every workflow and composite action
         run: python3 scripts/ci/check_workflow_security.py

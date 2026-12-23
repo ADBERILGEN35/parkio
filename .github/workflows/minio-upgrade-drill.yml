@@ -1,13 +1,27 @@
 # Builds the MinIO server and mc images from docker/minio, scans them, and proves the upgrade from the
-# September 2024 images on synthetic data. Publishes nothing: docs/operations/minio-upgrade-runbook.md.
+# September 2024 images on synthetic data. Publishes nothing, unless a dispatch on api asks for it with
+# `publish_tag`: then the `publish` job pushes the images this run has built, scanned and drilled, after the
+# owner's approval. See docs/operations/minio-upgrade-runbook.md.
 name: MinIO upgrade drill
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: "Publish the images under this tag, for example 2026-12-21. Empty: build and drill only"
+        required: false
+        default: ""
+        type: string
+      confirm:
+        description: "Only to publish: type PUBLISH MINIO <first 12 hex of the api commit>"
+        required: false
+        default: ""
+        type: string
   pull_request:
     paths:
       - "docker/minio/**"
       - "scripts/ci/minio-upgrade-drill.sh"
+      - "scripts/ci/publish_minio_images.py"
       - ".github/workflows/minio-upgrade-drill.yml"
 
 permissions:
@@ -16,7 +30,7 @@ permissions:
 
 concurrency:
   group: minio-upgrade-drill-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   MINIO_NEW_IMAGE: parkio-minio:candidate
@@ -26,11 +40,21 @@ env:
 jobs:
   drill:
     name: Build, scan and drill the MinIO images
-    runs-on: ubuntu-latest
+    # The publish job recognises the images by their id, which is the config digest only in the overlay2 store.
+    # This runner has it; ubuntu-26.04 uses the containerd store (as in candidate-publish.yml).
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
+      - name: Check the request to publish
+        if: inputs.publish_tag != '' || inputs.confirm != ''
+        env:
+          APPROVED_SHA: ${{ vars.PARKIO_MINIO_PUBLISH_APPROVED_SHA }}
+          CONFIRM: ${{ inputs.confirm }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: python3 scripts/ci/publish_minio_images.py request
 
       - name: Fail closed on fork PRs needing private MinIO
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
@@ -40,7 +64,7 @@ jobs:
           exit 1
 
       - name: Log in to GHCR for the September 2024 images
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -53,6 +77,8 @@ jobs:
           docker buildx build --load --target mc -t "$MINIO_NEW_MC_IMAGE" docker/minio
           docker run --rm "$MINIO_NEW_IMAGE" --version
           docker run --rm "$MINIO_NEW_MC_IMAGE" --version
+          echo "BUILT_SERVER_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_IMAGE")" >> "$GITHUB_ENV"
+          echo "BUILT_CLIENT_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_MC_IMAGE")" >> "$GITHUB_ENV"
 
       - name: Scan the images (HIGH and CRITICAL block)
         run: |
@@ -75,9 +101,75 @@ jobs:
       - name: MinIO integration tests against the candidate
         run: |
           set -euo pipefail
-          mapfile -t files < <(grep -rlE 'ghcr\.io/adberilgen35/parkio/minio@sha256:[0-9a-f]{64}' services/*/src/test)
+          mapfile -t files < <(grep -rlE 'ghcr\.io/adberilgen35/parkio/minio(-server)?@sha256:[0-9a-f]{64}' services/*/src/test)
           test "${#files[@]}" -gt 0
-          sed -i -E "s#ghcr\.io/adberilgen35/parkio/minio@sha256:[0-9a-f]{64}#$MINIO_NEW_IMAGE#" "${files[@]}"
+          sed -i -E "s#ghcr\.io/adberilgen35/parkio/minio(-server)?@sha256:[0-9a-f]{64}#$MINIO_NEW_IMAGE#" "${files[@]}"
           chmod +x gradlew
           ./gradlew --no-daemon --console=plain --continue -Pparkio.integrationTest.requireDocker=true \
             :services:media-service:integrationTest :services:auth-service:integrationTest --tests '*ObjectLock*' --tests '*ErasureCheckpoint*'
+
+      - name: Save the images for the publish job
+        if: inputs.publish_tag != ''
+        run: python3 scripts/ci/publish_minio_images.py export "$RUNNER_TEMP/minio-images"
+
+      - name: Upload the images for the publish job
+        if: inputs.publish_tag != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: minio-images
+          path: ${{ runner.temp }}/minio-images/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # Gates: the drill above is green, a dispatch on api with a tag, the variable with this commit, the typed
+  # confirmation, and the owner's approval of the environment.
+  publish:
+    name: Publish the drilled MinIO images
+    needs: drill
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/api' && inputs.publish_tag != ''
+      && vars.PARKIO_MINIO_PUBLISH_APPROVED_SHA == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: candidate-publication
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the images of this run
+        uses: actions/download-artifact@v8
+        with:
+          name: minio-images
+          path: ${{ runner.temp }}/minio-images
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the images and read them back
+        env:
+          APPROVED_SHA: ${{ vars.PARKIO_MINIO_PUBLISH_APPROVED_SHA }}
+          CONFIRM: ${{ inputs.confirm }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/publish_minio_images.py publish "$RUNNER_TEMP/minio-images" "$RUNNER_TEMP/published"
+          cat "$RUNNER_TEMP/published/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the publication record
+        uses: actions/upload-artifact@v7
+        with:
+          name: minio-published
+          path: ${{ runner.temp }}/published/
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true

@@ -5,9 +5,9 @@ import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface RadiusDiagramProps {
-  /** Current reach label, e.g. "1200 m". */
+  /** Current reach label, e.g. "1000 m". */
   currentLabel: string;
-  /** Next-level reach label, e.g. "Seviye 4 · 1800 m"; omit at max level. */
+  /** Next-level reach label, e.g. "Seviye 4 · 1500 m"; omit at max level. */
   nextLabel?: string | null;
   height?: number;
 }
@@ -33,7 +33,9 @@ export function RadiusDiagram({ currentLabel, nextLabel, height = 200 }: RadiusD
         styles.container,
         { height, backgroundColor: dark ? '#0F1C30' : '#ECEFF3', borderRadius: radiusTokens.card },
       ]}
+      // A picture of what the screen says in words, on iOS and on Android.
       accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
       {/* Faint abstract city blocks. */}
       <View style={[styles.block, { backgroundColor: blockColor, top: 16, left: 14, width: 52, height: 34 }]} />

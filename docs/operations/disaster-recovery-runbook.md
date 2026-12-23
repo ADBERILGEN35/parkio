@@ -56,10 +56,9 @@ start any application.
 Pinned application images on the hosted-beta production file set
 ([docker/compose.production.files](../../docker/compose.production.files)).
 Current and prior digests below are copied from the pin files; they are not invented.
-The current digests are the b82d61304567 release pins for ai-validation-service and web, and the 69232b0e780e
-release pins (#1015) for the other nine; each prior digest is the rollback named in that service's pin
-record, the previous pin from the 69232b0e780e release for those two and from the e4bfef6a35e9 release (#878)
-for the others.
+The current digests are the a234b6da83f2 release pins; each prior digest is the rollback named in that service's pin
+record: the previous pin, from the b82d61304567 release (#1024) for ai-validation-service and web and from the
+69232b0e780e release (#1015) for the other nine.
 **Acceptable rollback** means an immutable prior digest that operations may treat as a recovery
 target without a separate schema-compatibility proof. When no prior registry digest exists, or
 the pin file labels the prior image unusable, the cell is **none / forward fix**.
@@ -71,17 +70,17 @@ compatibility with the live databases is proven first (F-INV-3 above).
 
 | Service | Pin file | Current digest | Prior digest recorded in pin comments | Acceptable rollback | Schema / notes |
 |---------|----------|----------------|---------------------------------------|---------------------|----------------|
-| gateway-service | [gmp-release-pins](../../docker/docker-compose.gmp-release-pins.yml) | ghcr.io/adberilgen35/parkio/gateway-service@sha256:7eaec1718c2c99bdbaa56e8e8c8c758f5d507a8a30dfeee0ae89154dccbbb55a | ghcr.io/adberilgen35/parkio/gateway-service@sha256:68d0a415cd5fb8fe6bd1d0f205d6d7d15df6c08ce164a18ef2e528ef5fb5d671 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Release order: gateway before auth, media and web. |
-| media-service | same | ghcr.io/adberilgen35/parkio/media-service@sha256:f9d5ff17d9ef5042bce3e07e6501c6139d34eb484beeaf165e78ea78881840c7 | ghcr.io/adberilgen35/parkio/media-service@sha256:6ebe152cdc63704ab7b0ce396aaa75b2f794156a85e596afeba53d433e3e8a91 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. After gateway and parking in release order (#969). |
-| parking-service | same | ghcr.io/adberilgen35/parkio/parking-service@sha256:65f2b3682e207519f2cece9e7a612066e2ecf9f08fb41946ebda5361137e6352 | ghcr.io/adberilgen35/parkio/parking-service@sha256:e7afbfa280ea35bc8555c6670f4c59d221b8f5ee92f7a7c44ff05b302b3b6b2a | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Images before 55cd9d16222f are not a recovery target: they are behind the live schema since V44 (#837). The e4bfef6a35e9 image runs on the current schema, but it records erased owners' outcomes under the erasure sentinel again until the next roll forward, whose shadow jobs delete those rows (#1001), and it lacks the photo-use endpoint: the newer media-service then answers 503 to every photo delete (#969), so roll media-service back with it, or first. After notification and gamification, before moderation and media in release order. |
-| user-service | [app-release-pins](../../docker/docker-compose.app-release-pins.yml) | ghcr.io/adberilgen35/parkio/user-service@sha256:ace664311d3163ced9ba5a394e96562dfd27842cb2ea92da249d0eebe3c14dcd | ghcr.io/adberilgen35/parkio/user-service@sha256:8a75d42a6bd44b1a93b9da1c35bd0236fb0401ee4a393a7ce8c1b58d4c2822b9 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. |
-| gamification-service | same | ghcr.io/adberilgen35/parkio/gamification-service@sha256:74badf3d8c7f244d1d3c7894cc719b6810992d225af0144601fadae45d62a0a5 | ghcr.io/adberilgen35/parkio/gamification-service@sha256:ac4fcf17b50114047b4ee31340d3e0b206dfde9bb5864a7cd762bf54d808f577 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Roll forward, not back, once an appeal has been accepted (#963). After notification and analytics in release order. |
-| notification-service | same | ghcr.io/adberilgen35/parkio/notification-service@sha256:b7aad5a5a9878678f01a3f7de14aea9b73a8346c60fed0d0bd99f45783c9efa4 | ghcr.io/adberilgen35/parkio/notification-service@sha256:f44f391f44dc157feba00995bb03cd52aab2c8ed92a8f5cb6ec2cc7eababb19b | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Before gamification, parking and moderation in release order. |
-| moderation-service | same | ghcr.io/adberilgen35/parkio/moderation-service@sha256:0925ec7a3733f73417210c86e24fe040b29bbffecbe2d8a7790587bf1690eb50 | ghcr.io/adberilgen35/parkio/moderation-service@sha256:13db732a8ff3ee33c772e4da6a10e34207c30c5563aaaf59b71570c30367313a | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Images before 55cd9d16222f are not a recovery target: they cannot load `EXPIRED` cases (#835), and images before 3e2a5ec45fa3 cannot load `AI_UNCERTAIN` cases either (#823). The schema check catches neither. Rolling it back past #993 while an auth-service with #988 runs reopens a gap: roll auth-service back with it, or first; and publish or accept the loss of unpublished `ModerationDecisionReversed` outbox rows before that (#964). After parking-service, before auth-service in release order. |
-| ai-validation-service | same | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:68a9e8b63b1e233fc4023d1cf6f6e4cc36bef163d6d13c67025f0a597dbefdad | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:c68ca6a8715e11e3e42430ed69e66db31ebebd2443f744226dd48f044569f64e | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. |
-| analytics-service | same | ghcr.io/adberilgen35/parkio/analytics-service@sha256:16f83e83e4ba5a99ad06dda27c8b70693a338179f3d3072f75cf272f80c05192 | ghcr.io/adberilgen35/parkio/analytics-service@sha256:2675eadf11566c5c60fdd29e3fe7f1eddea628ad8fad5b75b00b0a9a5c929aad | **none / forward fix** | Same. |
-| auth-service | [auth-release-pin](../../docker/docker-compose.auth-release-pin.yml) | ghcr.io/adberilgen35/parkio/auth-service@sha256:bbea6ced9f3ea5ed0db82385c2ec071688c8c515ebcdbd439e9f2501db9f74ab | ghcr.io/adberilgen35/parkio/auth-service@sha256:7fe08733e4cc06e8e45fa6c336a914d144dd1a0f50b53e8bce23fcc2f79efeee | **none / forward fix** | Prior live digest exists; not accepted without schema proof. Needs PARKIO_LOGIN_THROTTLE_HMAC_KEY. An image before #988 dead-letters `UserSessionsRevoked` outbox rows after 10 attempts, and nothing sends them again by itself. After gateway, user and moderation in release order. |
-| web | [web-release-pin](../../docker/docker-compose.web-release-pin.yml) | ghcr.io/adberilgen35/parkio/web@sha256:e3bb31fe1d99ae0f2f2c743525676635da5a4ab2f76c3c76b6365ae1bffc6b85 | ghcr.io/adberilgen35/parkio/web@sha256:fd920187a7a89afa528995fe59257cda5da5624c2f171264732f77c2e8f890ba | **none / forward fix** | Prior live digest exists; no owner-approved rollback target is recorded. Do not pin 8d9bfca4 (CI synthetic MapTiler key) or a digest that predates #324, such as aacf9dc9. From 69232b0e780e on the image registers a service worker (#1007): an earlier image leaves it in browsers, so the undo is a web build with `VITE_SERVICE_WORKER_MODE=unregister`: change that default in the web Dockerfile, then build, publish and pin a new candidate. Last in release order. |
+| gateway-service | [gmp-release-pins](../../docker/docker-compose.gmp-release-pins.yml) | ghcr.io/adberilgen35/parkio/gateway-service@sha256:aa8f124cdc7a48ecb2c8ba871b1eb891dae703d483c8fa52d3ef5850da095da7 | ghcr.io/adberilgen35/parkio/gateway-service@sha256:7eaec1718c2c99bdbaa56e8e8c8c758f5d507a8a30dfeee0ae89154dccbbb55a | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. First in release order. |
+| media-service | same | ghcr.io/adberilgen35/parkio/media-service@sha256:d9cd11c8ebd94059554817509f8699d3f7ea4383bfc98d8253c811a4268fae12 | ghcr.io/adberilgen35/parkio/media-service@sha256:f9d5ff17d9ef5042bce3e07e6501c6139d34eb484beeaf165e78ea78881840c7 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Before parking-service in release order: an image before #1047 acknowledges `ParkingSpotDeleted` and keeps the photo. Once `PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN` is off, set it to true again and let parking-service's outbox and the consumer group `parkio.media.spot` run empty before rolling back past #1047. |
+| parking-service | same | ghcr.io/adberilgen35/parkio/parking-service@sha256:a7d68a7ee39a741f5c640a3a56eb2afbf19a9100bbdb64c948ce2c232ca0900c | ghcr.io/adberilgen35/parkio/parking-service@sha256:65f2b3682e207519f2cece9e7a612066e2ecf9f08fb41946ebda5361137e6352 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Images before 55cd9d16222f are not a recovery target: they are behind the live schema since V44 (#837). An image before #917 leaves moderator rejections without their penalty (#1042). An image before #969 lacks the photo-use endpoint: media-service then answers 503 to every photo delete. Once `PARKIO_OUTCOME_HISTORY_RETENTION_DRY_RUN` is off, an image before #1045 starts the trust of reporters with deleted outcomes over. An image before #1088 alarms for every İZUM gap again, the known ones included. An image before #1104 keeps the moderator's id on rejected spots when it erases that account: repeat the update of V63 by hand after the next step forward. After moderation, media and gamification in release order. |
+| user-service | [app-release-pins](../../docker/docker-compose.app-release-pins.yml) | ghcr.io/adberilgen35/parkio/user-service@sha256:3ec9fd934b95b15ef2851788b67409cc1a9aa1e15d58fed8bad22bfbdb91c007 | ghcr.io/adberilgen35/parkio/user-service@sha256:ace664311d3163ced9ba5a394e96562dfd27842cb2ea92da249d0eebe3c14dcd | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. |
+| gamification-service | same | ghcr.io/adberilgen35/parkio/gamification-service@sha256:82696a8a7b8a2ac5d4b91973170bfb3d486b81d17606a3adafe1ec218ef995c3 | ghcr.io/adberilgen35/parkio/gamification-service@sha256:74badf3d8c7f244d1d3c7894cc719b6810992d225af0144601fadae45d62a0a5 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. An image before #963 is no way back once an appeal has been accepted. An image before #1042 sends a second notice again when the applied rejection arrives before the moderator's decision, and in the other order as long as no image before #1042 has handled an applied rejection (table `event_producer_milestones` is empty); the points are taken once either way. Before parking in release order. |
+| notification-service | same | ghcr.io/adberilgen35/parkio/notification-service@sha256:601ee698115721cad2d47f33529401fc4d1d80107bd7a790165826b758cdb5d8 | ghcr.io/adberilgen35/parkio/notification-service@sha256:b7aad5a5a9878678f01a3f7de14aea9b73a8346c60fed0d0bd99f45783c9efa4 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Before web in release order. |
+| moderation-service | same | ghcr.io/adberilgen35/parkio/moderation-service@sha256:a17da481d6162611fb26af34d51c027d71b0c76b7f97136a4dc44c10eb8fa97e | ghcr.io/adberilgen35/parkio/moderation-service@sha256:0925ec7a3733f73417210c86e24fe040b29bbffecbe2d8a7790587bf1690eb50 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. Images before 55cd9d16222f are not a recovery target: they cannot load `EXPIRED` cases (#835), and images before 3e2a5ec45fa3 cannot load `AI_UNCERTAIN` cases either (#823). The schema check catches neither. Rolling it back past #993 while an auth-service with #988 runs reopens a gap: roll auth-service back with it, or first; and publish or accept the loss of unpublished `ModerationDecisionReversed` outbox rows before that (#964). With an image before #1047 parking-service's ended-spot retention deletes nothing. An image before #1100 leaves the case of a spot open that the automatic check refused (lifecycle runbook). Before parking and auth in release order. |
+| ai-validation-service | same | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:d1fe850a7de71583b1c9b7952b6e1dffbaaf578c49870b47559f2aac02f95fae | ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:68a9e8b63b1e233fc4023d1cf6f6e4cc36bef163d6d13c67025f0a597dbefdad | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. An image before #1059 can stay stuck after one dropped connection to the Claude API: every later photo check fails until a restart. If `AiVisionCircuitBreakerOpen` stays with category `timeout` while the provider is up, restart ai-validation-service. |
+| analytics-service | same | ghcr.io/adberilgen35/parkio/analytics-service@sha256:882e11a7ef1ba8ec79ff15e175bd27d5b5d00f9e2d86aaa20553435cba38ad8a | ghcr.io/adberilgen35/parkio/analytics-service@sha256:16f83e83e4ba5a99ad06dda27c8b70693a338179f3d3072f75cf272f80c05192 | **none / forward fix** | Prior live digest exists; not an accepted automatic rollback without schema proof. |
+| auth-service | [auth-release-pin](../../docker/docker-compose.auth-release-pin.yml) | ghcr.io/adberilgen35/parkio/auth-service@sha256:c300aa306f81ef86b998d9bb26edc551593b5da204538446dfec10b738fc0c7e | ghcr.io/adberilgen35/parkio/auth-service@sha256:bbea6ced9f3ea5ed0db82385c2ec071688c8c515ebcdbd439e9f2501db9f74ab | **none / forward fix** | Prior live digest exists; not accepted without schema proof. Needs PARKIO_LOGIN_THROTTLE_HMAC_KEY. An image before #988 dead-letters `UserSessionsRevoked` outbox rows after 10 attempts, and nothing sends them again by itself. An image before #1037 leaves the moderation case in the audit rows of an account whose deletion completes while it runs: after rolling forward, clear `caseId` and `caseReason` in `metadata_json` and the column `reason` by hand, in the `admin_audit_events` rows with `"origin":"MODERATION"` about that account and in those it decided. Two texts of the web admin pages are wrong with such an image (#1044). An image before #1096 has no clean-up of audit rows; rows it has cleared stay cleared. After gateway and moderation, before web in release order. |
+| web | [web-release-pin](../../docker/docker-compose.web-release-pin.yml) | ghcr.io/adberilgen35/parkio/web@sha256:98afca8a6cc04ea29a7882361d5280dd080a4c4f2c0dd01276bd8e150fc6b479 | ghcr.io/adberilgen35/parkio/web@sha256:e3bb31fe1d99ae0f2f2c743525676635da5a4ab2f76c3c76b6365ae1bffc6b85 | **none / forward fix** | Prior live digest exists; no owner-approved rollback target is recorded. Do not pin 8d9bfca4 (CI synthetic MapTiler key) or a digest that predates #324, such as aacf9dc9. From 69232b0e780e on the image registers a service worker (#1007): an earlier image leaves it in browsers, so the undo is a web build with `VITE_SERVICE_WORKER_MODE=unregister`: change that default in the web Dockerfile, then build, publish and pin a new candidate. Last in release order. From a234b6da83f2 on the page calls the API on its own host (#1033): with an earlier image browsers use the API-host cookie again, so signed-in users sign in once more or return to the session from before the switch. |
 
 When pin digests change, update this table, and the release named above it, to match the pin files. Keep **Acceptable rollback** as **none / forward fix** unless an owner-approved, schema-proven immutable target is recorded.
 
@@ -160,14 +159,18 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, not one made from a
    production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked-by-default)).
-2. Install Docker, clone the repo at a known good tag, restore `docker/.env` from the secrets
+2. Install Docker, clone the repo at a known good tag, restore `docker/.env.azure-hosted-beta` from the secrets
    store. The host needs read access to the registry of the digest-pinned images (GHCR): log in
    with the recovery credential from the secrets store and run
    `scripts/registry-recovery-images.sh pull`, which pulls and verifies every pinned private
    digest (see [registry-pull-recovery.md](registry-pull-recovery.md)). Every app service is
    pinned by digest (U13), so none is built on the new host.
-3. Copy the backup set from offsite (`BACKUP_MC_DEST`) to `BACKUP_DIR` and verify it
-   (`sha256sum -c <stamp>/SHA256SUMS`, `test -f <stamp>/COMPLETE`).
+3. Copy the backup set from the bucket. The new VM needs the `gcloud` CLI and an attached service
+   account that may read the bucket (`roles/storage.objectViewer`; the nightly upload also needs
+   `roles/storage.objectCreator`) and the access scope `cloud-platform`, because the default scope of a VM only
+   reads storage, see [backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs).
+   This pulls one stamp into a new directory and verifies `SHA256SUMS` and `COMPLETE`:
+   `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/backup-offsite-pull.sh --stamp <stamp> --dest /var/backups/parkio/<stamp>`.
 4. Run the stamp preflight only:
    `restore-hosted-beta.sh --manifest <stamp>/backup-manifest.json --dry-run`.
 5. **Stop.** Restoring the data into production is BLOCKED (see Scenarios); follow the incident
@@ -185,7 +188,7 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 - In-flight Kafka messages not yet in outbox
 - Ephemeral Redis state
 - Grafana/Prometheus historical data (rebuilt from scratch)
-- Secrets in `docker/.env` (store separately)
+- Secrets in `docker/.env.azure-hosted-beta` (store separately)
 - SPA static assets in the `web` image (rebuild from git at known SHA)
 - Container images: pulled again from GHCR with the recovery credential
   ([registry-pull-recovery.md](registry-pull-recovery.md)); every app service is pinned by digest
@@ -196,7 +199,7 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 ```bash
 cd /opt/parkio
-PARKIO_ENV_FILE=docker/.env ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/deploy-<sha>-<time>.json
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/deploy-<sha>-<time>.json
 ```
 
 Since U13 the production list pins every app service, so this refuses (exit 3, "image plan builds
@@ -269,8 +272,8 @@ or apply on production (`parkio_restore_refuse_standalone_database`,
   users are left out. `preview` runs each batch and rolls it back:
 
   ```bash
-  PARKIO_ENV_FILE=docker/.env scripts/notifications-switch-resync.sh preview --all-users
-  PARKIO_ENV_FILE=docker/.env PARKIO_OPERATOR=<operator> scripts/notifications-switch-resync.sh queue \
+  PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/notifications-switch-resync.sh preview --all-users
+  PARKIO_ENV_FILE=docker/.env.azure-hosted-beta PARKIO_OPERATOR=<operator> scripts/notifications-switch-resync.sh queue \
     --all-users --reason "<incident or ticket>" --yes
   ```
 
@@ -301,7 +304,7 @@ Only the stamp preflight runs:
 
 ```bash
 cd /opt/parkio
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh \
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/restore-hosted-beta.sh \
   --manifest /var/backups/parkio/<stamp>/backup-manifest.json --dry-run
 ```
 
@@ -392,9 +395,9 @@ Do not improvise the steps that are not supported. Two traps:
 
 ## Contacts / secrets (owner)
 
-- `docker/.env` on the VPS (not in git)
+- `docker/.env.azure-hosted-beta` on the VPS (not in git)
 - Slack/webhook URLs for alerts
 - `BACKUP_ENCRYPT_PASSPHRASE` if encryption enabled
-- Offsite `mc` credentials for `BACKUP_MC_DEST`
+- Access to the backup bucket in Google Cloud: no stored credential, the VM's attached service account has it
 - Registry read-only recovery credential `parkio-ghcr-readonly` (user, token, expiry; custody:
   repository owner; see [registry-pull-recovery.md](registry-pull-recovery.md))

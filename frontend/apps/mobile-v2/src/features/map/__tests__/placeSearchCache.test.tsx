@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 
 const mockPrivateSearch = jest.fn();
@@ -52,15 +53,78 @@ async function searchTwice(hook: (query: string) => { data?: GeocodeResult[]; is
 // The server answers an empty list when its geocoding provider is down: such an answer must not
 // be replayed from the cache for minutes.
 describe.each([
-  ['signed-in search', usePlaceSearch, mockPrivateSearch],
-  ['public Explore search', usePublicPlaceSearch, mockPublicSearch],
-] as const)('%s cache', (_name, hook, api) => {
+  ['signed-in search', usePlaceSearch, mockPrivateSearch, 300],
+  ['public Explore search', usePublicPlaceSearch, mockPublicSearch, 400],
+] as const)('%s cache', (_name, hook, api, pauseMs) => {
   beforeEach(() => api.mockReset());
+
+  it('sends the words only once typing has paused', async () => {
+    jest.useFakeTimers();
+    try {
+      api.mockResolvedValue([place]);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = renderHook(({ words }: { words: string }) => hook(words), {
+        wrapper: wrapperFor(client),
+        initialProps: { words: '' },
+      });
+      for (const words of ['als', 'alsan']) {
+        view.rerender({ words });
+        await act(async () => jest.advanceTimersByTime(pauseMs - 1));
+      }
+      expect(api).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(1));
+      expect(api.mock.calls.map(([words]) => words)).toEqual(['alsan']);
+      view.unmount();
+      client.clear();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('asks again for words that found nothing', async () => {
     api.mockResolvedValue([]);
     await searchTwice(hook);
     expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  // M-D5: "Atatürk Caddesi" is in every city; the server ranks places near the point higher.
+  it('asks for places near the map in view when the words are typed', async () => {
+    api.mockResolvedValue([place]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderHook(({ words, near }: { words: string; near: LatLng }) => hook(words, near), {
+      wrapper: wrapperFor(client),
+      initialProps: { words: 'alsancak', near: { lat: 38.4237, lng: 27.1428 } },
+    });
+    const debounce = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 450))));
+    await waitFor(() => expect(view.result.current.data).toBeDefined());
+    // Rounded to about 10 km: the point may be the user's own position.
+    expect(api.mock.calls[0][3]).toEqual({ lat: 38.4, lng: 27.1 });
+    // The map moves under the open list: it stays, and nothing is asked again.
+    const istanbul = { lat: 41.01, lng: 28.97 };
+    view.rerender({ words: 'alsancak', near: istanbul });
+    expect(view.result.current.data).toEqual([place]);
+    await debounce();
+    expect(api).toHaveBeenCalledTimes(1);
+    // A pick clears the words and moves the map at once: the old words are not sent near the new place.
+    view.rerender({ words: '', near: { lat: 40.98, lng: 29.03 } });
+    await debounce();
+    expect(api).toHaveBeenCalledTimes(1);
+    view.rerender({ words: 'alsancak', near: istanbul });
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    expect(api.mock.calls[1][3]).toEqual({ lat: 41, lng: 29 });
+    view.unmount();
+    client.clear();
+  });
+
+  it('lists the places near the map first, each group in the order of the provider', async () => {
+    const far = { ...place, id: 'far', displayName: 'Alsancak, Ankara', secondary: 'Ankara', lat: 39.93, lng: 32.86 };
+    const near = { ...place, id: 'near-2', displayName: 'Alsancak, Karşıyaka', secondary: 'Karşıyaka', lat: 38.46 };
+    api.mockResolvedValue([far, place, near]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderHook(() => hook('alsancak', { lat: 38.42, lng: 27.14 }), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(view.result.current.data?.map(({ id }) => id)).toEqual(['place-1', 'near-2', 'far']));
+    view.unmount();
+    client.clear();
   });
 
   it('reuses an answer with places', async () => {

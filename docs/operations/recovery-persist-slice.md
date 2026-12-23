@@ -108,7 +108,8 @@ Required properties, not a selected production config:
 
 Until those exist, recovery after true primary-host loss cannot be
 certified. `certifiedOffHostWorm` stays false. Do not set
-`PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED=true` in production.
+`PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED=true` in production
+(it is not mapped in Compose for production, on purpose).
 
 ## What an old but valid signed frontier proves
 

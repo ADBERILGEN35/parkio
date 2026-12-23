@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
@@ -20,6 +22,8 @@ export interface PublicMapSearchOverlayProps {
   onPickPlace: (place: GeocodeResult) => void;
   onClearDestination: () => void;
   onLocate: () => void;
+  /** The centre of the map in view: places around it come first. */
+  near?: LatLng | null;
   /** True while the autocomplete panel is open (suppress discovery chrome). */
   onSearchActiveChange?: (active: boolean) => void;
   /** Android Back closes the open panel; false while Explore is not on screen. */
@@ -35,6 +39,7 @@ export function PublicMapSearchOverlay({
   onPickPlace,
   onClearDestination,
   onLocate,
+  near,
   onSearchActiveChange,
   closeOnBack = true,
 }: PublicMapSearchOverlayProps) {
@@ -43,7 +48,7 @@ export function PublicMapSearchOverlay({
   const { colors } = theme;
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
-  const places = usePublicPlaceSearch(query);
+  const places = usePublicPlaceSearch(query, near);
 
   useEffect(() => {
     onSearchActiveChange?.(focused);
@@ -83,9 +88,13 @@ export function PublicMapSearchOverlay({
   const waitingForMinLength = trimmedLive.length > 0 && trimmedLive.length < 3;
   const searching = trimmedLive.length >= 3;
   const rateLimited = searching && isPublicSearchRateLimited(places.error);
-  const transportError = searching && places.isError && !rateLimited;
+  const loadState = discoveryLoadState(places);
+  const offline = searching && loadState === 'offline';
+  const transportError = offline || (searching && places.isError && !rateLimited);
+  const nothingFound = searching && loadState === 'ready' && !places.isFetching;
   // Repeated provider hits are one row (VM-N3).
   const results = searching ? placeRows(places.data ?? []) : [];
+  const empty = nothingFound && results.length === 0;
 
   const inputValue =
     focused || query.length > 0
@@ -140,8 +149,8 @@ export function PublicMapSearchOverlay({
             </AppText>
           ) : null}
 
-          {searching && places.isFetching ? (
-            <View style={styles.loadingBlock} accessibilityLiveRegion="polite">
+          {searching && (places.isFetching || loadState === 'loading') ? (
+            <View testID="public-search-loading" style={styles.loadingBlock} accessibilityLiveRegion="polite">
               <Skeleton height={18} width="80%" />
               <Skeleton height={18} width="60%" />
             </View>
@@ -165,11 +174,11 @@ export function PublicMapSearchOverlay({
               style={styles.panelHeading}
               accessibilityLiveRegion="assertive"
             >
-              {t('publicExplore.search.error')}
+              {t(offline ? 'map.state.offline' : 'publicExplore.search.error')}
             </AppText>
           ) : null}
 
-          {searching && !places.isFetching && !places.isError && results.length === 0 ? (
+          {empty ? (
             <AppText
               variant="bodySm"
               color={colors.onSurfaceVariant}
@@ -180,7 +189,7 @@ export function PublicMapSearchOverlay({
             </AppText>
           ) : null}
           {/* An empty answer can also be a provider outage the server could not report. */}
-          {transportError || (searching && !places.isFetching && !places.isError && results.length === 0) ? (
+          {transportError || empty ? (
             <Button
               label={t('map.state.retry')}
               size="sm"

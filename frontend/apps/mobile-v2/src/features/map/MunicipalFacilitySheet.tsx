@@ -21,6 +21,11 @@ import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
+import {
+  municipalOccupancyState,
+  OCCUPANCY_STATE_ICONS,
+  OCCUPANCY_STATE_KEYS,
+} from '@/features/municipal/occupancyState';
 
 export interface MunicipalFacilitySheetProps {
   facility: MunicipalFacility | null;
@@ -165,8 +170,12 @@ export function MunicipalFacilitySheet({
     (presented.occupancyKind === 'live' || presented.occupancyKind === 'aging') &&
     presented.availableSpaces != null;
 
-  const occupancyBadge = occupancyBadgeVisual(presented.occupancyKind, theme);
-  const occupancyLabel = occupancyStatusLabel(presented.occupancyKind, t);
+  const occupancy = municipalOccupancyState(presented);
+  const occupancyBadge = {
+    icon: OCCUPANCY_STATE_ICONS[occupancy],
+    ...occupancyBadgeColors(occupancy, theme.colors, theme.mode),
+  };
+  const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
 
   const a11ySummary = [
     presented.displayName?.trim() || t('map.municipal.unnamed'),
@@ -339,48 +348,6 @@ export function MunicipalFacilitySheet({
       </BottomSheetScrollView>
     </BottomSheet>
   );
-}
-
-function occupancyStatusLabel(
-  kind: ReturnType<typeof presentMunicipalFacility>['occupancyKind'],
-  t: ReturnType<typeof useT>,
-): string {
-  switch (kind) {
-    case 'aging':
-      return t('map.municipal.occupancy.aging');
-    case 'stale_live':
-      return t('map.municipal.occupancy.staleLive');
-    case 'invalid':
-      return t('map.municipal.occupancy.invalid');
-    case 'static':
-      return t('map.municipal.occupancy.static');
-    case 'live':
-    default:
-      return t('map.municipal.occupancy.live');
-  }
-}
-
-function occupancyBadgeVisual(
-  kind: ReturnType<typeof presentMunicipalFacility>['occupancyKind'],
-  theme: ReturnType<typeof useTheme>,
-): {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  fg: string;
-  bg: string;
-} {
-  const tone = occupancyBadgeColors(kind, theme.colors, theme.mode);
-  switch (kind) {
-    case 'live':
-    case 'aging':
-      return { icon: 'broadcast', ...tone };
-    case 'stale_live':
-      return { icon: 'timer-sand', ...tone };
-    case 'invalid':
-      return { icon: 'alert-circle-outline', ...tone };
-    case 'static':
-    default:
-      return { icon: 'information-outline', ...tone };
-  }
 }
 
 const styles = StyleSheet.create({

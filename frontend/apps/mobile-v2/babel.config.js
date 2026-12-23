@@ -6,17 +6,17 @@
  * - `react-native-worklets/plugin` MUST be listed last; it powers Reanimated v4
  *   worklets (Reanimated moved its Babel plugin into react-native-worklets).
  *
- * Cache key includes EXPO_PUBLIC_* so release/profile env changes invalidate
+ * Cache key includes every EXPO_PUBLIC_* so release/profile env changes invalidate
  * transforms (babel-preset-expo inlines those values at transform time).
  */
 module.exports = function (api) {
   api.cache.using(
     () =>
-      [
-        process.env.EXPO_PUBLIC_APP_ENV ?? '',
-        process.env.EXPO_PUBLIC_API_BASE_URL ?? '',
-        process.env.EXPO_PUBLIC_SMART_RETURN_ENABLED ?? '',
-      ].join('|'),
+      Object.keys(process.env)
+        .filter((name) => name.startsWith('EXPO_PUBLIC_'))
+        .sort()
+        .map((name) => `${name}=${process.env[name]}`)
+        .join('|'),
   );
   return {
     presets: ['babel-preset-expo'],

@@ -10,6 +10,7 @@ export * from './api-error';
 export * from './api-error-catalogue';
 export * from './locale';
 export * from './auth';
+export * from './account-deletion';
 export * from './parking';
 export * from './municipal';
 export * from './roadside';

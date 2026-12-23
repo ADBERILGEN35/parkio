@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   LayoutAnimation,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   UIManager,
   useWindowDimensions,
@@ -15,6 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { useT } from '@/i18n/LocaleProvider';
+import { formatClock } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 
@@ -25,7 +27,6 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 export interface MapAreaStatusSheetProps {
   visible: boolean;
   radiusLabel: string | null;
-  level: number | null;
   lastRefreshedAt: Date | null;
   onShare: () => void;
   /** Android Back collapses the expanded sheet; false while the map is not on screen. */
@@ -59,7 +60,6 @@ export function areaStatusKey(center: { lat: number; lng: number } | null): stri
 export function MapAreaStatusSheet({
   visible,
   radiusLabel,
-  level,
   lastRefreshedAt,
   onShare,
   closeOnBack = true,
@@ -79,17 +79,7 @@ export function MapAreaStatusSheet({
   });
 
   const maxExpanded = Math.round(windowHeight * 0.42);
-  const refreshedLabel = useMemo(() => {
-    if (!lastRefreshedAt) return null;
-    try {
-      return lastRefreshedAt.toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return null;
-    }
-  }, [lastRefreshedAt]);
+  const refreshedLabel = lastRefreshedAt ? formatClock(lastRefreshedAt) : null;
 
   if (!visible || dismissed) {
     return null;
@@ -164,31 +154,24 @@ export function MapAreaStatusSheet({
           />
         ) : (
           <View style={styles.expandedBody}>
-            <AppText variant="titleMd">{t('map.empty.sectionTitle')}</AppText>
-            <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
-              {t('map.empty.body')}
-            </AppText>
-            {radiusLabel ? (
-              <MetaRow
-                icon="radar"
-                label={t('map.empty.radius')}
-                value={radiusLabel}
-              />
-            ) : null}
-            {level != null ? (
-              <MetaRow
-                icon="stairs"
-                label={t('map.empty.level')}
-                value={String(level)}
-              />
-            ) : null}
-            {refreshedLabel ? (
-              <MetaRow
-                icon="clock-outline"
-                label={t('map.empty.refreshed')}
-                value={refreshedLabel}
-              />
-            ) : null}
+            {/* The sheet takes less than half of the window: on a small phone its text scrolls. */}
+            <ScrollView
+              testID="map-area-status-scroll"
+              style={styles.expandedText}
+              contentContainerStyle={styles.expandedTextContent}
+              alwaysBounceVertical={false}
+            >
+              <AppText variant="titleMd">{t('map.empty.sectionTitle')}</AppText>
+              <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
+                {t('map.empty.body')}
+              </AppText>
+              {radiusLabel ? (
+                <MetaRow icon="radar" label={t('map.empty.radius')} value={radiusLabel} />
+              ) : null}
+              {refreshedLabel ? (
+                <MetaRow icon="clock-outline" label={t('map.empty.refreshed')} value={refreshedLabel} />
+              ) : null}
+            </ScrollView>
             <Button label={t('map.empty.cta')} size="md" onPress={onShare} />
           </View>
         )}
@@ -258,7 +241,9 @@ const styles = StyleSheet.create({
   },
   message: { flex: 1 },
   compactCta: { alignSelf: 'flex-start', marginLeft: 16 },
-  expandedBody: { gap: 10, paddingTop: 4 },
+  expandedBody: { gap: 10, paddingTop: 4, flexShrink: 1 },
+  expandedText: { flexGrow: 0, flexShrink: 1 },
+  expandedTextContent: { gap: 10 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaLabel: { flex: 1 },
 });

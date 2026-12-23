@@ -1,5 +1,6 @@
 import type { AppNotification } from '@parkio/types';
 import i18n from 'i18next';
+import { formatNumber } from './format';
 
 export interface LocalizedNotificationCopy {
   title: string;
@@ -42,8 +43,8 @@ export function localizeNotification(notification: AppNotification): LocalizedNo
         return {
           title: t('parking:notifications.content.pointEarned.title'),
           body: t('parking:notifications.content.pointEarned.body', {
-            points: meta.points,
-            totalPoints: meta.totalPoints ?? meta.points,
+            points: pointsText(meta.points),
+            totalPoints: pointsText(meta.totalPoints ?? meta.points),
           }),
         };
       }
@@ -85,7 +86,9 @@ function localizeWarning(
       if (!meta.points) return null;
       return {
         title: t('parking:notifications.content.warnings.pointsDeducted.title'),
-        body: t('parking:notifications.content.warnings.pointsDeducted.body', { points: meta.points }),
+        body: t('parking:notifications.content.warnings.pointsDeducted.body', {
+          points: pointsText(meta.points),
+        }),
       };
     case 'trustChanged':
       if (
@@ -157,10 +160,17 @@ function sentences(...parts: string[]): string {
   return parts.filter(Boolean).join(' ');
 }
 
+/** Points with the digits grouped, as everywhere in the app; as the server wrote them when this build cannot read them. */
+function pointsText(points: string): string {
+  return POINTS.test(points) ? formatNumber(Number(points)) : points;
+}
+
 /** The points a decision took or gave: '' without points, null for points this build cannot read. */
 function pointsSentence(meta: Record<string, string>, key: string, t: typeof i18n.t): string | null {
   if (meta.points === undefined) return '';
-  return POINTS.test(meta.points) ? t(key, { count: Number(meta.points) }) : null;
+  return POINTS.test(meta.points)
+    ? t(key, { count: Number(meta.points), points: pointsText(meta.points) })
+    : null;
 }
 
 /** The trust score a decision moved: '' without scores, null for scores this build cannot read. */
@@ -254,12 +264,12 @@ function localizeSystem(
     case 'spotPublished':
       // The share's reward joins the notice a moment after the publication, so the points can be absent.
       // Points this build cannot read keep the server's text, as in the mobile app.
-      if (meta.points !== undefined && !/^\d{1,9}$/.test(meta.points)) return null;
+      if (meta.points !== undefined && !POINTS.test(meta.points)) return null;
       return {
         title: t('parking:notifications.content.system.spotPublished.title'),
         body: t(
           `parking:notifications.content.system.spotPublished.${meta.points ? 'bodyEarned' : 'body'}`,
-          { points: meta.points },
+          { points: pointsText(meta.points ?? '') },
         ),
       };
     case 'spotReviewFailed':

@@ -1,6 +1,5 @@
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { ConflictError, ValidationError } from '@parkio/api-client';
-import { stashPendingProfile } from '@/features/auth/pendingProfile';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import ForgotPasswordScreen from '../../../../app/(auth)/forgot-password';
@@ -27,7 +26,6 @@ jest.mock('@/services/api', () => ({
   },
 }));
 jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }));
-jest.mock('@/features/auth/pendingProfile', () => ({ stashPendingProfile: jest.fn(async () => undefined) }));
 
 const NAME = tr['profile.account.displayName'];
 const EMAIL = tr['auth.email'];
@@ -113,7 +111,20 @@ describe('registration field errors', () => {
     expect(field(NAME).getByText('Görünen ad: bu değeri kontrol edin.')).toBeOnTheScreen();
     expect(screen.queryByText(tr['auth.register.nameLength'])).toBeNull();
     expect(mockRegister).not.toHaveBeenCalled();
-    expect(stashPendingProfile).not.toHaveBeenCalled();
+  });
+
+  // D-D5: the profile starts with this name, on whichever device the account first signs in.
+  it('sends the typed name with the registration, as the server stores it', async () => {
+    mockRegister.mockResolvedValue({ user: { id: 'user-a' } });
+    await renderRegister();
+    fill({ name: '  Mob Reg ', email: 'driver@parkio.test', password: STRONG });
+    await submitRegistration();
+    expect(mockRegister).toHaveBeenCalledWith({
+      email: 'driver@parkio.test',
+      password: STRONG,
+      displayName: 'Mob Reg',
+      locale: 'tr',
+    });
   });
 
   // The server keeps the no-break spaces that JavaScript's trim() removes.

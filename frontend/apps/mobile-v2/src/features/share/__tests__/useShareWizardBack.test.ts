@@ -105,6 +105,17 @@ describe('useShareWizardBack', () => {
     expect(removeSpy).toHaveBeenCalled();
   });
 
+  it('does not leave the step while the spot is being published', () => {
+    useShareDraftStore.getState().setStep('review');
+    const { result } = renderHook(() => useShareWizardBack({ locked: true }));
+
+    act(() => result.current.handleShareBack());
+    // Taken, so that the system does not close the screen either.
+    expect(backHandler?.()).toBe(true);
+    expect(useShareDraftStore.getState().step).toBe('review');
+    expect(result.current.cancelConfirmVisible).toBe(false);
+  });
+
   it('hardware back uses the same handleShareBack path', () => {
     useShareDraftStore.getState().setStep('details');
     renderHook(() => useShareWizardBack());

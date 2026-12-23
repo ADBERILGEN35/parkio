@@ -289,6 +289,42 @@ test('parking: upload image and create spot', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/spots/${SPOT_ID}$`));
 });
 
+for (const viewport of [
+  { width: 1366, height: 768 },
+  { width: 360, height: 740 },
+]) {
+  test(`parking: after a refused upload only the page's content scrolls at ${viewport.width}x${viewport.height} (LK-1)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.route('**/api/v1/media/upload', (route) =>
+      route.fulfill({
+        status: 429,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many uploads.', traceId: 'e2e-refused-upload' }),
+      }),
+    );
+    await login(page);
+    await fillCreateSpotWizard(page);
+    const share = page.getByRole('button', { name: 'Upload & create spot' });
+    await share.click();
+    await expect(page.getByRole('main').getByRole('alert').first()).toBeVisible();
+    await expect(share).toBeEnabled();
+
+    // The shell fills the window: the header and the tab bar stay, and nothing lies below them.
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.mouse.wheel(0, 5_000);
+    await page.evaluate(() => window.scrollTo(0, 5_000));
+    const shell = await page.evaluate(() => ({
+      below: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      scrolled: window.scrollY,
+    }));
+    expect(shell).toEqual({ below: 0, scrolled: 0 });
+    await share.scrollIntoViewIfNeeded();
+    await expect(share).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test('parking: a pasted link in the description keeps the review step within the screen', async ({ page }) => {
   await login(page);
   await spaGoto(page, '/upload');
@@ -346,9 +382,9 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
 
   await expect(page.getByLabel('Search location')).toBeVisible();
   if (mobile) {
-    await expect(page.getByRole('button', { name: 'Filters and search options' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search options' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Search results, collapsed/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Filters and search options' }).click();
+    await page.getByRole('button', { name: 'Search options' }).click();
   } else {
     await expect(page.getByRole('heading', { name: 'Find parking' })).toBeVisible();
     await page.getByText('Advanced coordinates').click();

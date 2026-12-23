@@ -43,7 +43,7 @@ export default function ReportsScreen() {
   const params = useLocalSearchParams<{ caseId?: string }>();
   const requestedCaseId = typeof params.caseId === 'string' ? params.caseId : null;
   const [tab, setTab] = useState<Tab>(requestedCaseId ? 'penalties' : 'sent');
-  // `null` until the user opens or closes an appeal; until then the notified case opens.
+  // The appeal that is open: of the notified case, or of the one the user chose.
   const [picked, setPicked] = useState<{ caseId: string | null } | null>(null);
   // The draft and the case it was typed for: closing the sheet keeps it until it is sent.
   const [appealDraft, setAppealDraft] = useState<{ caseId: string | null; note: string }>({
@@ -67,7 +67,13 @@ export default function ReportsScreen() {
   )
     ? requestedCaseId
     : null;
-  const appealCaseId = picked ? picked.caseId : requestedAppealable;
+  // Held open like a form the user opened: the list can stop offering this appeal while it is written.
+  const [openedRequest, setOpenedRequest] = useState<string | null>(null);
+  if (requestedAppealable && openedRequest !== requestedAppealable) {
+    setOpenedRequest(requestedAppealable);
+    setPicked({ caseId: requestedAppealable });
+  }
+  const appealCaseId = picked?.caseId ?? null;
 
   const appealNote = appealDraft.caseId === appealCaseId ? appealDraft.note : '';
   const shownFailure = failure && failure.caseId === appealCaseId ? failure : null;

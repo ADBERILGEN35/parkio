@@ -65,6 +65,7 @@ const populated: Record<string, unknown> = {
     id: USER_ID, authUserId: USER_ID, email: user.email, displayName: 'Ayşe Yılmaz', phoneNumber: null,
     city: 'Istanbul', status: 'ACTIVE', createdAt: '2026-09-01T08:00:00Z',
   },
+  'GET /account/deletion-status': { erasureRequestId: null, status: 'NONE' },
   'GET /users/me/stats': { trustScore: 72, trustBand: 'MEDIUM_TRUST', totalPoints: 340, currentLevel: 3 },
   'GET /users/me/preferences': { preferredRadiusMeters: 800, notificationsEnabled: true, preferredLocale: 'tr' },
   'GET /notifications/me': [notification(1, 'POINT_EARNED', false), notification(2, 'LEVEL_UP', true), notification(3, 'SYSTEM', true)],
@@ -140,7 +141,7 @@ interface WebPage {
    */
   inApp?: boolean;
   /** Synthetic text from the populated mocks that the page must show, so its filled state is measured. */
-  shows?: string;
+  shows?: string | RegExp;
 }
 
 const PAGES: WebPage[] = [
@@ -158,11 +159,12 @@ const PAGES: WebPage[] = [
   { name: 'map', path: '/map', signedIn: true },
   { name: 'upload', path: '/upload', signedIn: true },
   { name: 'profile', path: '/profile', signedIn: true, shows: 'Ayşe Yılmaz' },
+  { name: 'delete-account', path: '/delete-account', signedIn: true, shows: user.email },
   { name: 'my-spots', path: '/my-spots', signedIn: true, shows: '1 Synthetic Street, Istanbul' },
   { name: 'notifications', path: '/notifications', signedIn: true, shows: 'Synthetic notification 1' },
-  // The access policy's search radius. No level has 1600 (they are 500 × level, shown as "1500 m radius" in the
+  // The access policy's search radius. No level has 1600 (they are 500 × level, shown as "1,500 m radius" in the
   // levels roadmap), so only that call can show it (#247 review N3).
-  { name: 'gamification', path: '/gamification', signedIn: true, shows: '1600 m' },
+  { name: 'gamification', path: '/gamification', signedIn: true, shows: /1[.,]600 m/ },
   { name: 'leaderboard', path: '/leaderboard', signedIn: true, shows: '790' },
   { name: 'reports', path: '/reports', signedIn: true, shows: 'The photo shows a different street.' },
 ];
@@ -616,11 +618,12 @@ test.describe('explore: dense and coincident car parks (Asana 1219147334320125)'
       const markers = page.locator(FACILITY_MARKER);
       await expect(markers).toHaveCount(DENSE_EXPLORE.facilities.length);
       await waitForStillMarkers(page);
-      // The accessible names are the facilities' names and what their pins show.
+      // The accessible names are the facilities' names and what their pins show. The source of these car
+      // parks is none the app knows as municipal, so the names say "Car park".
       expect(await markers.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(
         DENSE_EXPLORE.facilities.map(
           (facility) =>
-            `Municipal parking facility: ${facility.displayName}, ${facility.availableSpaces} open / ${facility.capacityTotal} spaces`,
+            `Car park: ${facility.displayName}, ${facility.availableSpaces} open / ${facility.capacityTotal} spaces`,
         ),
       );
       const targets = await measureMarkerTargets(page);

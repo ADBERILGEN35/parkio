@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +40,29 @@ class FencedProfileLookupTest {
         var order = inOrder(fence, profiles);
         order.verify(fence).admitWrite(AUTH);
         order.verify(profiles).findByAuthUserId(AUTH);
+    }
+
+    @Test
+    void aListChangeTakesItsTurnAfterTheFenceAndBeforeReadingTheProfile() {
+        when(fence.admitWrite(AUTH)).thenReturn(true);
+        when(profiles.findByAuthUserId(AUTH)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> lookup.requireProfileForListChange(AUTH)).isInstanceOf(UserException.class);
+
+        var order = inOrder(fence, profiles);
+        order.verify(fence).admitWrite(AUTH);
+        order.verify(fence).holdLists(AUTH);
+        order.verify(profiles).findByAuthUserId(AUTH);
+    }
+
+    @Test
+    void aListChangeOfAnErasedUserIsNotFoundAndTakesNoTurn() {
+        when(fence.admitWrite(AUTH)).thenReturn(false);
+
+        assertThatThrownBy(() -> lookup.requireProfileForListChange(AUTH)).isInstanceOfSatisfying(UserException.class,
+                e -> assertThat(e.errorCode()).isEqualTo(UserErrorCode.PROFILE_NOT_FOUND));
+        verify(fence, never()).holdLists(AUTH);
+        verifyNoInteractions(profiles);
     }
 
     @Test

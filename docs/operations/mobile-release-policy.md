@@ -58,7 +58,8 @@ Decided 2026-12-10 (owner decisions D-G1 to D-G3); details in
 2. **Artefact.** The store artefact is the AAB (`:app:bundleRelease`). Release builds
    package `armeabi-v7a` and `arm64-v8a` only. R8 and resource shrinking are
    prepared and off; they are switched on after a signed-in smoke run of a shrunk build
-   (scope in `NATIVE-BUILD.md`).
+   (scope in `NATIVE-BUILD.md`). That run passed on 2026-12-22 except for push, which
+   needs the push setup first.
 3. **Verified app links.** Prepared, off until the owner supplies the app signing
    certificate fingerprint and the Apple team id: then the web image is built with
    them and the mobile build gets `-Pparkio.appLinkHost=<web host>`.
@@ -90,6 +91,15 @@ Both addresses are the same API: Caddy proxies them to the same gateway with the
 | Public Explore | `VITE_PUBLIC_EXPLORE_ENABLED` | `EXPO_PUBLIC_PUBLIC_EXPLORE_ENABLED` | off | on | off |
 
 The invite-production column is web only; no mobile profile mirrors it yet.
+
+- **Product analytics in a mobile build.** Off in every profile. A build made with
+  `run-android-release.mjs` collects only with `EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED=true`,
+  a project key in `EXPO_PUBLIC_POSTHOG_KEY` and an https address in `EXPO_PUBLIC_POSTHOG_HOST`, in
+  the shell or in the gitignored `.env.<profile>` of that build. The script stops when the switch is
+  on and one of the others is missing or wrong, and a successful build ends with a line that says
+  whether analytics is on. It never prints the key. An EAS build or a direct `gradlew` call has
+  neither check, and there Expo also reads `.env.local`, `.env.production` and the `.env` that the
+  script leaves behind.
 
 - **Build precondition: invite-production.** When invite-production replaces hosted-beta behind
   `api.parkio.dev`, switch the mobile `production` profile to the invite-production column

@@ -29,6 +29,7 @@ import com.parkio.parking.infrastructure.persistence.TrustShadowAttemptsAdapter;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.lang.ref.Reference;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Clock;
@@ -37,7 +38,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -356,11 +356,13 @@ class ErasedOwnerShadowRowsSweepPostgresIT {
                 gauge(registry -> new FraudShadowSetAsideMetrics(registry, fraudAttempts, clock)));
     }
 
-    private static double gauge(Consumer<MeterRegistry> metrics) {
+    private static double gauge(Function<MeterRegistry, Object> metrics) {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
-        metrics.accept(registry);
+        Object source = metrics.apply(registry); // Micrometer holds it weakly
         assertThat(registry.getMeters()).hasSize(1);
-        return registry.getMeters().get(0).measure().iterator().next().getValue();
+        double value = registry.getMeters().get(0).measure().iterator().next().getValue();
+        Reference.reachabilityFence(source);
+        return value;
     }
 
     private TrustShadowJob trustJob() {

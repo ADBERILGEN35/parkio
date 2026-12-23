@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { savedPlaceBodyFromDestination } from './quick-actions';
+import type { DestinationSearchItem } from '@parkio/types';
+import { homeOrWorkBodyFromItem, savedPlaceBodyFromDestination } from './quick-actions';
 import { createFavouriteDestinationRequestSchema } from './contracts/favourite';
 import { upsertSavedPlaceRequestSchema } from './contracts/saved-place';
 
@@ -40,5 +41,23 @@ describe('savedPlaceBodyFromDestination', () => {
     });
     expect(body.placeIdentity).toBeNull();
     expect(body.subtitle).toBeNull();
+  });
+});
+
+describe('homeOrWorkBodyFromItem', () => {
+  const item: DestinationSearchItem = {
+    id: 'saved:h1',
+    source: 'SAVED_PLACE',
+    group: 'SAVED_PLACE',
+    title: 'Ev',
+    destination: { label: 'Ev', latitude: 38.42, longitude: 27.13, source: 'SYSTEM' },
+  };
+
+  it('leaves the word shown for a place without a name of its own out, and keeps a name', () => {
+    const nameless = homeOrWorkBodyFromItem({ ...item, labelIsDefault: true });
+    expect(nameless).toEqual({ ...savedPlaceBodyFromDestination(item.destination), label: '' });
+    expect(upsertSavedPlaceRequestSchema.parse(nameless)).toEqual(nameless);
+
+    expect(homeOrWorkBodyFromItem(item).label).toBe('Ev');
   });
 });

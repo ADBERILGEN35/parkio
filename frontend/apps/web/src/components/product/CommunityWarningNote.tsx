@@ -10,7 +10,7 @@ export function CommunityWarningNote({ spot, className }: { spot: PublicSpot; cl
   if (warning === null) return null;
   return (
     <p className={cn('m-0 flex items-start gap-xs text-label-sm font-semibold text-warning', className)}>
-      <Icon name="warning" className="mt-px shrink-0 text-[14px] leading-none" />
+      <Icon name="warning" className="mt-px shrink-0 text-[0.875rem] leading-none" />
       {communityWarningText(warning, t, 'sentence')}
     </p>
   );

@@ -16,7 +16,7 @@ class UploadSlotSizingTest {
 
     /** 768 MB at 65 %: 12 MiB are left outside the heap after the JVM's share, less than one upload's 44. */
     @Test
-    void theHostedContainerCarriesOneUploadAtATime() {
+    void theCommonHeapShareLeavesRoomForOneUploadAtATime() {
         assertThat(slots(500, OptionalLong.of(768 * MIB))).isEqualTo(1);
     }
 
@@ -25,6 +25,8 @@ class UploadSlotSizingTest {
         // 1024 MB at 65 %, and 768 MB at 55 %; at 56 % the second upload no longer fits outside the heap.
         assertThat(slots(666, OptionalLong.of(1024 * MIB))).isEqualTo(2);
         assertThat(slots(424, OptionalLong.of(768 * MIB))).isEqualTo(2);
+        // The hosted container: 768 MB at 50 %.
+        assertThat(slots(384, OptionalLong.of(768 * MIB))).isEqualTo(2);
         assertThat(slots(432, OptionalLong.of(768 * MIB))).isEqualTo(1);
     }
 

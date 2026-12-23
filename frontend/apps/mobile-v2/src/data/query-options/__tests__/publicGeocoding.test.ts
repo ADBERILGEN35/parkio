@@ -23,7 +23,7 @@ describe('publicPlaceSearchQueryOptions', () => {
 
   it('uses public-geocoding keys (not private geocoding)', () => {
     const options = publicPlaceSearchQueryOptions('Alsancak');
-    expect(options.queryKey).toEqual(publicGeocodingKeys.places('Alsancak'));
+    expect(options.queryKey).toEqual(publicGeocodingKeys.places('Alsancak', null));
     expect(JSON.stringify(options.queryKey)).toContain('public-geocoding');
     expect(JSON.stringify(options.queryKey)).not.toContain('"geocoding","places"');
   });
@@ -50,6 +50,7 @@ describe('publicPlaceSearchQueryOptions', () => {
       'Alsancak',
       PUBLIC_GEOCODING_RESULT_LIMIT,
       expect.anything(),
+      null,
     );
   });
 });

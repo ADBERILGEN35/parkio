@@ -64,7 +64,8 @@ class CalibrationObservabilityConfigTest {
                 "parkio:continuous_calibration:failure_rate5m",
                 "parkio:continuous_calibration:replay_mismatch_rate5m",
                 "parkio_parking_calibration_observation_success_total",
-                "parkio_parking_calibration_report_duration_seconds_bucket");
+                "parkio_parking_calibration_report_duration_seconds_count",
+                "parkio_parking_calibration_report_duration_seconds_sum");
         ObjectMapper objectMapper = new ObjectMapper();
         JsonNode dashboard = objectMapper.readTree(Files.readString(
                 resolve("docker/grafana/provisioning/dashboards/parkio-continuous-calibration.json"),

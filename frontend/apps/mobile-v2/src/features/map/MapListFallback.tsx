@@ -4,26 +4,19 @@ import { haversineMeters, type LatLng, type MunicipalFreshnessClock } from '@par
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { municipalOccupancyState, OCCUPANCY_STATE_KEYS } from '@/features/municipal/occupancyState';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import type { TranslationKey } from '@/i18n/translations';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotCommunityWarning } from '@/components/spots/statusVisuals';
 import { formatDistance, formatShortDuration, remainingMs } from '@/lib/time';
+import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   discoveryFailureCopyKey,
   type DiscoveryFailureKind,
   type DiscoveryLoadState,
 } from './discoveryQueryState';
-
-const OCCUPANCY_KEYS = {
-  live: 'map.municipal.occupancy.live',
-  aging: 'map.municipal.occupancy.aging',
-  stale_live: 'map.municipal.occupancy.staleLive',
-  static: 'map.municipal.occupancy.static',
-  invalid: 'map.municipal.occupancy.invalid',
-} as const satisfies Record<string, TranslationKey>;
 
 export interface MapListFallbackProps {
   /** Municipal facilities after the map's filters. */
@@ -77,7 +70,7 @@ export function MapListFallback({
   const { locale } = useLocale();
   const { colors } = useTheme();
   // Minutes are enough for "time left" in a row; the map's rings tick, the list does not need to.
-  const now = useNowTick(60_000);
+  const now = serverTimeAt(useNowTick(60_000));
 
   const distanceTo = (point: LatLng): number | null =>
     distanceFrom ? haversineMeters(distanceFrom, point) : null;
@@ -187,7 +180,7 @@ export function MapListFallback({
                     : t('map.municipal.availableOnly', { available: presented.availableSpaces });
               const subtitle = line([
                 distance != null ? formatDistance(distance, locale) : null,
-                t(OCCUPANCY_KEYS[presented.occupancyKind]),
+                t(OCCUPANCY_STATE_KEYS[municipalOccupancyState(presented)]),
                 spaces,
                 presented.accessClassification
                   ? t(`map.municipal.access.${presented.accessClassification}`)

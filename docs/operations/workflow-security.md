@@ -1,16 +1,19 @@
 # Workflow security (CL-F40)
 
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
-`.github/workflows/`. It enforces four rules.
+`.github/workflows/`, `.github/actions/` or the cosign pin. It enforces five rules, on the workflows
+and on the composite actions under `.github/actions`. The fourth rule is about workflows only.
 
 ## Third-party actions are pinned
 
 - A third-party action is pinned to the full commit SHA of the release it was taken from, with
-  the version as a comment, for example `uses: docker/login-action@c94ce9f… # v3.7.0`.
+  the version as a comment, for example `uses: docker/login-action@8aa5831… # v4.8.0`.
 - A `docker://` action is pinned to its image digest.
 - A tag can be moved to other code; a commit cannot.
-- GitHub-owned actions (`actions/*`, `github/*`) and local actions stay on tags. Pinning those too
-  is a separate policy choice (U08).
+- GitHub-owned actions (`actions/*`, `github/*`) stay on tags. Pinning those too is a separate policy
+  choice (U08).
+- A local action needs no pin, but it must lie in `.github/actions`, and a local reusable workflow in
+  `.github/workflows`. The checker refuses any other place, because it would not read it there.
 
 To add or update one, resolve the release tag all the way to its commit and write that SHA, with
 the exact release as the comment:
@@ -66,6 +69,17 @@ written inline. The deploy workflows have their own, stricter guard
 A job that runs the Gradle wrapper in a step's `run:` has an `actions/setup-java` step before it.
 Without one, Gradle runs on the runner image's default JDK; ubuntu-26.04 ships 25, which Gradle
 8.11.1 cannot run on (G-04, #486). Scripts called from a step are not traced.
+
+## Cosign is installed at its pinned version
+
+A `sigstore/cosign-installer` step names the version of `scripts/lib/cosign-pin.env` in its
+`cosign-release` input. Without that input the installer installs its own default, so a bump of the
+installer would change the version that signs and verifies without anyone deciding it. The rule holds
+for workflows and composite actions; a `cosign` installed in another way is not traced.
+
+To move to another cosign version, change it in `cosign-pin.env` together with the checksums and
+their address, and in every installer step. The checker lists the steps that are left. The hosts check the installed
+version against the same file before a deploy (`supply-chain-security.md`), so they need it as well.
 
 ## Pull requests save no Gradle cache
 

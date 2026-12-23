@@ -8,6 +8,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -41,6 +43,9 @@ class RetentionJobsPostgresIT {
     private static JdbcTemplate jdbc;
 
     private SimpleMeterRegistry meters;
+
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<BatchedRetentionJob> jobs = new ArrayList<>();
 
     @BeforeAll
     static void migrate() {
@@ -237,13 +242,17 @@ class RetentionJobsPostgresIT {
 
     private NotificationRetentionJob notificationJob(boolean enabled, boolean dryRun, Duration retention, int batch,
                                                      Duration appealWindow) {
-        return new NotificationRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
+        NotificationRetentionJob job = new NotificationRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
                 Clock.fixed(NOW, ZoneOffset.UTC), meters, enabled, dryRun, retention, batch, 2, appealWindow);
+        jobs.add(job);
+        return job;
     }
 
     private DeliveryAttemptRetentionJob attemptJob(boolean enabled, boolean dryRun, Duration retention, int batch) {
-        return new DeliveryAttemptRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
+        DeliveryAttemptRetentionJob job = new DeliveryAttemptRetentionJob(jdbc, new DataSourceTransactionManager(dataSource),
                 Clock.fixed(NOW, ZoneOffset.UTC), meters, enabled, dryRun, retention, batch, 2);
+        jobs.add(job);
+        return job;
     }
 
     private static Instant daysAgo(int days) {

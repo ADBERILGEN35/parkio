@@ -122,6 +122,8 @@ public class AccountErasureHandler {
                 "UPDATE parking_spots SET owner_user_id = ?, media_id = NULL, description = NULL, address_text = NULL, "
                         + "version = version + 1 WHERE owner_user_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
+        // Spots of others the person rejected as a moderator: the rejection stays, who decided it does not.
+        jdbc.update("UPDATE parking_spots SET rejected_by = NULL, version = version + 1 WHERE rejected_by = ?", authUserId);
         jdbc.update("DELETE FROM idempotency_records WHERE user_id = ?", authUserId);
         deleteShadowRows(authUserId);
     }

@@ -15,8 +15,11 @@ import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { casesAboutMeQueryOptions } from '@/data/query-options/reports';
-import { useT } from '@/i18n/LocaleProvider';
+import { countLabel } from '@/i18n/countLabel';
+import { useT, type Translator } from '@/i18n/LocaleProvider';
+import type { TranslationKey } from '@/i18n/translations';
 import { confidencePercent } from '@/lib/confidencePercent';
+import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Filter = 'all' | 'live' | 'pending' | 'closed';
@@ -164,8 +167,21 @@ export default function MySpotsScreen() {
   );
 }
 
+/**
+ * Why a spot was refused, in the words of its page; without the decision in the list, the way to that
+ * page (a press on the card). Null for any other spot.
+ */
+function refusalLine(spot: Spot, t: Translator): string | null {
+  if (spot.status !== 'REJECTED') return null;
+  if (!spot.rejection) return t('mySpots.seeReason');
+  // The server's own text for any other code is internal.
+  const code = spot.rejection.code?.trim();
+  return t((isKnownRejectionCode(code) ? `rejection.codes.${code}` : 'rejection.codes.UNKNOWN') as TranslationKey);
+}
+
 function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; paused: boolean }) {
   const t = useT();
+  const { colors } = useTheme();
   const router = useRouter();
   // A new link is a new signed URL and so a new download of the same picture: a row keeps its
   // link when the app returns to the foreground and gets a fresh one when it mounts again.
@@ -174,6 +190,9 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
     refetchOnWindowFocus: false,
     variant: 'small',
   });
+  const verifications = countLabel(t, 'spot.verifications', spot.verificationCount);
+  const refusal = refusalLine(spot, t);
+  const confidence = t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) });
 
   return (
     <View style={styles.row}>
@@ -182,19 +201,27 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
         photoUri={photo.data ?? null}
         clockPaused={paused}
         onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
+        footerLabel={[verifications, confidence, refusal].filter(Boolean).join(', ')}
         footer={
-          <View style={styles.ownerFooter}>
-            <Chip
-              icon="check-circle-outline"
-              label={t('spot.verifications', { count: spot.verificationCount })}
-              size="sm"
-            />
-            <Chip
-              icon="chart-arc"
-              label={t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) })}
-              size="sm"
-            />
-          </View>
+          <>
+            <View style={styles.ownerFooter}>
+              <Chip
+                icon="check-circle-outline"
+                label={verifications}
+                size="sm"
+              />
+              <Chip
+                icon="chart-arc"
+                label={confidence}
+                size="sm"
+              />
+            </View>
+            {refusal ? (
+              <AppText variant="bodySm" color={spot.rejection ? colors.onSurfaceVariant : colors.primaryInk}>
+                {refusal}
+              </AppText>
+            ) : null}
+          </>
         }
       />
       {/* Outside the card: the card is one button, and a screen reader could not reach a link in it. */}

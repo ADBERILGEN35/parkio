@@ -11,6 +11,7 @@ import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.admin.AdminApplicationService;
 import com.parkio.auth.application.command.ChangePasswordCommand;
 import com.parkio.auth.application.command.LoginCommand;
+import com.parkio.auth.application.command.LogoutCommand;
 import com.parkio.auth.application.command.RefreshTokenCommand;
 import com.parkio.auth.application.event.UserSuspendedEvent;
 import com.parkio.auth.application.port.AccessTokenIssuer;
@@ -23,6 +24,7 @@ import com.parkio.auth.domain.Role;
 import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
@@ -93,6 +95,7 @@ class SessionRevocationRacePostgresIT {
     @Autowired private RefreshTokenRepository refreshTokens;
     @Autowired private RoleJpaRepository roles;
     @Autowired private TransactionTemplate transactions;
+    @Autowired private EntityManager entityManager;
 
     @MockitoBean private LoginFailureTracker loginFailures;
     @MockitoSpyBean private PasswordHasher passwordHasher;
@@ -207,6 +210,40 @@ class SessionRevocationRacePostgresIT {
                 () -> auth.refresh(new RefreshTokenCommand(current)),
                 () -> transactions.executeWithoutResult(
                         status -> erasure.replayLocalErasureForRestore(user.id(), Instant.now())));
+
+        assertThat(rotation).isNull();
+    }
+
+    /** AU-1: the device signs out with the token its own refresh, still on its way, is replacing. */
+    @Test
+    void aRotationBeingIssuedIsRevokedByASignOutWithTheTokenItReplaces() throws Exception {
+        AuthUser user = seed(RoleName.USER);
+        String current = login(user);
+        Gate issuing = pauseWhileIssuing();
+
+        Throwable rotation = assertNoSessionSurvives(user, issuing,
+                () -> auth.refresh(new RefreshTokenCommand(current)), () -> auth.logout(new LogoutCommand(current)));
+
+        assertThat(rotation).isNull();
+    }
+
+    /**
+     * The same a moment later, when the end of the replaced token is written but not committed: a sign-out that
+     * did not wait at the account would wait at that row and never see the new token.
+     */
+    @Test
+    void aRotationWhoseTokenIsWrittenIsRevokedByASignOut() throws Exception {
+        AuthUser user = seed(RoleName.USER);
+        String current = login(user);
+        Gate written = new Gate();
+        doAnswer(invocation -> {
+            entityManager.flush();
+            written.pass();
+            return invocation.callRealMethod();
+        }).when(accessTokenIssuer).issue(any(), any());
+
+        Throwable rotation = assertNoSessionSurvives(user, written,
+                () -> auth.refresh(new RefreshTokenCommand(current)), () -> auth.logout(new LogoutCommand(current)));
 
         assertThat(rotation).isNull();
     }

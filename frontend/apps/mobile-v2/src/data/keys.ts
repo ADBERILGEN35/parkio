@@ -1,3 +1,4 @@
+import type { LatLng } from '@parkio/geo';
 import type { MediaVariant, NearbySearchParams } from '@parkio/types';
 
 /**
@@ -13,6 +14,7 @@ export const meKeys = {
   vehicle: () => [...meKeys.all, 'vehicle'] as const,
   preferences: () => [...meKeys.all, 'preferences'] as const,
   smartReturn: () => [...meKeys.all, 'smart-return'] as const,
+  accountDeletion: () => [...meKeys.all, 'account-deletion'] as const,
 };
 
 export type NearbyParkingFilters = NearbySearchParams;
@@ -114,7 +116,8 @@ export const gamificationKeys = {
 
 export const geocodingKeys = {
   all: ['geocoding'] as const,
-  places: (query: string) => [...geocodingKeys.all, 'places', query] as const,
+  places: (query: string, area: LatLng | null) =>
+    [...geocodingKeys.all, 'places', query, area] as const,
 };
 
 /** Anonymous public Explore filters — separate from private municipal nearby keys. */
@@ -151,7 +154,8 @@ export const publicExploreKeys = {
 /** Anonymous public geocoding — separate from private geocodingKeys.places. */
 export const publicGeocodingKeys = {
   all: ['public-geocoding'] as const,
-  places: (query: string) => [...publicGeocodingKeys.all, 'places', query] as const,
+  places: (query: string, area: LatLng | null) =>
+    [...publicGeocodingKeys.all, 'places', query, area] as const,
 };
 
 /** User-scoped places hierarchy — clear on logout / user switch with session caches. */

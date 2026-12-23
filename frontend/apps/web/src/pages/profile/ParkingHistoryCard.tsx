@@ -6,14 +6,16 @@ import type {
 } from '@parkio/types';
 import { Button, EmptyState, Icon, LoadingState, SoftBadge, cn } from '@parkio/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
+import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { shareParkingLocation } from '@/components/parking/shareParkingLocation';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { isFocusLost } from '@/components/routeFocus';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useParkingSessionHistoryQuery } from '@/data/hooks/useParkingSessionQueries';
 import {
@@ -124,6 +126,9 @@ export function ParkingHistoryCard() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const loadMoreInFlight = useRef(false);
   const emptyFocusRef = useRef<HTMLDivElement | null>(null);
+  const deleteAllQuestionId = useId();
+  const deleteAllRef = useRef<HTMLButtonElement>(null);
+  const keepAllRef = useRef<HTMLButtonElement>(null);
   const sectionBusy =
     sectionPhase === 'deleting' || deleteAll.isPending || deletingId !== null;
 
@@ -170,7 +175,7 @@ export function ParkingHistoryCard() {
       if (isStillSignedIn()) showSuccess(t('parkingHistory.deleteAllSuccess'));
       setSectionPhase('idle');
       requestAnimationFrame(() => {
-        emptyFocusRef.current?.focus();
+        if (isFocusLost()) emptyFocusRef.current?.focus();
       });
     } catch {
       if (!isAnotherSignedIn()) showError(t('parkingHistory.deleteAllError'));
@@ -186,6 +191,7 @@ export function ParkingHistoryCard() {
       action={
         hasEligibleHistory && sectionPhase === 'idle' ? (
           <Button
+            ref={deleteAllRef}
             type="button"
             variant="ghost"
             className="text-on-surface-variant"
@@ -200,15 +206,20 @@ export function ParkingHistoryCard() {
       }
     >
       {sectionPhase === 'confirming' || sectionPhase === 'deleting' ? (
-        <div
+        <InlineConfirmPanel
           className="mb-md flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
-          data-testid="parking-history-delete-all-confirm"
-          role="group"
-          aria-label={t('parkingHistory.deleteAllConfirmAria')}
-          aria-busy={sectionBusy}
+          testId="parking-history-delete-all-confirm"
+          labelledBy={deleteAllQuestionId}
+          onDismiss={() => setSectionPhase('idle')}
+          dismissDisabled={sectionBusy}
+          initialFocusRef={keepAllRef}
+          returnFocusRef={deleteAllRef}
         >
-          <p className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface">
-            <Icon name="warning" className="mt-px shrink-0 text-[16px] leading-none text-tertiary" />
+          <p
+            id={deleteAllQuestionId}
+            className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface"
+          >
+            <Icon name="warning" className="mt-px shrink-0 text-[1rem] leading-none text-tertiary" />
             {t('parkingHistory.deleteAllConfirmBody')}
           </p>
           <div className="flex flex-wrap gap-sm">
@@ -226,6 +237,7 @@ export function ParkingHistoryCard() {
                 : t('parkingHistory.deleteAllConfirmCta')}
             </Button>
             <Button
+              ref={keepAllRef}
               type="button"
               variant="ghost"
               className="min-w-0 flex-1"
@@ -236,7 +248,7 @@ export function ParkingHistoryCard() {
               {t('parkingHistory.keepRecords')}
             </Button>
           </div>
-        </div>
+        </InlineConfirmPanel>
       ) : null}
 
       {historyQuery.isPending ? (
@@ -273,7 +285,7 @@ export function ParkingHistoryCard() {
                 data-testid="parking-history-go-map"
                 className="inline-flex items-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
-                <Icon name="map" className="text-[16px] leading-none" />
+                <Icon name="map" className="text-[1rem] leading-none" />
                 {t('parkingHistory.goToMap')}
               </Link>
             }
@@ -313,7 +325,7 @@ export function ParkingHistoryCard() {
                 data-testid="parking-history-load-more"
                 onClick={() => void loadMore()}
               >
-                <Icon name="expand_more" className="text-[18px] leading-none" />
+                <Icon name="expand_more" className="text-[1.125rem] leading-none" />
                 {historyQuery.isFetchingNextPage
                   ? t('parkingHistory.loadingMore')
                   : t('parkingHistory.loadMore')}
@@ -350,6 +362,9 @@ function ParkingHistoryRow({
   const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   const [phase, setPhase] = useState<RowPhase>('idle');
   const inFlight = useRef(false);
+  const questionId = useId();
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setPhase('idle');
@@ -476,13 +491,18 @@ function ParkingHistoryRow({
       </div>
 
       {phase === 'confirming-delete' || phase === 'deleting' ? (
-        <div
+        <InlineConfirmPanel
           className="mt-md flex flex-col gap-sm rounded-xl bg-surface-container-low p-sm"
-          data-testid="parking-history-delete-confirm"
-          role="group"
-          aria-label={t('parkingHistory.deleteConfirmAria')}
+          testId="parking-history-delete-confirm"
+          labelledBy={questionId}
+          onDismiss={() => setPhase('idle')}
+          dismissDisabled={busy}
+          initialFocusRef={keepRef}
+          returnFocusRef={deleteRef}
         >
-          <p className="m-0 text-label-sm text-on-surface">{t('parkingHistory.deleteConfirmBody')}</p>
+          <p id={questionId} className="m-0 text-label-sm text-on-surface">
+            {t('parkingHistory.deleteConfirmBody')}
+          </p>
           <div className="flex flex-wrap gap-sm">
             <Button
               type="button"
@@ -496,6 +516,7 @@ function ParkingHistoryRow({
               {busy ? t('parkingHistory.deleteBusy') : t('parkingHistory.deleteConfirmCta')}
             </Button>
             <Button
+              ref={keepRef}
               type="button"
               variant="ghost"
               className="min-w-0 flex-1"
@@ -506,38 +527,39 @@ function ParkingHistoryRow({
               {t('parkingHistory.keepRecord')}
             </Button>
           </div>
-        </div>
+        </InlineConfirmPanel>
       ) : (
         <div className="mt-md flex flex-wrap gap-sm">
           <Button
             type="button"
             variant="secondary"
-            className="min-w-0 flex-1"
+            className="flex-auto whitespace-nowrap"
             disabled={rowDisabled || !coordsValid}
             aria-label={t('parkingHistory.openMapsA11y')}
             data-testid="parking-history-open-maps"
             onClick={openMaps}
           >
-            <Icon name="map" className="text-[16px] leading-none" />
+            <Icon name="map" className="text-[1rem] leading-none" />
             {t('parkingHistory.openMaps')}
           </Button>
           <Button
             type="button"
             variant="secondary"
-            className="min-w-0 flex-1"
+            className="flex-auto whitespace-nowrap"
             disabled={rowDisabled || !coordsValid}
             aria-label={t('parkingHistory.shareA11y')}
             data-testid="parking-history-share"
             onClick={() => void share()}
           >
-            <Icon name="share" className="text-[16px] leading-none" />
+            <Icon name="share" className="text-[1rem] leading-none" />
             {t('parkingHistory.share')}
           </Button>
           {terminal ? (
             <Button
+              ref={deleteRef}
               type="button"
               variant="ghost"
-              className="min-w-0 flex-1 text-on-surface-variant"
+              className="flex-auto whitespace-nowrap text-on-surface-variant"
               disabled={rowDisabled}
               aria-label={t('parkingHistory.deleteA11y')}
               data-testid="parking-history-delete"

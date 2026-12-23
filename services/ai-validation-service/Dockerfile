@@ -4,7 +4,8 @@
 # An empty stage unless the build passes `--build-context gradle-ro-dep-cache=<dir>`. CI passes a copy
 # of Backend CI's dependency cache there (scripts/ci/gradle_ro_dep_cache.py). Gradle then takes each
 # dependency it finds there instead of downloading it, never writes to it, and downloads the others
-# as before. The bind mount below is in no layer of either stage.
+# as before; the Gradle distribution comes from there too. The bind mount below is in no layer of
+# either stage. gradle/image-build.sh reads it and tries a failed download again.
 FROM scratch AS gradle-ro-dep-cache
 
 # ---- build stage ----
@@ -13,8 +14,7 @@ WORKDIR /workspace
 COPY . .
 RUN chmod +x ./gradlew
 RUN --mount=type=bind,from=gradle-ro-dep-cache,target=/gradle-ro-dep-cache \
-    if [ -d /gradle-ro-dep-cache/modules-2 ]; then export GRADLE_RO_DEP_CACHE=/gradle-ro-dep-cache; fi \
- && ./gradlew :services:ai-validation-service:bootJar --no-daemon
+    bash gradle/image-build.sh :services:ai-validation-service:bootJar --no-daemon
 
 # ---- runtime stage ----
 FROM eclipse-temurin:21-jre@sha256:6685f53f44eb3e4878625c6995e05384066e9d400df2eb18fcc7888740492ec7 AS runtime
@@ -22,8 +22,13 @@ WORKDIR /app
 
 # curl is the ONLY added runtime package: the HEALTHCHECK below (and the compose apps
 # overlay) use it to probe the Spring Boot Actuator readiness endpoint. apt lists removed.
+# The other six are already in the base image; naming them upgrades them, because the pinned digest (and
+# the newer one, pushed on 2026-12-11) still has two HIGH findings: CVE-2026-136270 in glibc, fixed in
+# 2.43-2ubuntu2.8, and CVE-2026-150246 in shadow, fixed in 1:4.17.4-2ubuntu3.2. Drop them once the
+# pinned base image has those versions.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
+      libc-bin libc-gconv-modules-extra libc6 locales login.defs passwd \
  && rm -rf /var/lib/apt/lists/*
 
 # The Ubuntu 26.04 base layer (built with Rockcraft) ships /usr/bin/pebble, a Go service manager

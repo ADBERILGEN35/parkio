@@ -62,7 +62,9 @@ describe('community warning on a listed spot', () => {
     const { getByLabelText } = renderWithProviders(
       <SpotCard spot={makeSpot({ communityWarning: 'REPORTED_RISKY' })} photoUri={null} onPress={jest.fn()} />,
     );
-    expect(getByLabelText(`Örnek sokak, ${tr['spot.warning.REPORTED_RISKY']}`)).toBeTruthy();
+    expect(
+      getByLabelText(tr['spot.warning.REPORTED_RISKY'], { exact: false }).props.accessibilityLabel,
+    ).toMatch(/^Örnek sokak, /);
   });
 
   it('keeps the card without a warning when the server sends none', () => {
@@ -74,14 +76,14 @@ describe('community warning on a listed spot', () => {
     const [warned, plain, old] = toMapSpotMarkers(
       [
         makeSpot({ id: 'a', communityWarning: 'REPORTED_RISKY' }),
-        makeSpot({ id: 'b', status: 'ACTIVE' }),
+        makeSpot({ id: 'b', status: 'ACTIVE', addressText: ' ' }),
         makeSpot({ id: 'c' }),
       ],
       t,
     );
     expect(warned).toMatchObject({ id: 'a', live: true, warning: true });
     expect(warned.accessibilityLabel).toBe(
-      `${tr['map.community.markerA11y']}, ${tr['spot.warningShort.REPORTED_RISKY']}`,
+      `${tr['map.community.markerA11y']}, Örnek sokak, ${tr['spot.warningShort.REPORTED_RISKY']}`,
     );
     expect(plain).toMatchObject({ id: 'b', live: true, warning: false });
     expect(plain.accessibilityLabel).toBe(tr['map.community.markerA11y']);

@@ -16,13 +16,13 @@ Date: 2026-09-22 (UTC)
 
 ## Checklist (record PASS/FAIL; unobserved stays unset)
 
-### 1) TR ? oguzhantasyaran+parkio-tr@outlook.com
+### 1) TR ? <INBOX_TR>
 1. https://app.parkio.dev/check-email
 2. Enter TR email ? Resend verification
 3. Confirm Turkish verification mail; From verify@parkio.dev; link host app.parkio.dev with lang=tr
 4. Record provider / inbox / language
 
-### 2) EN ? oguzhantasyaran+parkio-en@outlook.com
+### 2) EN ? <INBOX_EN>
 1. check-email with EN email ? Resend once
 2. Confirm English verification mail and lang=en
 3. Record separately

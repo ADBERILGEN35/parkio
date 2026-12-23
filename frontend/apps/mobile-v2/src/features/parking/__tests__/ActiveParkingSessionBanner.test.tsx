@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { render } from '@testing-library/react-native';
@@ -134,6 +134,33 @@ describe('ActiveParkingSessionBanner', () => {
       expect(screen.getByTestId('active-parking-session')).toBeTruthy();
     });
     expect(api.parkingApi.getActiveParkingSession).toHaveBeenCalledTimes(2);
+  });
+
+  // MM-2: weak signal in a garage is when the driver looks for the car.
+  it('keeps the record and its actions when a later refresh fails, and says so', async () => {
+    const getActive = api.parkingApi.getActiveParkingSession as jest.Mock;
+    getActive.mockResolvedValue({
+      ...activeParkingSessionFixture,
+      lastConfirmedAt: new Date().toISOString(),
+    });
+    const { client } = renderBanner();
+    await screen.findByTestId('active-parking-session');
+
+    getActive.mockRejectedValue(new NetworkError('offline'));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: parkingKeys.activeSession() });
+    });
+
+    expect(await screen.findByText('Aktif park oturumu alınamadı')).toBeTruthy();
+    expect(screen.getByTestId('active-parking-session')).toBeTruthy();
+    expect(screen.getByLabelText('Ayrıldım')).toBeEnabled();
+    expect(
+      within(screen.getByTestId('active-parking-location-actions')).getAllByRole('button')[0],
+    ).toBeEnabled();
+
+    getActive.mockResolvedValue({ ...activeParkingSessionFixture, lastConfirmedAt: new Date().toISOString() });
+    fireEvent.press(screen.getByText('Tekrar dene'));
+    await waitFor(() => expect(screen.queryByText('Aktif park oturumu alınamadı')).toBeNull());
   });
 
   // #688: the gateway answers a rate-limited parking session request with 429 RATE_LIMITED, which is

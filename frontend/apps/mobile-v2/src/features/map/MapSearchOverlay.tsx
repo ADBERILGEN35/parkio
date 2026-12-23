@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -13,12 +14,12 @@ import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
 import { usePlaceSearch, useRecentSearches } from './hooks';
+import { SearchAreaChip } from './SearchAreaChip';
 import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MapSearchOverlayProps {
-  /** Radius/level chip content, e.g. "1200 m · Sv 3". */
+  /** How far around the search centre the map asks. */
   radiusChip: string | null;
-  onRadiusChipPress: () => void;
   showSearchArea: boolean;
   onSearchArea: () => void;
   onLocate: () => void;
@@ -26,6 +27,8 @@ export interface MapSearchOverlayProps {
   /** The place last chosen from the results: named in the box until it is cleared. */
   selectedPlace?: GeocodeResult | null;
   onClearPlace?: () => void;
+  /** The centre of the map in view: places around it come first. */
+  near?: LatLng | null;
   /** Android Back closes the open panel; false while the map is not on screen. */
   closeOnBack?: boolean;
   /**
@@ -42,13 +45,13 @@ export interface MapSearchOverlayProps {
  */
 export function MapSearchOverlay({
   radiusChip,
-  onRadiusChipPress,
   showSearchArea,
   onSearchArea,
   onLocate,
   onPickPlace,
   selectedPlace = null,
   onClearPlace,
+  near,
   closeOnBack = true,
   onPanelSpaceChange,
 }: MapSearchOverlayProps) {
@@ -57,7 +60,7 @@ export function MapSearchOverlay({
   const { colors } = theme;
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
-  const places = usePlaceSearch(query);
+  const places = usePlaceSearch(query, near);
   const { recent, push } = useRecentSearches();
 
   const closePanel = () => {
@@ -132,24 +135,17 @@ export function MapSearchOverlay({
       {!showPanel && (
         <View style={styles.chipsRow} pointerEvents="box-none">
           {radiusChip ? (
-            <Pressable onPress={onRadiusChipPress} accessibilityRole="button" accessibilityLabel={radiusChip}>
+            <View accessible accessibilityLabel={t('map.radiusChip', { radius: radiusChip })}>
               <Glass radius={999} contentStyle={styles.chipContent}>
                 <MaterialCommunityIcons name="radar" size={14} color={colors.primaryInk} />
                 <AppText variant="labelSm" tabular color={colors.onSurface}>
                   {radiusChip}
                 </AppText>
               </Glass>
-            </Pressable>
+            </View>
           ) : null}
           {showSearchArea ? (
-            <Pressable onPress={onSearchArea} accessibilityRole="button" accessibilityLabel={t('map.searchThisArea')}>
-              <Glass radius={999} contentStyle={styles.chipContent}>
-                <MaterialCommunityIcons name="refresh" size={14} color={colors.primaryInk} />
-                <AppText variant="labelSm" color={theme.mode === 'dark' ? colors.primaryFixedDim : colors.primary}>
-                  {t('map.searchThisArea')}
-                </AppText>
-              </Glass>
-            </Pressable>
+            <SearchAreaChip onPress={onSearchArea} />
           ) : null}
         </View>
       )}

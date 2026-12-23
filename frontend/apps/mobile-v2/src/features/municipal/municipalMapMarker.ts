@@ -1,14 +1,11 @@
-import {
-  isValidLatLng,
-  type MunicipalFreshnessClock,
-  type MunicipalOccupancyPresentationKind,
-} from '@parkio/geo';
+import { isValidLatLng, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalAccessClassification, MunicipalFacility } from '@parkio/types';
 import type { TranslationKey } from '@/i18n/translations';
 import {
   presentMunicipalFacility,
   type MunicipalFacilityPresentation,
 } from '@/features/municipal/presentMunicipalFacility';
+import { municipalOccupancyState, type MunicipalOccupancyState } from '@/features/municipal/occupancyState';
 
 /**
  * Compact WebView / map marker model for municipal facilities.
@@ -19,7 +16,7 @@ export interface MapMunicipalMarker {
   id: string;
   lat: number;
   lng: number;
-  occupancyKind: MunicipalOccupancyPresentationKind;
+  occupancyKind: MunicipalOccupancyState;
   /** Screen-reader / a11y intent string (localized by caller). */
   accessibilityLabel: string;
 }
@@ -27,8 +24,8 @@ export interface MapMunicipalMarker {
 export interface MunicipalMarkerBuildOptions {
   /** Localized name used in accessibilityLabel when displayName is null. */
   unnamedLabel: string;
-  /** Localized occupancy state words keyed by presentation kind. */
-  occupancyLabels: Record<MunicipalOccupancyPresentationKind, string>;
+  /** Localized occupancy words; see `municipalOccupancyLabels`. */
+  occupancyLabels: Record<MunicipalOccupancyState, string>;
   /** Localized access restrictions (#683); the label names it when the payload has one. */
   accessLabels?: Record<MunicipalAccessClassification, string>;
   /** Screen clock + receive time (#669): aged cached occupancy stops looking live. */
@@ -57,7 +54,7 @@ function buildAccessibilityLabel(
   const name = presented.displayName?.trim();
   // Product a11y: "Belediye otoparkı: {name}" (unnamedLabel carries the category phrase).
   const title = name ? `${options.unnamedLabel}: ${name}` : options.unnamedLabel;
-  const occupancy = options.occupancyLabels[presented.occupancyKind];
+  const occupancy = options.occupancyLabels[municipalOccupancyState(presented)];
   const access =
     presented.accessClassification && options.accessLabels
       ? // A value this client does not know yet has no label (#683 review).
@@ -83,7 +80,7 @@ export function toMapMunicipalMarker(
     id: facility.id,
     lat: facility.latitude,
     lng: facility.longitude,
-    occupancyKind: presented.occupancyKind,
+    occupancyKind: municipalOccupancyState(presented),
     accessibilityLabel: buildAccessibilityLabel(presented, options),
   };
 }

@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -83,6 +84,9 @@ class SpotNotesRetentionPostgresIT {
 
     @Autowired
     private ReportIntake reportIntake;
+
+    /** Micrometer holds the source of a gauge weakly: without this, a job may be collected before its gauge is read. */
+    private final List<SpotNotesRetentionJob> jobs = new ArrayList<>();
 
     // Gone long enough ago, nothing holds them: their owner notes go.
     private final UUID expiredLongAgo = UUID.randomUUID();
@@ -280,8 +284,10 @@ class SpotNotesRetentionPostgresIT {
 
     private SpotNotesRetentionJob job(boolean dryRun, Duration retention, Duration appealWindow, int batchSize,
                                       MeterRegistry registry) {
-        return new SpotNotesRetentionJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), registry,
+        SpotNotesRetentionJob job = new SpotNotesRetentionJob(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), registry,
                 new AppealSettings(appealWindow, true), true, dryRun, retention, MARGIN, batchSize, 50);
+        jobs.add(job);
+        return job;
     }
 
     private static Timestamp daysAgo(int days) {

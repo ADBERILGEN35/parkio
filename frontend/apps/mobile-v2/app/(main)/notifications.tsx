@@ -83,6 +83,9 @@ function routeFor(notification: AppNotification): string {
       return notification.metadata?.messageKey === 'spotPublished'
         ? '/(main)/(tabs)/my-spots'
         : '/(main)/reports';
+    default:
+      // A type the server learned after this version.
+      return '/(main)/(tabs)/map';
   }
 }
 
@@ -322,7 +325,8 @@ export default function NotificationsScreen() {
                 scaleTo={0.98}
                 onPress={() => open(item)}
                 accessibilityRole="button"
-                accessibilityLabel={copy.title}
+                // No other screen shows the text, so a screen reader hears it here.
+                accessibilityLabel={`${copy.title}. ${copy.body}`}
               >
                 <View
                   style={[
@@ -333,7 +337,7 @@ export default function NotificationsScreen() {
                 >
                   {isUnread && <View style={[styles.accent, { backgroundColor: colors.primary }]} />}
                   <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer1 }]}>
-                    <MaterialCommunityIcons name={TYPE_ICON[item.type]} size={18} color={colors.primaryInk} />
+                    <MaterialCommunityIcons name={TYPE_ICON[item.type] ?? 'bell-outline'} size={18} color={colors.primaryInk} />
                   </View>
                   <View style={styles.cardLabels}>
                     <AppText
@@ -343,7 +347,7 @@ export default function NotificationsScreen() {
                     >
                       {copy.title}
                     </AppText>
-                    <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={2}>
+                    <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                       {copy.body}
                     </AppText>
                     <AppText variant="labelSm" color={colors.outline}>

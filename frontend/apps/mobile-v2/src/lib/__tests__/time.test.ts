@@ -1,9 +1,11 @@
+import { translatorFor } from '@/i18n/translate';
 import { en, tr } from '@/i18n/translations';
 import {
   formatCountdown,
   formatDistance,
   formatRadius,
   formatRelative,
+  formatSharedAgo,
   formatShortDuration,
   parseTimeOfDay,
   remainingFraction,
@@ -123,5 +125,19 @@ describe('parseTimeOfDay', () => {
     expect(parseTimeOfDay('24:00')).toBeNull();
     expect(parseTimeOfDay('18:61')).toBeNull();
     expect(parseTimeOfDay('nope')).toBeNull();
+  });
+});
+
+describe('formatSharedAgo', () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const ago = (hours: number, locale: 'tr' | 'en') =>
+    formatSharedAgo(new Date(now - hours * 3_600_000).toISOString(), now, locale, translatorFor(locale));
+
+  it('counts in days from a day on', () => {
+    expect(ago(23, 'tr')).toBe('23 sa önce paylaşıldı');
+    expect(ago(24, 'tr')).toBe('1 gün önce paylaşıldı');
+    expect(ago(720.1, 'tr')).toBe('30 gün önce paylaşıldı');
+    expect(ago(24, 'en')).toBe('Shared 1 day ago');
+    expect(ago(720.1, 'en')).toBe('Shared 30 days ago');
   });
 });

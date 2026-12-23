@@ -5,7 +5,38 @@ export type MediaPickResult =
   | { status: 'picked'; asset: ImagePicker.ImagePickerAsset }
   | { status: 'cancelled' }
   | { status: 'permission_denied'; canAskAgain: boolean }
-  | { status: 'error'; message: string };
+  | { status: 'error'; message: string; needsRestart?: true };
+
+const GALLERY_OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1, exif: false };
+
+/** Two launches closer together than this are a double tap on one button. */
+const DOUBLE_TAP_MS = 2000;
+
+/** The picker that has not answered yet; null when none is open. */
+let open: { since: number; answer: Promise<ImagePicker.ImagePickerResult> } | null = null;
+
+/**
+ * Android can drop the answer when it rebuilds the page of the app under the picker. The library
+ * then calls the next launch cancelled without opening anything, and is free again after that one.
+ */
+async function launch(answerWasLost: boolean): Promise<ImagePicker.ImagePickerResult> {
+  const result = await ImagePicker.launchImageLibraryAsync(GALLERY_OPTIONS);
+  return answerWasLost && result.canceled
+    ? ImagePicker.launchImageLibraryAsync(GALLERY_OPTIONS)
+    : result;
+}
+
+/** The second tap of a double tap waits for the picker of the first and gets the same photo. */
+function launchGallery(): Promise<ImagePicker.ImagePickerResult> {
+  if (open && Math.abs(Date.now() - open.since) <= DOUBLE_TAP_MS) return open.answer;
+  const mine = { since: Date.now(), answer: launch(open !== null) };
+  open = mine;
+  const answered = () => {
+    if (open === mine) open = null;
+  };
+  mine.answer.then(answered, answered);
+  return mine.answer;
+}
 
 /**
  * Open the system photo picker. It hands over only the photo the user chooses, so no media
@@ -16,11 +47,7 @@ export type MediaPickResult =
 export async function pickImageFromGallery(): Promise<MediaPickResult> {
   try {
     console.info('[pickMedia] launchImageLibraryAsync called');
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 1,
-      exif: false,
-    });
+    const result = await launchGallery();
 
     if (result.canceled || !result.assets?.[0]) {
       console.info('[pickMedia] launchImageLibraryAsync result=cancelled');
@@ -33,7 +60,29 @@ export async function pickImageFromGallery(): Promise<MediaPickResult> {
     const message = error instanceof Error ? error.message : 'gallery_failed';
     console.info('[pickMedia] launchImageLibraryAsync result=error');
     console.warn('[share] gallery pick failed', Platform.OS, message);
-    return { status: 'error', message };
+    // After Android rebuilt the page (another text size, for one) the library cannot open the
+    // picker any more until the app starts again; a second try does not help.
+    return message.includes('unregistered ActivityResultLauncher')
+      ? { status: 'error', message, needsRestart: true }
+      : { status: 'error', message };
+  }
+}
+
+/**
+ * The photo chosen in the gallery while Android had ended the app under it; null when there is
+ * none. The system hands it over once. On Android 16 the library handed nothing over (tried
+ * 2026-12-23); the person then has to choose the photo again.
+ */
+export async function takeLostGalleryPick(): Promise<MediaPickResult | null> {
+  try {
+    const result = await ImagePicker.getPendingResultAsync();
+    if (!result || !('assets' in result) || result.canceled || !result.assets?.[0]) {
+      return null;
+    }
+    return { status: 'picked', asset: result.assets[0] };
+  } catch (error) {
+    console.warn('[share] reading the lost gallery pick failed', error);
+    return null;
   }
 }
 

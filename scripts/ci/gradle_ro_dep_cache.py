@@ -2,7 +2,8 @@
 """Gradle's read-only dependency cache for the service image builds (#638).
 
 Every service Dockerfile bind-mounts the build context `gradle-ro-dep-cache` read-only into its Gradle
-step and, when the mount holds a modules-2 directory, points GRADLE_RO_DEP_CACHE at it. Gradle then
+step, which runs gradle/image-build.sh. When the mount holds a modules-2 directory, that script points
+GRADLE_RO_DEP_CACHE at it, and it copies a Gradle distribution there into the build's Gradle home. Gradle then
 takes each dependency it finds there from it, downloads the others into the build's own Gradle home
 as before, and never writes to it. A dependency that no repository has still fails the build ("Could
 not find"). A bind mount is in no layer. A build that does not pass the context (local, release,
@@ -16,7 +17,8 @@ actions/cache/restore (only Backend CI saves it, on api) and then runs:
 
   stage DEST
       Hard-links ${GRADLE_USER_HOME:-~/.gradle}/caches/modules-2 to DEST/modules-2, without the lock
-      files and gc.properties that a read-only cache must not carry. After a cache miss there is no
+      files and gc.properties that a read-only cache must not carry, and the unpacked distribution that
+      gradle/wrapper/gradle-wrapper.properties names to DEST/wrapper/dists. After a cache miss there is no
       modules-2: DEST stays empty and the image builds download every dependency, as before. DEST must
       be outside the repository, so that no `COPY . .` can copy it. Because DEST is replaced, stage
       refuses the repository, the Gradle cache, any directory inside or above either, and an existing
@@ -117,28 +119,44 @@ def _overlaps(a: Path, b: Path) -> bool:
     return a == b or a in b.parents or b in a.parents
 
 
-def stage(source: Path, dest: Path, repository: Path = ROOT) -> tuple:
-    """Copies the modules-2 directory `source` to DEST/modules-2 as a read-only cache.
+def distributions(home: Path, repository: Path = ROOT) -> list:
+    """The unpacked copies in `home` of the Gradle distribution that `repository` builds with.
+
+    The wrapper keeps one directory per address under the distribution's name, with a .ok file once the copy
+    is complete. Other versions in `home` stay out: no build of this repository would read them."""
+    properties = (repository / "gradle" / "wrapper" / "gradle-wrapper.properties").read_text(encoding="utf-8")
+    archive = re.search(r"^distributionUrl=.*/([^/\s]+\.zip)\s*$", properties, re.M).group(1)
+    return sorted(done.parent for done in (home / "wrapper" / "dists" / archive[:-len(".zip")]).glob(f"*/{archive}.ok"))
+
+
+def stage(source: Path, dest: Path, repository: Path = ROOT, unpacked: list = ()) -> tuple:
+    """Copies the modules-2 directory `source` to DEST/modules-2 as a read-only cache, and each directory of
+    `unpacked` (see distributions) to DEST/wrapper/dists.
 
     DEST is replaced, so it must be a directory of its own: not the repository, the Gradle cache or a
-    directory inside or above either, and, if it exists, nothing but a previous staging (a modules-2
-    directory). Returns (artifacts, bytes) staged, (0, 0) when `source` does not exist."""
+    directory inside or above either, and, if it exists, nothing but a previous staging (a modules-2 and a
+    wrapper directory). Returns (artifacts, bytes) staged, (0, 0) when `source` does not exist."""
     dest = Path(os.path.realpath(dest))
     repository = Path(os.path.realpath(repository))
     if _overlaps(dest, repository):
         raise ValueError(f"{dest} is the repository, inside it or above it; a `COPY . .` would copy it into the "
                          "build stage, or replacing it would delete the checkout")
-    if _overlaps(dest, Path(os.path.realpath(source))):
-        raise ValueError(f"{dest} is the Gradle cache {source}, inside it or above it; replacing it would delete "
-                         "the cache it copies")
+    for copied in (source, *unpacked):
+        if _overlaps(dest, Path(os.path.realpath(copied))):
+            raise ValueError(f"{dest} is the Gradle cache {copied}, inside it or above it; replacing it would delete "
+                             "the cache it copies")
     if dest.exists() and not dest.is_dir():
         raise ValueError(f"{dest} is not a directory")
     if dest.exists():
-        others = sorted(path.name for path in dest.iterdir() if path.name != "modules-2" or not path.is_dir())
+        others = sorted(path.name for path in dest.iterdir()
+                        if path.name not in ("modules-2", "wrapper") or not path.is_dir())
         if others:
             raise ValueError(f"{dest} holds more than a staged cache ({', '.join(others[:3])}); refusing to delete it")
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
+    for directory in unpacked:
+        shutil.copytree(directory, dest / "wrapper" / "dists" / directory.parent.name / directory.name,
+                        ignore=shutil.ignore_patterns("*.zip.lck"), copy_function=_link_or_copy)
     if not source.is_dir():
         return 0, 0
     shutil.copytree(source, dest / "modules-2", ignore=_not_in_a_read_only_cache, copy_function=_link_or_copy)
@@ -402,7 +420,8 @@ def main(argv: list) -> int:
         home = Path(os.environ.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
         source = home / "caches" / "modules-2"
         try:
-            files, size = stage(source, Path(args.dest))
+            unpacked = distributions(home)
+            files, size = stage(source, Path(args.dest), unpacked=unpacked)
         except (OSError, ValueError) as error:
             print(f"{PREFIX}: FAIL: {error}", file=sys.stderr)
             return 2
@@ -411,6 +430,8 @@ def main(argv: list) -> int:
         else:
             print(f"{PREFIX}: no artifacts in {source} (the cache was not restored); the image builds "
                   "download every dependency")
+        print(f"{PREFIX}: Gradle distribution: "
+              f"{', '.join(path.parent.name for path in unpacked) or 'none, so each image build downloads it'}")
         return 0
 
     if args.command == "compose-override":

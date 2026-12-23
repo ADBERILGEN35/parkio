@@ -151,6 +151,23 @@ describe('LeaderboardPage', () => {
     expect(document.body).not.toHaveTextContent(/trusted/i);
   });
 
+  it("shows the server's handle, which is the same for every viewer, also on the caller's own row", async () => {
+    const own = progress.userId;
+    useLeaderboardHandlers({
+      rows: entries.map((entry, index) => ({
+        ...entry,
+        handle: `9BC1F${index}`,
+        isMe: entry.userId === own,
+      })),
+    });
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    for (const index of entries.keys()) {
+      expect(await screen.findByText(`Driver 9BC1F${index}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText(`Driver ${own.slice(0, 4).toUpperCase()}`)).not.toBeInTheDocument();
+  });
+
   it('renders the row text in Turkish', async () => {
     await withLocale('tr');
     // Caller ranked 5th, so their own row is in the table (ranks 4+) rather than on the podium.
@@ -173,6 +190,20 @@ describe('LeaderboardPage', () => {
     expect(myRow).toHaveTextContent('(siz)');
     expect(myRow).toHaveTextContent('50 puan');
     expect(table).not.toHaveTextContent(/\(you\)|Level|pts/);
+  });
+
+  it('groups the digits of long numbers', async () => {
+    const rows = [...entries.map((entry) => ({ ...entry, totalPoints: 90_000 - entry.rank })), { ...entries[3]!, rank: 5, userId: '55555555-0000-0000-0000-000000000005', totalPoints: 12_340 }];
+    useLeaderboardHandlers({ rows });
+    const { container } = renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    const podium = await screen.findByRole('region', { name: 'Top contributors' });
+    expect(within(podium).getByText('89,999')).toBeInTheDocument();
+    expect(await screen.findByText('Your standing')).toBeInTheDocument();
+    // The podium and the card above it.
+    expect(screen.getAllByText('89,998')).toHaveLength(2);
+    expect(screen.getByText('12,340 pts')).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/8999\d|12340/);
   });
 
   it('highlights the current user with a "Your standing" card', async () => {

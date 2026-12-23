@@ -370,6 +370,41 @@ describe('localizeNotification', () => {
     );
   });
 
+  it.each([
+    ['en', '1,234', '12,345'],
+    ['tr', '1.234', '12.345'],
+  ] as const)('groups the digits of points as the app does everywhere (%s)', async (language, points, total) => {
+    await initI18n(language);
+    const many = { points: '1234' };
+    const penalty = { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION' };
+    const rows = [
+      ['POINT_EARNED', { messageKey: 'pointEarned', totalPoints: '12345' }],
+      ['WARNING', { messageKey: 'pointsDeducted' }],
+      ['WARNING', { messageKey: 'moderationPenalty' }],
+      ['WARNING', penalty],
+      ['SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted' }],
+      ['SYSTEM', { messageKey: 'spotClaimUndone' }],
+      ['SYSTEM', { messageKey: 'spotPublished' }],
+    ] as const;
+    for (const [type, metadata] of rows) {
+      const { body } = localizeNotification(stored(type, { ...metadata, ...many }));
+      expect(body, metadata.messageKey).toContain(points);
+      expect(body, metadata.messageKey).not.toMatch(/1234|12345/);
+    }
+    expect(localizeNotification(stored('POINT_EARNED', { ...many, totalPoints: '12345' })).body).toContain(total);
+    // Without a total the points earned are the total.
+    expect(localizeNotification(stored('POINT_EARNED', many)).body.split(points)).toHaveLength(3);
+  });
+
+  it('keeps points it cannot read as the server wrote them', () => {
+    expect(localizeNotification(stored('POINT_EARNED', { points: '+1234', totalPoints: 'n/a' })).body).toBe(
+      'Points earned: +1234. Total: n/a.',
+    );
+    expect(localizeNotification(stored('WARNING', { messageKey: 'pointsDeducted', points: '-1234' })).body).toBe(
+      'Points lost: -1234 (penalty).',
+    );
+  });
+
   it('files an accepted appeal under Moderation, and a claim taken back not', () => {
     expect(isModerationNotification(stored('SYSTEM', { messageKey: 'appealAccepted' }))).toBe(true);
     expect(isModerationNotification(stored('SYSTEM', { messageKey: 'appealAcceptedNotRestored' }))).toBe(true);

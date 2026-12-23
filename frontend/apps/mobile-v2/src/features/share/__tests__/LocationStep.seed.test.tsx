@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useShareDraftStore } from '../state/shareDraftStore';
@@ -56,6 +57,19 @@ describe('LocationStep when the first GPS fix arrives late', () => {
     mockDevice.pending = [];
     mockDevice.accuracy = 12;
     useShareDraftStore.getState().reset();
+  });
+
+  // MM-4: the tip of the drawn pin is 22/24 down its icon; the stored point is the map's centre.
+  it('draws the tip of the pin on the point that is stored', async () => {
+    renderWithProviders(<LocationStep />);
+    await flush();
+    const wrap = StyleSheet.flatten(screen.getByTestId('share-center-pin', { includeHiddenElements: true }).props.style);
+    const icon = screen.getByTestId('share-center-pin-icon', { includeHiddenElements: true });
+    const size = icon.props.size as number;
+    // A margin on the icon would move it off the middle that the sum below starts from.
+    expect(icon.props.style).toBeUndefined();
+    const tipBelowCentre = size * (22 / 24 - 1 / 2) - ((wrap.bottom as number) - (wrap.top as number)) / 2;
+    expect(Math.abs(tipBelowCentre)).toBeLessThanOrEqual(1);
   });
 
   it('keeps a pin the user dragged before the fix', async () => {

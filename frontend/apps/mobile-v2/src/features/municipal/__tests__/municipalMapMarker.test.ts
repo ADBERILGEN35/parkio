@@ -6,6 +6,8 @@ const labelOptions = {
   occupancyLabels: {
     live: 'Live',
     aging: 'Live',
+    full: 'Full',
+    full_aging: 'Full',
     stale_live: 'Out of date',
     static: 'Static information',
     invalid: 'Invalid data',

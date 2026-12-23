@@ -138,8 +138,10 @@ Per tick:
 5. Refresh `parking.sessions.active` gauge
 
 Page drain stops when a page is exhausted. Cap: 10_000 pages/tick (safety).
-Failures increment `parking.sessions.scheduler.failed` and log
-`Stale parking-session scheduler tick failed`.
+A tick that fails increments `parking.sessions.scheduler.failed` and logs
+`Stale parking-session scheduler tick failed`. A session that fails is logged as
+`Stale parking-session candidate failed` with its id and stays as it was; the others go on, and the tick
+counts as one failure. A session its owner changed at the same moment is skipped and not counted.
 
 Candidate queries rely on:
 

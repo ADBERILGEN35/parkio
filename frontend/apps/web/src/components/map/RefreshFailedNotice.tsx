@@ -33,7 +33,7 @@ export function RefreshFailedNotice({
         className,
       )}
     >
-      <Icon name="sync_problem" className="text-[18px] leading-none text-on-surface-variant" />
+      <Icon name="sync_problem" className="text-[1.125rem] leading-none text-on-surface-variant" />
       <p
         role="status"
         aria-live="polite"

@@ -120,7 +120,7 @@ questions for the owner and counsel; this memo answers none of them.
   - The engineering floors on record were derived from the old 14-day offsite window, as offsite retention plus
     30 days to investigate and recover (#366,
     [erasure-evidence-key-custody.md](../operations/erasure-evidence-key-custody.md)). They are:
-    - a technical floor of at least 45 days;
+    - a technical floor of at least 45 days, corrected to 72 days on 2026-12-23 (42 + 30, below);
     - a recommended engineering floor of at least 90 days.
   - Those floors predate the current settings, so engineering must re-derive them before D1. With the same
     formula, today's 35-day lifecycle gives 65 days (35 + 30), and 72 days if soft delete counts (42 + 30).
@@ -248,10 +248,10 @@ Enabling durable recording means turning on these flags, all off by default unde
 
 | Property | Environment variable |
 |---|---|
-| `durable-recording-enabled` | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED` |
-| `durable-recording-retry-worker-enabled` (required with the first: auth-service does not start without it) | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_RETRY_WORKER_ENABLED` |
-| `durable-store.gcs.enabled` | `PARKIO_ERASURE_STORE_GCS_ENABLED` |
-| `durable-store.checkpoint.enabled` | `PARKIO_ERASURE_CHECKPOINT_ENABLED` |
+| `durable-recording-enabled` | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED` (not mapped in Compose) |
+| `durable-recording-retry-worker-enabled` (required with the first: auth-service does not start without it) | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_RETRY_WORKER_ENABLED` (not mapped in Compose) |
+| `durable-store.gcs.enabled` | `PARKIO_ERASURE_STORE_GCS_ENABLED` (not mapped in Compose) |
+| `durable-store.checkpoint.enabled` | `PARKIO_ERASURE_CHECKPOINT_ENABLED` (not mapped in Compose) |
 
 **Today none of them reaches the auth-service container:**
 - Of the erasure settings, the production compose files pass only `PARKIO_ACCOUNT_ERASURE_ENABLED`, and unlisted

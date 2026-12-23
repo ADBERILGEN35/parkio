@@ -280,6 +280,38 @@ describe('MapScreen while the map tab is not on screen', () => {
     expect(location.recheck).toHaveBeenCalled();
   });
 
+  // MM-6: a phone in its holder while the driver drives.
+  it('reads the position again while the map stays open, not behind another tab', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    const recheck = jest.fn();
+    mockLocation.mockReturnValue(location({ recheck, fixedAt: OBSERVED_MS }));
+    renderWithProviders(<MapScreen />);
+    const cleanups = focusScreen();
+    recheck.mockClear();
+
+    await act(async () => jest.advanceTimersByTime(60_000));
+    expect(recheck).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(60_000));
+    expect(recheck).toHaveBeenCalled();
+
+    blurScreen(cleanups);
+    recheck.mockClear();
+    await act(async () => jest.advanceTimersByTime(5 * 60_000));
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it('draws no exact dot for an old position and measures from the centre of the search', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    mockLocation.mockReturnValue(location({ fixedAt: OBSERVED_MS }));
+    renderWithProviders(<MapScreen />);
+    await waitFor(() =>
+      expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(HERE, { approximate: false }),
+    );
+
+    await act(async () => jest.advanceTimersByTime(11 * 60_000));
+    expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(null, { approximate: false });
+  });
+
   it('keeps aging municipal occupancy shown from an earlier answer while a new one is paused', async () => {
     jest.useFakeTimers({ now: OBSERVED_MS + 60_000 });
     mockNearbyMunicipal.mockReturnValue(settled([liveFacility], { dataUpdatedAt: OBSERVED_MS + 60_000 }));
@@ -332,18 +364,11 @@ describe('MapScreen location quality and selection', () => {
     expect(mockMap.setUserLocation).toHaveBeenLastCalledWith(HERE, { approximate: true });
   });
 
-  it('waits for the level policy before searching community spots', () => {
+  it('searches community spots without waiting for the level', () => {
     mockPolicy.mockReturnValue({ data: undefined, isPending: true, isError: false });
     renderWithProviders(<MapScreen />);
 
-    expect(mockNearbySpots.mock.calls.every(([center]) => center === null)).toBe(true);
-  });
-
-  it('searches with the server defaults when the policy cannot be read', () => {
-    mockPolicy.mockReturnValue({ data: undefined, isPending: false, isError: true });
-    renderWithProviders(<MapScreen />);
-
-    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+    expect(mockNearbySpots.mock.calls.at(-1)?.slice(0, 3)).toEqual([HERE, 1000, 10]);
   });
 
   it('leaves Android Back to the screen on top while the map is not focused', async () => {
@@ -393,6 +418,15 @@ describe('MapScreen location quality and selection', () => {
     });
   });
 
+  it('tells the place search where the map stands', () => {
+    renderWithProviders(<MapScreen />);
+    act(() => (mockMapProps.current.onReady as () => void)());
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ lat: 41.01, lng: 28.97, zoom: 14, byGesture: true }),
+    );
+    expect(mockOverlayProps.current.near).toEqual({ lat: 41.01, lng: 28.97 });
+  });
+
   it('puts the last view back when a booted map that the user moved restarts', () => {
     renderWithProviders(<MapScreen />);
     act(() => (mockMapProps.current.onReady as () => void)());
@@ -409,12 +443,20 @@ describe('MapScreen location quality and selection', () => {
     expect(mockMap.jumpTo).toHaveBeenLastCalledWith({ ...moved, silent: true });
   });
 
-  it('starts searching when the level policy waits for a connection', () => {
-    // Offline cold start: TanStack pauses the policy read; the nearby read then says "offline".
-    mockPolicy.mockReturnValue({ data: undefined, isPending: true, isError: false, fetchStatus: 'paused' });
+  // MM-14: the next answer can be half a minute away, and does not come without a network.
+  it('drops a spot whose time ran out since the answer', async () => {
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    const ending = { ...spot, status: 'ACTIVE', expiresAt: new Date(OBSERVED_MS + 40_000).toISOString() };
+    mockNearbySpots.mockReturnValue(settled([ending], { dataUpdatedAt: OBSERVED_MS }));
     renderWithProviders(<MapScreen />);
-
-    expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual(HERE);
+    focusScreen();
+    const pins = () => (mockMap.setSpots.mock.calls.at(-1)?.[0] as { id: string }[]).map(({ id }) => id);
+    expect(pins()).toEqual([spot.id]);
+    await act(async () => {
+      jest.advanceTimersByTime(61_000);
+    });
+    expect(pins()).toEqual([]);
+    jest.useRealTimers();
   });
 
   it('closes a selection whose spot left the results and does not reopen it later', async () => {

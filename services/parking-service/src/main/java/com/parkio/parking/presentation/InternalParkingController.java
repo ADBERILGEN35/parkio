@@ -1,8 +1,10 @@
 package com.parkio.parking.presentation;
 
 import com.parkio.parking.application.ParkingApplicationService;
+import com.parkio.parking.application.command.SearchNearbyQuery;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
+import com.parkio.parking.presentation.dto.InternalNearbySpotResponse;
 import com.parkio.parking.presentation.dto.InternalSpotSubmitterCheckResponse;
 import com.parkio.parking.presentation.dto.MediaUsageRequest;
 import com.parkio.parking.presentation.dto.MediaUsageResponse;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -49,6 +52,22 @@ public class InternalParkingController {
             @RequestHeader(value = USER_ID_HEADER, required = false) String userId) {
         return new InternalSpotSubmitterCheckResponse(
                 spotId, parkingService.isSpotSubmittedBy(spotId, requireUserId(userId)));
+    }
+
+    /**
+     * The spots the public nearby search lists, for the check notification-service makes before a Smart
+     * Return user's expected return (PC-1). The place is the person's saved home and they searched
+     * nothing, so the call names no user and leaves no search log row. Same limits as the public search.
+     */
+    @GetMapping("/spots/nearby")
+    public List<InternalNearbySpotResponse> searchNearby(
+            @RequestParam("lat") double lat,
+            @RequestParam("lng") double lng,
+            @RequestParam(value = "radius", required = false) Double radius,
+            @RequestParam(value = "limit", required = false) Integer limit) {
+        return parkingService.searchNearby(SearchNearbyQuery.automaticLookup(lat, lng, radius, limit)).stream()
+                .map(InternalNearbySpotResponse::from)
+                .toList();
     }
 
     /**

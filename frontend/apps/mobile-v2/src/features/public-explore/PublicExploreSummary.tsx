@@ -2,6 +2,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
+import { discoveryFailureCopyKey, type DiscoveryFailureKind } from '@/features/map/discoveryQueryState';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -11,7 +13,8 @@ export type PublicExploreSummaryOrigin = 'user-location' | 'area';
 export interface PublicExploreSummaryProps {
   visible: boolean;
   loading: boolean;
-  error: boolean;
+  /** Why the last read failed; null while it did not. */
+  error: DiscoveryFailureKind | null;
   /** Renderable marker count — never municipalTotalInScope. */
   visibleCount: number;
   /**
@@ -64,7 +67,7 @@ export function PublicExploreSummary({
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
         <AppText variant="bodySm" color={colors.onSurface} accessibilityLiveRegion="polite">
-          {t('publicExplore.summary.error')}
+          {t(discoveryFailureCopyKey(error, 'publicExplore.summary.error'))}
         </AppText>
         {onRetry ? (
           <Button label={t('common.retry')} variant="ghost" size="md" onPress={onRetry} />
@@ -87,16 +90,16 @@ export function PublicExploreSummary({
     origin === 'user-location'
       ? 'publicExplore.summary.nearYou'
       : 'publicExplore.summary.inArea';
-  const primaryLabel = t(primaryKey, { count: visibleCount });
+  const primaryLabel = countLabel(t, primaryKey, visibleCount);
 
   const showCommunity = communitySpotCountInScope != null;
   const communityLabel = showCommunity
-    ? t('publicExplore.summary.communitySupport', { count: communitySpotCountInScope })
+    ? countLabel(t, 'publicExplore.summary.communitySupport', communitySpotCountInScope)
     : null;
 
   const showHidden = municipalHiddenCount > 0;
   const hiddenLabel = showHidden
-    ? t('publicExplore.teaser.municipalHidden', { count: municipalHiddenCount })
+    ? countLabel(t, 'publicExplore.teaser.municipalHidden', municipalHiddenCount)
     : null;
 
   const a11yParts = [primaryLabel];

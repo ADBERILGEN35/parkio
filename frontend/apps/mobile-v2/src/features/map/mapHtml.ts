@@ -56,6 +56,8 @@ export interface MapHtmlOptions {
   colors: MapHtmlColors;
   /** Show interactive spot markers (main map). Pickers pass false. */
   interactiveSpots?: boolean;
+  /** False: a still picture that takes no drag, pinch or tap. */
+  interactive?: boolean;
   /**
    * Test-only: fail before MapLibre Map construction (injected init failure).
    * Used for acceptance of the native error UI — not actual GPU capability.
@@ -96,7 +98,7 @@ export interface MapMunicipalMarkerPayload {
   id: string;
   lat: number;
   lng: number;
-  /** live | aging | stale_live | static | invalid */
+  /** live | aging | full | full_aging | stale_live | static | invalid */
   occupancyKind: string;
   accessibilityLabel?: string;
 }
@@ -274,6 +276,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       border-top: 6px solid var(--muni-accent);
       filter: drop-shadow(0 2px 2px rgba(0,0,0,0.08));
     }
+    .pk-muni-kind-full { background: ${colors.expiring}; }
+    .pk-muni-kind-full + .pk-muni-caret { border-top-color: ${colors.expiring}; }
     .pk-muni-kind-stale_live { opacity: 0.88; }
     .pk-muni-kind-static, .pk-muni-kind-invalid { opacity: 0.72; }
     .pk-muni-selected .pk-muni-pin {
@@ -346,6 +350,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           style: ${styleJson},
           center: [${camera.lng}, ${camera.lat}],
           zoom: ${camera.zoom},
+          interactive: ${options.interactive !== false},
           attributionControl: { compact: true },
           dragRotate: false,
           pitchWithRotate: false,
@@ -405,7 +410,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
               '<circle class="pk-arc" cx="22" cy="22" r="' + RING_R + '" fill="none" stroke="' + COLORS.fresh + '" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="' + RING_C + ' ' + RING_C + '" transform="rotate(-90 22 22)"></circle>' +
             '</svg>' +
             '<span class="pk-spot-p">P</span>' +
-            (data.warning ? '<span class="pk-warn">⚠︎</span>' : '') +
+            '<span class="pk-warn"' + (data.warning ? '' : ' style="display:none"') + '>⚠︎</span>' +
           '</div>' +
           '<div class="pk-caret"></div>'
         );
@@ -453,9 +458,15 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       }
 
       var countdownTimer = null;
+      // How far the server's clock is from this phone's; comes with the spots.
+      var clockOffsetMs = 0;
+
+      function serverNow() {
+        return Date.now() + clockOffsetMs;
+      }
 
       function tickCountdowns() {
-        var now = Date.now();
+        var now = serverNow();
         if (!document.hidden) {
           Object.keys(markers).forEach(function (id) { updateMarkerEl(markers[id], now); });
         }
@@ -500,11 +511,13 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           } else {
             entry.data = data;
             entry.marker.setLngLat([data.lng, data.lat]);
+            var warn = entry.el.querySelector('.pk-warn');
+            if (warn) setDisplay(warn, data.warning ? '' : 'none');
             if (typeof data.accessibilityLabel === 'string' && data.accessibilityLabel) {
               entry.el.setAttribute('aria-label', data.accessibilityLabel);
             }
           }
-          updateMarkerEl(entry, Date.now());
+          updateMarkerEl(entry, serverNow());
         });
         Object.keys(markers).forEach(function (id) {
           if (!seen[id]) {
@@ -513,7 +526,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           }
         });
         applySelection();
-        syncCountdownTicker(Date.now());
+        syncCountdownTicker(serverNow());
       }
 
       function applySelection() {
@@ -618,7 +631,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
       function muniKindClass(kind) {
         var allowed = {
-          live: 1, aging: 1, stale_live: 1, static: 1, invalid: 1
+          live: 1, aging: 1, full: 1, full_aging: 1, stale_live: 1, static: 1, invalid: 1
         };
         return allowed[kind] ? kind : 'static';
       }
@@ -723,7 +736,10 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       window.__parkio_dispatch = function (json) {
         try {
           var message = typeof json === 'string' ? JSON.parse(json) : json;
-          if (message.op === 'setSpots') setSpots(message.spots || []);
+          if (message.op === 'setSpots') {
+            clockOffsetMs = Number(message.clockOffsetMs) || 0;
+            setSpots(message.spots || []);
+          }
           else if (message.op === 'setSelected') { selectedId = message.id || null; applySelection(); }
           else if (message.op === 'setMunicipalFacilities') setMunicipalFacilities(message.facilities || []);
           else if (message.op === 'setSelectedMunicipal') {

@@ -60,7 +60,7 @@ export function ActiveParkingSessionErrorCard({
           aria-hidden
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface-variant"
         >
-          <Icon name="directions_car" className="text-[22px] leading-none" />
+          <Icon name="directions_car" className="text-[1.375rem] leading-none" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="m-0 text-body-md font-semibold text-on-surface">{t('parkingSession.error')}</p>

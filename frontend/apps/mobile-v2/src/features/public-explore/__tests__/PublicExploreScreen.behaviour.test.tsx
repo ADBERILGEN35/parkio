@@ -2,6 +2,7 @@ import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockUseQuery = jest.fn();
@@ -14,9 +15,15 @@ const mockMap = {
   flyTo: jest.fn(),
   fitBounds: jest.fn(),
 };
-let mockMapProps: { onReady?: () => void; onMunicipalTap?: (id: string) => void } = {};
+let mockMapProps: {
+  onReady?: () => void;
+  initialCenter?: { lat: number; lng: number };
+  initialZoom?: number;
+  onMunicipalTap?: (id: string) => void;
+  onMoveEnd?: (event: { lat: number; lng: number; zoom: number; byGesture: boolean }) => void;
+} = {};
 const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
-let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void } = {};
+let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void; near?: object | null } = {};
 let mockLocation: Record<string, unknown> = {};
 
 jest.mock('@tanstack/react-query', () => {
@@ -218,6 +225,86 @@ describe('PublicExploreScreen map behaviour', () => {
       fireEvent.press(screen.getByLabelText('Konumuma git'));
     });
     expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining({ ...HOME, padding }));
+  });
+
+  // MM-7
+  it('searches around the view after the map was dragged away, and leaves the camera there', () => {
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockOverlayProps.onPickPlace?.({ ...farPlace, lat: 38.47, lng: 27.13 }));
+    const moveTo = (lat: number) =>
+      act(() => mockMapProps.onMoveEnd?.({ lat, lng: 27.13, zoom: 14, byGesture: true }));
+    moveTo(38.4705);
+    expect(screen.queryByLabelText('Bu bölgede ara')).toBeNull();
+    moveTo(38.55);
+    mockMap.flyTo.mockClear();
+    mockMap.fitBounds.mockClear();
+    mockUseQuery.mockClear();
+
+    fireEvent.press(screen.getByLabelText('Bu bölgede ara'));
+    expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
+    expect(mockMap.setDestinationMarker).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByLabelText('Bu bölgede ara')).toBeNull();
+
+    mockUseQuery.mockReturnValue(answer([]));
+    view.rerender(<PublicExploreScreen />);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+    expect(mockMap.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it('stays where the map was dragged to when its document reloads', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 13, byGesture: true }));
+    // The new document opens on these.
+    expect(mockMapProps.initialCenter).toEqual({ lat: 38.55, lng: 27.13 });
+    expect(mockMapProps.initialZoom).toBe(13);
+    mockMap.fitBounds.mockClear();
+    act(() => mockMapProps.onReady?.());
+    expect(mockMap.fitBounds).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('Bu bölgede ara'));
+    expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
+  });
+
+  it('keeps the search where it was when the first position arrives after such a reload', () => {
+    mockLocation = location({ position: null, fixedAt: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 13, byGesture: true }));
+    act(() => mockMapProps.onReady?.());
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    // The camera stays at the dragged place, so the way to search there must stay as well.
+    expect(screen.getByLabelText('Bu bölgede ara')).toBeOnTheScreen();
+  });
+
+  it('keeps the searched area when the first position of the phone arrives late', () => {
+    mockLocation = location({ position: null, fixedAt: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 14, byGesture: true }));
+    fireEvent.press(screen.getByLabelText('Bu bölgede ara'));
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
+  });
+
+  it('tells the place search where the map stands', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 41.01, lng: 28.97, zoom: 14, byGesture: true }));
+    expect(mockOverlayProps.near).toEqual({ lat: 41.01, lng: 28.97 });
+  });
+
+  // M-D7: TanStack holds a request back without a network; that is neither an answer nor an error.
+  it('says that the phone is offline instead of "none in this area"', () => {
+    mockUseQuery.mockReturnValue(
+      answer([], { data: undefined, isSuccess: false, isPending: true, fetchStatus: 'paused' }),
+    );
+    renderWithProviders(<PublicExploreScreen />);
+    expect(screen.getByText(tr['map.state.offline'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['publicExplore.summary.empty'])).toBeNull();
+    expect(screen.getByRole('button', { name: tr['common.retry'] })).toBeOnTheScreen();
   });
 
   it('waits for the answer of the new place before deciding it is empty', () => {

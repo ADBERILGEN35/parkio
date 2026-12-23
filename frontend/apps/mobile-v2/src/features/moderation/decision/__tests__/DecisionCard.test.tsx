@@ -50,26 +50,14 @@ describe('DecisionCard', () => {
     expect(screen.queryByTestId('moderation-decision-card')).toBeNull();
   });
 
-  it('renders AI decision with localized reason and hides confidence when absent', () => {
+  it('renders AI decision with localized reason', () => {
     renderWithProviders(<DecisionCard rejection={AI} status="REJECTED" />);
 
     expect(screen.getByText('AI kararı')).toBeTruthy();
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
       /park yeri veya yol bağlamıyla/i,
     );
-    expect(screen.queryByTestId('decision-confidence')).toBeNull();
     expect(screen.getByTestId('decision-metadata')).toBeTruthy();
-  });
-
-  it('shows confidence as supporting information when provided', () => {
-    renderWithProviders(
-      <DecisionCard rejection={AI} status="REJECTED" confidenceScore={0.92} />,
-    );
-
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent(/%92(?!%)/);
-    expect(screen.getByTestId('decision-confidence')).toHaveTextContent(
-      /destekleyici bilgidir/i,
-    );
   });
 
   describe("the deciding moderator's id", () => {
@@ -92,7 +80,6 @@ describe('DecisionCard', () => {
 
     expect(screen.getByText('Moderatör kararı')).toBeTruthy();
     expect(screen.getByTestId('moderator-note')).toHaveTextContent(/User uploaded a screenshot/);
-    expect(screen.queryByTestId('decision-confidence')).toBeNull();
   });
 
   it('renders migration as non-AI system policy close', () => {

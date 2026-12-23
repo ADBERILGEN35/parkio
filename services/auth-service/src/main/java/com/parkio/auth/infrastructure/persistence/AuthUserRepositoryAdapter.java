@@ -129,6 +129,11 @@ public class AuthUserRepositoryAdapter implements AuthUserRepository {
     }
 
     @Override
+    public long countUndeletedByRole(RoleName roleName) {
+        return jpa.countByRoleNameAndStatusNotIn(roleName, ERASURE_LOCKED);
+    }
+
+    @Override
     public long countByRoleAndStatus(RoleName roleName, AuthUserStatus status) {
         return jpa.countByRoleNameAndStatus(roleName, status);
     }

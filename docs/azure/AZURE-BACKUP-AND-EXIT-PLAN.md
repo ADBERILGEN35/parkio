@@ -1,5 +1,8 @@
 # Azure Backup and Exit Plan
 
+**Historical.** Parkio left Azure; host and backups are on Google Cloud. For today see
+[backup-runbook.md](../operations/backup-runbook.md).
+
 ## Data classification
 
 | Data | Preserve? | Method | Restore target |

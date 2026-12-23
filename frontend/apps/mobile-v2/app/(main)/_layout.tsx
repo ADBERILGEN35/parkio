@@ -1,4 +1,5 @@
 import { Redirect, Stack, usePathname } from 'expo-router';
+import { accountDeletionOutcome } from '@/features/account/deleteAccount';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -10,9 +11,14 @@ export default function MainLayout() {
   const theme = useTheme();
   const authStatus = useAuthStore((s) => s.status);
   const sessionEnded = useAuthStore((s) => s.sessionEndReason !== null);
+  const deletionOutcome = useAuthStore(accountDeletionOutcome);
   const pathname = usePathname();
 
   if (authStatus === 'anonymous') {
+    // The person asked for the deletion of the account: say what has become of that.
+    if (deletionOutcome) {
+      return <Redirect href="/(auth)/account-deletion" />;
+    }
     // A session the server ended goes to sign-in, which says why; a user's own sign-out does not.
     if (sessionEnded) {
       return <Redirect href="/(auth)/login" />;
