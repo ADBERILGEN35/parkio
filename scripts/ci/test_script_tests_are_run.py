@@ -73,18 +73,18 @@ class ScriptTestsAreRunTest(unittest.TestCase):
     def test_only_a_line_that_runs_a_script_starts_it(self):
         scripts = {f"scripts/{name}": text for name, text in {
             "runner.sh": '# bash scripts/test-no1.sh\necho "bash scripts/test-no2.sh"\nbash -n scripts/test-no3.sh\n'
-                         'files="scripts/test-no4.sh"\ngrep -q x scripts/test-no5.sh\n'
+                         'files="scripts/test-no4.sh"\ngrep -q x scripts/test-no5.sh\ncat \\\n  scripts/test-no8.sh\n'
                          'bash scripts/test-a.sh\n"$ROOT/scripts/test-b.sh" >log\nrun name python3 \\\n  "$ROOT/scripts/test_c.py"\n',
             "wiring.test.mjs": "spawnSync('bash', ['scripts/test-no6.sh'])\n",
             "test_d.py": '"""Run by hand: bash scripts/test-no7.sh"""\n',
             "test-a.sh": "exec node --test scripts/helper.test.cjs\n", "test-b.sh": "", "test_c.py": "", "helper.test.cjs": "",
             "test_d_more.py": "", "test-e.sh": "", "test-f.sh": "", "test-g.sh": "",
-            **{f"test-no{i}.sh": "" for i in range(1, 8)}}.items()}
+            **{f"test-no{i}.sh": "" for i in range(1, 9)}}.items()}
         workflow = ("chmod +x scripts/test-no1.sh\n./scripts/runner.sh\nnode --test scripts/wiring.test.mjs\n"
                     "python3 -m unittest ci.test_d scripts/ci/other.py\nif ! bash scripts/test-e.sh; then exit 1; fi\n"
                     "MODE=x ./scripts/test-f.sh\nscripts/test-g.sh")
         self.assertEqual(scripts.keys() - started(scripts, workflow),
-                         {"scripts/test_d_more.py", *(f"scripts/test-no{i}.sh" for i in range(1, 8))})
+                         {"scripts/test_d_more.py", *(f"scripts/test-no{i}.sh" for i in range(1, 9))})
 
     def test_every_script_is_utf_8_text(self):
         # Two scripts were UTF-16: Node stopped at their first character.
