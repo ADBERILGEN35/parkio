@@ -1,12 +1,16 @@
 package com.parkio.parking.externalsource.osm;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** Bounded allowlisted OSM tags retained for audit/remap. */
 public final class OsmTagAllowlist {
-    public static final Set<String> KEYS = Set.of(
+    /** In this order after every start of the JVM: the record hash is taken over the tags in it. */
+    public static final Set<String> KEYS = Collections.unmodifiableSet(new LinkedHashSet<>(List.of(
             "amenity",
             "name",
             "name:tr",
@@ -29,7 +33,7 @@ public final class OsmTagAllowlist {
             "building",
             "wheelchair",
             "source",
-            "note");
+            "note")));
 
     private OsmTagAllowlist() {}
 

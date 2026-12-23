@@ -11,12 +11,13 @@ import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { adminKeys } from '@/data/keys';
 import { withRetryWait } from '@/i18n/map-api-error';
-import { formatInstant } from '@/lib/format';
+import { formatInstant, formatInstantWithSeconds } from '@/lib/format';
 import { isValidRouteParameter } from '@/routing/route-manifest';
 import { showSuccess } from '@/lib/toast';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { AuditEventDetails } from './AuditEventDetails';
-import { auditActionLabel, auditResultLabel, auditRoleLabel, usersListSearch } from './adminPageHelpers';
+import { RefreshFailed } from './RefreshFailed';
+import { auditActionLabel, auditResultLabel, auditRoleLabel, isReadRefused, usersListSearch } from './adminPageHelpers';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 type PendingAction =
@@ -134,7 +135,9 @@ export function AdminUserDetailPage() {
       </PageShell>
     );
   }
-  if (detail.isError || !detail.data) {
+  if (detail.data === undefined || isReadRefused(detail.error)) {
+    // The dialog goes with the account: it must not come back, empty, once a retry works.
+    if (pending !== null) setPending(null);
     return (
       <PageShell title={t('users.detail.title')}>
         <div className="flex flex-col items-start gap-md">
@@ -154,6 +157,8 @@ export function AdminUserDetailPage() {
   // Suspending the signed-in account or changing its roles would lock this admin out, with no way
   // back from the panel.
   const ownAccount = signedInUserId === user.id;
+  // auth-service refuses every action of a plain admin on a super admin's account.
+  const superAdminOnly = hasSuperAdminRole(user.roles) && !isSuper;
   const dialogCopy = ((): { title: string; description: ReactNode; confirmLabel: string } => {
     switch (pending?.type) {
       case 'suspend':
@@ -228,7 +233,7 @@ export function AdminUserDetailPage() {
   return (
     <PageShell title={user.email}>
       <p className="mb-lg mt-0 font-mono text-body-md text-on-surface-variant">
-        <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary no-underline hover:underline">
+        <Link to={{ pathname: '/admin/users', search: backToUsers }} className="text-primary underline">
           {t('users.detail.breadcrumbUsers')}
         </Link>{' '}
         / {user.id}
@@ -237,9 +242,12 @@ export function AdminUserDetailPage() {
         {refusal ? (
           <div ref={refusalRef} tabIndex={-1} className="flex flex-col gap-xs rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <FriendlyApiErrorMessage error={refusal} fallback={t('users.toast.actionFailed')} />
-            <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
+            {detail.isError ? null : (
+              <p className="m-0 text-label-sm text-on-surface-variant">{t('users.detail.refusedRefreshed')}</p>
+            )}
           </div>
         ) : null}
+        <RefreshFailed query={detail} />
         <Card title={t('users.detail.overview')}>
           <dl className="grid grid-cols-1 gap-sm sm:grid-cols-2">
             <div>
@@ -263,7 +271,11 @@ export function AdminUserDetailPage() {
               <dd className="m-0 mt-xs">{user.activeSessionCount}</dd>
             </div>
           </dl>
-          {erasureLocked ? (
+          {superAdminOnly ? (
+            <p className="mt-md mb-0 text-body-md text-on-surface-variant">
+              {t('users.detail.superAdminOnlyNote')}
+            </p>
+          ) : erasureLocked ? (
             <p className="mt-md mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.erasureLockedNote')}
             </p>
@@ -273,26 +285,28 @@ export function AdminUserDetailPage() {
               {t('users.detail.ownAccountNote')}
             </p>
           ) : null}
-          <div className="mt-md flex flex-wrap gap-sm">
-            {!erasureLocked && !ownAccount && user.status !== 'SUSPENDED' ? (
-              <Button type="button" onClick={() => openAction({ type: 'suspend' })}>
-                {t('users.suspend.button')}
+          {superAdminOnly ? null : (
+            <div className="mt-md flex flex-wrap gap-sm">
+              {!erasureLocked && !ownAccount && user.status !== 'SUSPENDED' ? (
+                <Button type="button" onClick={() => openAction({ type: 'suspend' })}>
+                  {t('users.suspend.button')}
+                </Button>
+              ) : null}
+              {!erasureLocked && user.status === 'SUSPENDED' ? (
+                <Button type="button" onClick={() => openAction({ type: 'reactivate' })}>
+                  {t('users.reactivate.button')}
+                </Button>
+              ) : null}
+              <Button type="button" variant="secondary" onClick={() => openAction({ type: 'revoke-sessions' })}>
+                {t('users.revokeSessions.button')}
               </Button>
-            ) : null}
-            {!erasureLocked && user.status === 'SUSPENDED' ? (
-              <Button type="button" onClick={() => openAction({ type: 'reactivate' })}>
-                {t('users.reactivate.button')}
-              </Button>
-            ) : null}
-            <Button type="button" variant="secondary" onClick={() => openAction({ type: 'revoke-sessions' })}>
-              {t('users.revokeSessions.button')}
-            </Button>
-            {!user.emailVerified && !erasureLocked ? (
-              <Button type="button" variant="ghost" onClick={() => openAction({ type: 'resend' })}>
-                {t('users.resendVerification.button')}
-              </Button>
-            ) : null}
-          </div>
+              {!user.emailVerified && !erasureLocked ? (
+                <Button type="button" variant="ghost" onClick={() => openAction({ type: 'resend' })}>
+                  {t('users.resendVerification.button')}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </Card>
 
         <Card title={t('users.detail.rolesTitle')}>
@@ -309,7 +323,7 @@ export function AdminUserDetailPage() {
             </p>
           ) : null}
           <div className="mt-md flex flex-wrap gap-sm">
-            {(ownAccount ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
+            {(ownAccount || superAdminOnly ? [] : (['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as AdminRoleName[])).map((role) => {
               const held = user.roles.includes(role);
               if (erasureLocked && !held) return null;
               const locked = (role === 'ADMIN' || role === 'SUPER_ADMIN') && !isSuper;
@@ -331,7 +345,7 @@ export function AdminUserDetailPage() {
               );
             })}
           </div>
-          {!isSuper ? (
+          {!isSuper && !superAdminOnly ? (
             <p className="mt-sm mb-0 text-body-md text-on-surface-variant">
               {t('users.detail.rolesSuperAdminRequired')}
             </p>
@@ -365,7 +379,7 @@ export function AdminUserDetailPage() {
                       })}
                     </div>
                   </div>
-                  {!session.revoked ? (
+                  {!session.revoked && !superAdminOnly ? (
                     <Button
                       type="button"
                       variant="ghost"
@@ -392,7 +406,7 @@ export function AdminUserDetailPage() {
                 <li key={event.id} className="break-words border-b border-outline-variant/30 py-sm text-body-md">
                   <div className="font-semibold">{auditActionLabel(t, event.actionType)}</div>
                   <div className="text-on-surface-variant">
-                    {formatInstant(event.occurredAt)} · {auditResultLabel(t, event.result)}
+                    {formatInstantWithSeconds(event.occurredAt)} · {auditResultLabel(t, event.result)}
                     {event.reason ? ` · ${event.reason}` : ''}
                   </div>
                   <AuditEventDetails event={event} />

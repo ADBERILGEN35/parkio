@@ -10,8 +10,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+// A clean-up on the calling thread would block a test for ever; the limit turns that into a failure.
+@Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class RetentionCleanupJobBindingTest {
 
     private static final Instant NOW = Instant.parse("2026-07-14T12:00:00Z");

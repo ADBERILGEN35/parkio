@@ -16,7 +16,8 @@ export function PageShell({ title, children }: PageShellProps) {
     <section className="bg-background px-md py-lg text-on-background md:px-xl">
       <div className="mx-auto w-full max-w-7xl">
         <header className="mb-lg">
-          <h1 className="m-0 text-headline-lg-mobile text-on-surface md:text-headline-lg">
+          {/* A title can be one long word, such as an e-mail address. */}
+          <h1 className="m-0 break-words text-headline-lg-mobile text-on-surface md:text-headline-lg">
             {title}
           </h1>
         </header>

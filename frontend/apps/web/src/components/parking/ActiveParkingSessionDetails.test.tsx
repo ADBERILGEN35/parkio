@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { parkingKeys } from '@/data/keys';
+import { createClaimSpotMutationOptions } from '@/data/mutation-options/parking';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
@@ -99,6 +100,9 @@ describe('ActiveParkingSessionDetails', () => {
     expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
     expect(screen.getByText('Parked')).toBeInTheDocument();
     expect(screen.getByTestId('active-parking-source')).toHaveTextContent('Saved by you');
+    const elapsed = screen.getByTestId('active-parking-elapsed');
+    expect(elapsed).toHaveTextContent(/^Parked for \d+ (hr|min)/);
+    expect(elapsed).toHaveAccessibleName(/^Elapsed parking time \d+ (hr|min)/);
     expect(screen.queryByText(session.id)).not.toBeInTheDocument();
     expect(screen.queryByText(/38\.42/)).not.toBeInTheDocument();
 
@@ -188,6 +192,22 @@ describe('ActiveParkingSessionDetails', () => {
     await user.click(screen.getByTestId('active-parking-keep-session'));
     expect(screen.queryByTestId('active-parking-complete-confirm')).not.toBeInTheDocument();
     expect(completeCalls).toBe(0);
+  });
+
+  it.each([
+    ['active-parking-leave', '2026-07-25T10:00:00.000Z'],
+    ['active-parking-cancel', '2026-07-25T10:00:00.000Z'],
+    ['active-parking-already-left', '2026-07-24T10:00:00.000Z'],
+  ])('gives the keyboard back to %s when its question is closed (WM-19)', async (trigger, confirmedAt) => {
+    renderCard({ ...session, startedAt: confirmedAt, lastConfirmedAt: confirmedAt });
+    const user = userEvent.setup();
+
+    (await screen.findByTestId(trigger)).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId(trigger)).toHaveFocus());
   });
 
   it('completes exactly once and writes null into the active cache', async () => {
@@ -654,6 +674,44 @@ describe('ActiveParkingSessionDetails for a claimed spot (D-H3)', () => {
     await user.click(screen.getByTestId('active-parking-confirm-cancel'));
 
     await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking session cancelled.'));
+  });
+
+  it.each([
+    ['its answer was lost', () => HttpResponse.error(), 'showSuccess'],
+    ['the record could not be read either', () => HttpResponse.error(), 'showInfo', () => HttpResponse.error()],
+    [
+      'the server failed after it',
+      () => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      'showError',
+    ],
+    [
+      'it had ended elsewhere',
+      () => HttpResponse.json(apiErrorBody('PARKING_SESSION_NOT_ACTIVE', 'gone'), { status: 409 }),
+      'showInfo',
+    ],
+  ] as const)('claims the spot anew after a cancel when %s (RVW-3)', async (_, cancelAnswer, message, activeAnswer = () => new HttpResponse(null, { status: 204 })) => {
+    const keys: Array<string | null> = [];
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'));
+        return HttpResponse.error();
+      }),
+      http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, cancelAnswer),
+      http.get(`${API_BASE}/parking/sessions/active`, activeAnswer),
+      http.get(`${API_BASE}/parking/sessions/history`, () => HttpResponse.error()),
+    );
+    const { mutationFn } = createClaimSpotMutationOptions(runtime.sdk, runtime.queryClient, SPOT_ID);
+    await expect(mutationFn()).rejects.toThrow();
+    renderCard(claim);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId('active-parking-cancel'));
+    await user.click(screen.getByTestId('active-parking-confirm-cancel'));
+    await waitFor(() => expect(toast[message]).toHaveBeenCalled());
+    await expect(mutationFn()).rejects.toThrow();
+
+    expect(keys[0]).toBeTruthy();
+    expect(keys.at(-1)).not.toBe(keys[0]);
   });
 });
 

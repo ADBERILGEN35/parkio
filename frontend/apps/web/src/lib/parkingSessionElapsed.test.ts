@@ -1,26 +1,31 @@
-import { describe, expect, it } from 'vitest';
-import {
-  elapsedMsFromStartedAt,
-  formatCountdown,
-  formatElapsedFromStartedAt,
-} from './parkingSessionElapsed';
+import i18n from 'i18next';
+import { afterEach, describe, expect, it } from 'vitest';
+import { elapsedMsFromStartedAt, elapsedText } from './parkingSessionElapsed';
+
+const START = '2026-07-25T12:00:00.000Z';
+const MINUTE = 60_000;
+const after = (ms: number) => elapsedText(START, Date.parse(START) + ms, i18n.getFixedT(null, 'map'));
 
 describe('parkingSessionElapsed', () => {
-  it('formats countdowns as mm:ss and h:mm:ss', () => {
-    expect(formatCountdown(0)).toBe('00:00');
-    expect(formatCountdown(65_000)).toBe('01:05');
-    expect(formatCountdown(3_661_000)).toBe('1:01:01');
+  afterEach(async () => {
+    await i18n.changeLanguage('en');
   });
 
   it('clamps negative elapsed and fails closed on invalid startedAt', () => {
-    const now = Date.parse('2026-07-25T12:00:00.000Z');
+    const now = Date.parse(START);
     expect(elapsedMsFromStartedAt('2026-07-25T13:00:00.000Z', now)).toBe(0);
     expect(elapsedMsFromStartedAt('not-a-date', now)).toBeNull();
-    expect(formatElapsedFromStartedAt('not-a-date', now)).toBe('00:00');
+    expect(elapsedText('not-a-date', now, i18n.getFixedT(null, 'map'))).toBe('under 1 min');
   });
 
-  it('formats elapsed from a valid startedAt', () => {
-    const now = Date.parse('2026-07-25T12:05:30.000Z');
-    expect(formatElapsedFromStartedAt('2026-07-25T12:00:00.000Z', now)).toBe('05:30');
+  it.each([
+    ['en', ['under 1 min', '1 min', '23 min', '1 hr', '1 hr 35 min', '49 hr 1 min']],
+    ['tr', ['1 dk’dan az', '1 dk', '23 dk', '1 sa', '1 sa 35 dk', '49 sa 1 dk']],
+  ])('says how long in whole minutes, in the words of the parking history: %s (LK-29)', async (language, texts) => {
+    await i18n.changeLanguage(language);
+    await i18n.loadNamespaces('map');
+    // 23:03 as minutes and seconds read like a time of day.
+    const lengths = [59_999, MINUTE, 23 * MINUTE + 3_000, 60 * MINUTE + 59_000, 95 * MINUTE, 49 * 60 * MINUTE + MINUTE];
+    expect(lengths.map(after)).toEqual(texts);
   });
 });

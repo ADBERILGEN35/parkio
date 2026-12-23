@@ -141,7 +141,7 @@ interface WebPage {
    */
   inApp?: boolean;
   /** Synthetic text from the populated mocks that the page must show, so its filled state is measured. */
-  shows?: string;
+  shows?: string | RegExp;
 }
 
 const PAGES: WebPage[] = [
@@ -162,9 +162,9 @@ const PAGES: WebPage[] = [
   { name: 'delete-account', path: '/delete-account', signedIn: true, shows: user.email },
   { name: 'my-spots', path: '/my-spots', signedIn: true, shows: '1 Synthetic Street, Istanbul' },
   { name: 'notifications', path: '/notifications', signedIn: true, shows: 'Synthetic notification 1' },
-  // The access policy's search radius. No level has 1600 (they are 500 × level, shown as "1500 m radius" in the
+  // The access policy's search radius. No level has 1600 (they are 500 × level, shown as "1,500 m radius" in the
   // levels roadmap), so only that call can show it (#247 review N3).
-  { name: 'gamification', path: '/gamification', signedIn: true, shows: '1600 m' },
+  { name: 'gamification', path: '/gamification', signedIn: true, shows: /1[.,]600 m/ },
   { name: 'leaderboard', path: '/leaderboard', signedIn: true, shows: '790' },
   { name: 'reports', path: '/reports', signedIn: true, shows: 'The photo shows a different street.' },
 ];

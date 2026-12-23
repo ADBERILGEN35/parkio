@@ -11,6 +11,7 @@ import {
   useCompleteParkingSessionMutation,
   useConfirmActiveParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
+import { forgetClaimIntent } from '@/data/mutation-options/parking';
 import {
   readEndedParkingSession,
   refetchActiveParkingSession,
@@ -247,6 +248,8 @@ export function useActiveParkingSessionActions(options: {
       inFlightRef.current = true;
       setPhase(op === 'complete' ? 'completing' : 'cancelling');
       const targetId = session.id;
+      // Before the request: whatever becomes of its answer, this record shows that the claim ran.
+      if (session.spotId) forgetClaimIntent(session.spotId);
 
       try {
         const result =

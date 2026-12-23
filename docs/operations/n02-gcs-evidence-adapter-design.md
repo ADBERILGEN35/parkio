@@ -43,6 +43,10 @@ If a future real-provider run proves min-generation ≠ first-write under a docu
 
 ## Enablement (default off)
 
+`PARKIO_ERASURE_STORE_GCS_ENABLED`, `PARKIO_ERASURE_STORE_GCS_LIST_MAX_PAGES` and
+`PARKIO_ERASURE_STORE_GCS_LIST_DEADLINE` are not mapped in Compose: enabling the store needs a reviewed Compose
+change as well.
+
 ```yaml
 parkio.privacy.account-erasure.durable-store.gcs.enabled: false  # PARKIO_ERASURE_STORE_GCS_ENABLED
 ```

@@ -1,5 +1,6 @@
 import { hashKey, useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef, type RefObject } from 'react';
+import { moveLostFocus } from '@/components/routeFocus';
 
 /** Rows per page in the staff's case and appeal lists. */
 export const STAFF_LIST_PAGE_SIZE = 50;
@@ -51,4 +52,32 @@ export function useStaffPages<T extends { id: string }>(
   };
 
   return { query, rows, listRef: listRef as RefObject<HTMLUListElement | null>, loadOlder };
+}
+
+/**
+ * Keeps the keyboard in a list whose rows are answered one by one. `follow(id)` is called when row `id`
+ * was answered; once it no longer waits for an answer (`waiting`), and the pressed button is gone with
+ * its row or its form, the focus goes to that row if the list (`ids`) still has it, otherwise to the row
+ * now in its place, to the last one, or to the heading of an empty list.
+ */
+export function useAnsweredRowFocus(
+  ids: string[],
+  waiting: string[],
+  listRef: RefObject<HTMLUListElement | null>,
+  headingRef: RefObject<HTMLElement | null>,
+) {
+  const answered = useRef<{ id: string; index: number } | null>(null);
+  useEffect(() => {
+    const row = answered.current;
+    if (!row || waiting.includes(row.id)) return;
+    // Used up by the first read that has the answer: a later change of the list must not pull the focus.
+    answered.current = null;
+    const rows = listRef.current?.querySelectorAll<HTMLLIElement>(':scope > li') ?? [];
+    const kept = ids.indexOf(row.id);
+    const next = rows[kept >= 0 ? kept : Math.min(row.index, rows.length - 1)] ?? headingRef.current;
+    if (next) moveLostFocus(next);
+  });
+  return (id: string) => {
+    answered.current = { id, index: ids.indexOf(id) };
+  };
 }

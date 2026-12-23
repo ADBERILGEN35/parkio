@@ -97,7 +97,7 @@ describe('ParkHereStartControl', () => {
     expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(createdSession);
   });
 
-  it('keeps one row in its compact form, with the same names and the lead for screen readers (WEBX-07)', async () => {
+  it('says "I parked" once in its compact form, on the button across its one row (WEBX-07, LK-35)', async () => {
     server.use(
       http.post(`${API_BASE}/parking/sessions`, () => HttpResponse.json(createdSession, { status: 201 })),
     );
@@ -111,14 +111,15 @@ describe('ParkHereStartControl', () => {
 
     renderWithBaseProviders(<ParkHereStartControl compact />, { runtime });
     const region = screen.getByRole('region', { name: 'Start parking session' });
-    const title = within(region).getByText('I parked', { selector: 'p' });
     const lead = within(region).getByText('Save your current location as a parking session');
     const button = within(region).getByRole('button', { name: 'I parked: start a parking session with your current location' });
     expect(lead).toHaveClass('sr-only');
-    // One row: the title's block and the button stand side by side.
+    // The region and the lead keep their words for screen readers; on screen the button says it alone.
+    expect(within(region).getAllByText('I parked')).toEqual([button]);
+    // One row: the car's picture and the button stand side by side.
     expect(region).toHaveClass('flex', 'items-center');
-    expect(title.closest('[data-testid="park-here-start"] > div')?.nextElementSibling).toBe(button);
-    expect(button).not.toHaveClass('w-full');
+    expect(lead.closest('[data-testid="park-here-start"] > div')?.nextElementSibling).toBe(button);
+    expect(button).toHaveClass('flex-1');
 
     await userEvent.setup().click(button);
     await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledWith('Parking location saved.'));

@@ -1,5 +1,6 @@
 package com.parkio.parking.infrastructure.messaging;
 
+import com.parkio.platform.messaging.ConsumerErrorHandling;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashMap;
@@ -20,7 +21,6 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
-import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
 
 /** Kafka listener wiring for authoritative moderation actions consumed by parking. */
@@ -90,7 +90,7 @@ public class ParkingKafkaConsumerConfig {
         };
         factory.setCommonErrorHandler(
                 // CL-N12: longer backoff/retries for transient erasure/handler blips; poison still DLT-bounded.
-                new DefaultErrorHandler(recoverer, new FixedBackOff(2000L, 5L)));
+                ConsumerErrorHandling.errorHandler(recoverer, new FixedBackOff(2000L, 5L)));
         return factory;
     }
 }

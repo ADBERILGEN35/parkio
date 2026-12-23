@@ -32,6 +32,7 @@ import {
   type MunicipalAvailabilityFilter,
   type MunicipalFacilityFilters,
 } from '@/lib/spotDiscovery';
+import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -119,7 +120,9 @@ export function MunicipalFacilityResults({
   // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
   // list them, and say the occupancy could not be refreshed, instead of hiding them.
   const refreshFailed = search.isError && search.data !== undefined;
-  const hasResults = search.isSuccess || refreshFailed;
+  const loading = awaitsFirstRows(search, totalCount);
+  const hasResults = !loading && (search.isSuccess || refreshFailed);
+  const sectionRef = useRef<HTMLElement>(null);
   const activeRadius =
     params?.radiusMeters ?? params?.radius ?? radiusMeters ?? DEFAULT_MUNICIPAL_RADIUS_METERS;
   const expandTo = nextMunicipalRadiusMeters(activeRadius);
@@ -139,9 +142,11 @@ export function MunicipalFacilityResults({
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       aria-label={t('municipal.sectionAria')}
       data-testid="municipal-facility-results"
-      className="flex flex-col gap-sm border-b border-outline-variant/30 pb-md"
+      className="flex flex-col gap-sm border-b border-outline-variant/30 pb-md focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
     >
       <div className="flex items-center gap-sm">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
@@ -186,7 +191,7 @@ export function MunicipalFacilityResults({
         </span>
       </div>
 
-      {search.isPending ? (
+      {loading ? (
         <div
           className="flex flex-col gap-sm"
           role="status"
@@ -230,7 +235,11 @@ export function MunicipalFacilityResults({
                 type="button"
                 data-testid="municipal-radius-expand"
                 className="inline-flex items-center gap-xs rounded-full border border-secondary/40 bg-secondary/10 px-md py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
-                onClick={() => onRadiusMetersChange(expandTo)}
+                onClick={() => {
+                  // This button goes while the wider search runs: the focus stays in the list.
+                  sectionRef.current?.focus({ preventScroll: true });
+                  onRadiusMetersChange(expandTo);
+                }}
               >
                 <Icon name="zoom_out_map" className="text-[16px] leading-none" />
                 {t('municipal.expandRadius', {
