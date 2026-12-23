@@ -1,4 +1,4 @@
-import type { PublicSpot, Spot } from '@parkio/types';
+import type { PublicSpot, Spot, SpotRejection } from '@parkio/types';
 import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -983,7 +983,19 @@ function serveSpotWith(change: Partial<PublicSpot>) {
   server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, ...change })));
 }
 
-describe('SpotDetailPage with a rejection that came after the listing ended (D-B6)', () => {
+function refusal(code: string, source: string): SpotRejection {
+  return {
+    code,
+    source,
+    message: 'Sunucunun cümlesi.',
+    moderatorNote: null,
+    rejectedAt: '2026-06-11T09:30:00Z',
+    rejectedBy: null,
+    policyVersion: null,
+  };
+}
+
+describe('SpotDetailPage after a refusal (D-B6, PG-3, PG-11)', () => {
   function serveDecision() {
     const reads = { decisions: 0 };
     server.use(
@@ -1021,6 +1033,47 @@ describe('SpotDetailPage with a rejection that came after the listing ended (D-B
       '/reports?caseId=0b8f6c3a-0000-0000-0000-0000000000c1',
     );
   });
+
+  it('tells the owner why a moderator took the spot down while it was live, and where to appeal (PG-11)', async () => {
+    useSpotHandlers();
+    serveSpotWith({
+      status: 'REJECTED',
+      viewerOwnsSpot: true,
+      rejection: refusal('MANUAL_MODERATOR_REJECTION', 'MODERATOR'),
+    });
+    serveDecision();
+    renderSpotDetail();
+
+    expect(await screen.findByText('Reason: Wrong location.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute(
+      'href',
+      '/reports?caseId=0b8f6c3a-0000-0000-0000-0000000000c1',
+    );
+    expect(screen.queryByText(/after its listing ended/)).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    'offers a new photo after an automatic refusal to the owner only (owner: %s, PG-3)',
+    async (viewerOwnsSpot) => {
+      useSpotHandlers();
+      serveSpotWith({ status: 'REJECTED', viewerOwnsSpot, rejection: refusal('IMAGE_TOO_DARK', 'AI_POLICY') });
+      const reads = serveDecision();
+      const { queryClient } = renderSpotDetail();
+
+      expect(await screen.findByText('The photo is too dark to evaluate.')).toBeInTheDocument();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const sentence = screen.queryByText('You can share the same place again with a new photo.');
+      const link = screen.queryByRole('link', { name: 'Share a spot' });
+      if (viewerOwnsSpot) {
+        expect(sentence).toBeInTheDocument();
+        expect(link).toHaveAttribute('href', '/upload');
+      } else {
+        expect(sentence).not.toBeInTheDocument();
+        expect(link).not.toBeInTheDocument();
+      }
+      expect(reads.decisions).toBe(0);
+    },
+  );
 
   it('neither asks nor tells anybody else', async () => {
     useSpotHandlers();

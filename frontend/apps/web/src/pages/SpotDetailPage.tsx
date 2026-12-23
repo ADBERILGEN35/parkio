@@ -36,7 +36,7 @@ import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
-import { LateRejectionNote } from '@/components/product/LateRejectionNote';
+import { RejectionFollowUp } from '@/components/product/RejectionFollowUp';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
   useOwnSpotQuery,
@@ -819,7 +819,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
             <p className="m-0 mt-xs text-body-md text-on-surface-variant">
               {t('spotDetail.ownSpotBody')}
             </p>
-            <LateRejectionNote spot={spot} />
+            <RejectionFollowUp spot={spot} />
           </div>
         </div>
       ) : (
