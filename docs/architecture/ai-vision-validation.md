@@ -327,21 +327,21 @@ committed validation.
 | `PARKIO_AI_VISION_PROVIDER` | `heuristic` | set `gemini` or `claude` on hosted beta / production |
 | `PARKIO_AI_VISION_GEMINI_API_KEY` | *(none)* | **secret**; required when provider=gemini; startup fails without it |
 | `PARKIO_AI_VISION_GEMINI_MODEL` | `gemini-2.5-flash-lite` | swap without rebuild |
-| `PARKIO_AI_VISION_GEMINI_BASE_URL` | Google endpoint | test stubs only |
+| `PARKIO_AI_VISION_GEMINI_BASE_URL` | Google endpoint | test stubs only; not mapped in Compose |
 | `PARKIO_AI_VISION_CLAUDE_API_KEY` | *(none)* | **secret**; required when provider=claude; startup fails without it |
 | `PARKIO_AI_VISION_CLAUDE_MODEL` | `claude-haiku-5-5` | swap without rebuild |
 | `PARKIO_AI_VISION_CLAUDE_EFFORT` | `low` | `low`…`max`; unknown values fail startup |
 | `PARKIO_AI_VISION_CLAUDE_MAX_TOKENS` | 2048 | thinking counts toward it |
-| `PARKIO_AI_VISION_CLAUDE_CONNECT_TIMEOUT` / `REQUEST_TIMEOUT` | 3s / 20s | request = one whole attempt; not passed through Compose |
-| `PARKIO_AI_VISION_CLAUDE_MAX_RETRIES` / `MAX_RETRY_DELAY` | 1 / 2s | not passed through Compose |
-| `PARKIO_AI_VISION_CLAUDE_BASE_URL` | `https://api.anthropic.com` | test stubs only |
-| `PARKIO_AI_VISION_MAX_IMAGE_BYTES` | 1572864 | final vision JPEG cap after downscale |
-| `PARKIO_AI_VISION_MAX_FETCH_BYTES` | 15728640 | encoded fetch cap from media-service |
-| `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN |
+| `PARKIO_AI_VISION_CLAUDE_CONNECT_TIMEOUT` / `REQUEST_TIMEOUT` | 3s / 20s | request = one whole attempt; not mapped in Compose |
+| `PARKIO_AI_VISION_CLAUDE_MAX_RETRIES` / `MAX_RETRY_DELAY` | 1 / 2s | not mapped in Compose |
+| `PARKIO_AI_VISION_CLAUDE_BASE_URL` | `https://api.anthropic.com` | test stubs only; not mapped in Compose |
+| `PARKIO_AI_VISION_MAX_IMAGE_BYTES` | 1572864 | final vision JPEG cap after downscale; not mapped in Compose |
+| `PARKIO_AI_VISION_MAX_FETCH_BYTES` | 15728640 | encoded fetch cap from media-service; not mapped in Compose |
+| `PARKIO_AI_VISION_SEMANTIC_UNCERTAIN_REUSE_TTL` | 24h | reuse genuine UNCERTAIN; not mapped in Compose |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS` | 1 | vision poll batch |
 | `SPRING_KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS` | 180000 | poll interval |
-| `PARKIO_AI_VISION_GEMINI_CONNECT_TIMEOUT` / `READ_TIMEOUT` | 3s / 15s | |
-| `PARKIO_AI_VISION_GEMINI_MAX_RETRIES` / `MAX_RETRY_DELAY` | 1 / 2s | |
+| `PARKIO_AI_VISION_GEMINI_CONNECT_TIMEOUT` / `READ_TIMEOUT` | 3s / 15s | not mapped in Compose |
+| `PARKIO_AI_VISION_GEMINI_MAX_RETRIES` / `MAX_RETRY_DELAY` | 1 / 2s | not mapped in Compose |
 | `PARKIO_MEDIA_SERVICE_URI` | `http://media-service:8084` (compose) | internal content endpoint |
 
 The key exists server-side only (ai-validation-service env). It is never present in

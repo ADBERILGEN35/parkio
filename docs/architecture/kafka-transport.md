@@ -138,13 +138,15 @@ DLT retention is 14 days (within the 14–30d band) to allow triage/redrive.
 
 `replicas` comes from `parkio.kafka.replication-factor` (default **1** for the
 single-broker docker-compose). **Production must override** to ≥ 3 (with
-`min.insync.replicas=2`, `acks=all`) via `PARKIO_KAFKA_REPLICATION_FACTOR`.
+`min.insync.replicas=2`, `acks=all`) via `PARKIO_KAFKA_REPLICATION_FACTOR`. The variable is
+not mapped in Compose: the Compose set runs one broker, where only 1 works.
 
 ## Producer / consumer config assumptions
 
 Set in each service's `application.yml` (`spring.kafka.*`); the broker is externalized
 via `PARKIO_KAFKA_BOOTSTRAP_SERVERS` (default `localhost:29092`, the compose host
-listener; in-cluster use `kafka:9092`).
+listener; in-cluster use `kafka:9092`). That variable is not mapped in Compose, which sets
+`SPRING_KAFKA_BOOTSTRAP_SERVERS` instead.
 
 - **Producer:** `acks=all`, `enable.idempotence=true`, `StringSerializer` key,
   `com.parkio.platform.messaging.EventValueSerializer` value: an `EventEnvelope` as JSON, a
@@ -278,9 +280,11 @@ and rolled back the entire batch — so one bad row stalled every later event fo
 - **Claim query** is now
   `WHERE published = false AND dead_lettered = false ORDER BY created_at, id … FOR UPDATE
   SKIP LOCKED`, backed by a partial index `idx_outbox_events_relayable`.
-- **Deterministic poison** (unreadable payload, no topic mapping) and **transient
-  failures** (broker down/timeout) both count toward `max-attempts`. This is intentional
-  for minimalism, with one operational caveat (below).
+- **Deterministic poison** (unreadable payload, no topic mapping) counts toward `max-attempts` at once.
+  A **transient failure** (broker down, timeout) first waits: `first_transient_failure_at` keeps the time of the
+  first one, and only when they have lasted longer than `parkio.kafka.relay.max-transient-deferral-ms`
+  (15 minutes) does each further one count (#425). A
+  successful publish or a redrive clears the column.
 - **No separate DLQ table.** A `dead_lettered` status column on `outbox_events` keeps the
   poison row co-located with its payload/headers — the table *is* the DLQ.
 
@@ -302,28 +306,15 @@ Tunables (per service `application.yml`, all overridable by env):
 | `parkio.kafka.relay.poll-interval-ms` | `1000` | Relay poll interval. |
 | `parkio.kafka.relay.send-timeout-ms` | `10000` | Shared deadline for awaiting a batch's broker acks (sends are pipelined, not serial). |
 
-> **Operational caveat (broker outage vs poison).** Because transient send failures also
-> increment `failure_count`, a broker outage lasting longer than ~`max-attempts` poll
-> cycles will dead-letter rows that *would* have succeeded. They are **not lost** — they
-> are retained and redrivable (`UPDATE outbox_events SET dead_lettered = false,
-> failure_count = 0 WHERE dead_lettered = true`). For a planned outage longer than the
-> window, set `parkio.kafka.relay.enabled=false` or raise `max-attempts` first.
+> **Broker outage.** A shorter outage than 15 minutes dead-letters nothing. In a longer one the rows start to
+> count, and those that reach `max-attempts` are dead-lettered: retained with their payload, not lost. For a
+> planned longer outage set `parkio.kafka.relay.enabled=false` first.
 
-### Manual inspection / redrive (current limitation)
+### Inspection and redrive
 
-There is **no automated redrive tooling yet**. Dead-lettered rows are inspected and
-redriven with SQL against the owning service's database:
-
-```sql
--- Inspect poison rows
-SELECT id, event_type, failure_count, last_failed_at, last_failure_reason
-FROM outbox_events WHERE dead_lettered = true ORDER BY last_failed_at DESC;
-
--- Redrive one row after fixing the root cause (relay re-claims it next poll)
-UPDATE outbox_events
-SET dead_lettered = false, failure_count = 0, last_failure_reason = NULL
-WHERE id = '<row-id>';
-```
+`scripts/outbox-deadletter-recovery.sh` lists, retries and acknowledges dead-lettered rows. It writes an audit
+row for every action, allows three redrives of a row and resets all its failure columns; an `UPDATE` by hand does
+none of that. The steps are in the [redrive runbook](../operations/dlq-redrive-runbook.md).
 
 The consumer DLT side (`parkio.dlt.<service>`) is separate and is monitored/redriven at
 the broker level (see below).
@@ -341,8 +332,9 @@ service-local cleanup job:
 - All lifecycle jobs are disabled in test configuration unless a test
   explicitly enables or invokes them.
 
-The common property names are local to each service and can be overridden
-independently:
+The property names are local to each service. Compose passes one variable to all nine
+services, so a value in the host's env file changes them together; recreate them
+afterwards:
 
 | Property | Environment variable | Default |
 |----------|----------------------|---------|
@@ -351,7 +343,7 @@ independently:
 | `parkio.lifecycle.retention.outbox-retention` | `PARKIO_OUTBOX_RETENTION` | `P7D` |
 | `parkio.lifecycle.retention.inbox-retention` | `PARKIO_INBOX_RETENTION` | `P30D` |
 | `parkio.lifecycle.retention.fixed-delay-ms` | `PARKIO_RETENTION_FIXED_DELAY_MS` | `3600000` |
-| `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` |
+| `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` (parking-service: `5000`) |
 
 Inbox retention bounds the deduplication window. After an inbox row is deleted,
 replaying that older Kafka event can execute the consumer again. Production
@@ -397,8 +389,9 @@ older replay.
    poison-message handling: all seven relays isolate failures per-row and dead-letter a
    row after `parkio.kafka.relay.max-attempts`, exporting `parkio.outbox.deadlettered.count`
    plus the `parkio.outbox.publish.failed` / `parkio.outbox.deadlettered` counters (see
-   "Outbox DLQ / poison-message handling" above). Still open: **automated** DLT/outbox
-   redrive tooling and replay/backfill runbooks (outbox redrive is manual SQL today).
+   "Outbox DLQ / poison-message handling" above). Redrive:
+   `scripts/outbox-deadletter-recovery.sh` and `scripts/kafka-dlt-redrive.sh`, both described in the
+   [redrive runbook](../operations/dlq-redrive-runbook.md).
    **Consumer lag and DLT depth are monitored at the broker level** (e.g.
    `kafka-consumer-groups.sh --describe`, Burrow, or a Kafka exporter scraping the
    broker) — the apps deliberately do not duplicate them.

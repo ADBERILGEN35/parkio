@@ -266,6 +266,11 @@ management:
     tags:
       # Tag every metric with the service name (kept in sync with the scrape label).
       application: ${spring.application.name}
+    distribution:
+      slo:
+        # The buckets that the latency alerts and the latency panel read. Five, not the full histogram:
+        # Prometheus has 576 MB in production.
+        "[http.server.requests]": 250ms,500ms,1s,2s,5s
   tracing:
     # 100% sampling for hosted-beta; tune down to 0.05-0.20 for production via env.
     # Spring Boot 4 name; management.tracing.enabled is no longer bound, so PARKIO_TRACING_ENABLED=false

@@ -1,0 +1,141 @@
+# promtool unit tests for the alerts on failures inside the services (docker/prometheus/alerts.yml), at the
+# traffic the service really has: a handful of events in a window.
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: many failed sign-ins fire, a usual number does not
+    interval: 1m
+    input_series:
+      - series: 'login_failures_total{service="auth-service"}'
+        values: "0+15x30 450+6x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing"}
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname="AuthLoginFailuresHigh",alertstate="firing"}
+        eval_time: 60m
+        exp_samples: []
+
+  - name: most of a few uploads and deliveries fail
+    interval: 1m
+    input_series:
+      - series: 'parkio_media_rejected_count_total{service="media-service"}'
+        values: "0+0.5x40"
+      - series: 'parkio_media_upload_count_total{service="media-service"}'
+        values: "0+0.1x40"
+      - series: 'parkio_notification_delivery_worker_failure_count_total{service="notification-service"}'
+        values: "0+0.5x40"
+      - series: 'parkio_notification_delivery_worker_success_count_total{service="notification-service"}'
+        values: "0+0x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh",alertstate="firing"}
+        eval_time: 35m
+        exp_samples:
+          - labels: 'ALERTS{alertname="MediaUploadFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+          - labels: 'ALERTS{alertname="NotificationDeliveryFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+
+  - name: 6 of 8 uploads refused in 15 minutes fire, 3 of 10 deliveries failed do not
+    interval: 1m
+    input_series:
+      - series: 'parkio_media_rejected_count_total{service="media-service"}'
+        values: "0+0.4x40"
+      - series: 'parkio_media_upload_count_total{service="media-service"}'
+        values: "0+0.1334x40"
+      - series: 'parkio_notification_delivery_worker_failure_count_total{service="notification-service"}'
+        values: "0+0.2x40"
+      - series: 'parkio_notification_delivery_worker_success_count_total{service="notification-service"}'
+        values: "0+0.4667x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh"}
+        eval_time: 40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="MediaUploadFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+
+  - name: 6 of 8 deliveries failed in 15 minutes fire, 3 of 10 uploads refused do not
+    interval: 1m
+    input_series:
+      - series: 'parkio_media_rejected_count_total{service="media-service"}'
+        values: "0+0.2x40"
+      - series: 'parkio_media_upload_count_total{service="media-service"}'
+        values: "0+0.4667x40"
+      - series: 'parkio_notification_delivery_worker_failure_count_total{service="notification-service"}'
+        values: "0+0.4x40"
+      - series: 'parkio_notification_delivery_worker_success_count_total{service="notification-service"}'
+        values: "0+0.1334x40"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh"}
+        eval_time: 40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="NotificationDeliveryFailuresHigh",alertstate="firing",severity="warning"}'
+            value: 1
+
+  - name: a single failure or a small share does not fire
+    interval: 1m
+    input_series:
+      - series: 'parkio_media_rejected_count_total{service="media-service"}'
+        values: "0+10x60"
+      - series: 'parkio_media_upload_count_total{service="media-service"}'
+        values: "0+90x60"
+      - series: 'parkio_notification_delivery_worker_failure_count_total{service="notification-service"}'
+        values: "0x10 1x50"
+      - series: 'parkio_notification_delivery_worker_success_count_total{service="notification-service"}'
+        values: "0x60"
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname=~"MediaUploadFailuresHigh|NotificationDeliveryFailuresHigh"}[60m])
+        eval_time: 60m
+        exp_samples: []
+
+  - name: failing e-mail and a failing malware scan fire after three failures, a single one and a restart do not
+    interval: 1m
+    input_series:
+      - series: 'email_failed_total{service="auth-service"}'
+        values: "0x10 1 2 3x70"
+      - series: 'media_scan_failed_total{service="media-service"}'
+        values: "0x10 1 2 3x70"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing",alertstate="firing"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="EmailDeliveryFailing",alertstate="firing",severity="warning"}'
+            value: 1
+          - labels: 'ALERTS{alertname="MediaScanFailing",alertstate="firing",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing"}
+        eval_time: 60m
+        exp_samples: []
+
+  - name: one failed letter and one failed scan, then a restart of both services
+    interval: 1m
+    input_series:
+      - series: 'email_failed_total{service="auth-service"}'
+        values: "0x10 1x10 0x30"
+      - series: 'media_scan_failed_total{service="media-service"}'
+        values: "0x10 1x10 0x30"
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname=~"EmailDeliveryFailing|MediaScanFailing"}[50m])
+        eval_time: 50m
+        exp_samples: []
+
+  - name: a redriven row is not growth of the dead letters
+    interval: 1m
+    input_series:
+      - series: 'parkio_outbox_deadlettered_count{service="parking-service"}'
+        values: "5x70 4x30"
+      - series: 'parkio_outbox_deadlettered_count{service="auth-service"}'
+        values: "1x70 4x30"
+      - series: 'parkio_slack_biz_dlt_rows{job="node-exporter"}'
+        values: "5x70 4x30"
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"OutboxDeadletterGrowing|SlackBizDltGrowth"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'ALERTS{alertname="OutboxDeadletterGrowing",alertstate="firing",service="auth-service",severity="warning"}'
+            value: 1

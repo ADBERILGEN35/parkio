@@ -38,7 +38,7 @@ Authority selection is separate from decision calculation. `DecisionEngine` rema
 |----------|-----|---------|
 | `parkio.parking.decision.authority.enabled` | `PARKIO_PARKING_DECISION_AUTHORITY_ENABLED` | `false` |
 | `parkio.parking.decision.authority.canary-percentage` | `PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE` | `0` |
-| `parkio.parking.decision.authority.policy-version` | `PARKIO_PARKING_DECISION_AUTHORITY_POLICY_VERSION` | `decision-shadow-v1` |
+| `parkio.parking.decision.authority.policy-version` | `PARKIO_PARKING_DECISION_AUTHORITY_POLICY_VERSION` (not mapped in Compose: only one version exists) | `decision-shadow-v1` |
 
 Validated by `DecisionAuthoritySettings` at bean creation. Unsupported policy versions fail startup. Shadow config remains independent.
 

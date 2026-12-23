@@ -35,7 +35,7 @@ in `durable-erasure-evidence/v2/bundles` pin both.
 ## Coordinator (auth)
 
 Enabled only with `parkio.privacy.account-erasure.restore-replay.enabled=true`
-(`PARKIO_ACCOUNT_ERASURE_RESTORE_REPLAY_ENABLED`, default `false`).
+(`PARKIO_ACCOUNT_ERASURE_RESTORE_REPLAY_ENABLED`, default `false`, not mapped in Compose for production).
 
 **Required participants.** An attempt requires auth plus every participant of
 `docs/operations/recovery-evidence-contract.md` §3: user, parking, media, moderation,
@@ -106,7 +106,7 @@ Safe recovery:
 ## Participant
 
 Enabled only with `parkio.privacy.restore-replay.enabled=true`
-(`PARKIO_RESTORE_REPLAY_ENABLED`, default `false`). Otherwise the consumer acknowledges the Kafka
+(`PARKIO_RESTORE_REPLAY_ENABLED`, default `false`, not mapped in Compose for production). Otherwise the consumer acknowledges the Kafka
 record and skips the event.
 
 In one `@Transactional` method:
