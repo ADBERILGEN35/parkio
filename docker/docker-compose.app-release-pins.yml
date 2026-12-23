@@ -1,43 +1,43 @@
 # Parkio app release pins (U13, CL-F11): the six app services.
-# Current pins: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328.
-# One record per service (digest kind, config digest, rollback): docs/releases/pin-evidence-<service>-a234b6da83f2.md.
+# Current pins: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620.
+# One record per service (digest kind, config digest, rollback): docs/releases/pin-evidence-<service>-2d0258b44c74.md.
 # Digest kind for each pin: platform manifest linux/amd64 (compose pin uses registry
 # manifest digest @sha256; image id below is the config digest from publish).
 # Rollback targets are the previous pins: the pin records below and each evidence file's rollback row.
 # ONLY the six app services' image references. Do not broaden.
 # Applied via docker/compose.production.files (after the GMP pins, before the auth/web pins).
 #
-# pin record user-service: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/user-service@sha256:3ec9fd934b95b15ef2851788b67409cc1a9aa1e15d58fed8bad22bfbdb91c007; config=sha256:9b961c53cf0220edb5a0f52be0f615d40049b9abf7d521483c0593b104684e90); rollback ghcr.io/adberilgen35/parkio/user-service@sha256:ace664311d3163ced9ba5a394e96562dfd27842cb2ea92da249d0eebe3c14dcd (previous pin, source 69232b0e); cosign_verify_attestation=PASS (publish run 51265276328)
-# pin record gamification-service: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/gamification-service@sha256:82696a8a7b8a2ac5d4b91973170bfb3d486b81d17606a3adafe1ec218ef995c3; config=sha256:e45f3ec35390b1afd8c4cc2f2954b4a6925973b572c0851dc6923d22478a590c); rollback ghcr.io/adberilgen35/parkio/gamification-service@sha256:74badf3d8c7f244d1d3c7894cc719b6810992d225af0144601fadae45d62a0a5 (previous pin, source 69232b0e); cosign_verify_attestation=PASS (publish run 51265276328)
-# pin record notification-service: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/notification-service@sha256:601ee698115721cad2d47f33529401fc4d1d80107bd7a790165826b758cdb5d8; config=sha256:ddcf267690b116748fbd6be560cb4a35b5c8ad9d0a46d4b9d5d2d04414c3fd78); rollback ghcr.io/adberilgen35/parkio/notification-service@sha256:b7aad5a5a9878678f01a3f7de14aea9b73a8346c60fed0d0bd99f45783c9efa4 (previous pin, source 69232b0e); cosign_verify_attestation=PASS (publish run 51265276328)
-# pin record moderation-service: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/moderation-service@sha256:a17da481d6162611fb26af34d51c027d71b0c76b7f97136a4dc44c10eb8fa97e; config=sha256:be4b125bb56fcfb8d8b7afe42da0029e8584a79cd1ee7d2bf544a82d6f1bd673); rollback ghcr.io/adberilgen35/parkio/moderation-service@sha256:0925ec7a3733f73417210c86e24fe040b29bbffecbe2d8a7790587bf1690eb50 (previous pin, source 69232b0e); cosign_verify_attestation=PASS (publish run 51265276328)
-# pin record ai-validation-service: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:d1fe850a7de71583b1c9b7952b6e1dffbaaf578c49870b47559f2aac02f95fae; config=sha256:266e7d20204afaa6b581fe5d6d1349476233254dcf95bf1e7756dfcfb44619af); rollback ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:68a9e8b63b1e233fc4023d1cf6f6e4cc36bef163d6d13c67025f0a597dbefdad (previous pin, source b82d6130); cosign_verify_attestation=PASS (publish run 51265276328)
-# pin record analytics-service: source/OCI a234b6da83f292468dc572dbc2121115dbb2d686; candidate run 51263672566; publish run 51265276328; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/analytics-service@sha256:882e11a7ef1ba8ec79ff15e175bd27d5b5d00f9e2d86aaa20553435cba38ad8a; config=sha256:4b25a93c4c6512105b250c82c0c1efc26a156ffe6f40e90fe10caed477c089fd); rollback ghcr.io/adberilgen35/parkio/analytics-service@sha256:16f83e83e4ba5a99ad06dda27c8b70693a338179f3d3072f75cf272f80c05192 (previous pin, source 69232b0e); cosign_verify_attestation=PASS (publish run 51265276328)
+# pin record user-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/user-service@sha256:56a36eddd1902455cdfe8922b7b12627006499cb5f347c5babab9a4face8e43b; config=sha256:e26c01744d1a72a963acb2568874afa0ceb76f428fbe5e261db10c1a5fd33cf9); rollback ghcr.io/adberilgen35/parkio/user-service@sha256:3ec9fd934b95b15ef2851788b67409cc1a9aa1e15d58fed8bad22bfbdb91c007 (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
+# pin record gamification-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/gamification-service@sha256:13562814226828569f23412895660bd75cecb6f858f8b3415ea638379fc94fed; config=sha256:60f6803ca9f44570e8e9f29bc6749e4e375933cb77aa5b6b3744d643745f0ac1); rollback ghcr.io/adberilgen35/parkio/gamification-service@sha256:82696a8a7b8a2ac5d4b91973170bfb3d486b81d17606a3adafe1ec218ef995c3 (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
+# pin record notification-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/notification-service@sha256:5c1d3c74be3aa58df00c8181f8f506350054d5613407f3682c69853b70c4a3e7; config=sha256:6b469fe78ca43f511c46c812a1fde1ef6f9289deec3a7b64976087e980fb5218); rollback ghcr.io/adberilgen35/parkio/notification-service@sha256:601ee698115721cad2d47f33529401fc4d1d80107bd7a790165826b758cdb5d8 (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
+# pin record moderation-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/moderation-service@sha256:46d7b2219e4967fa962aae807fefd929ef589b69aa3b13567f030516d5a7a468; config=sha256:17146a3fa8dc5ae9103a992446b006c3340ce10932ab60ebad9a78d62a9d23dd); rollback ghcr.io/adberilgen35/parkio/moderation-service@sha256:a17da481d6162611fb26af34d51c027d71b0c76b7f97136a4dc44c10eb8fa97e (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
+# pin record ai-validation-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:11689a584db4bbf46766014e7668a2fb0868fe27ba4fa269d074b6a7eb20b86c; config=sha256:88d3921650f228957f8dce63a61f07bc848a1e75abbc4859296ff4be70c893e9); rollback ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:d1fe850a7de71583b1c9b7952b6e1dffbaaf578c49870b47559f2aac02f95fae (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
+# pin record analytics-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/analytics-service@sha256:b70bb4150fbc93f613a85b5592ed78718d5587402d2552dd66ac1281dc8450ab; config=sha256:feb4b3f274332b172c8038b850771ffb9549715b37c172ac62cc4045b2bd6d8f); rollback ghcr.io/adberilgen35/parkio/analytics-service@sha256:882e11a7ef1ba8ec79ff15e175bd27d5b5d00f9e2d86aaa20553435cba38ad8a (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
 # Practical digest update: change ONLY the services.<service>.image lines below.
 
 name: parkio
 
 services:
   user-service:
-    image: ghcr.io/adberilgen35/parkio/user-service@sha256:3ec9fd934b95b15ef2851788b67409cc1a9aa1e15d58fed8bad22bfbdb91c007
+    image: ghcr.io/adberilgen35/parkio/user-service@sha256:56a36eddd1902455cdfe8922b7b12627006499cb5f347c5babab9a4face8e43b
     pull_policy: never
 
   gamification-service:
-    image: ghcr.io/adberilgen35/parkio/gamification-service@sha256:82696a8a7b8a2ac5d4b91973170bfb3d486b81d17606a3adafe1ec218ef995c3
+    image: ghcr.io/adberilgen35/parkio/gamification-service@sha256:13562814226828569f23412895660bd75cecb6f858f8b3415ea638379fc94fed
     pull_policy: never
 
   notification-service:
-    image: ghcr.io/adberilgen35/parkio/notification-service@sha256:601ee698115721cad2d47f33529401fc4d1d80107bd7a790165826b758cdb5d8
+    image: ghcr.io/adberilgen35/parkio/notification-service@sha256:5c1d3c74be3aa58df00c8181f8f506350054d5613407f3682c69853b70c4a3e7
     pull_policy: never
 
   moderation-service:
-    image: ghcr.io/adberilgen35/parkio/moderation-service@sha256:a17da481d6162611fb26af34d51c027d71b0c76b7f97136a4dc44c10eb8fa97e
+    image: ghcr.io/adberilgen35/parkio/moderation-service@sha256:46d7b2219e4967fa962aae807fefd929ef589b69aa3b13567f030516d5a7a468
     pull_policy: never
 
   ai-validation-service:
-    image: ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:d1fe850a7de71583b1c9b7952b6e1dffbaaf578c49870b47559f2aac02f95fae
+    image: ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:11689a584db4bbf46766014e7668a2fb0868fe27ba4fa269d074b6a7eb20b86c
     pull_policy: never
 
   analytics-service:
-    image: ghcr.io/adberilgen35/parkio/analytics-service@sha256:882e11a7ef1ba8ec79ff15e175bd27d5b5d00f9e2d86aaa20553435cba38ad8a
+    image: ghcr.io/adberilgen35/parkio/analytics-service@sha256:b70bb4150fbc93f613a85b5592ed78718d5587402d2552dd66ac1281dc8450ab
     pull_policy: never
