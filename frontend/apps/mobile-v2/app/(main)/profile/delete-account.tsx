@@ -7,6 +7,7 @@ import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { TextField } from '@/components/ui/TextField';
 import { accountDeletionStatusQueryOptions } from '@/data/query-options/me';
@@ -101,68 +102,70 @@ export default function DeleteAccountScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <Stack.Screen options={{ gestureEnabled: !pending }} />
       <ScreenHeader title={t('accountDeletion.title')} showBack={!pending} />
-      <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        {SECTIONS.map(({ title, lines }) => (
-          <Card key={title} style={styles.section}>
-            <AppText variant="titleMd" accessibilityRole="header">
-              {t(title)}
-            </AppText>
-            {lines.map((line) => (
-              <View key={line} style={styles.line}>
-                {lines.length > 1 ? (
-                  <View style={[styles.dot, { backgroundColor: colors.onSurfaceVariant }]} />
-                ) : null}
-                <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.lineText}>
-                  {t(line)}
-                </AppText>
-              </View>
-            ))}
-          </Card>
-        ))}
-        <TextField
-          ref={passwordRef}
-          label={t('accountDeletion.passwordLabel')}
-          password
-          autoComplete="current-password"
-          textContentType="password"
-          value={password}
-          onChangeText={setPassword}
-          error={error?.atField ? error.message : null}
-          traceId={error?.atField ? error.traceId : null}
-        />
-        {formError ? (
-          <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
-            <AppText variant="bodyMd" color={colors.error}>
-              {formError.message}
-            </AppText>
-            {formError.traceId ? (
-              <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-                {t('common.error.trace', { id: formError.traceId })}
+      <KeyboardSpace>
+        <ScrollView
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+        >
+          {SECTIONS.map(({ title, lines }) => (
+            <Card key={title} style={styles.section}>
+              <AppText variant="titleMd" accessibilityRole="header">
+                {t(title)}
               </AppText>
-            ) : null}
+              {lines.map((line) => (
+                <View key={line} style={styles.line}>
+                  {lines.length > 1 ? (
+                    <View style={[styles.dot, { backgroundColor: colors.onSurfaceVariant }]} />
+                  ) : null}
+                  <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.lineText}>
+                    {t(line)}
+                  </AppText>
+                </View>
+              ))}
+            </Card>
+          ))}
+          <TextField
+            ref={passwordRef}
+            label={t('accountDeletion.passwordLabel')}
+            password
+            autoComplete="current-password"
+            textContentType="password"
+            value={password}
+            onChangeText={setPassword}
+            error={error?.atField ? error.message : null}
+            traceId={error?.atField ? error.traceId : null}
+          />
+          {formError ? (
+            <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
+              <AppText variant="bodyMd" color={colors.error}>
+                {formError.message}
+              </AppText>
+              {formError.traceId ? (
+                <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
+                  {t('common.error.trace', { id: formError.traceId })}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null}
+          <View style={styles.actions}>
+            <Button
+              label={t('accountDeletion.submit')}
+              variant="destructive"
+              wrapLabel
+              onPress={submit}
+              loading={pending}
+              disabled={password.length === 0}
+            />
+            <Button
+              label={t('accountDeletion.cancel')}
+              variant="ghost"
+              onPress={() => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/profile'))}
+              disabled={pending}
+            />
           </View>
-        ) : null}
-        <View style={styles.actions}>
-          <Button
-            label={t('accountDeletion.submit')}
-            variant="destructive"
-            wrapLabel
-            onPress={submit}
-            loading={pending}
-            disabled={password.length === 0}
-          />
-          <Button
-            label={t('accountDeletion.cancel')}
-            variant="ghost"
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/profile'))}
-            disabled={pending}
-          />
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardSpace>
     </SafeAreaView>
   );
 }

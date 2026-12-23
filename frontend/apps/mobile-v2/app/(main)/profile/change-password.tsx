@@ -8,6 +8,7 @@ import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation'
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { TextField } from '@/components/ui/TextField';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
@@ -102,60 +103,62 @@ export default function ChangePasswordScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.password.title')} />
-      <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
-        keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-      >
-        <TextField
-          label={t('profile.password.current')}
-          password
-          autoComplete="current-password"
-          value={currentPassword}
-          onChangeText={setCurrentPassword}
-          error={error?.field === 'current' ? error.message : null}
-          traceId={error?.field === 'current' ? error.traceId : null}
-        />
-        <View style={styles.newBlock}>
+      <KeyboardSpace>
+        <ScrollView
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+        >
           <TextField
-            label={t('profile.password.new')}
+            label={t('profile.password.current')}
             password
-            autoComplete="new-password"
-            value={newPassword}
-            onChangeText={setNewPassword}
-            error={
-              newPasswordTooLong
-                ? t('auth.passwordTooLong')
-                : error?.field === 'new'
-                  ? error.message
-                  : null
-            }
-            traceId={!newPasswordTooLong && error?.field === 'new' ? error.traceId : null}
+            autoComplete="current-password"
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+            error={error?.field === 'current' ? error.message : null}
+            traceId={error?.field === 'current' ? error.traceId : null}
           />
-          <PasswordChecklist password={newPassword} />
-        </View>
-        {formError ? (
-          <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
-            <AppText variant="bodyMd" color={theme.colors.error}>
-              {formError.message}
-            </AppText>
-            {formError.traceId ? (
-              <AppText variant="labelSm" color={theme.colors.onSurfaceVariant} numberOfLines={1}>
-                {t('common.error.trace', { id: formError.traceId })}
-              </AppText>
-            ) : null}
+          <View style={styles.newBlock}>
+            <TextField
+              label={t('profile.password.new')}
+              password
+              autoComplete="new-password"
+              value={newPassword}
+              onChangeText={setNewPassword}
+              error={
+                newPasswordTooLong
+                  ? t('auth.passwordTooLong')
+                  : error?.field === 'new'
+                    ? error.message
+                    : null
+              }
+              traceId={!newPasswordTooLong && error?.field === 'new' ? error.traceId : null}
+            />
+            <PasswordChecklist password={newPassword} />
           </View>
-        ) : null}
-        <Button
-          label={t('common.save')}
-          onPress={() => {
-            setError(null);
-            change.mutate();
-          }}
-          loading={change.isPending}
-          disabled={currentPassword.length === 0 || newPasswordTooLong || !isStrongPassword(newPassword)}
-        />
-      </ScrollView>
+          {formError ? (
+            <View style={styles.formError} accessibilityLiveRegion="polite" accessibilityRole="alert">
+              <AppText variant="bodyMd" color={theme.colors.error}>
+                {formError.message}
+              </AppText>
+              {formError.traceId ? (
+                <AppText variant="labelSm" color={theme.colors.onSurfaceVariant} numberOfLines={1}>
+                  {t('common.error.trace', { id: formError.traceId })}
+                </AppText>
+              ) : null}
+            </View>
+          ) : null}
+          <Button
+            label={t('common.save')}
+            onPress={() => {
+              setError(null);
+              change.mutate();
+            }}
+            loading={change.isPending}
+            disabled={currentPassword.length === 0 || newPasswordTooLong || !isStrongPassword(newPassword)}
+          />
+        </ScrollView>
+      </KeyboardSpace>
     </SafeAreaView>
   );
 }

@@ -27,9 +27,11 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
       <ScreenHeader title="" showBack={showBack} />
+      {/* Android 15+ draws edge to edge and no longer resizes the window for the keyboard. */}
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        testID="keyboard-space"
       >
         <ScrollView
           contentContainerStyle={styles.scroll}

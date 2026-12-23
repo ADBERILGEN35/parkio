@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -171,163 +172,165 @@ export default function ModerationCaseScreen() {
           <Skeleton height={180} radius={16} />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
-        >
-          {/* Case facts */}
-          <Card style={styles.card}>
-            <View style={styles.headerRow}>
-              <AppText variant="titleMd" style={styles.reason}>
-                {t(`report.${moderationCase.reason}`)}
-              </AppText>
-              <Chip label={t(`mod.filter.${moderationCase.status}`)} size="sm" />
-            </View>
-            <View style={styles.metaRow}>
-              <Chip label={t(`reports.target.${moderationCase.targetType}`)} size="sm" />
-              <Chip label={t(`mod.severity.${moderationCase.severity}`)} size="sm" />
-              <Chip icon="flag-outline" label={t('mod.case.reports', { count: moderationCase.reportCount })} size="sm" />
-              {spotEndedAt ? <Chip icon="timer-off-outline" label={t('mod.case.spotEnded')} size="sm" /> : null}
-            </View>
-            {spotEndedAt ? (
-              <View style={styles.spotEnded}>
-                <AppText variant="bodySm">
-                  {spotEndReason
-                    ? t('mod.case.spotEndedAt', { when: formatDateTime(spotEndedAt, locale), reason: spotEndReason })
-                    : t('mod.case.spotEndedAtNoReason', { when: formatDateTime(spotEndedAt, locale) })}
+        <KeyboardSpace>
+          <ScrollView
+            contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
+            {/* Case facts */}
+            <Card style={styles.card}>
+              <View style={styles.headerRow}>
+                <AppText variant="titleMd" style={styles.reason}>
+                  {t(`report.${moderationCase.reason}`)}
                 </AppText>
-                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                  {t('mod.case.spotEndedDecision')}
-                </AppText>
+                <Chip label={t(`mod.filter.${moderationCase.status}`)} size="sm" />
               </View>
-            ) : null}
-            <AppText variant="labelSm" color={colors.outline}>
-              {formatRelative(moderationCase.openedAt, now, locale)} ·{' '}
-              {moderationCase.assignedModeratorId ? t('mod.case.assigned') : t('mod.case.unassigned')}
-            </AppText>
-            {!terminal && !moderationCase.assignedModeratorId && (
-              <Button
-                label={t('mod.case.assign')}
-                variant="tonal"
-                size="md"
-                onPress={() => assign.mutate()}
-                loading={assign.isPending}
-              />
-            )}
-          </Card>
+              <View style={styles.metaRow}>
+                <Chip label={t(`reports.target.${moderationCase.targetType}`)} size="sm" />
+                <Chip label={t(`mod.severity.${moderationCase.severity}`)} size="sm" />
+                <Chip icon="flag-outline" label={t('mod.case.reports', { count: moderationCase.reportCount })} size="sm" />
+                {spotEndedAt ? <Chip icon="timer-off-outline" label={t('mod.case.spotEnded')} size="sm" /> : null}
+              </View>
+              {spotEndedAt ? (
+                <View style={styles.spotEnded}>
+                  <AppText variant="bodySm">
+                    {spotEndReason
+                      ? t('mod.case.spotEndedAt', { when: formatDateTime(spotEndedAt, locale), reason: spotEndReason })
+                      : t('mod.case.spotEndedAtNoReason', { when: formatDateTime(spotEndedAt, locale) })}
+                  </AppText>
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('mod.case.spotEndedDecision')}
+                  </AppText>
+                </View>
+              ) : null}
+              <AppText variant="labelSm" color={colors.outline}>
+                {formatRelative(moderationCase.openedAt, now, locale)} ·{' '}
+                {moderationCase.assignedModeratorId ? t('mod.case.assigned') : t('mod.case.unassigned')}
+              </AppText>
+              {!terminal && !moderationCase.assignedModeratorId && (
+                <Button
+                  label={t('mod.case.assign')}
+                  variant="tonal"
+                  size="md"
+                  onPress={() => assign.mutate()}
+                  loading={assign.isPending}
+                />
+              )}
+            </Card>
 
-          {/* Evidence */}
-          {isSpotTarget && (
+            {/* Evidence */}
+            {isSpotTarget && (
+              <Card style={styles.card}>
+                <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
+                  {t('mod.case.evidence')}
+                </AppText>
+                {spotQuery.data ? (
+                  <>
+                    <View style={[styles.photoWrap, { backgroundColor: colors.surfaceContainer2 }]}>
+                      {photo.data && !imageFailed ? (
+                        <Image
+                          source={{ uri: photo.data }}
+                          style={styles.photo}
+                          resizeMode="cover"
+                          testID="case-evidence-photo"
+                          onLoad={() => setImageLoaded(true)}
+                          onError={() => setImageFailed(true)}
+                        />
+                      ) : photo.isError || imageFailed ? (
+                        <View style={styles.photoError}>
+                          <MaterialCommunityIcons name="image-off-outline" size={28} color={colors.onSurfaceVariant} />
+                          <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
+                            {photoGone && !imageFailed ? t('mod.case.photoUnavailable') : t('mod.case.photoError')}
+                          </AppText>
+                          {photoGone && !imageFailed ? null : (
+                            <Button
+                              label={t('common.retry')}
+                              variant="tonal"
+                              size="sm"
+                              loading={photo.isFetching}
+                              onPress={() => {
+                                setImageFailed(false);
+                                setImageLoaded(false);
+                                void photo.refetch();
+                              }}
+                            />
+                          )}
+                        </View>
+                      ) : (
+                        <Skeleton height={160} radius={14} />
+                      )}
+                    </View>
+                    <AppText variant="bodyMd">{spotTitle(spotQuery.data, t)}</AppText>
+                    <View style={styles.metaRow}>
+                      <Chip label={t(`status.${spotQuery.data.status}`)} size="sm" />
+                      <Chip label={t(`legal.${spotQuery.data.legalStatus}`)} size="sm" />
+                    </View>
+                    {spotQuery.data.description ? (
+                      <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                        {spotQuery.data.description}
+                      </AppText>
+                    ) : null}
+                  </>
+                ) : spotQuery.isError ? (
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('spot.notFound')}
+                  </AppText>
+                ) : (
+                  <Skeleton height={160} radius={14} />
+                )}
+                <AppText variant="labelSm" color={colors.outline} numberOfLines={1}>
+                  {moderationCase.targetId}
+                </AppText>
+              </Card>
+            )}
+
+            <CaseReportsSection caseId={caseId} />
+
+            {/* Resolution */}
             <Card style={styles.card}>
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
-                {t('mod.case.evidence')}
+                {t('mod.case.resolution')}
               </AppText>
-              {spotQuery.data ? (
+              {terminal ? (
                 <>
-                  <View style={[styles.photoWrap, { backgroundColor: colors.surfaceContainer2 }]}>
-                    {photo.data && !imageFailed ? (
-                      <Image
-                        source={{ uri: photo.data }}
-                        style={styles.photo}
-                        resizeMode="cover"
-                        testID="case-evidence-photo"
-                        onLoad={() => setImageLoaded(true)}
-                        onError={() => setImageFailed(true)}
-                      />
-                    ) : photo.isError || imageFailed ? (
-                      <View style={styles.photoError}>
-                        <MaterialCommunityIcons name="image-off-outline" size={28} color={colors.onSurfaceVariant} />
-                        <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
-                          {photoGone && !imageFailed ? t('mod.case.photoUnavailable') : t('mod.case.photoError')}
-                        </AppText>
-                        {photoGone && !imageFailed ? null : (
-                          <Button
-                            label={t('common.retry')}
-                            variant="tonal"
-                            size="sm"
-                            loading={photo.isFetching}
-                            onPress={() => {
-                              setImageFailed(false);
-                              setImageLoaded(false);
-                              void photo.refetch();
-                            }}
-                          />
-                        )}
-                      </View>
-                    ) : (
-                      <Skeleton height={160} radius={14} />
-                    )}
-                  </View>
-                  <AppText variant="bodyMd">{spotTitle(spotQuery.data, t)}</AppText>
-                  <View style={styles.metaRow}>
-                    <Chip label={t(`status.${spotQuery.data.status}`)} size="sm" />
-                    <Chip label={t(`legal.${spotQuery.data.legalStatus}`)} size="sm" />
-                  </View>
-                  {spotQuery.data.description ? (
+                  <Chip
+                    icon={moderationCase.resolutionAction ? ACTION_ICONS[moderationCase.resolutionAction] : 'check'}
+                    label={
+                      moderationCase.resolutionAction
+                        ? t(`mod.outcome.${moderationCase.resolutionAction}`)
+                        : t(`mod.filter.${moderationCase.status}`)
+                    }
+                  />
+                  {moderationCase.status === 'EXPIRED' ? (
+                    // #814: the spot's review ended in parking-service before a decision.
                     <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                      {spotQuery.data.description}
+                      {t('mod.case.expired')}
+                    </AppText>
+                  ) : null}
+                  {moderationCase.resolutionNote ? (
+                    <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                      {moderationCase.resolutionNote}
                     </AppText>
                   ) : null}
                 </>
-              ) : spotQuery.isError ? (
-                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                  {t('spot.notFound')}
-                </AppText>
               ) : (
-                <Skeleton height={160} radius={14} />
+                <>
+                  <TextArea
+                    label={t('mod.case.noteLabel')}
+                    placeholder={t('mod.case.notePlaceholder')}
+                    value={note}
+                    onChangeText={setNote}
+                    maxLength={MODERATION_NOTE_MAX_LENGTH}
+                    minHeight={72}
+                  />
+                  <Button label={t('mod.case.resolution')} onPress={() => setActionSheet(true)} />
+                </>
               )}
-              <AppText variant="labelSm" color={colors.outline} numberOfLines={1}>
-                {moderationCase.targetId}
-              </AppText>
             </Card>
-          )}
-
-          <CaseReportsSection caseId={caseId} />
-
-          {/* Resolution */}
-          <Card style={styles.card}>
-            <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
-              {t('mod.case.resolution')}
-            </AppText>
-            {terminal ? (
-              <>
-                <Chip
-                  icon={moderationCase.resolutionAction ? ACTION_ICONS[moderationCase.resolutionAction] : 'check'}
-                  label={
-                    moderationCase.resolutionAction
-                      ? t(`mod.outcome.${moderationCase.resolutionAction}`)
-                      : t(`mod.filter.${moderationCase.status}`)
-                  }
-                />
-                {moderationCase.status === 'EXPIRED' ? (
-                  // #814: the spot's review ended in parking-service before a decision.
-                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                    {t('mod.case.expired')}
-                  </AppText>
-                ) : null}
-                {moderationCase.resolutionNote ? (
-                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                    {moderationCase.resolutionNote}
-                  </AppText>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <TextArea
-                  label={t('mod.case.noteLabel')}
-                  placeholder={t('mod.case.notePlaceholder')}
-                  value={note}
-                  onChangeText={setNote}
-                  maxLength={MODERATION_NOTE_MAX_LENGTH}
-                  minHeight={72}
-                />
-                <Button label={t('mod.case.resolution')} onPress={() => setActionSheet(true)} />
-              </>
-            )}
-          </Card>
-        </ScrollView>
+          </ScrollView>
+        </KeyboardSpace>
       )}
 
       <OptionSheet
