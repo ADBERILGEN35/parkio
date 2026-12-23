@@ -193,7 +193,9 @@ const KAFKA_CHECK_MAX_HEAP_MB = 128;
 /**
  * The broker of every production model. Its health check starts a Kafka tool, a second JVM in the
  * broker's container. Without settings of its own that JVM takes the broker's heap size, and it moves
- * the broker's GC log away, because a JVM renames a log it finds at its start.
+ * the broker's GC log away, because a JVM renames a log it finds at its start. The broker also holds
+ * the only copy of a record, and the outbox counts a row as sent once the broker has answered, so
+ * each batch goes to the disk before the answer.
  */
 export function evaluateKafkaBroker(config) {
   const failures = [];
@@ -210,6 +212,9 @@ export function evaluateKafkaBroker(config) {
     if (!/(?:^|\s)KAFKA_GC_LOG_OPTS=\s/.test(check)) {
       failures.push("kafka: the health check needs an empty KAFKA_GC_LOG_OPTS, or it moves the broker's GC log away");
     }
+  }
+  if (String(kafka.environment?.KAFKA_LOG_FLUSH_INTERVAL_MESSAGES) !== '1') {
+    failures.push('kafka: KAFKA_LOG_FLUSH_INTERVAL_MESSAGES must be 1');
   }
   return { failures };
 }

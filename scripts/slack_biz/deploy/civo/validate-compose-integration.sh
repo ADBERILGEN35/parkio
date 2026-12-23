@@ -538,8 +538,9 @@ def yaml_defaults(service, key):
 # every tmpfs entry and media-service's anonymous /tmp volume, so this drift check leaves them to it
 # (docs/operations/container-hardening-inventory.md). Other volumes, binds and images stay strict.
 HARDENING_KEYS = ("read_only", "tmpfs")
-# Kafka GC logs capped to fit the /var/log/kafka tmpfs (B8).
-KAFKA_ALLOWED = {"KAFKA_GC_LOG_OPTS"}
+# Kafka GC logs capped to fit the /var/log/kafka tmpfs (B8), and each batch written to the disk before the
+# broker answers. The checks below pin both values.
+KAFKA_ALLOWED = {"KAFKA_GC_LOG_OPTS", "KAFKA_LOG_FLUSH_INTERVAL_MESSAGES"}
 KAFKA_GC_LOG_OPTS = "-Xlog:gc*:file=/var/log/kafka/kafkaServer-gc.log:time,tags:filecount=2,filesize=8M"
 # Kafka's health check: from the broker's own JVM settings every 15 s to a small JVM once a minute. Only this
 # exact change is accepted, and one way as for Postgres below: the base's old check is read as the new one, so
@@ -851,6 +852,8 @@ check("gamification-service neither gets Redis settings nor waits for Redis",
       not gam_left, ", ".join(gam_left) or "none")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
+check("kafka writes each batch to the disk before it answers",
+      dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_LOG_FLUSH_INTERVAL_MESSAGES") == "1")
 if "web" in dis["services"]:
     def expected_web_csp(model):
         # The same source list as the Caddyfile SPA policy, including its map default.

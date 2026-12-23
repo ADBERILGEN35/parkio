@@ -172,7 +172,9 @@ test('the CLI exits non-zero with the failures and passes a hardened model', () 
 });
 
 const KAFKA_CHECK = 'kafka-broker-api-versions --bootstrap-server localhost:9092';
-const broker = (test) => ({ services: { kafka: { healthcheck: { test } } } });
+const broker = (test, environment = { KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: '1' }) => ({
+  services: { kafka: { environment, healthcheck: { test } } },
+});
 
 test('the JVM of the Kafka health check has a small heap and stays out of the broker\'s GC log', () => {
   const own = `KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS= ${KAFKA_CHECK}`;
@@ -194,13 +196,22 @@ test('the JVM of the Kafka health check has a small heap and stays out of the br
   }
 });
 
+test('the only broker writes each batch to the disk before it answers', () => {
+  const test = ['CMD', 'bash', '-c', '</dev/tcp/localhost/9092'];
+  assert.deepEqual(evaluateKafkaBroker(broker(test, { KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: 1 })).failures, []);
+  for (const environment of [undefined, {}, { KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: '10000' }]) {
+    const { failures } = evaluateKafkaBroker({ services: { kafka: { environment, healthcheck: { test } } } });
+    assert.deepEqual(failures, ['kafka: KAFKA_LOG_FLUSH_INTERVAL_MESSAGES must be 1']);
+  }
+});
+
 test('the CLI refuses a hardened broker with the wrong settings', () => {
   const run = spawnSync(process.execPath, [helper, '--label', 'fixture'], {
     input: JSON.stringify({ services: hardenedAs('kafka', { healthcheck: { test: ['CMD', 'bash', '-c', KAFKA_CHECK] } }) }),
     encoding: 'utf8',
   });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /compose_hardening_failed\[fixture\]=2/);
+  assert.match(run.stderr, /compose_hardening_failed\[fixture\]=3/);
 });
 
 test('Civo Option C requires the recorded user: values and empty cap_add', () => {
