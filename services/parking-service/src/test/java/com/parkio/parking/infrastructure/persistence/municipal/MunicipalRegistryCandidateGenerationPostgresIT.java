@@ -154,13 +154,37 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
         assertThat(count("SELECT count(*) FROM municipal_link_candidates")).isEqualTo(1);
     }
 
+    /** İZUM's raw record hash covers its free and occupied counts, and its capacity is their sum. */
+    @Test
+    void aRejectedPairIsNotProposedAgainWhenOnlyTheCountsChange() {
+        insertFixtures();
+        orchestrator.generate(request(false, true));
+        jdbc.sql("""
+                UPDATE municipal_link_candidates
+                SET review_state='REJECTED', reviewed_by='admin', decision_ts=now(),
+                    rejection_reason='not same', version=1, updated_at=now()
+                """).update();
+        jdbc.sql("""
+                UPDATE municipal_facility_source_links
+                SET raw_record_hash='izum-1-other-counts', updated_at=now()
+                WHERE external_id='izum-1'
+                """).update();
+        jdbc.sql("UPDATE municipal_parking_facilities SET capacity_total=98 WHERE id=:id")
+                .param("id", FACILITY_A).update();
+
+        var rerun = orchestrator.generate(request(false, true));
+
+        assertThat(rerun.aggregates().duplicatesSuppressed()).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM municipal_link_candidates")).isEqualTo(1);
+    }
+
     @Test
     void changedSourceVersionAllowsNewCandidate() {
         insertFixtures();
         orchestrator.generate(request(false, true));
         jdbc.sql("""
                 UPDATE municipal_facility_source_links
-                SET raw_record_hash='osm-1-v2', updated_at=now()
+                SET source_name='Konak Otoparki 2', raw_record_hash='osm-1-v2', updated_at=now()
                 WHERE external_id='osm-1'
                 """).update();
 

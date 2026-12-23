@@ -92,7 +92,7 @@ Successful İZUM sync and OSM import select allow-listed field provenance via
 
 Use only ADMIN or SUPER_ADMIN credentials. Inspect bounded evidence and hard conflicts. Accept only when multiple independent signals identify the same facility and choose one of the two canonical facility IDs. Reject insufficient evidence; use distinct when evidence establishes separate facilities. Reopen reverses an accepted link without deleting source identities, aliases history, audit, or occupancy history. Concurrent reviewers must supply the current optimistic `expectedVersion`; a stale version returns HTTP 409 and leaves exactly one applied final state.
 
-Rejections suppress candidate regeneration only for the same pair of source versions and algorithm version. A changed source version can legitimately create a new candidate.
+Rejections suppress candidate regeneration only for the same pair of source versions and algorithm version. A source version covers what the matcher reads of a record: name, operator, address, district, type, access, position, and whether the two capacities diverge. A change of İZUM's free and occupied counts is no new version; a changed name or position can legitimately create a new candidate. Candidates stored before 2026-12-23 carry the raw record hash instead, so the first generation after that release proposes such a pair once more.
 
 ## Bounded candidate generation (DATA-WP-05)
 

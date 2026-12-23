@@ -36,8 +36,10 @@ access exclusivity, address/district conflict, capacity divergence) are retained
 Automatic linking is forbidden in code and config.
 
 The candidate uniqueness key includes both source identities, both source versions, and algorithm
-version. Therefore a rejected candidate is suppressed for unchanged source versions, while changed
-source content can produce a new candidate. Reviews use optimistic versions and append immutable
+version. A source version is a hash of what the matcher reads of a record (name, operator, address,
+district, type, access, position, and whether the two capacities diverge), not the raw record hash,
+which changes with İZUM's free and occupied counts. Therefore a rejected candidate is suppressed for
+unchanged source versions, while changed source content can produce a new candidate. Reviews use optimistic versions and append immutable
 audit rows. Accept/reopen is reversible: source links can be restored to the original facilities,
 aliases removed, and superseded facilities reactivated without deleting history.
 
