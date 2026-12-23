@@ -252,7 +252,8 @@ function VehicleOption({
       >
         <Icon name={icon} className="text-[1.125rem] leading-none" />
         {description ? (
-          <span className="flex min-w-0 flex-col">
+          // On a 320 px phone "Hatchback" is a few px wider than its box: it runs over instead of breaking.
+          <span className="flex min-w-0 flex-col [overflow-wrap:normal]">
             {label}
             <span className="text-label-sm font-normal">{description}</span>
           </span>

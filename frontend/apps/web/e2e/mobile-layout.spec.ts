@@ -911,6 +911,17 @@ test.describe('text at twice its size on a 320 px phone', () => {
   }
 });
 
+test('the vehicle types keep whole words with text at its normal size at 320 px', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.goto('/profile?section=vehicle');
+  await expect(page.locator('main fieldset').first()).toBeVisible();
+  await fontsLoaded(page);
+  await expect(page.getByText('Hatchback')).toBeVisible();
+  expect(await brokenWords(page, 'main fieldset label')).toEqual([]);
+});
+
 test('the button of a password field stays on the line of the field with text at 200 %', async ({ page }) => {
   await installMocks(page);
   await page.setViewportSize({ width: 320, height: 640 });
