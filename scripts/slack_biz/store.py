@@ -666,6 +666,30 @@ class DeliveryStore:
                 return "requeued"
             return "invalid_resolution"
 
+    def requeue_dead(self, event_id: str, *, operator: str) -> str:
+        """Operator replay of a dead row: a new attempt budget, and its dead-letter copy goes. A dead row was
+        refused or never reached Slack, unless an operator discarded it after an unclear answer."""
+        now = time.time()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, dedup_key FROM delivery_queue WHERE event_id=? AND status=?",
+                (event_id, STATUS_DEAD),
+            ).fetchone()
+            if row is None:
+                return "not_found"
+            self._conn.execute(
+                "UPDATE delivery_queue SET status=?, attempts=0, next_attempt_at=?, "
+                "last_error=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE id=?",
+                (STATUS_QUEUED, now, f"operator:{operator[:64]}:requeue_dead:{int(now)}", now, row["id"]),
+            )
+            self._conn.execute(
+                "UPDATE dedup SET status=? WHERE dedup_key=?", (STATUS_QUEUED, row["dedup_key"])
+            )
+            self._conn.execute("DELETE FROM dlt WHERE event_id=?", (event_id,))
+            self._bump_metric("slack_biz_operator_resolve_total", {"resolution": "requeue_dead"})
+            self._conn.commit()
+            return "requeued"
+
     # ------------------------------------------------------------ retention
     def bump_metric(self, name: str, labels: dict[str, str], value: float = 1.0) -> None:
         with self._lock:

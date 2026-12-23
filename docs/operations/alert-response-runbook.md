@@ -313,7 +313,7 @@ slack_biz waitlist inbox envelope count high. Consume or archive inbox JSON so e
 
 ## SlackBizDltGrowth
 
-Slack biz DLT table depth increased. Inspect `--list-dlt`; redrive or archive. Distinct from Kafka DLT growth alerts.
+Slack biz DLT table depth increased. Inspect `worker.py --list-dlt`, fix the cause, then send each event again with `worker.py --requeue-dead EVENT_ID --operator <name>` within 7 days ([slack-biz-notifications.md](slack-biz-notifications.md#send-a-dead-event-again)). An event that nobody needs any more can stay: its copy is deleted after 30 days. Distinct from Kafka DLT growth alerts.
 
 ## SlackBizTextfileStale
 

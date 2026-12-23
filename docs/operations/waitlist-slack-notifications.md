@@ -184,7 +184,7 @@ covered by the retention below and is not treated as anonymous.
 | Hard kill with a committed row | The row survives `SIGKILL` as `PENDING` and is exported after restart (e2e E06). |
 | Relay down / restarted | Files wait in the inbox and are delivered after the relay restarts (e2e E04). |
 | Burst of confirmations | Gateway exports at most `batch-size` (20) per `poll-interval` (30 s). The worker claims at most 20 per cycle and honours `Retry-After`. Backlog is delayed, not dropped. |
-| Bounded retries | Gateway export: 5 attempts, backoff 30 s → 15 min, then `FAILED`. Relay: `PARKIO_SLACK_BIZ_MAX_ATTEMPTS` (5); 4xx permanent → DLT immediately; ambiguous timeout exhausted → `delivery_unknown`. |
+| Bounded retries | Gateway export: 5 attempts, backoff 30 s → 15 min, then `FAILED`. Relay: `PARKIO_SLACK_BIZ_MAX_ATTEMPTS` (5) with pauses of about 2 s, 14 s, 98 s and 11 minutes, then `dead` until an operator sends it again (`worker.py --requeue-dead`, [slack-biz-notifications.md](slack-biz-notifications.md#send-a-dead-event-again)); 4xx permanent → DLT immediately; ambiguous timeout exhausted → `delivery_unknown`. |
 
 Remaining limitations:
 
