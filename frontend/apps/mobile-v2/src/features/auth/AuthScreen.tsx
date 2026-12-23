@@ -43,7 +43,9 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
                 style={styles.logo}
                 accessibilityLabel="Parkio"
               />
-              <AppText variant="headlineLg">{title}</AppText>
+              <AppText variant="headlineLg" accessibilityRole="header">
+                {title}
+              </AppText>
               {subtitle ? (
                 <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
                   {subtitle}
