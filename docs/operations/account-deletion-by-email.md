@@ -47,7 +47,11 @@ Never ask for a password, and never send the account's data to an address that i
 The command takes the id and the address and refuses when they are not the same account's. Take the address from the
 correspondence, not from the page the id came from: only then does the comparison notice a wrong id.
 
-On the host, in the deployment directory. First the address, so that it is on no command line.
+On the host, in the deployment directory, in a root shell: the environment file is root's, and `sudo ./scripts/…` would
+drop the address. Export `DOCKER_CONFIG` with the directory of the host's credentials for the registry, as in a release:
+the wrapper checks the images' attestations there and refuses the run if it cannot read them.
+
+First the address, so that it is on no command line.
 `PARKIO_AUTH_ACCOUNT_DELETION_EMAIL` is not mapped in Compose; `-e` without a value takes it from this shell:
 
 ```bash
@@ -76,8 +80,8 @@ next to the running service. It logs one line without the account's id or addres
 | `REFUSED` | 2 | Nothing changed; `reason` says why (below) |
 | `FAILED` | 1 | An error, named in `reason`. Run it again: it finds out whether a deletion exists |
 
-No such line: the command did not start, and the message before says why. If it was cut off instead (exit 137, a lost
-connection), make the dry run again: it finds out whether a deletion exists.
+No such line: the command did not start, and the message before says why, or it was cut off. Make the dry run again in
+both cases: it finds out whether a deletion exists.
 
 | `reason` | What to do |
 |---|---|
