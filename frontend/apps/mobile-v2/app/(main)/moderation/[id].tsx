@@ -149,7 +149,10 @@ export default function ModerationCaseScreen() {
   const photoGone = isParkioApiError(photo.error) && photo.error.status === 404;
   // APPROVE on a spot waiting for review publishes it, so nobody publishes a photo they have not seen.
   const approvePublishes = Boolean(isSpotTarget && spotQuery.data && isPendingModeration(spotQuery.data.status));
-  const approveNeedsPhoto = approvePublishes && !(photo.data && imageLoaded && !imageFailed);
+  // Not loaded yet, or a request that failed: it may be one. A spot that is gone publishes nothing.
+  const spotGone = isParkioApiError(spotQuery.error) && spotQuery.error.status === 404;
+  const spotUnseen = isSpotTarget && !spotQuery.data && !spotGone;
+  const approveNeedsPhoto = (approvePublishes || spotUnseen) && !(photo.data && imageLoaded && !imageFailed);
   // D-B6 (MOD-14): the spot of an open case ended while published; the case stays decidable.
   const spotEndedAt = moderationCase && !terminal ? (moderationCase.spotEndedAt ?? null) : null;
   const spotEndReason = isSpotEndReason(moderationCase?.spotEndReason)
@@ -273,7 +276,20 @@ export default function ModerationCaseScreen() {
                       </AppText>
                     ) : null}
                   </>
-                ) : spotQuery.isError ? (
+                ) : spotQuery.isError && !spotGone ? (
+                <View style={styles.photoError}>
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant} align="center">
+                    {t('spot.loadError')}
+                  </AppText>
+                  <Button
+                    label={t('common.retry')}
+                    variant="tonal"
+                    size="sm"
+                    loading={spotQuery.isFetching}
+                    onPress={() => void spotQuery.refetch()}
+                  />
+                </View>
+              ) : spotQuery.isError ? (
                   <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                     {t('spot.notFound')}
                   </AppText>
