@@ -659,12 +659,18 @@ describe('ActiveParkingSessionDetails for a claimed spot (D-H3)', () => {
 
   it.each([
     ['its answer was lost', () => HttpResponse.error(), 'showSuccess'],
+    ['the record could not be read either', () => HttpResponse.error(), 'showInfo', () => HttpResponse.error()],
+    [
+      'the server failed after it',
+      () => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 }),
+      'showError',
+    ],
     [
       'it had ended elsewhere',
       () => HttpResponse.json(apiErrorBody('PARKING_SESSION_NOT_ACTIVE', 'gone'), { status: 409 }),
       'showInfo',
     ],
-  ] as const)('claims the spot anew after a cancel when %s (RVW-3)', async (_, cancelAnswer, message) => {
+  ] as const)('claims the spot anew after a cancel when %s (RVW-3)', async (_, cancelAnswer, message, activeAnswer = () => new HttpResponse(null, { status: 204 })) => {
     const keys: Array<string | null> = [];
     server.use(
       http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, ({ request }) => {
@@ -672,7 +678,7 @@ describe('ActiveParkingSessionDetails for a claimed spot (D-H3)', () => {
         return HttpResponse.error();
       }),
       http.post(`${API_BASE}/parking/sessions/${claim.id}/cancel`, cancelAnswer),
-      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/sessions/active`, activeAnswer),
       http.get(`${API_BASE}/parking/sessions/history`, () => HttpResponse.error()),
     );
     const { mutationFn } = createClaimSpotMutationOptions(runtime.sdk, runtime.queryClient, SPOT_ID);

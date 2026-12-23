@@ -248,6 +248,8 @@ export function useActiveParkingSessionActions(options: {
       inFlightRef.current = true;
       setPhase(op === 'complete' ? 'completing' : 'cancelling');
       const targetId = session.id;
+      // Before the request: whatever becomes of its answer, this record shows that the claim ran.
+      if (session.spotId) forgetClaimIntent(session.spotId);
 
       try {
         const result =
@@ -283,7 +285,6 @@ export function useActiveParkingSessionActions(options: {
           const outcome = await reconcileAfterTerminal(targetId, 'stale');
           if (!isCurrent(targetId)) return;
           if (outcome === 'cleared') {
-            if (session.spotId) forgetClaimIntent(session.spotId);
             refreshClaimedSpot(queryClient, session.spotId);
             showInfo(t('parkingSession.terminal.alreadyEnded'));
             setPhase('idle');
@@ -298,7 +299,6 @@ export function useActiveParkingSessionActions(options: {
           const outcome = await reconcileAfterTerminal(targetId, 'ambiguous');
           if (!isCurrent(targetId)) return;
           if (outcome === 'cleared') {
-            if (session.spotId) forgetClaimIntent(session.spotId);
             refreshClaimedSpot(queryClient, session.spotId);
             // Only a claim has more to tell than that the record ended.
             const ended = session.spotId ? await readEndedParkingSession(sdk, targetId) : null;
