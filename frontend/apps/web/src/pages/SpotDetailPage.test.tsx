@@ -508,11 +508,25 @@ describe('SpotDetailPage', () => {
     expect(details).toHaveValue('the sign says no');
   });
 
-  it('ends on the heading after a claim also in a browser that does not focus a pressed button', async () => {
+  // With the record's id the card changes before the claim reports its success; an older server sends none.
+  it.each([
+    ['with', { parkingSessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
+    ['without', {}],
+  ])('ends on the heading after a claim %s a record id, also where a press does not focus', async (_, record) => {
     useSpotHandlers();
+    const none = {};
+    let claimed: object = none;
     server.use(
-      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => HttpResponse.json({ ...spot, status: 'FILLED' })),
-      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, ...claimed })),
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        claimed = { status: 'FILLED', ...record };
+        return HttpResponse.json({ ...spot, ...claimed });
+      }),
+      // The claim reports its success only after this read.
+      http.get(`${API_BASE}/parking/sessions/active`, async () => {
+        await delay(claimed === none ? 0 : 100);
+        return new HttpResponse(null, { status: 204 });
+      }),
     );
     renderSpotDetail();
     const claim = await screen.findByRole('button', { name: 'I parked here' });

@@ -762,8 +762,6 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         claimInFlight.current = false;
       },
       onSuccess: () => {
-        // The button does not come back: after the question the keyboard stays on this card.
-        afterQuestionRef.current = headingRef.current;
         setClaimed(true);
         setConfirmingClaim(false);
         showSuccess(t('spotDetail.claimSuccess'));
@@ -923,7 +921,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
             ) : (
               <Button
                 ref={(button) => {
-                  afterQuestionRef.current = button;
+                  // After a claim the button does not come back: the keyboard then stays on this card.
+                  afterQuestionRef.current = button ?? headingRef.current;
                 }}
                 variant="secondary"
                 onClick={() => setConfirmingClaim(true)}
