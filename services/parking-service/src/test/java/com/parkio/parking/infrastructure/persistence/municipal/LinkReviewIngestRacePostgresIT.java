@@ -281,6 +281,8 @@ class LinkReviewIngestRacePostgresIT {
                 kept)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
         assertThat(jdbc.queryForObject("SELECT review_state FROM municipal_link_candidates WHERE id=?",
                 String.class, second)).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM municipal_link_review_audit WHERE candidate_id=?",
+                Integer.class, second)).isZero();
     }
 
     @Test
@@ -339,11 +341,14 @@ class LinkReviewIngestRacePostgresIT {
         UUID candidate = candidate(merged, "izum-joins", kept, "osm-kept");
         long version = review.accept(candidate, 0L, kept, "reviewer").version();
 
+        // Without a count İZUM has no capacity, and the car park shows none: OSM must not claim that field.
         ingestWriter.persistLiveAdapterFacility(izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
-                record("izum-joins", "Municipal Otopark", "hash-2"), null, Instant.now());
+                new NormalizedMunicipalFacility("izum-joins", "Izmir Belediyesi", MunicipalFacilityType.OFF_STREET,
+                        "Municipal Otopark", null, 38.4237, 27.1428, null, MunicipalAccessClassification.PUBLIC,
+                        Map.of(), "hash-2"), null, Instant.now());
 
         assertThat(sharedColumns(kept)).containsEntry("display_name", "Municipal Otopark")
-                .containsEntry("capacity_total", 100);
+                .containsEntry("capacity_total", null);
         assertThat(fieldOwners(kept)).containsOnly(IzumMunicipalParkingAdapter.SOURCE_KEY);
         ingestWriter.persistOsmFacility(osmSource, osm, true, Instant.now());
         assertThat(fieldOwners(kept)).containsOnly(IzumMunicipalParkingAdapter.SOURCE_KEY);
