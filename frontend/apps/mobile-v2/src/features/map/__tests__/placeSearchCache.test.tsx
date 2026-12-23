@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
@@ -65,23 +65,41 @@ describe.each([
   });
 
   // M-D5: "Atatürk Caddesi" is in every city; the server ranks places near the point higher.
-  it('asks for places near the map in view, and again when it shows another area', async () => {
+  it('asks for places near the map in view when the words are typed', async () => {
     api.mockResolvedValue([place]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const view = renderHook(({ near }: { near: LatLng | null }) => hook('alsancak', near), {
+    const view = renderHook(({ words, near }: { words: string; near: LatLng }) => hook(words, near), {
       wrapper: wrapperFor(client),
-      initialProps: { near: { lat: 38.4237, lng: 27.1428 } as LatLng | null },
+      initialProps: { words: 'alsancak', near: { lat: 38.4237, lng: 27.1428 } },
     });
+    const debounce = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 450))));
     await waitFor(() => expect(view.result.current.data).toBeDefined());
     // Rounded to about 10 km: the point may be the user's own position.
     expect(api.mock.calls[0][3]).toEqual({ lat: 38.4, lng: 27.1 });
-    // A small move of the map is the same area and no new request.
-    view.rerender({ near: { lat: 38.4301, lng: 27.1401 } });
-    await waitFor(() => expect(view.result.current.isFetching).toBe(false));
+    // The map moves under the open list: it stays, and nothing is asked again.
+    const istanbul = { lat: 41.01, lng: 28.97 };
+    view.rerender({ words: 'alsancak', near: istanbul });
+    expect(view.result.current.data).toEqual([place]);
+    await debounce();
     expect(api).toHaveBeenCalledTimes(1);
-    view.rerender({ near: { lat: 41.01, lng: 28.97 } });
+    // A pick clears the words and moves the map at once: the old words are not sent near the new place.
+    view.rerender({ words: '', near: { lat: 40.98, lng: 29.03 } });
+    await debounce();
+    expect(api).toHaveBeenCalledTimes(1);
+    view.rerender({ words: 'alsancak', near: istanbul });
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
     expect(api.mock.calls[1][3]).toEqual({ lat: 41, lng: 29 });
+    view.unmount();
+    client.clear();
+  });
+
+  it('lists the places near the map first, each group in the order of the provider', async () => {
+    const far = { ...place, id: 'far', displayName: 'Alsancak, Ankara', secondary: 'Ankara', lat: 39.93, lng: 32.86 };
+    const near = { ...place, id: 'near-2', displayName: 'Alsancak, Karşıyaka', secondary: 'Karşıyaka', lat: 38.46 };
+    api.mockResolvedValue([far, place, near]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderHook(() => hook('alsancak', { lat: 38.42, lng: 27.14 }), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(view.result.current.data?.map(({ id }) => id)).toEqual(['place-1', 'near-2', 'far']));
     view.unmount();
     client.clear();
   });
