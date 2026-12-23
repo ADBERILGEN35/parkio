@@ -2990,10 +2990,6 @@ describe('a sign-out while a refresh is in flight', () => {
   });
 });
 
-/**
- * The hint of whether the browser's cookie holds a session only spares requests whose answer is
- * known. Wherever the answer is not known, the page load asks the server as it always did.
- */
 describe('a page that the browser kept and shows again (RVW-5)', () => {
   const show = (persisted: boolean) => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
 
@@ -3053,8 +3049,31 @@ describe('a page that the browser kept and shows again (RVW-5)', () => {
     show(true);
 
     await vi.waitFor(() => expect(authApi.refresh).toHaveBeenCalledOnce());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(authStore.getState().accessToken).toBe('kept-in-memory');
+  });
+
+  it('leaves the new session alone when the news of an earlier sign-out comes late', async () => {
+    // The account signed out and in again on another page. No Web Locks here: a refresh under way
+    // would take the news for a sign-out that overlapped it, and revoke the new session.
+    show(true);
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'parkio.signOutPending', newValue: `a-b-c ${user.id}` }),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(authStore.getState().lifecycle).toBe('anonymous');
+    expect(authApi.refresh).not.toHaveBeenCalled();
+    expect(authApi.logout).not.toHaveBeenCalled();
+  });
+
+  it('does not sign in again when another tab ends the session before it has asked', async () => {
+    show(true);
+    crossTab.emitRemoteDestruction();
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(authStore.getState().lifecycle).toBe('anonymous');
+    expect(authApi.refresh).not.toHaveBeenCalled();
   });
 
   it('asks nothing on a page load, for a visitor, or once disposed', async () => {
@@ -3062,14 +3081,19 @@ describe('a page that the browser kept and shows again (RVW-5)', () => {
     authStore.getState().clearSession();
     show(true);
     authStore.getState().setSession('another-session', user);
+    show(true);
     authSession.dispose();
     show(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(authApi.refresh).not.toHaveBeenCalled();
   });
 });
 
+/**
+ * The hint of whether the browser's cookie holds a session only spares requests whose answer is
+ * known. Wherever the answer is not known, the page load asks the server as it always did.
+ */
 describe('what a page load knows about the browser session', () => {
   afterEach(() => {
     delete (navigator as { locks?: LockManager }).locks;
