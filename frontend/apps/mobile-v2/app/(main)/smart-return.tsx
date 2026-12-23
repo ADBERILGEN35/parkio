@@ -349,7 +349,8 @@ function HomePicker({
             initialZoom={initial ? LOCATED_ZOOM : DEFAULT_PICKER_ZOOM}
             interactiveSpots={false}
             onMoveEnd={(event) => {
-              clearLocateFailed();
+              // Not for the move that a resized map reports, by this text or the keyboard.
+              if (event.byGesture) clearLocateFailed();
               setCenter({ lat: event.lat, lng: event.lng });
             }}
             style={styles.pickerMap}

@@ -30,9 +30,9 @@ jest.mock('@/services/api', () => ({
 /** Where the map stands: its first centre, then where the driver moved it. */
 interface MockMapProps {
   initialCenter: LatLng;
-  onMoveEnd: (center: LatLng) => void;
+  onMoveEnd: (event: LatLng & { byGesture: boolean }) => void;
 }
-const mockMap: { shown: LatLng | null; move: (center: LatLng) => void } = { shown: null, move: () => undefined };
+const mockMap: { shown: LatLng | null; move: (center: LatLng, byGesture?: boolean) => void } = { shown: null, move: () => undefined };
 jest.mock('@/features/map/MapSurface', () => {
   const ReactLocal = jest.requireActual<typeof import('react')>('react');
   const ReactNative = jest.requireActual<typeof import('react-native')>('react-native');
@@ -40,9 +40,9 @@ jest.mock('@/features/map/MapSurface', () => {
     MapSurface: ReactLocal.forwardRef(({ initialCenter, onMoveEnd }: MockMapProps, _ref) => {
       ReactLocal.useEffect(() => {
         mockMap.shown = initialCenter;
-        mockMap.move = (center) => {
+        mockMap.move = (center, byGesture = true) => {
           mockMap.shown = center;
-          onMoveEnd(center);
+          onMoveEnd({ ...center, byGesture });
         };
         // The real map reads its first centre once.
       }, []);
@@ -143,6 +143,9 @@ describe('Smart Return home picker (S-D8)', () => {
     await act(async () => {
       fireEvent.press(view.getByLabelText(tr['share.location.useMyLocation']));
     });
+    expect(view.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
+    // The text makes the map smaller, and MapLibre reports that as a move.
+    act(() => mockMap.move(HOME, false));
     expect(view.getByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
     act(() => mockMap.move(ELSEWHERE));
     expect(view.queryByText(tr['share.gps.unavailable'])).toBeNull();
