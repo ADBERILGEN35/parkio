@@ -35,6 +35,9 @@ export function CheckEmailPage() {
 
   async function resend() {
     if (!email.trim()) return;
+    setMessage(null);
+    setApiError(null);
+    setTraceId(undefined);
     // The rule of the other forms that ask for an address only.
     const checked = createForgotPasswordSchema(t).safeParse({ email: email.trim() });
     if (!checked.success) {
@@ -43,9 +46,6 @@ export function CheckEmailPage() {
       return;
     }
     setIsSubmitting(true);
-    setMessage(null);
-    setApiError(null);
-    setTraceId(undefined);
     try {
       await authApi.resendVerification({
         email: checked.data.email,

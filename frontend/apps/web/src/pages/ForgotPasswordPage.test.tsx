@@ -57,6 +57,23 @@ describe('ForgotPasswordPage', () => {
     expect(screen.queryByText(/If an account exists/)).not.toBeInTheDocument();
   });
 
+  it('takes the success away when the next address is malformed', async () => {
+    server.use(http.post(`${API_BASE}/auth/forgot-password`, () => new HttpResponse(null, { status: 200 })));
+    renderPage();
+    const user = userEvent.setup();
+    const email = screen.getByLabelText('Email');
+    await user.type(email, 'tester@parkio.dev');
+    await user.click(screen.getByRole('button', { name: /Send instructions/ }));
+    expect(await screen.findByText(/If an account exists/)).toBeInTheDocument();
+
+    await user.clear(email);
+    await user.type(email, 'ali@');
+    await user.click(screen.getByRole('button', { name: /Send instructions/ }));
+
+    await waitFor(() => expect(email).toHaveAccessibleDescription('Enter a valid email'));
+    expect(screen.queryByText(/If an account exists/)).not.toBeInTheDocument();
+  });
+
   it('checks the address itself instead of leaving it to the browser and its language', async () => {
     let calls = 0;
     server.use(

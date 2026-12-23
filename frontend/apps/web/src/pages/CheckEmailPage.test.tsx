@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { CheckEmailPage } from './CheckEmailPage';
 
@@ -143,6 +143,32 @@ describe('CheckEmailPage address handling (CL-F39.1)', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Resend the email' }));
 
     await waitFor(() => expect(body).toEqual({ email: 'verified@parkio.dev', locale: 'en' }));
+  });
+
+  it.each([
+    ['success', 202, CONDITIONAL_RESENT_EN],
+    ['error', 429, /Too many/],
+  ])('takes the %s away when the next address is malformed', async (_outcome, status, text) => {
+    server.use(
+      http.post(`${API_BASE}/auth/resend-verification`, () =>
+        status === 202
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json(apiErrorBody('RATE_LIMITED', 'Slow down.'), { status }),
+      ),
+    );
+    await withLocale('en');
+    renderCheckEmail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Resend the email' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+
+    const email = screen.getByLabelText('Email');
+    await user.clear(email);
+    await user.type(email, 'ali@');
+    await user.click(screen.getByRole('button', { name: 'Resend the email' }));
+
+    await waitFor(() => expect(email).toHaveAccessibleDescription('Enter a valid email'));
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
   });
 
   it.each(['ali@', 'a@b'])('names a malformed address (%s) at its field and sends nothing', async (address) => {
