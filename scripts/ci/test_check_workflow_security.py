@@ -328,6 +328,66 @@ class ScannerContainers(unittest.TestCase):
                                  (expected != "", expected), done.stdout + done.stderr)
 
 
+class SecretsOnPullRequests(unittest.TestCase):
+    """Chaos validation read the map key from the `release` environment: it failed on every pull request of Dependabot."""
+    ON = {"pull_request": {"paths": ["docker/**"]}, "workflow_dispatch": None}
+
+    def problems(self, step=None, job=None, **keys):
+        steps = [step] if step else []
+        return check.check_workflow("w.yml", {"on": self.ON, "jobs": {"build": {"steps": steps, **(job or {})}}, **keys})
+
+    def test_a_secret_is_refused_wherever_it_is_read(self):
+        read = {"KEY": "${{ secrets.MAP_KEY }}"}
+        for label, found in (("step env", self.problems({"env": read, "run": "true"})),
+                             ("script", self.problems({"run": "echo ${{ secrets.MAP_KEY }}"})),
+                             ("comment in a script", self.problems({"run": "# ${{ secrets.MAP_KEY }}"})),
+                             ("action input", self.problems({"uses": "actions/checkout@v7", "with": {"token": "${{ secrets['PAT'] }}"}})),
+                             ("whole object", self.problems({"env": {"ALL": "${{ toJSON(secrets) }}"}, "run": "true"})),
+                             ("fallback", self.problems({"env": {"T": "${{ secrets.PAT || secrets.GITHUB_TOKEN }}"}, "run": "true"})),
+                             ("job env", self.problems(job={"env": read})),
+                             ("job container", self.problems(job={"container": {"image": "x", "credentials": {"password": "${{ SECRETS.PAT }}"}}})),
+                             ("called workflow", self.problems(job={"uses": "./.github/workflows/x.yml", "secrets": "inherit"})),
+                             ("workflow env", self.problems(env=read))):
+            with self.subTest(where=label):
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("reads a secret on pull requests", found[0])
+
+    def test_a_deployment_environment_is_refused(self):
+        for environment in ("release", {"name": "release", "url": "https://example.invalid"}):
+            found = self.problems({"run": "true"}, {"environment": environment})
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("build: runs in a deployment environment on pull requests", found[0])
+
+    def test_the_job_token_and_other_things_called_secrets_pass(self):
+        for step in ({"with": {"password": "${{ secrets.GITHUB_TOKEN }}"}, "uses": "actions/checkout@v7"},
+                     {"env": {"T": "${{ github.token }}"}, "run": "true"},
+                     {"run": "python3 -c 'import secrets; print(secrets.token_urlsafe(48))'"},
+                     {"run": "echo ${{ steps.secrets.outputs.count }}"}):
+            self.assertEqual(self.problems(step), [], step)
+
+    def test_a_job_or_step_of_another_event_may_read_it(self):
+        step = {"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}
+        for guard in ("github.event_name == 'workflow_dispatch'", "'schedule' == github.event_name",
+                      "${{ github.event_name == 'workflow_dispatch' && inputs.offsite }}",
+                      "always() && github.event_name != 'pull_request'"):
+            self.assertEqual(self.problems({**step, "if": guard}), [], guard)
+            self.assertEqual(self.problems(step, {"if": guard, "environment": "release"}), [], guard)
+
+    def test_a_condition_that_lets_a_pull_request_through_is_no_guard(self):
+        step = {"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}
+        for condition in ("github.event_name == 'pull_request'", "github.event_name == 'pull_request_target'",
+                          "github.event_name == 'workflow_dispatch' || inputs.force", "always()",
+                          "!(github.event_name == 'workflow_dispatch')", "github.event_name != 'workflow_dispatch'",
+                          "github.event.pull_request.head.repo.full_name == github.repository"):
+            self.assertEqual(len(self.problems({**step, "if": condition})), 1, condition)
+            self.assertEqual(len(self.problems(step, {"if": condition})), 1, condition)
+
+    def test_only_a_workflow_that_a_pull_request_triggers_is_held_to_it(self):
+        job = {"environment": "release", "steps": [{"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}]}
+        for on in ("push", ["workflow_dispatch"], {"schedule": [{"cron": "0 3 * * 1"}]}):
+            self.assertEqual(check.check_workflow("w.yml", {"on": on, "jobs": {"build": job}}), [], on)
+
+
 class CompositeActions(unittest.TestCase):
     def action(self, *steps):
         return {"name": "x", "runs": {"using": "composite", "steps": list(steps)}}

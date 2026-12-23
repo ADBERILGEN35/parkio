@@ -1,9 +1,9 @@
 # Workflow security (CL-F40)
 
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
-`.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces seven
-rules, on the workflows and on the composite actions under `.github/actions`. The rule about Gradle
-caches is about workflows only.
+`.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces eight
+rules, on the workflows and on the composite actions under `.github/actions`. The rules about Gradle
+caches and about secrets are about workflows only.
 
 ## Third-party actions are pinned
 
@@ -116,6 +116,23 @@ every image on it, because `scripts/ci/select_container_scans.py` counts the pin
 hand, take the digest from `docker buildx imagetools inspect aquasec/trivy:<version>`.
 
 Scripts that a step calls are not traced, for either rule.
+
+## Pull requests read no secret
+
+In a workflow that a pull request triggers, no job or step reads a secret other than `GITHUB_TOKEN`,
+and no job runs in a deployment environment:
+
+- Dependabot's pull requests get such a secret empty. *Chaos validation* read the map key from the
+  `release` environment, so it failed on every one of them, 51 times from August to December 2026, and a
+  red check that nobody can turn green hides a real failure.
+- Every other pull request from this repository gets the real value, and its code can read it.
+
+A test uses a synthetic value instead, like `ci-public-map-key` for the web build. Where only a run by
+hand or by the scheduler needs the secret, the job or the step names that event:
+
+```yaml
+if: github.event_name == 'workflow_dispatch' && inputs.azure_offsite
+```
 
 ## Pull requests save no Gradle cache
 

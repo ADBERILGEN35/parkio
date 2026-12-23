@@ -37,12 +37,16 @@
 7. Trivy comes from .github/actions/trivy-image, whose Dockerfile pins it by version and digest. That
    file is the only one that Dependabot can move, so nothing else names the image. `docker pull` may,
    because it starts nothing.
+8. In a workflow that a pull request triggers, no job or step reads a secret other than GITHUB_TOKEN,
+   and no job runs in a deployment environment. Dependabot's pull requests get such a secret empty, so
+   the job can only fail there, and the code of every other pull request could read it. A job or step
+   whose `if:` has the && term `github.event_name == '<another event>'`, or the guard of rule 4, may.
 
 Rules 6 and 7 read every value of a workflow except names and comment lines in scripts. Scripts called
 from a step are not traced.
 
 The composite actions in this repository (.github/actions/**/action.yml and action.yaml) are held to
-every rule except 4 like a job, and a docker action there to rule 1 for its image. A step may use a
+every rule except 4 and 8 like a job, and a docker action there to rule 1 for its image. A step may use a
 local action from .github/actions only, and a job a local workflow from .github/workflows only, because
 nothing checks one that lies elsewhere.
 
@@ -88,6 +92,8 @@ PULL_REQUEST_GUARD = "github.event_name != 'pull_request'"
 # The guard as and_terms() returns it: without blanks and in lower case (GitHub compares strings and
 # context names without regard to case), in either operand order.
 GUARD_TERMS = {"github.event_name!='pull_request'", "'pull_request'!=github.event_name"}
+OTHER_EVENT = re.compile(r"^(?:github\.event_name=='(?!pull_request)\w+'|'(?!pull_request)\w+'==github\.event_name)$")
+SECRET = re.compile(r"(?<![.\w])secrets\b(?!\s*\.\s*github_token\b)", re.I)
 
 
 def action_problem(uses: str, local: str = "./.github/actions/") -> str | None:
@@ -122,6 +128,11 @@ def trivy_pin_problem(dockerfile: str) -> str | None:
         f"needs one FROM line, aquasec/trivy:<version>@sha256:<digest>, but has {images or 'none'}")
 
 
+def excludes_pull_requests(condition: object) -> bool:
+    terms = and_terms(condition)
+    return bool(GUARD_TERMS & terms) or any(OTHER_EVENT.match(term) for term in terms)
+
+
 def values(part: object) -> list[str]:
     if isinstance(part, dict):
         return [text for key, item in part.items() if key != "name" for text in values(item)]
@@ -142,6 +153,20 @@ def container_problems(part: dict, without: str = "") -> list[str]:
         problems.append("names the Trivy image; use ./.github/actions/trivy-image, which pins it by digest and sets "
                         "TRIVY_IMAGE")
     return problems
+
+
+def secret_problems(part: dict, without: str = "") -> list[str]:
+    """Rule 8 for the same three parts, where a pull request runs them."""
+    expressions = [match.group(1) for text in values({key: item for key, item in part.items() if key != without})
+                   for match in EXPRESSION.finditer(text)]
+    found = []
+    if any(SECRET.search(expression) for expression in expressions) or part.get("secrets") == "inherit":
+        found.append("reads a secret")
+    if part.get("environment"):
+        found.append("runs in a deployment environment")
+    return [f"{what} on pull requests: Dependabot's get none, and the code of the others could read it; use a "
+            "synthetic value, or keep it to another event with the && term github.event_name == 'workflow_dispatch'"
+            for what in found]
 
 
 def script_problems(text: str) -> list[str]:
@@ -236,13 +261,18 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
     if isinstance(default_shell(workflow), str):
         problems.extend(f"{name}: defaults.run.shell: {problem}" for problem in script_problems(default_shell(workflow)))
     problems.extend(f"{name}: {problem}" for problem in container_problems(workflow, without="jobs"))
+    if pull_requests:
+        problems.extend(f"{name}: {problem}" for problem in secret_problems(workflow, without="jobs"))
     for job_id, job in (workflow.get("jobs") or {}).items():
         if not isinstance(job, dict):
             continue
+        on_pull_requests = pull_requests and not excludes_pull_requests(job.get("if"))
         if isinstance(default_shell(job), str):
             problems.extend(f"{name}: {job_id}: defaults.run.shell: {problem}"
                             for problem in script_problems(default_shell(job)))
         problems.extend(f"{name}: {job_id}: {problem}" for problem in container_problems(job, without="steps"))
+        if on_pull_requests:
+            problems.extend(f"{name}: {job_id}: {problem}" for problem in secret_problems(job, without="steps"))
         if isinstance(job.get("uses"), str):
             problem = action_problem(job["uses"], local="./.github/workflows/")
             if problem:
@@ -264,6 +294,8 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
                 if isinstance(step.get(key), str):
                     problems.extend(f"{label}: {key}: {problem}" for problem in script_problems(step[key]))
             problems.extend(f"{label}: {problem}" for problem in container_problems(step))
+            if on_pull_requests and not excludes_pull_requests(step.get("if")):
+                problems.extend(f"{label}: {problem}" for problem in secret_problems(step))
             uses = step.get("uses")
             script = (step.get("with") or {}).get("script") if isinstance(step.get("with"), dict) else None
             if isinstance(uses, str) and uses.split("@")[0].strip().lower() == "actions/github-script" \
@@ -307,7 +339,7 @@ def main(argv: list[str]) -> int:
     print(f"Workflow security check passed: {len(paths) - actions} workflow(s) and {actions} composite action(s); "
           "third-party actions pinned, no input or event field substituted into a script, Java set up before every "
           "Gradle step, no Gradle cache saved on a pull request, cosign at its pinned version, no container with the "
-          "Docker socket, Trivy from its pin.")
+          "Docker socket, Trivy from its pin, no secret read on a pull request.")
     return 0
 
 
