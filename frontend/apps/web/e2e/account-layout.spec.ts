@@ -56,7 +56,21 @@ async function mockApi(page: Page, status: 'ACTIVE' | 'SUSPENDED' | null, locale
         todayDate: null,
       });
     }
-    if (path === '/notifications/me') return json([]);
+    if (path === '/notifications/me') {
+      return json([
+        {
+          id: 'n1',
+          type: 'POINT_EARNED',
+          channel: 'IN_APP',
+          title: 'Points',
+          body: 'You earned points',
+          status: 'READ',
+          createdAt: '2026-06-11T09:00:00Z',
+          readAt: '2026-06-11T09:05:00Z',
+          metadata: { points: '10', totalPoints: '10', messageKey: 'pointEarned' },
+        },
+      ]);
+    }
     if (path === '/notifications/me/unread-count') return json({ count: 0 });
     return json({ code: 'NOT_MOCKED', message: path }, 404);
   });
@@ -78,10 +92,13 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
     const form = page.locator('fieldset');
     await expect(form).toContainText('Onikişubat, Kahramanmaraş');
 
-    const { width, room } = await form.evaluate((el) => ({
-      width: el.getBoundingClientRect().width,
-      room: el.parentElement!.clientWidth,
-    }));
+    const { width, room } = await form.evaluate((el) => {
+      const { paddingLeft, paddingRight } = getComputedStyle(el.parentElement!);
+      return {
+        width: el.getBoundingClientRect().width,
+        room: el.parentElement!.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+      };
+    });
     expect(width).toBeLessThanOrEqual(room);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
@@ -98,7 +115,11 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
       const link = page.locator('a[href="/forgot-password"]');
       await expect(link).toBeVisible();
       expect(await link.evaluate(linesOf)).toBe(1);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      // The page cuts off what is too wide, so the width of the document says nothing here.
+      const past = await link.evaluate(
+        (el) => el.getBoundingClientRect().right - el.closest('form')!.getBoundingClientRect().right,
+      );
+      expect(past).toBeLessThanOrEqual(0.5);
     });
   }
 
