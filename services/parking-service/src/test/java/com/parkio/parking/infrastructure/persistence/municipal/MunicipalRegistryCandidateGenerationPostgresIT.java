@@ -10,6 +10,7 @@ import com.parkio.parking.application.LinkCandidateGenerationService;
 import com.parkio.parking.application.port.LinkCandidateGenerationRunPort;
 import com.parkio.parking.externalsource.registry.LinkCandidatePolicy;
 import com.parkio.parking.infrastructure.config.RegistryProperties;
+import com.parkio.parking.infrastructure.lifecycle.LinkCandidateGenerationRunRecoveryStartup;
 import com.parkio.parking.infrastructure.metrics.RegistryMetrics;
 import com.parkio.parking.infrastructure.persistence.LinkCandidateGenerationRunAdapter;
 import com.parkio.parking.infrastructure.persistence.LinkCandidatePairDiscoveryAdapter;
@@ -17,6 +18,7 @@ import com.parkio.parking.infrastructure.persistence.RegistryPersistenceAdapter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -237,6 +239,34 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
         assertThat(runAdapter.tryStart(startRequest())).isPresent();
     }
 
+    /** Nothing is left to finish a run that a stopped process had started, and it blocks its pair of sources. */
+    @Test
+    void aRunCutOffByARestartIsEndedAtTheNextStart() {
+        Instant start = Instant.parse("2026-12-23T10:00:00Z");
+        UUID cutOff = runAdapter.tryStart(startRequest(start.minusSeconds(90))).orElseThrow();
+        assertThat(runAdapter.tryStart(startRequest(start))).isEmpty();
+
+        new LinkCandidateGenerationRunRecoveryStartup(runAdapter, Clock.fixed(start, ZoneOffset.UTC)).run(null);
+
+        var ended = runAdapter.findById(cutOff).orElseThrow();
+        assertThat(ended.status()).isEqualTo("FAILED");
+        assertThat(ended.failureCategory()).isEqualTo("process_restarted");
+        assertThat(ended.completedAt()).isEqualTo(start);
+        assertThat(ended.durationMs()).isEqualTo(90_000);
+        assertThat(runAdapter.tryStart(startRequest(start))).isPresent();
+    }
+
+    @Test
+    void theRecoveryLeavesARunOfThisProcessAlone() {
+        Instant start = Instant.parse("2026-12-23T10:00:00Z");
+        var recovery = new LinkCandidateGenerationRunRecoveryStartup(runAdapter, Clock.fixed(start, ZoneOffset.UTC));
+        UUID own = runAdapter.tryStart(startRequest(start.plusMillis(1))).orElseThrow();
+
+        recovery.run(null);
+
+        assertThat(runAdapter.findById(own).orElseThrow().status()).isEqualTo("RUNNING");
+    }
+
     @Test
     void independentPairLocksDoNotBlockWhenOnlyIzumOsmSupported() {
         assertThatThrownBy(() -> orchestrator.generate(new LinkCandidateGenerationOrchestrator.Request(
@@ -320,9 +350,13 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
     }
 
     private LinkCandidateGenerationRunPort.StartRequest startRequest() {
+        return startRequest(Instant.now());
+    }
+
+    private LinkCandidateGenerationRunPort.StartRequest startRequest(Instant startedAt) {
         return new LinkCandidateGenerationRunPort.StartRequest(
                 "IZUM_OSM", LinkCandidatePolicy.ALGORITHM_VERSION, true, false,
-                100, 100, 1000, 20, "{}", "admin", "it", Instant.now());
+                100, 100, 1000, 20, "{}", "admin", "it", startedAt);
     }
 
     private void insertFixtures() {

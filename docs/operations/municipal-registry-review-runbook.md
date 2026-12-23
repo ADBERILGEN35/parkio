@@ -111,6 +111,9 @@ return HTTP 400. `dryRun=true` and `persistCandidates=false` evaluate only.
 `persistCandidates=true` requires `dryRun=false`; it inserts PENDING review
 candidates but never links aliases or mutates occupancy, tariffs, or publication.
 Only one RUNNING audit exists per source-family pair; overlap returns HTTP 409.
+A run that a restart of parking-service cut off is ended at the next start (`FAILED`,
+`failureCategory=process_restarted`), so its pair can be generated again. If a pair answers
+409 while nothing is running, restart parking-service.
 
 Inspect runs with:
 

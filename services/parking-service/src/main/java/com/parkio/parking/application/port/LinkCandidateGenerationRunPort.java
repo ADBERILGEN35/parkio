@@ -74,4 +74,7 @@ public interface LinkCandidateGenerationRunPort {
     Optional<RunRecord> findLatestCompleted();
 
     int countStaleRunning(Instant olderThan);
+
+    /** Ends the RUNNING runs started before the given instant as FAILED; returns how many there were. */
+    int endRunningStartedBefore(Instant startedBefore, String failureCategory, Instant completedAt);
 }
