@@ -23,6 +23,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -261,7 +262,6 @@ class LinkReviewIngestRacePostgresIT {
                 merged)).containsEntry("lifecycle_state", "ACTIVE").containsEntry("active", true);
     }
 
-    @Test
     /** A changed name or position stores a second candidate for the same two car parks. */
     @Test
     void anotherCandidateOfAMergedPairCannotHideBothCarParks() {
@@ -283,6 +283,7 @@ class LinkReviewIngestRacePostgresIT {
                 String.class, second)).isEqualTo("PENDING");
     }
 
+    @Test
     void anOsmImportDoesNotWriteOverTheMunicipalValuesOfALinkedCarPark() {
         UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
         UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
@@ -331,15 +332,32 @@ class LinkReviewIngestRacePostgresIT {
     void aMunicipalSyncWritesItsValuesOverThoseOfALinkedOsmCarPark() {
         UUID izumSource = sources.requireBySourceKey(IzumMunicipalParkingAdapter.SOURCE_KEY).id();
         UUID osmSource = sources.requireBySourceKey(OsmGeofabrikSourceKeys.SOURCE_KEY).id();
+        NormalizedMunicipalFacility osm = osm("osm-kept", "yes", MunicipalAccessClassification.PUBLIC);
         UUID merged = seed(izumSource, record("izum-joins", "Municipal Otopark", "hash-1"));
-        UUID kept = seed(osmSource, osm("osm-kept", "yes", MunicipalAccessClassification.PUBLIC));
-        review.accept(candidate(merged, "izum-joins", kept, "osm-kept"), 0L, kept, "reviewer");
+        UUID kept = ingestWriter.persistOsmFacility(osmSource, osm, true, Instant.now()).facilityId();
+        assertThat(fieldOwners(kept)).containsOnly(OsmGeofabrikSourceKeys.SOURCE_KEY);
+        UUID candidate = candidate(merged, "izum-joins", kept, "osm-kept");
+        long version = review.accept(candidate, 0L, kept, "reviewer").version();
 
         ingestWriter.persistLiveAdapterFacility(izumSource, null, IzumMunicipalParkingAdapter.SOURCE_KEY,
                 record("izum-joins", "Municipal Otopark", "hash-2"), null, Instant.now());
 
         assertThat(sharedColumns(kept)).containsEntry("display_name", "Municipal Otopark")
                 .containsEntry("capacity_total", 100);
+        assertThat(fieldOwners(kept)).containsOnly(IzumMunicipalParkingAdapter.SOURCE_KEY);
+        ingestWriter.persistOsmFacility(osmSource, osm, true, Instant.now());
+        assertThat(fieldOwners(kept)).containsOnly(IzumMunicipalParkingAdapter.SOURCE_KEY);
+
+        // Taken apart again, the car park shows OSM's values under OSM's name.
+        review.reopen(candidate, version, "not the same place", "reviewer");
+        ingestWriter.persistOsmFacility(osmSource, osm, true, Instant.now());
+        assertThat(sharedColumns(kept)).containsEntry("display_name", "Osm Adi");
+        assertThat(fieldOwners(kept)).containsOnly(OsmGeofabrikSourceKeys.SOURCE_KEY);
+    }
+
+    private List<String> fieldOwners(UUID facility) {
+        return jdbc.queryForList("SELECT source_key FROM municipal_facility_field_provenance WHERE facility_id=?",
+                String.class, facility);
     }
 
     private Map<String, Object> sharedColumns(UUID facility) {
