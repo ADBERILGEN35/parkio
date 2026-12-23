@@ -33,7 +33,11 @@ const spots = Array.from({ length: 6 }, (_, index) => {
   };
 });
 
-async function openMap(page: Page, size: { width: number; height: number }) {
+async function openMap(
+  page: Page,
+  size: { width: number; height: number },
+  { place = '' }: { place?: string } = {},
+) {
   await page.setViewportSize(size);
   await page.addInitScript(() => {
     localStorage.setItem('parkio.locale', 'en');
@@ -56,7 +60,7 @@ async function openMap(page: Page, size: { width: number; height: number }) {
   await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) => route.fulfill(json({ count: 0 })));
   await mockSignedInSession(page);
-  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+  await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}${place && `&place=${place}`}`);
   await expect(page.getByRole('link', { name: '1 Harbour Road', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(marker(page, 1)).toBeVisible();
 }
@@ -119,6 +123,32 @@ test.describe('/map panels', () => {
       if (!search || !results) throw new Error('no search field or no results');
       const apart = search.y + search.height <= results.y || search.x + search.width <= results.x;
       expect(apart, 'the search field and the results are apart').toBe(true);
+    });
+  }
+
+  for (const { width, height } of [SIZES[0], SIZES[3]]) {
+    test(`keep the answers of the place search above the line below the field at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height }, { place: 'Harbour' });
+      await page.route('**/api/v1/geocoding/search**', (route) =>
+        route.fulfill({
+          json: {
+            degraded: false,
+            results: [1, 2].map((number) => ({
+              id: `place-${number}`,
+              displayName: `Pier ${number}, Istanbul`,
+              lat: CENTER.lat,
+              lng: CENTER.lng,
+              primary: `Pier ${number}`,
+              secondary: 'Istanbul',
+            })),
+          },
+        }),
+      );
+      await expect(page.getByText('Near Harbour')).toBeVisible();
+      await page.getByRole('combobox', { name: 'Search location' }).fill('Pier');
+
+      // In its upper part, where the line below the field lay over it.
+      await page.getByRole('option', { name: /Pier 1/ }).click({ trial: true, timeout: 5_000, position: { x: 60, y: 14 } });
     });
   }
 

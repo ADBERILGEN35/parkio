@@ -2188,7 +2188,9 @@ function MapView({
             className="mx-auto flex max-w-[430px] flex-col gap-xs [&>*]:pointer-events-auto"
             style={overlayMaxHeight}
           >
-            <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
+            {/* Its blur makes the row a stacking context, so the search's answers rise over the line and the
+                notices below it only as far as the row itself does (LK-2). */}
+            <div className="relative z-10 flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
               {assistant && !destination && !assistant.searchOpen ? (
                 <assistant.AssistantEntryControl
                   compact
