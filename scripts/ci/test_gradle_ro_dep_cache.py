@@ -423,7 +423,10 @@ class WorkflowWiringTest(unittest.TestCase):
                 self.assertEqual(len(saves), 1)
                 save = saves[0]
                 self.assertTrue(restore["with"]["key"].startswith(prefix + "${{ runner.os }}-${{ hashFiles("))
-                self.assertEqual(restore["with"]["restore-keys"].strip(), prefix + "${{ runner.os }}-")
+                # Backend CI saves its entry for new dependencies first. Backend integration takes that one before
+                # an older entry of its own, which lacks them (X-19).
+                other = [] if workflow == "backend-ci.yml" else [self.restore(self.backend_ci)["with"]["key"]]
+                self.assertEqual(restore["with"]["restore-keys"].split("\n")[:-1], other + [prefix + "${{ runner.os }}-"])
                 self.assertEqual(save["with"]["path"], restore["with"]["path"])
                 self.assertEqual(save["with"]["key"], "${{ steps.%s.outputs.cache-primary-key }}" % restore["id"])
                 condition = " ".join(save["if"].split())
@@ -449,7 +452,9 @@ class WorkflowWiringTest(unittest.TestCase):
                 self.assertEqual(restore["with"]["path"], saved[sources[0]]["with"]["path"])
                 self.assertEqual(restore["with"]["key"], saved[sources[0]]["with"]["key"])
                 self.assertEqual([line.strip() for line in restore["with"]["restore-keys"].splitlines() if line.strip()],
-                                 [saved[source]["with"]["restore-keys"].strip() for source in sources])
+                                 # The harness: Backend integration's own list, then any entry of Backend CI.
+                                 list(dict.fromkeys(line for source in sources
+                                                    for line in saved[source]["with"]["restore-keys"].splitlines())))
                 setup_java = [step for step in steps if uses(step) == "actions/setup-java"]
                 self.assertEqual(len(setup_java), 1)
                 self.assertNotIn("cache", setup_java[0].get("with") or {})
