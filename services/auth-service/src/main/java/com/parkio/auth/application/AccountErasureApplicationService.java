@@ -11,10 +11,12 @@ import com.parkio.auth.application.port.OutboxEventAppender;
 import com.parkio.auth.application.port.PasswordHasher;
 import com.parkio.auth.application.port.PasswordResetRepository;
 import com.parkio.auth.application.port.RefreshTokenRepository;
+import com.parkio.auth.application.port.RoleRepository;
 import com.parkio.auth.application.result.AccountDeletionStatusView;
 import com.parkio.auth.domain.AuthUser;
 import com.parkio.auth.domain.AuthUserStatus;
 import com.parkio.auth.domain.RefreshTokenRevocationReason;
+import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.auth.domain.event.UserErasureRequestedEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
@@ -99,6 +101,7 @@ public class AccountErasureApplicationService {
     private LoginFailureTracker loginFailures;
     private LoginThrottleKeys logKeys;
     private AdminAuditEventRepository adminAuditEvents;
+    private RoleRepository roles;
 
     public AccountErasureApplicationService(
             AuthUserRepository users,
@@ -210,6 +213,11 @@ public class AccountErasureApplicationService {
         this.adminAuditEvents = adminAuditEvents;
     }
 
+    @Autowired
+    void setRoles(RoleRepository roles) {
+        this.roles = roles;
+    }
+
     /** The audit log keeps that and by whom an account was suspended or restored, not on which case. */
     private void forgetModerationCases(UUID userId) {
         if (adminAuditEvents != null) {
@@ -250,8 +258,7 @@ public class AccountErasureApplicationService {
     private AccountDeletionStatusView startDeletion(AuthUser proven) {
         UUID principalUserId = proven.id();
         Instant now = erasureTime();
-        AuthUser user = users.findByIdForUpdate(principalUserId)
-                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+        AuthUser user = lockForDeletion(principalUserId);
         // The password proven before the lock must still be the account's: a change or reset committed since wins.
         if (!user.passwordHash().equals(proven.passwordHash())) {
             throw new AuthException(AuthErrorCode.CONFLICT);
@@ -267,6 +274,7 @@ public class AccountErasureApplicationService {
                 return new AccountDeletionStatusView(existing.get().getId(), publicStatus(existing.get()));
             }
         }
+        ensureNotLastActiveSuperAdmin(user);
         if (!user.beginErasure(now)) {
             throw new AuthException(AuthErrorCode.ACCOUNT_ERASURE_IN_PROGRESS);
         }
@@ -288,6 +296,26 @@ public class AccountErasureApplicationService {
         }
         forgetLoginThrottleAfterCommit(user.email(), requestId);
         return new AccountDeletionStatusView(requestId, "IN_PROGRESS");
+    }
+
+    /**
+     * The lock of the SUPER_ADMIN role before the account's, as for a suspension or a role change: two holders who
+     * delete their accounts at once must not both pass {@link #ensureNotLastActiveSuperAdmin}.
+     */
+    private AuthUser lockForDeletion(UUID userId) {
+        if (roles != null) {
+            roles.findByNameForUpdate(RoleName.SUPER_ADMIN);
+        }
+        return users.findByIdForUpdate(userId)
+                .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND));
+    }
+
+    /** Without an active SUPER_ADMIN nobody could give the role to anyone in the admin panel. */
+    private void ensureNotLastActiveSuperAdmin(AuthUser user) {
+        if (user.hasRole(RoleName.SUPER_ADMIN) && user.status() == AuthUserStatus.ACTIVE
+                && users.countByRoleAndStatus(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE) <= 1) {
+            throw new AuthException(AuthErrorCode.LAST_SUPER_ADMIN);
+        }
     }
 
     /**

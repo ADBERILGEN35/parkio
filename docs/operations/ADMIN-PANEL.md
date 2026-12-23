@@ -51,7 +51,7 @@ One verification mail per address per cooldown. Within it the resend answers `42
 - ADMIN cannot modify SUPER_ADMIN accounts
 - ADMIN cannot grant ADMIN/SUPER_ADMIN
 - Cannot remove or demote the final SUPER_ADMIN, nor the last one who can still sign in (suspended holders do not count)
-- Cannot suspend one's own account (`400 INVALID_ADMIN_ACTION`) or the last SUPER_ADMIN who can sign in (`409 LAST_SUPER_ADMIN`)
+- Cannot suspend one's own account (`400 INVALID_ADMIN_ACTION`) or the last SUPER_ADMIN who can sign in (`409 LAST_SUPER_ADMIN`); that one cannot delete their own account either
 - Cannot remove the `USER` role (`400 INVALID_ADMIN_ACTION`): an account without it is refused by the whole app; suspending is what takes access away
 - A moderation decision keeps the same rules for a SUPER_ADMIN account: auth-service applies its `UserSuspended` / `UserRestored` only when the deciding moderator is an active SUPER_ADMIN, and never suspends the last SUPER_ADMIN who can sign in. A refused one is logged and is a `FAILURE` row in the audit log. The other services do not know the account's role and still apply the event (user-service shows it suspended, gamification hides it, parking-service ends its open spots; after a refused restore, such as an appeal an ADMIN accepted, they treat it as active again while it still cannot sign in), so **suspend and restore SUPER_ADMIN accounts from the admin panel**, not from a moderation case. moderation-service refuses suspending one's own account on a case, also to a SUPER_ADMIN (`403 OWN_CASE_DECISION`). A moderation event never changes a `BANNED` account
 - Cannot suspend, reactivate, resend verification to or grant a role to an account being deleted or deleted
@@ -79,7 +79,7 @@ export PARKIO_ADMIN_BOOTSTRAP_TOKEN='<long-random-secret>'
 ./scripts/bootstrap-super-admin.sh admin@example.com
 ```
 
-The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway-Auth` and `X-Parkio-Admin-Bootstrap-Token`. Disable bootstrap after success (`PARKIO_ADMIN_BOOTSTRAP_ENABLED=false`).
+The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway-Auth` and `X-Parkio-Admin-Bootstrap-Token`. Disable bootstrap after success (`PARKIO_ADMIN_BOOTSTRAP_ENABLED=false`). It answers `409 CONFLICT` while another account holds the role, a suspended one too; deleted accounts do not count.
 
 ## Web routes
 
