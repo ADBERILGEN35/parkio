@@ -4,7 +4,7 @@
 
 | Step | Where | Interruption |
 |---|---|---|
-| [1. Publish the images](#1-publish-the-images) | a machine with Docker and a GHCR login | none |
+| [1. Publish the images](#1-publish-the-images) | GitHub Actions, with the owner's approval | none |
 | [2. Move the pins](#2-move-the-pins) | pull request into `api` | none |
 | [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads |
 | [4. Going back](#4-going-back) | production host | about the same again |
@@ -32,11 +32,35 @@ Trivy 0.64.1, unique CRITICAL / HIGH:
 
 ## 1. Publish the images
 
-Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
+The [`MinIO upgrade drill`](../../.github/workflows/minio-upgrade-drill.yml) workflow publishes the images it has just built, scanned and drilled. Nobody needs a GHCR login.
+
+It pushes to two packages of its own, `parkio/minio-server` and `parkio/minio-client`, and creates them the first time. The September 2024 images stay in `parkio/minio` and `parkio/mc`, which GitHub Actions can only read.
+
+1. Set the repository variable to the commit of `api` and start the workflow. GitHub shows no "Run workflow" button, because the file is not on `master`:
+
+   ```bash
+   SHA="$(gh api repos/ADBERILGEN35/parkio/commits/api --jq .sha)"
+   gh variable set PARKIO_MINIO_PUBLISH_APPROVED_SHA --repo ADBERILGEN35/parkio --body "$SHA"
+   gh workflow run minio-upgrade-drill.yml --repo ADBERILGEN35/parkio --ref api \
+     -f publish_tag=2026-12-21 -f confirm="PUBLISH MINIO ${SHA:0:12}"
+   ```
+
+   If `api` moves on in between, the run stops before it builds. Run the block again.
+2. When the drill is green, the job `Publish the drilled MinIO images` waits for the owner. Approve the environment `candidate-publication`, or reject it: another run on `api` waits until then.
+3. When the job is green, clear the variable: `gh variable delete PARKIO_MINIO_PUBLISH_APPROVED_SHA --repo ADBERILGEN35/parkio`.
+4. The job's summary shows both digests. The artifact `minio-published` keeps them for 90 days with the image ids, the platform, the tag and the commit.
+
+- **A tag is never moved.** If the tag already names another image, the job stops before it pushes anything. Every new run builds new images, so publish a second build under a new tag, for example `2026-12-21-2`.
+- **The packages have to stay private.** After each push the job asks GHCR without a login. If it says that a package is public, stop and do not re-run: GitHub cannot make a public package private again. The owner decides: delete the package, or accept that it is public (it holds only public software), which needs a change of this check.
+- **After any other failure of this job** use "Re-run failed jobs" within 7 days: it publishes the same images, and completes a run that pushed only one of the two. The variable must still be set, or the job is skipped.
+
+### Without the workflow
+
+Only if GitHub Actions can not publish. Run it from a clean checkout of `api`, after `docker login ghcr.io` with a token that has `write:packages`. If the push is refused because the workflow already created the package, give your account write access in its settings. Keep both packages private. In Git Bash on Windows, first run `export MSYS_NO_PATHCONV=1`.
 
 ```bash
 TAG=2026-12-21
-for pair in server:minio mc:mc; do
+for pair in server:minio-server mc:minio-client; do
   docker buildx build --platform linux/amd64 --provenance=false --sbom=false --push \
     --target "${pair%%:*}" -t "ghcr.io/adberilgen35/parkio/${pair##*:}:$TAG" docker/minio
   docker buildx imagetools inspect "ghcr.io/adberilgen35/parkio/${pair##*:}:$TAG" --format '{{.Manifest.Digest}}'
@@ -46,8 +70,8 @@ done
 The two printed digests are the only names used from here on. Scan and drill what was pushed. Both must pass:
 
 ```bash
-export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest>
-export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest>
+export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
+export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 docker pull "$MINIO_NEW_IMAGE" && docker pull "$MINIO_NEW_MC_IMAGE"
 for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.64.1 \
@@ -58,15 +82,18 @@ bash scripts/ci/minio-upgrade-drill.sh
 
 ## 2. Move the pins
 
-Replace both digests everywhere except in the records and the drill:
+Replace both images everywhere except in the records and the drill. The block reads the present pins from the compose file, so it also works for the next version. The first line of `sed` moves whole references, the second the digests that stand alone:
 
 ```bash
-pinned() { sed -n "s#.*parkio/$1@sha256:\([0-9a-f]\{64\}\).*#\1#p" docker/docker-compose.yml | head -n 1; }
-OLD_SERVER="$(pinned minio)"; OLD_MC="$(pinned mc)"; echo "$OLD_SERVER $OLD_MC"   # two digests
 NEW_SERVER=<server digest, without sha256:>
-NEW_MC=<mc digest, without sha256:>
-git grep -lE "$OLD_SERVER|$OLD_MC" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' |
-  xargs sed -i "s/$OLD_SERVER/$NEW_SERVER/g; s/$OLD_MC/$NEW_MC/g"
+NEW_MC=<client digest, without sha256:>
+pinned() { sed -n "s#.*{$1:-ghcr.io/adberilgen35/\(parkio/[a-z-]*@sha256:[0-9a-f]\{64\}\)}.*#\1#p" docker/docker-compose.yml | head -n 1; }
+OLD_SERVER="$(pinned MINIO_IMAGE)"; OLD_MC="$(pinned MINIO_MC_IMAGE)"; echo "$OLD_SERVER $OLD_MC"   # two references
+CHECK=scripts/ci/assert-minio-image-pins.sh
+git grep -lE "${OLD_SERVER#*:}|${OLD_MC#*:}" -- . ':!agent-tools' ':!docs/operations/minio-*.md' ':!scripts/ci/minio-upgrade-drill.sh' ":(exclude)$CHECK" |
+  xargs sed -i -e "s#$OLD_SERVER#parkio/minio-server@sha256:$NEW_SERVER#g; s#$OLD_MC#parkio/minio-client@sha256:$NEW_MC#g" \
+    -e "s/${OLD_SERVER#*:}/$NEW_SERVER/g; s/${OLD_MC#*:}/$NEW_MC/g"
+sed -i -e "s/^NEW_SERVER_DIGEST=.*/NEW_SERVER_DIGEST='$NEW_SERVER'/" -e "s/^NEW_MC_DIGEST=.*/NEW_MC_DIGEST='$NEW_MC'/" "$CHECK"
 ./scripts/ci/assert-minio-image-pins.sh
 ```
 
@@ -89,8 +116,8 @@ Work as root in one `bash` session that survives a lost connection, for example 
 ```bash
 cd /opt/parkio
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
-NEW=ghcr.io/adberilgen35/parkio/minio@sha256:<server digest>
-NEW_MC=ghcr.io/adberilgen35/parkio/mc@sha256:<mc digest>
+NEW=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
+NEW_MC=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 VOLUME=parkio_minio-data
 COPY=parkio-minio-before-upgrade
 RETURN=parkio-minio-return
