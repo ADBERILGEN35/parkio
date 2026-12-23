@@ -44,7 +44,8 @@ export function useCreateSpot() {
     };
   }, []);
 
-  const publish = useCallback(async (): Promise<Spot> => {
+  /** `null`: published, but the draft it came from was given up meanwhile; nothing here belongs to it. */
+  const publish = useCallback(async (): Promise<Spot | null> => {
     const draft = useShareDraftStore.getState();
     if (!draft.mediaId || !draft.location || !draft.legalStatus) {
       throw new Error('draft-incomplete');
@@ -74,12 +75,16 @@ export function useCreateSpot() {
         try {
           const spot = await parkingApi.createParkingSpot(request, idempotencyKey);
           draftKeys.reset();
-          // Draft is spent — clear storage and the persisted photo copy.
-          useShareDraftStore.getState().reset();
-          deleteDraftPhoto();
+          // Draft is spent — clear storage and the persisted photo copy. Not when it was given up
+          // while this ran: the draft and the photo there now are another share's (MM-1).
+          const ownDraft = useShareDraftStore.getState().isGenerationCurrent(draft.generation);
+          if (ownDraft) {
+            useShareDraftStore.getState().reset();
+            deleteDraftPhoto();
+          }
           void queryClient.invalidateQueries({ queryKey: parkingKeys.mySpots() });
           void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
-          return spot;
+          return ownDraft ? spot : null;
         } catch (error) {
           const mediaRace =
             isParkioApiError(error) && error.code === 'MEDIA_NOT_READY' && attempt < MEDIA_RETRY_ATTEMPTS;

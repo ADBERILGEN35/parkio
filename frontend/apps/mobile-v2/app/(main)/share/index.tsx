@@ -66,7 +66,7 @@ export default function ShareWizardScreen() {
     dismissCancelConfirm,
     confirmCancelShare,
     markExitAllowed,
-  } = useShareWizardBack({ allowSystemExit: Boolean(published) });
+  } = useShareWizardBack({ allowSystemExit: Boolean(published), locked: publishPhase !== 'idle' });
 
   const pickFromGallery = async () => {
     console.info('[ShareSheet] share wizard gallery bootstrap');
@@ -164,7 +164,7 @@ export default function ShareWizardScreen() {
     if (step === 'review') {
       try {
         const spot = await publish();
-        setPublished(spot);
+        if (spot) setPublished(spot);
       } catch (error) {
         toast.show(publishErrorMessage(error, t), 'error');
       }
@@ -210,6 +210,7 @@ export default function ShareWizardScreen() {
           size={40}
           variant="glassless"
           accessibilityLabel={stepIndex === 0 ? t('common.close') : t('common.back')}
+          disabled={publishPhase !== 'idle'}
           onPress={handleShareBack}
         />
         <AppText variant="titleLg" style={styles.headerTitle}>
