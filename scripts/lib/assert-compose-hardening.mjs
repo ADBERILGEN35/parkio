@@ -6,7 +6,7 @@
 // (docs/operations/container-hardening-inventory.md) documents an exception, and to run with a
 // read-only root filesystem unless the inventory records why not (B8). Its tmpfs mounts must be
 // exactly the recorded ones, each with a size and without exec. Privileged containers are
-// refused outright.
+// refused outright. It also checks the settings of the Kafka broker that evaluateKafkaBroker names.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -187,6 +187,33 @@ export function evaluateHardening(config) {
   return { services: services.length, failures };
 }
 
+/** Largest heap of the Kafka health check's own JVM. The tool needs less than 64 MB. */
+const KAFKA_CHECK_MAX_HEAP_MB = 128;
+
+/**
+ * The broker of every production model. Its health check starts a Kafka tool, a second JVM in the
+ * broker's container. Without settings of its own that JVM takes the broker's heap size, and it moves
+ * the broker's GC log away, because a JVM renames a log it finds at its start.
+ */
+export function evaluateKafkaBroker(config) {
+  const failures = [];
+  const kafka = config?.services?.kafka;
+  if (!kafka) return { failures };
+  const check = [kafka.healthcheck?.test ?? []].flat().join(' ');
+  if (/\bkafka-[a-z-]+/.test(check)) {
+    const heap = /(?:^|\s)KAFKA_HEAP_OPTS=-Xmx(\d+)m\s/.exec(check);
+    if (!heap || Number(heap[1]) > KAFKA_CHECK_MAX_HEAP_MB) {
+      failures.push(
+        `kafka: the health check needs a heap of its own of at most ${KAFKA_CHECK_MAX_HEAP_MB} MB (KAFKA_HEAP_OPTS=-Xmx64m)`,
+      );
+    }
+    if (!/(?:^|\s)KAFKA_GC_LOG_OPTS=\s/.test(check)) {
+      failures.push("kafka: the health check needs an empty KAFKA_GC_LOG_OPTS, or it moves the broker's GC log away");
+    }
+  }
+  return { failures };
+}
+
 /**
  * Civo-model assertion (U18 Option C): the fourteen overlay services must run with exactly the
  * recorded `user:` values and no `cap_add`. Missing services, wrong users, or restored
@@ -222,6 +249,7 @@ function main(argv) {
   );
   const config = JSON.parse(readFileSync(file ?? 0, 'utf8'));
   const { services, failures } = evaluateHardening(config);
+  failures.push(...evaluateKafkaBroker(config).failures);
   if (requireCivoNonroot) {
     failures.push(...evaluateCivoNonroot(config).failures);
   }

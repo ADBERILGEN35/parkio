@@ -78,7 +78,7 @@ Expected cold build and restart times cannot be derived from configuration. Rese
 ### Required before deployment
 
 - Use Ubuntu 24.04 LTS **amd64** and `Standard_D4as_v5`. AMD64 matches the most conservative path; current image manifest architecture was not live-verified.
-- Install Docker Engine 24+ and Compose v2.24.4+; verify `docker compose version` before render.
+- Install Docker Engine 25+ and Compose v2.24.4+; verify `docker compose version` before render.
 - Mount the data disk before Docker creates `/var/lib/docker`, or explicitly migrate Docker data-root.
 - Use literal public domains and exact `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT`; MinIO signatures depend on the Host header.
 - Keep gateway and every service/data/admin port un-published. Only Caddy may be public.
