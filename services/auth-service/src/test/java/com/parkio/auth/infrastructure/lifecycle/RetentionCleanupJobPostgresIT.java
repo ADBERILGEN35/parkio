@@ -119,10 +119,12 @@ class RetentionCleanupJobPostgresIT {
         return id;
     }
 
+    /** One batch per table: the time budget is spent at once. */
     private RetentionCleanupJob job(int batchSize) {
         return new RetentionCleanupJob(
                 jdbc, Clock.fixed(NOW, ZoneOffset.UTC), true, true,
-                Duration.ofDays(7), Duration.ofDays(30), batchSize, true, Duration.ofDays(30));
+                Duration.ofDays(7), Duration.ofDays(30), batchSize, Duration.ZERO,
+                true, Duration.ofDays(30));
     }
 
     private UUID insertOutbox(boolean published, boolean deadLettered, Instant createdAt) {

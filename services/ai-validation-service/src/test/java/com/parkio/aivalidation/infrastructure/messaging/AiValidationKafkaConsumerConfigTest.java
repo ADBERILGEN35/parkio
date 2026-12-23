@@ -1,6 +1,7 @@
 package com.parkio.aivalidation.infrastructure.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
@@ -44,5 +45,20 @@ class AiValidationKafkaConsumerConfigTest {
         AiValidationKafkaConsumerConfig config =
                 new AiValidationKafkaConsumerConfig("localhost:9092", false, 1, 180_000);
         assertThat(config).isNotNull();
+    }
+
+    /** One poll cycle is the batch and then the longest pause of the error handler (30 s). */
+    @Test
+    void theIntervalMustHoldTheBatchAndTheLongestRetryPause() {
+        assertThatCode(() -> config(1, 180_000)).doesNotThrowAnyException();
+        assertThatCode(() -> config(1, 80_001)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> config(1, 80_000)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("max.poll.interval.ms=80000");
+        assertThatThrownBy(() -> config(3, 180_000)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("max.poll.records=3");
+    }
+
+    private static AiValidationKafkaConsumerConfig config(int maxPollRecords, int maxPollIntervalMs) {
+        return new AiValidationKafkaConsumerConfig("localhost:9092", false, maxPollRecords, maxPollIntervalMs);
     }
 }

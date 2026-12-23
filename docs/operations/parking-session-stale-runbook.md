@@ -29,7 +29,7 @@ $COMPOSE ps
 | Metrics | `prometheus` / `grafana` | `parkio-prometheus` / `parkio-grafana` |
 
 Parking actuator (in-network): `http://parking-service:8083`.  
-Host publish (local/tunnel): `http://127.0.0.1:8083`.
+Local stack only: `http://127.0.0.1:8083`. Production publishes no port of a service; the commands below ask from inside the container.
 
 ## Lifecycle
 
@@ -56,12 +56,15 @@ Never introduces `EXPIRED`. Forgotten ACTIVE sessions become COMPLETED.
 | `parkio.lifecycle.parking-session-stale.fixed-delay-ms` | `PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS` | `3600000` |
 | `parkio.parking.session.scheduler-rate` | `PARKIO_PARKING_SESSION_SCHEDULER_RATE` | `PT1H` |
 | `parkio.parking.session.scheduler-batch-size` | `PARKIO_PARKING_SESSION_SCHEDULER_BATCH_SIZE` | `100` |
-| `parkio.lifecycle.parking-session-stale.batch-size` | `PARKIO_PARKING_SESSION_STALE_BATCH_SIZE` | (legacy override; prefer scheduler-batch-size) |
+| `parkio.lifecycle.parking-session-stale.batch-size` | `PARKIO_PARKING_SESSION_STALE_BATCH_SIZE` | `0` (legacy override of `scheduler-batch-size`, which `0` leaves in force; not mapped in Compose) |
 | `parkio.parking.session.reminders-enabled` | `PARKIO_PARKING_SESSION_REMINDERS_ENABLED` | `true` |
 | `parkio.parking.session.auto-complete-enabled` | `PARKIO_PARKING_SESSION_AUTO_COMPLETE_ENABLED` | `true` |
 | `parkio.parking.session.notification-enabled` | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED` | `true` |
 | `parkio.parking.session.retention-enabled` | `PARKIO_PARKING_SESSION_RETENTION_ENABLED` | `false` |
 | `parkio.parking.session.retention-after` | `PARKIO_PARKING_SESSION_RETENTION_AFTER` | `P365D` |
+
+Set a value in the host's env file and recreate parking-service. `docker/docker-compose.apps.yml` passes each
+variable on, except the legacy one, with the default above.
 
 Ordering constraint (startup): `confirm-after < reminder-2-after < auto-complete-after` (strict).
 
@@ -87,7 +90,7 @@ Micrometer names use dots; Prometheus renders underscores + `_total` on counters
 | `parking.sessions.scheduler.failed` | `parking_sessions_scheduler_failed_total` |
 | `parking.sessions.retention.deleted` | `parking_sessions_retention_deleted_total` |
 
-Grafana: **Parkio — Parking Sessions (stale lifecycle)**.
+Grafana: **Parkio — Parking Sessions (stale lifecycle)**, if its container runs ([first steps](./alert-response-runbook.md#first-steps-any-alert)).
 
 ### Useful PromQL
 
@@ -118,12 +121,12 @@ max by (consumergroup, topic) (
 
 ```bash
 # Parking readiness + metrics
-curl -fsS http://127.0.0.1:8083/actuator/health/readiness
-curl -fsS http://127.0.0.1:8083/actuator/prometheus | rg 'parking_sessions_'
+docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/health/readiness
+docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep -E 'parking_sessions_'
 
 # Effective lifecycle config (via gateway; requires bearer)
 curl -fsS -H "Authorization: Bearer $TOKEN" \
-  http://127.0.0.1:8080/api/v1/parking/sessions/lifecycle-config
+  https://<API host>/api/v1/parking/sessions/lifecycle-config
 
 # Logs
 docker logs parkio-parking-service-1 --tail 200
@@ -150,9 +153,9 @@ docker exec -i parkio-postgres-parking \
 **Checks:**
 
 ```bash
-curl -fsS http://127.0.0.1:8083/actuator/prometheus | rg 'parking_sessions_scheduler_'
-docker logs parkio-parking-service-1 --tail 300 | rg -i 'Stale parking-session|scheduler|AUTO_COMPLETED|REMINDER_SENT'
-$COMPOSE exec parking-service printenv | rg 'PARKIO_PARKING_SESSION_'
+docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep -E 'parking_sessions_scheduler_'
+docker logs parkio-parking-service-1 --tail 300 | grep -iE 'Stale parking-session|scheduler|AUTO_COMPLETED|REMINDER_SENT'
+$COMPOSE exec parking-service printenv | grep -E 'PARKIO_PARKING_SESSION_'
 ```
 
 **Actions:**
@@ -184,7 +187,7 @@ rate(parkio_outbox_publish_failed_total{service="parking-service"}[15m])
 ```
 
 ```bash
-docker logs parkio-parking-service-1 --tail 200 | rg -i 'outbox|relay|kafka'
+docker logs parkio-parking-service-1 --tail 200 | grep -iE 'outbox|relay|kafka'
 $COMPOSE ps kafka parking-service
 ```
 
@@ -203,8 +206,8 @@ $COMPOSE ps kafka parking-service
 **Checks:**
 
 ```bash
-curl -fsS http://127.0.0.1:8086/actuator/prometheus | rg 'parkio_notification_delivery_'
-docker logs parkio-notification-service-1 --tail 200 | rg -i 'Reminder|ParkingSession|delivery'
+docker exec parkio-notification-service-1 curl -fsS http://127.0.0.1:8086/actuator/prometheus | grep -E 'parkio_notification_delivery_'
+docker logs parkio-notification-service-1 --tail 200 | grep -iE 'Reminder|ParkingSession|delivery'
 ```
 
 ```promql
@@ -239,7 +242,7 @@ max by (consumergroup, topic) (
 # Placeholder broker lag inspection (adjust group ids to match deploy)
 docker exec parkio-kafka kafka-consumer-groups \
   --bootstrap-server kafka:9092 --describe --all-groups \
-  | rg 'parkio.parking.session|GROUP|TOPIC|LAG'
+  | grep -E 'parkio.parking.session|GROUP|TOPIC|LAG'
 ```
 
 **Actions:**
@@ -248,7 +251,7 @@ docker exec parkio-kafka kafka-consumer-groups \
 2. Restart that consumer service after broker health is OK.
 3. Inspect DLT depth:
    `sum by (topic) (kafka_topic_partition_current_offset{topic=~"parkio\\.dlt\\..+"} - kafka_topic_partition_oldest_offset{topic=~"parkio\\.dlt\\..+"})`
-4. Redrive with `scripts/kafka-dlt-redrive.sh` (dry-run first).
+4. Redrive with `scripts/kafka-dlt-redrive.sh` (dry-run first; on the host with `--in-docker`, see `dlq-redrive-runbook.md`).
 
 ### 5. Analytics failures
 
@@ -262,8 +265,8 @@ reminder deploy.
 **Checks:**
 
 ```bash
-docker logs parkio-analytics-service-1 --tail 200 | rg -i 'ParkingSession|contract|DLT|Reminder'
-curl -fsS http://127.0.0.1:8089/actuator/health/readiness
+docker logs parkio-analytics-service-1 --tail 200 | grep -iE 'ParkingSession|contract|DLT|Reminder'
+docker exec parkio-analytics-service-1 curl -fsS http://127.0.0.1:8089/actuator/health/readiness
 ```
 
 **Actions:**
@@ -284,7 +287,7 @@ errors on V17/V18; CoreServiceDown.
 **Checks:**
 
 ```bash
-docker logs parkio-parking-service-1 --tail 400 | rg -i 'Flyway|Migration|V17|V18'
+docker logs parkio-parking-service-1 --tail 400 | grep -iE 'Flyway|Migration|V17|V18'
 docker exec -i parkio-postgres-parking \
   psql -U parkio -d parkio_parking -c \
   "SELECT * FROM flyway_schema_history WHERE version IN ('17','18') OR success = false ORDER BY installed_rank;"
@@ -320,9 +323,9 @@ running an old analytics that hard-fails on unknown `eventType`.
 **Verify:**
 
 ```bash
-curl -fsS http://127.0.0.1:8083/actuator/prometheus | rg parking_sessions
-curl -fsS http://127.0.0.1:8086/actuator/health/readiness
-curl -fsS http://127.0.0.1:8089/actuator/health/readiness
+docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep parking_sessions
+docker exec parkio-notification-service-1 curl -fsS http://127.0.0.1:8086/actuator/health/readiness
+docker exec parkio-analytics-service-1 curl -fsS http://127.0.0.1:8089/actuator/health/readiness
 ```
 
 ### 8. Rollback (deploy)
@@ -364,7 +367,7 @@ $COMPOSE up -d --force-recreate parking-service
 
 ```bash
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $KEY" \
-  http://127.0.0.1:8080/api/v1/parking/sessions/$SESSION_ID/confirm-active
+  https://<API host>/api/v1/parking/sessions/$SESSION_ID/confirm-active
 ```
 
 **Complete manually:** user leave/complete flow (MANUAL), not SQL updates.
@@ -390,7 +393,7 @@ engineering-approved script — domain invariants and outbox events will diverge
 
 1. Deploy Flyway V17+V18 with parking-service.
 2. Restart parking-service → notification-service → analytics-service.
-3. Confirm metrics scrape: `curl -s localhost:8083/actuator/prometheus | rg parking_sessions`
+3. Confirm metrics scrape: `docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep parking_sessions`
 4. Create ACTIVE session; advance clock in staging or wait; verify reminder
    outbox + inbox notification.
 5. Confirm-active clears stale UI; leave dialog requires second confirm.

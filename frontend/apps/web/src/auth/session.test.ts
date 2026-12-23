@@ -829,6 +829,24 @@ describe('refresh convergence and stale-result protection', () => {
 });
 
 describe('logout and remote invalidation', () => {
+  it.each([
+    ['is missing', () => null as unknown as Storage],
+    [
+      'is forbidden',
+      () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    ],
+  ])('tells the server of a sign-out where localStorage %s (RVW-2)', async (_, storage) => {
+    authStore.getState().setSession('current-access', user);
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(storage);
+
+    await expect(authSession.logout()).resolves.toEqual({ backendSucceeded: true });
+
+    expect(authApi.logout).toHaveBeenCalledOnce();
+    expect(authStore.getState().isAuthenticated).toBe(false);
+  });
+
   it('clears and broadcasts after successful SDK logout', async () => {
     authStore.getState().setSession('access', user);
 
@@ -2969,6 +2987,106 @@ describe('a sign-out while a refresh is in flight', () => {
     await expect(refreshingA).resolves.toBe('access-2');
     await expect(refreshingB).resolves.toBe('access-3');
     expect(server.liveCookieInBrowser).toBe(true);
+  });
+});
+
+describe('a page that the browser kept and shows again (RVW-5)', () => {
+  const show = (persisted: boolean) => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
+
+  beforeEach(() => {
+    authStore.getState().setSession('kept-in-memory', user);
+  });
+
+  it.each([
+    ['is confirmed', () => localStorage.setItem('parkio.sessionHint', 'none')],
+    ['waits for the server', () => localStorage.setItem('parkio.signOutPending', `a-b-c ${user.id}`)],
+  ])('is signed out at once when a sign-out elsewhere %s', (_, signOutElsewhere) => {
+    signOutElsewhere();
+
+    show(true);
+
+    // Synchronously: before the browser can paint the page again.
+    expect(authStore.getState()).toMatchObject({ lifecycle: 'anonymous', accessToken: null, user: null });
+    expect(authStore.getState().sessionEndedElsewhere).toBe(true);
+    expect(authApi.refresh).not.toHaveBeenCalled();
+    expect(crossTab.broadcastSessionDestruction).not.toHaveBeenCalled();
+  });
+
+  it('asks the server, and is signed out when it knows no session', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValue(new UnauthorizedError(errorBody('INVALID_REFRESH_TOKEN')));
+
+    show(true);
+
+    await vi.waitFor(() => expect(authStore.getState().lifecycle).toBe('anonymous'));
+    expect(authApi.refresh).toHaveBeenCalledOnce();
+  });
+
+  it('is signed out when the browser holds the session of another account by now', async () => {
+    vi.mocked(authApi.refresh).mockResolvedValue({ ...authResponse(), user: replacementUser });
+
+    show(true);
+
+    await vi.waitFor(() => expect(authStore.getState().signedOutForAnotherAccount).toBe(true));
+    expect(authStore.getState().accessToken).toBeNull();
+  });
+
+  it('stays as it is for somebody who is still signed in', async () => {
+    const { sessionEpoch, identity } = authStore.getState();
+    const lifecycles = new Set<string>();
+    onTestFinished(authStore.subscribe((state) => lifecycles.add(state.lifecycle)));
+
+    show(true);
+
+    await vi.waitFor(() => expect(authStore.getState().accessToken).toBe('fresh-token'));
+    expect([...lifecycles]).toEqual(['authenticated']);
+    expect(authStore.getState()).toMatchObject({ sessionEpoch, identity });
+    expect(authApi.refresh).toHaveBeenCalledOnce();
+  });
+
+  it('keeps its session when the server cannot be asked', async () => {
+    vi.mocked(authApi.refresh).mockRejectedValue(new NetworkError());
+
+    show(true);
+
+    await vi.waitFor(() => expect(authApi.refresh).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(authStore.getState().accessToken).toBe('kept-in-memory');
+  });
+
+  it('leaves the new session alone when the news of an earlier sign-out comes late', async () => {
+    // The account signed out and in again on another page. No Web Locks here: a refresh under way
+    // would take the news for a sign-out that overlapped it, and revoke the new session.
+    show(true);
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'parkio.signOutPending', newValue: `a-b-c ${user.id}` }),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(authStore.getState().lifecycle).toBe('anonymous');
+    expect(authApi.refresh).not.toHaveBeenCalled();
+    expect(authApi.logout).not.toHaveBeenCalled();
+  });
+
+  it('does not sign in again when another tab ends the session before it has asked', async () => {
+    show(true);
+    crossTab.emitRemoteDestruction();
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(authStore.getState().lifecycle).toBe('anonymous');
+    expect(authApi.refresh).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing on a page load, for a visitor, or once disposed', async () => {
+    show(false);
+    authStore.getState().clearSession();
+    show(true);
+    authStore.getState().setSession('another-session', user);
+    show(true);
+    authSession.dispose();
+    show(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(authApi.refresh).not.toHaveBeenCalled();
   });
 });
 

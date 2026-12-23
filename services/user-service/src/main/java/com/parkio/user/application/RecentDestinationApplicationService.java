@@ -50,7 +50,7 @@ public class RecentDestinationApplicationService {
             PlaceDestinationSource source,
             PlaceIdentity placeIdentity,
             String subtitle) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         RecentDestination candidate = RecentDestination.create(
                 profileId, label, latitude, longitude, source, placeIdentity, subtitle, clock.instant());
         var existing = recents.findByUserProfileIdAndDuplicateKey(profileId, candidate.duplicateKey());
@@ -65,20 +65,20 @@ public class RecentDestinationApplicationService {
         if (inserted) {
             return pruneAfter(stored, profileId);
         }
-        // A concurrent identical confirmation inserted it first: this one counts as another use.
+        // During a release an older instance, without the list lock, may have inserted it: this is another use.
         stored.recordConfirmation(label, subtitle, clock.instant());
         return pruneAfter(recents.save(stored), profileId);
     }
 
     public void delete(UUID authUserId, UUID recentId) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         RecentDestination existing = recents.findByIdAndUserProfileId(recentId, profileId)
                 .orElseThrow(() -> new UserException(UserErrorCode.RECENT_DESTINATION_NOT_FOUND));
         recents.deleteByIdAndUserProfileId(existing.id(), profileId);
     }
 
     public void clearAll(UUID authUserId) {
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         recents.deleteAllByUserProfileId(profileId);
     }
 

@@ -274,6 +274,7 @@ WITH target AS (
            failure_count = 0,
            last_failure_reason = NULL,
            last_failed_at = NULL,
+           first_transient_failure_at = NULL,
            recovery_attempt_count = recovery_attempt_count + 1,
            last_recovery_action = 'RETRY',
            last_recovery_at = NOW(),

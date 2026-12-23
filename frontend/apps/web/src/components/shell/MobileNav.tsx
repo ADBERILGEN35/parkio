@@ -92,7 +92,7 @@ export function MobileNav() {
         ref={barRef}
         aria-label={t('primaryAria')}
         onBlur={onFocusLeave}
-        className="fixed inset-x-0 bottom-0 z-50 flex h-16 items-center justify-around border-t border-outline-variant/20 bg-surface/70 px-container-margin pb-safe shadow-nav-up backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 flex h-16 items-center justify-around border-t border-outline-variant/20 bg-surface/70 px-xs pb-safe shadow-nav-up backdrop-blur-xl md:hidden"
       >
         {primaryNav.map((item) => (
           <MobileTab
@@ -110,7 +110,7 @@ export function MobileNav() {
           aria-controls="mobile-nav-more"
           onClick={moreOpen ? closeMenu : openMenu}
           className={cn(
-            'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-sm py-1 text-label-sm transition-all duration-fast motion-safe:active:scale-90',
+            'flex min-h-11 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-1 text-label-sm transition-all duration-fast motion-safe:active:scale-90',
             moreOpen
               ? 'bg-primary-container text-on-primary-container'
               : 'text-on-surface-variant',
@@ -194,9 +194,9 @@ function MobileTab({
       replace={replaceMenuEntry}
       className={({ isActive }) =>
         cn(
-          'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-sm py-1 text-label-sm no-underline transition-all duration-fast motion-safe:active:scale-90',
+          'flex min-h-11 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-1 text-label-sm no-underline transition-all duration-fast motion-safe:active:scale-90',
           isActive
-            ? 'bg-primary-container px-md text-on-primary-container'
+            ? 'bg-primary-container text-on-primary-container'
             : 'text-on-surface-variant',
         )
       }
