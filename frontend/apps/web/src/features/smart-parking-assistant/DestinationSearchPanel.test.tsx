@@ -5,7 +5,7 @@ import { axe } from 'jest-axe';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { DestinationSearchPanel } from './DestinationSearchPanel';
 
 const saved = vi.hoisted(() => ({ places: [] as unknown[] }));
@@ -44,6 +44,23 @@ describe('DestinationSearchPanel', () => {
 
     expect(await screen.findByText('Search is busy right now. Try again in a moment.')).toBeInTheDocument();
     expect(screen.queryByText(/Address search is unavailable/)).not.toBeInTheDocument();
+  });
+
+  it('offers a home without a label of its own in the language of the page', async () => {
+    saved.places = [{ ...home, label: 'Home', labelIsDefault: true }];
+    await withLocale('tr');
+    try {
+      const onSelect = vi.fn();
+      renderWithProviders(<DestinationSearchPanel open onClose={() => undefined} onSelect={onSelect} />);
+      const option = await screen.findByRole('option');
+      expect(option).toHaveTextContent('Ev');
+      expect(option).not.toHaveTextContent('Home');
+      await userEvent.setup().click(option);
+      expect(onSelect.mock.calls[0]?.[0]).toMatchObject({ title: 'Ev', destination: { label: 'Ev' } });
+    } finally {
+      saved.places = [];
+      await withLocale('en');
+    }
   });
 
   describe('as a combobox', () => {

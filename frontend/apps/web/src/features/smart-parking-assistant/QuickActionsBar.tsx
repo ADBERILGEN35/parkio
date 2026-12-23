@@ -148,6 +148,7 @@ export function QuickActionsBar({
   const handleAction = useCallback(
     (descriptor: QuickActionDescriptor) => {
       const { kind, availability } = descriptor;
+      const names = { HOME: t('assistant.quickActions.home'), WORK: t('assistant.quickActions.work') };
       if (kind === 'HOME') {
         if (availability === 'UNCONFIGURED') {
           trackQuickActionUnavailable(kind, availability);
@@ -162,7 +163,7 @@ export function QuickActionsBar({
         const place = resolveHomePlace(sources.snapshot.savedPlaces);
         if (!place) return;
         trackQuickActionSelected(kind, availability);
-        onSelectDestination(destinationFromSavedPlace(place), 'HOME_QUICK_ACTION');
+        onSelectDestination(destinationFromSavedPlace(place, names), 'HOME_QUICK_ACTION');
         return;
       }
       if (kind === 'WORK') {
@@ -179,7 +180,7 @@ export function QuickActionsBar({
         const place = resolveWorkPlace(sources.snapshot.savedPlaces);
         if (!place) return;
         trackQuickActionSelected(kind, availability);
-        onSelectDestination(destinationFromSavedPlace(place), 'WORK_QUICK_ACTION');
+        onSelectDestination(destinationFromSavedPlace(place, names), 'WORK_QUICK_ACTION');
         return;
       }
       if (kind === 'PARKED_CAR') {
@@ -240,6 +241,7 @@ export function QuickActionsBar({
       sources.favouriteDestinations.data,
       sources.recentDestinations.data,
       sources.snapshot.savedPlaces,
+      t,
     ],
   );
 

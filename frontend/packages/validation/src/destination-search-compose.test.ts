@@ -75,6 +75,25 @@ describe('destination search composition', () => {
     expect(result.items.some((i) => i.source === 'GEOCODING')).toBe(false);
   });
 
+  it('names and finds a home or a work place without a label of its own in the words of the app', () => {
+    const place = { latitude: 38.41, longitude: 27.11, source: 'MAP_PIN' } as const;
+    const search = (query: string) =>
+      composeDestinationSearch({
+        query,
+        savedPlaces: [
+          { ...place, id: 'h1', kind: 'HOME', label: 'Home', labelIsDefault: true },
+          { ...place, id: 'w1', kind: 'WORK', label: 'Work', labelIsDefault: true, latitude: 38.42 },
+          { ...place, id: 'c1', kind: 'CUSTOM', label: 'Work', latitude: 38.43 },
+        ],
+        savedPlaceNames: { HOME: 'Evim', WORK: 'İş yerim' },
+      }).items;
+
+    expect(search('').map((item) => item.title)).toEqual(['Evim', 'İş yerim', 'Work']);
+    expect(search('').map((item) => item.destination.label)).toEqual(['Evim', 'İş yerim', 'Work']);
+    expect(search('yerim').map((item) => item.id)).toEqual(['saved:w1']);
+    expect(search('work').map((item) => item.id)).toEqual(['saved:c1']);
+  });
+
   it('dedupes by PlaceIdentity preferring SavedPlace over favourite/recent/geocode', () => {
     const identity = {
       provider: 'osm-nominatim',
