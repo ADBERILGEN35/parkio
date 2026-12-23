@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.domain.AuthUser;
@@ -15,15 +18,19 @@ import com.parkio.auth.infrastructure.security.JwtProperties;
 import com.parkio.auth.infrastructure.security.JwtService;
 import com.parkio.auth.infrastructure.security.RsaKeyProvider;
 import com.parkio.gateway.GatewayServiceApplication;
+import com.parkio.gateway.infrastructure.web.GatewayErrorWebExceptionHandler;
 import com.parkio.gateway.shared.GatewayHeaders;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.jsonwebtoken.Jwts;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.math.BigInteger;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPublicKey;
@@ -47,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
@@ -89,6 +97,8 @@ class AuthenticatedDownstreamFailureHttpIT {
     private static final Duration RESPONSE_TIMEOUT = Duration.ofSeconds(3);
     private static final HttpServer STUB;
     private static final int CLOSED_PORT;
+    /** Takes the request, then ends the connection: see {@link #endWithoutAnswer}. */
+    private static final ServerSocket SILENT;
     private static final RsaKeyProvider KEYS;
     private static final JwtService ISSUER;
     private static final JwtService EXPIRED_ISSUER;
@@ -128,6 +138,10 @@ class AuthenticatedDownstreamFailureHttpIT {
             try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
                 CLOSED_PORT = socket.getLocalPort();
             }
+            SILENT = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+            Thread silent = new Thread(AuthenticatedDownstreamFailureHttpIT::endWithoutAnswer, "silent-stub");
+            silent.setDaemon(true);
+            silent.start();
         } catch (Exception ex) {
             throw new ExceptionInInitializerError(ex);
         }
@@ -142,18 +156,22 @@ class AuthenticatedDownstreamFailureHttpIT {
         registry.add("parkio.gateway.user-status.base-url", () -> base);
         registry.add("parkio.gateway.user-status.cache-ttl", () -> "PT0S");
         // Route targets and the global response budget, through the variables operators set:
-        // gamification and the admin API reach the stub; notifications hit a closed port.
+        // gamification and the admin API reach the stub; notifications hit a closed port, media a
+        // service that never answers in full, parking a name that does not resolve.
         registry.add("PARKIO_GAMIFICATION_SERVICE_URI", () -> base);
         registry.add("PARKIO_AUTH_SERVICE_URI", () -> base);
         registry.add("PARKIO_NOTIFICATION_SERVICE_URI", () -> "http://127.0.0.1:" + CLOSED_PORT);
+        registry.add("PARKIO_PARKING_SERVICE_URI", () -> "http://parking-service.invalid:8080");
+        registry.add("PARKIO_MEDIA_SERVICE_URI", () -> "http://127.0.0.1:" + SILENT.getLocalPort());
         registry.add("PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT", RESPONSE_TIMEOUT::toString);
         registry.add("spring.datasource.url",
                 () -> "jdbc:h2:mem:parkio_gateway_downstream_failure_http_it;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
     }
 
     @AfterAll
-    static void stopStub() {
+    static void stopStub() throws IOException {
         STUB.stop(0);
+        SILENT.close();
     }
 
     @Autowired
@@ -228,16 +246,40 @@ class AuthenticatedDownstreamFailureHttpIT {
         assertThat(downstreamCalls).hasValue(1);
     }
 
-    @Test
-    void refusedDownstreamConnectionSurfacesAsServerErrorNotInvalidToken() throws Exception {
+    /**
+     * X-23: a service that restarts is no unexpected failure. In the order of the rows: the connection is
+     * refused; closed or reset after the request, before a byte of the answer; the name of the service is
+     * not known. The last row had an answer that broke off after its headers, which stays a 500.
+     */
+    @ParameterizedTest(name = "{0} is a {1}, logged at {2}")
+    @CsvSource({
+            "/api/v1/notifications, 503, WARN",
+            "/api/v1/media/close, 503, WARN",
+            "/api/v1/media/reset, 503, WARN",
+            "/api/v1/parking/sessions/active, 503, WARN",
+            "/api/v1/media/cut, 500, ERROR"})
+    void anUnreachableServiceIsUnavailableAndNotAnInvalidToken(String path, int status, String level) throws Exception {
         String token = token(userId, 0, RoleName.USER);
-
-        String body = get("/api/v1/notifications", token)
-                .expectStatus().isEqualTo(500)
-                .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, CORRELATION_ID)
-                .expectBody(String.class).returnResult().getResponseBody();
+        Logger logger = (Logger) LoggerFactory.getLogger(GatewayErrorWebExceptionHandler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        String body;
+        try {
+            body = get(path, token)
+                    .expectStatus().isEqualTo(status)
+                    .expectHeader().valueEquals(GatewayHeaders.CORRELATION_ID, CORRELATION_ID)
+                    .expectBody(String.class).returnResult().getResponseBody();
+        } finally {
+            logger.detachAppender(appender);
+        }
 
         assertNoAuthenticationErrorOrLeak(body, token);
+        assertThat(appender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).hasToString(level);
+            assertThat(event.getThrowableProxy() == null).as("no stack").isEqualTo(level.equals("WARN"));
+            assertThat(event.getFormattedMessage()).contains(status + " for GET " + path).doesNotContain("\n");
+        });
     }
 
     @Test
@@ -426,6 +468,24 @@ class AuthenticatedDownstreamFailureHttpIT {
         } else {
             respond(exchange, 200,
                     "{\"userId\":\"" + exchange.getRequestHeaders().getFirst(GatewayHeaders.USER_ID) + "\"}");
+        }
+    }
+
+    /** {@code /reset}: with a reset; {@code /cut}: after the headers of an answer; else a plain close. */
+    private static void endWithoutAnswer() {
+        while (!SILENT.isClosed()) {
+            try (Socket connection = SILENT.accept()) {
+                String request = new BufferedReader(
+                        new InputStreamReader(connection.getInputStream(), StandardCharsets.US_ASCII)).readLine();
+                if (request != null && request.contains("/reset")) {
+                    connection.setSoLinger(true, 0);
+                } else if (request != null && request.contains("/cut")) {
+                    connection.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII));
+                }
+            } catch (IOException ex) {
+                // The gateway gave up first, or the test is over.
+            }
         }
     }
 

@@ -70,7 +70,7 @@ export default function LeaderboardScreen() {
   const nameOf = (entry: LeaderboardEntry) =>
     isSelf(entry)
       ? t('leaderboard.you')
-      : anonymousDriverLabel(entry.userId, (id) => t('leaderboard.anonymous', { id }));
+      : anonymousDriverLabel(entry, (id) => t('leaderboard.anonymous', { id }));
 
   const listHeader = (
     <View style={styles.headerBlock}>

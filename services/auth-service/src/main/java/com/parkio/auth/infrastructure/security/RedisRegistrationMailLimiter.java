@@ -25,4 +25,9 @@ public class RedisRegistrationMailLimiter implements RegistrationMailLimiter {
     public boolean tryAcquire(String normalizedEmail) {
         return cooldown.tryAcquire(normalizedEmail);
     }
+
+    @Override
+    public void release(String normalizedEmail) {
+        cooldown.release(normalizedEmail);
+    }
 }

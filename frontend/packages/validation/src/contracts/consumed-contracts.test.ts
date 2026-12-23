@@ -20,6 +20,7 @@ import {
   parkingAnalyticsListResponseSchema,
   userAnalyticsListResponseSchema,
 } from './analytics';
+import { deleteAccountRequestSchema } from './account-deletion';
 import {
   changePasswordRequestSchema,
   forgotPasswordRequestSchema,
@@ -589,6 +590,11 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
     name: 'change password',
     schema: changePasswordRequestSchema,
     payload: { currentPassword: 'old-password', newPassword: 'new-password' },
+  },
+  {
+    name: 'delete account',
+    schema: deleteAccountRequestSchema,
+    payload: { password: 'old-password' },
   },
   {
     name: 'update profile',

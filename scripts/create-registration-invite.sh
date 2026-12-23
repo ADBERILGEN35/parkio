@@ -10,7 +10,8 @@ set -euo pipefail
 #   PARKIO_INVITE_UI_LANG=tr|en  (explicit UI/email locale for the register URL)
 #
 # Optional:
-#   AUTH_SERVICE_URL (default http://auth-service:8081)
+#   AUTH_SERVICE_URL (ask this address from here instead of asking inside the container)
+#   PARKIO_AUTH_CONTAINER (default parkio-auth-service-1)
 #   PARKIO_WEB_REGISTER_BASE (default https://app.parkio.dev/register)
 #   PARKIO_REGISTRATION_INVITE_CREATED_BY (operator label)
 #   PARKIO_INVITE_PRODUCTION_CONFIRM=1 (required when environment is invite-production)
@@ -18,7 +19,10 @@ set -euo pipefail
 # The register URL MUST include lang=tr or lang=en. Do not rely on the browser
 # language. Do not commit invitation tokens; print the URL once to the operator.
 
-AUTH_SERVICE_URL="${AUTH_SERVICE_URL:-http://auth-service:8081}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/auth-internal-post.sh
+source "$ROOT/scripts/lib/auth-internal-post.sh"
+
 PARKIO_GATEWAY_INTERNAL_SECRET="${PARKIO_GATEWAY_INTERNAL_SECRET:?PARKIO_GATEWAY_INTERNAL_SECRET is required}"
 PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN="${PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN:?PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN is required}"
 CREATED_BY="${PARKIO_REGISTRATION_INVITE_CREATED_BY:-operator}"
@@ -40,12 +44,10 @@ if [ "${PARKIO_ENVIRONMENT:-}" = "invite-production" ] || [ "${PARKIO_DEPLOYMENT
   fi
 fi
 
-response="$(curl --fail --silent --show-error \
-  -X POST "${AUTH_SERVICE_URL}/internal/auth/registration-invites" \
-  -H "Content-Type: application/json" \
-  -H "X-Gateway-Auth: ${PARKIO_GATEWAY_INTERNAL_SECRET}" \
-  -H "X-Parkio-Registration-Invite-Operator-Token: ${PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN}" \
-  -d "{\"createdBy\":\"${CREATED_BY}\"}")"
+response="$(parkio_auth_post /internal/auth/registration-invites \
+  "$(python3 -c 'import json,sys; print(json.dumps({"createdBy": sys.argv[1]}))' "$CREATED_BY")" \
+  "X-Gateway-Auth: ${PARKIO_GATEWAY_INTERNAL_SECRET}" \
+  "X-Parkio-Registration-Invite-Operator-Token: ${PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN}")"
 
 token="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
 expires="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("expiresAt",""))')"

@@ -45,6 +45,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -269,6 +270,11 @@ public class AdminApplicationService {
                 AdminAuditDetails.ofSession(sessionId));
     }
 
+    /**
+     * Without a transaction of its own, so no connection is held while the mail provider is asked: the account is
+     * read first, the link is stored once the provider has taken the mail, and the audit row follows it.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void resendVerification(UUID actorId, Set<String> actorRoles, UUID targetId, String reason) {
         AdminAuthority.requireAdmin(actorRoles);
         // Before the mail goes out: a refusal afterwards could not take it back.
@@ -365,7 +371,8 @@ public class AdminApplicationService {
         AuthUser existing = authUsers.findByEmail(normalized)
                 .orElseThrow(() -> new AuthException(AuthErrorCode.USER_NOT_FOUND, "User must exist before bootstrap."));
         AuthUser user = requireUserForUpdate(existing.id());
-        long superAdminCount = authUsers.countByRole(RoleName.SUPER_ADMIN);
+        // A deleted holder keeps the role but can never sign in again, so it must not stand in the way.
+        long superAdminCount = authUsers.countUndeletedByRole(RoleName.SUPER_ADMIN);
         if (superAdminCount > 0) {
             if (user.hasRole(RoleName.SUPER_ADMIN)) {
                 recordBootstrapSuccess(user);

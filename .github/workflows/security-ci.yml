@@ -597,8 +597,8 @@ jobs:
           SELECT_RESULT: ${{ needs.select.result }}
           SELECT_ANY: ${{ needs.select.outputs.any }}
           CONTAINER_RESULT: ${{ needs.container-images.result }}
+          CODEQL_ENABLED: ${{ vars.CODEQL_ENABLED }}
         run: |
-          # codeql may legitimately be "skipped" (gate off) — that is not a failure.
           fail=0
           for r in "$SECRETS_RESULT" "$DEPENDENCIES_RESULT" "$SELECT_RESULT"; do
             if [ "$r" != "success" ]; then fail=1; fi
@@ -612,7 +612,15 @@ jobs:
               fail=1
             fi
           fi
-          if [ "$CODEQL_RESULT" = "failure" ]; then fail=1; fi
+          # CodeQL may be skipped only while CODEQL_ENABLED switches it off. A cancelled scan, like the
+          # one a matrix or runner timeout leaves, is no result.
+          if [ "$CODEQL_RESULT" != "success" ]; then
+            if [ "$CODEQL_RESULT" = "skipped" ] && [ "$CODEQL_ENABLED" != "true" ]; then
+              echo "CodeQL skipped: CODEQL_ENABLED is not true."
+            else
+              fail=1
+            fi
+          fi
           if [ "$fail" -eq 1 ]; then
             echo "::error::One or more Security CI gates failed. See the job summary."
             exit 1

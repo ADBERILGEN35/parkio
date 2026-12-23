@@ -57,8 +57,11 @@ export function CenterInUncovered({
   /** The move under way is this component's own: it may be replaced at once. */
   const adjustingRef = useRef(false);
   const settleRef = useRef(() => {});
-  /** The fingers and mouse buttons down on the map, and whether the user has dragged it since the last change. */
-  const handRef = useRef({ pressed: new Set<number>(), dragged: false });
+  /**
+   * The fingers and mouse buttons down on the map, whether they have dragged it since the first of them
+   * came down, and whether the user has dragged it since the last change.
+   */
+  const handRef = useRef({ pressed: new Set<number>(), dragging: false, dragged: false });
   const latitude = keepInView?.latitude ?? null;
   const longitude = keepInView?.longitude ?? null;
 
@@ -87,6 +90,7 @@ export function CenterInUncovered({
       settleAtRest();
     };
     const onDragStart = () => {
+      handRef.current.dragging = true;
       handRef.current.dragged = true;
     };
     const onPress = (event: PointerEvent) => {
@@ -94,6 +98,7 @@ export function CenterInUncovered({
         // The first finger: one whose release never arrived is gone, and so is a drag that has come to
         // rest. Until the frame above has run, the drag still decides what happens in it.
         pressed.clear();
+        handRef.current.dragging = false;
         if (!map.isMoving() && !frame) handRef.current.dragged = false;
       }
       if (event.button === 0) pressed.add(event.pointerId);
@@ -116,9 +121,11 @@ export function CenterInUncovered({
     };
   }, [flight, map]);
 
-  // A place chosen or a panel moved after the drag, also while the map still glides, is a new question.
+  // A place chosen or a panel moved after the drag is a new question: also while the map still glides,
+  // and under a finger that has stopped the glide and rests on the map.
   useEffect(() => {
-    if (!handRef.current.pressed.size) handRef.current.dragged = false;
+    const hand = handRef.current;
+    if (!hand.pressed.size || !hand.dragging) hand.dragged = false;
   }, [insets.bottom, insets.left, insets.right, latitude, longitude]);
 
   useEffect(() => {

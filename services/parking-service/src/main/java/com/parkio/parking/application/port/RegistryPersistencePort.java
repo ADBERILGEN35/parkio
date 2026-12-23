@@ -65,7 +65,8 @@ public interface RegistryPersistencePort {
             UUID chosenFacilityId,
             Instant decisionTimestamp);
 
-    void attachSourceLinksAndSupersede(
+    /** False, with nothing changed, when another candidate has merged one of the two facilities already. */
+    boolean attachSourceLinksAndSupersede(
             Candidate candidate, UUID chosenFacilityId, String reviewer, Instant now);
 
     void reopenLink(Candidate candidate, String reviewer, Instant now);

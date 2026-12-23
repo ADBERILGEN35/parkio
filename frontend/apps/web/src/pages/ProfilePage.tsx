@@ -85,7 +85,7 @@ export function ProfilePage({
     <div className="mx-auto w-full max-w-5xl min-w-0 px-md py-lg text-on-background md:px-xl">
       <header className="mb-lg min-w-0">
         <p className="m-0 flex items-center gap-xs text-label-md font-semibold uppercase tracking-wider text-primary">
-          <Icon name="settings" className="text-[16px] leading-none" />
+          <Icon name="settings" className="text-[1rem] leading-none" />
           {t('page.eyebrow')}
         </p>
         <h1 className="m-0 mt-sm break-words text-headline-lg-mobile text-on-surface md:text-headline-lg">

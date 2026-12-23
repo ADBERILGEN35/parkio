@@ -330,6 +330,39 @@ else
   bad "gcs listing and pull must refuse an unsafe stamp before calling gcloud ($(wc -l < "${GCLOUD_LOG}") calls)"
 fi
 
+# --- A host rebuilt from the production example uploads to the bucket (the Azure account is gone). ---
+example_value() { sed -n "s/^$1=//p" "${ROOT}/docker/.env.azure-hosted-beta.example" | tr -d '"\r'; }
+if [ "$(example_value BACKUP_OFFSITE_KIND)" = gcs ] && [ -z "$(example_value BACKUP_AZURE_STORAGE_ACCOUNT)" ] \
+  && [ "$(gcs_preflight BACKUP_OFFSITE_KIND="$(example_value BACKUP_OFFSITE_KIND)" \
+    BACKUP_GCS_DEST="$(example_value BACKUP_GCS_DEST)")" = 0 ]; then
+  ok "the production example selects gcs with a destination that the preflight accepts"
+else
+  bad "docker/.env.azure-hosted-beta.example must select gcs with a valid BACKUP_GCS_DEST"
+fi
+
+# --- The manifest records the bucket's own rule (objects are deleted 35 days after upload). ---
+# A jq stub that prints its arguments: the test needs the recorded number, not the JSON.
+mkdir -p "${WORK}/jq-args"
+printf '#!/usr/bin/env bash\necho "$*"\n' > "${WORK}/jq-args/jq"
+chmod +x "${WORK}/jq-args/jq"
+manifest_args() { # [BACKUP_OFFSITE_RETENTION_DAYS]
+  (
+    unset BACKUP_OFFSITE_RETENTION_DAYS
+    [ -z "${1:-}" ] || export BACKUP_OFFSITE_RETENTION_DAYS="$1"
+    export BACKUP_OFFSITE_KIND=gcs BACKUP_GCS_DEST="${GCS_OK_DEST}" PATH="${WORK}/jq-args:${PATH}"
+    parkio_backup_write_manifest "${WORK}/retention-manifest.json" 2026-01-01T00-00-00Z test-sha test \
+      test.env "${WORK}" 0 0 1 0 > /dev/null 2>&1
+    cat "${WORK}/retention-manifest.json"
+  )
+}
+if grep -q -- '--argjson offsiteRetentionDays 35 ' <<< "$(manifest_args)" \
+  && grep -q -- '--argjson offsiteRetentionDays 20 ' <<< "$(manifest_args 20)" \
+  && grep -qx 'BACKUP_OFFSITE_RETENTION_DAYS=35' <(tr -d '\r' < "${ROOT}/docker/.env.azure-hosted-beta.example"); then
+  ok "the manifest and the production example record 35 days offsite, and a set value wins"
+else
+  bad "offsiteRetentionDays must be 35 by default, as the bucket's lifecycle rule and the example say"
+fi
+
 echo
 echo "=== backup production fail-closed: pass=${pass} fail=${fail} ==="
 if [ "${fail}" -ne 0 ]; then

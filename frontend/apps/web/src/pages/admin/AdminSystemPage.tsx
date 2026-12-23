@@ -38,19 +38,19 @@ export function AdminSystemPage() {
         <Card title={t('system.relatedTitle')}>
           <ul className="m-0 list-disc space-y-xs pl-md text-body-md">
             <li>
-              <Link to="/admin/moderation" className="text-primary">
+              <Link to="/admin/moderation" className="text-primary underline">
                 {t('system.relatedModeration')}
               </Link>{' '}
               {t('system.relatedModerationService')}
             </li>
             <li>
-              <Link to="/admin/analytics" className="text-primary">
+              <Link to="/admin/analytics" className="text-primary underline">
                 {t('system.relatedAnalytics')}
               </Link>{' '}
               {t('system.relatedAnalyticsService')}
             </li>
             <li>
-              <Link to="/admin/audit" className="text-primary">
+              <Link to="/admin/audit" className="text-primary underline">
                 {t('system.relatedAudit')}
               </Link>{' '}
               {t('system.relatedAuditService')}

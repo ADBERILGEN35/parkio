@@ -10,7 +10,7 @@ import {
   setAnalyticsForeground,
   trackScreenViewed,
 } from '@/services/productAnalytics';
-import { focusRouteTarget, stopFollowingRouteFocus } from './routeFocus';
+import { focusRouteTarget, isFocusLost, stopFollowingRouteFocus } from './routeFocus';
 
 /**
  * Sets a locale-aware `document.title` from the current route and keeps it
@@ -45,7 +45,14 @@ export function RouteAccessibility() {
   }, [location.pathname, suspended, t, i18n]);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(focusRouteTarget);
+    const focusedBefore = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      // Someone who is quicker than this frame keeps the field they chose, and what they type goes there.
+      // A heading that the app itself focused meanwhile is nobody's choice: the page may still be loading.
+      const active = document.activeElement;
+      if (!isFocusLost() && active !== focusedBefore && !active?.matches('.parkio-route-focus')) return;
+      focusRouteTarget();
+    });
     return () => {
       window.cancelAnimationFrame(frame);
       // The next page takes focus on its own; the one left behind stops following.

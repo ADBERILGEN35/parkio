@@ -61,7 +61,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Parkio shows parking spots near you. Location is used only while you use the app; no movement history is stored.",
+          "locationWhenInUsePermission": "Parkio shows parking spots near you. Location is used only while you use the app.",
           "isAndroidBackgroundLocationEnabled": false
         }
       ],

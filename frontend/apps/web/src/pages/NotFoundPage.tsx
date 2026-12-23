@@ -18,7 +18,7 @@ export function NotFoundPage() {
         className="w-full max-w-lg rounded-3xl border border-outline-variant/50 bg-surface-container-lowest p-xl text-center shadow-soft"
       >
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-fixed text-primary">
-          <Icon name="wrong_location" className="text-[32px] leading-none" />
+          <Icon name="wrong_location" className="text-[2rem] leading-none" />
         </div>
         <p className="m-0 mt-md text-label-md font-semibold uppercase tracking-wider text-primary">
           {t('notFound.code')}
@@ -30,7 +30,7 @@ export function NotFoundPage() {
             to={target}
             className="mt-lg inline-flex items-center justify-center gap-sm rounded-full bg-primary px-lg py-sm text-label-md text-on-primary shadow-sm transition-all duration-std hover:bg-primary/90 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
           >
-            <Icon name={isAuthenticated ? 'map' : 'login'} className="text-[18px] leading-none" />
+            <Icon name={isAuthenticated ? 'map' : 'login'} className="text-[1.125rem] leading-none" />
             {label}
           </Link>
         )}

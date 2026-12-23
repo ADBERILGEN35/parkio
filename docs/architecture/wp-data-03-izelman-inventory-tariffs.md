@@ -44,8 +44,17 @@ auto-match are independent controls. Auto-match is intentionally unsupported.
 5. Repeat without dry-run only after approval.
 
 Complete successful snapshots may deactivate missing rows. Dry runs, partial input,
-and failures never mass-deactivate. Publication must remain disabled until legal,
-freshness, and product review is complete.
+and failures never mass-deactivate. A row that cannot be read (`invalid_record`) may be a car park the
+file still lists, so a file with one removes nothing and its quality report
+(`municipal_izelman_import_runs.quality_report_json`, not the answer of the import) says
+`"removalSkipped": "unreadable_rows"`; correct the row and import again. The same goes for a roadside row with an
+unreadable coordinate: the row is accepted without its place, as an entry of its own, until the corrected file
+is imported. Publication must remain disabled until legal, freshness, and product review is complete.
+
+A row's record hash covers its cells whatever the order of the columns, so importing the same file again
+reports its rows as unchanged, also after a restart. A roadside segment that an earlier file left out, or
+that was imported while the publication switch stood the other way, is corrected by the same import and
+counts as updated; so is a roadside segment or tariff plan whose content date or age changed.
 
 ## Publication filter note
 

@@ -1,12 +1,16 @@
 package com.parkio.parking.infrastructure.geocoding;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import com.parkio.parking.application.geocoding.GeocodingUnavailableException;
 import com.parkio.parking.application.port.GeocodingProvider;
 import com.parkio.parking.infrastructure.client.Jackson2RestClientBuilder;
 import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
@@ -18,14 +22,17 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -51,6 +58,7 @@ import org.springframework.web.client.RestClient;
 class NominatimGeocodingProviderResilienceTest {
 
     private static final int CALLERS = 8;
+    private static final int SEARCHES_PER_CALLER = 1_000;
     private static final String LIMITER =
             "resilience4j.ratelimiter.instances." + NominatimGeocodingProvider.RESILIENCE_INSTANCE + ".";
     private static final java.util.Set<String> LIMITER_OVERRIDES = java.util.Set.of(
@@ -135,6 +143,46 @@ class NominatimGeocodingProviderResilienceTest {
         assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isZero();
     }
 
+    /**
+     * Resilience4j switches the access to a fallback that is not public on before each call and off after it,
+     * on one {@code Method} that all callers share: some callers then got an {@code IllegalAccessException}, a
+     * 500, instead of the answer meant for them. The open breaker sends every search to the fallback and
+     * leaves the limiter's one permit to the other test.
+     */
+    @Test
+    void searchesThatFailAtTheSameTimeAreAllReportedAsUnavailable() throws Exception {
+        CircuitBreaker breaker = breakers.circuitBreaker(NominatimGeocodingProvider.RESILIENCE_INSTANCE);
+        CyclicBarrier start = new CyclicBarrier(CALLERS);
+        Callable<List<Throwable>> caller = () -> {
+            List<Throwable> failures = new ArrayList<>();
+            start.await();
+            for (int i = 0; i < SEARCHES_PER_CALLER; i++) {
+                failures.add(catchThrowable(() -> provider.search("alsancak", 5, null)));
+            }
+            return failures;
+        };
+
+        List<Throwable> failures = new ArrayList<>();
+        ExecutorService callers = Executors.newFixedThreadPool(CALLERS);
+        Logger providerLog = (Logger) LoggerFactory.getLogger(NominatimGeocodingProvider.class);
+        providerLog.setLevel(Level.OFF); // one warning per search
+        breaker.transitionToForcedOpenState();
+        try {
+            for (Future<List<Throwable>> search : callers.invokeAll(Collections.nCopies(CALLERS, caller))) {
+                failures.addAll(search.get());
+            }
+        } finally {
+            callers.shutdownNow();
+            breaker.transitionToClosedState();
+            providerLog.setLevel(null);
+        }
+
+        assertThat(failures).hasSize(CALLERS * SEARCHES_PER_CALLER)
+                .filteredOn(failure -> !(failure instanceof GeocodingUnavailableException
+                        && failure.getCause() instanceof CallNotPermittedException))
+                .isEmpty();
+    }
+
     private boolean turnedAwayByTheLimiter(String query) {
         try {
             provider.search(query, 5, null);
@@ -145,7 +193,7 @@ class NominatimGeocodingProviderResilienceTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @EnableAspectJAutoProxy
+    @EnableAspectJAutoProxy(proxyTargetClass = true) // as Spring Boot does: a public fallback runs on the proxy
     @ImportAutoConfiguration({
             CircuitBreakerAutoConfiguration.class,
             RateLimiterAutoConfiguration.class,

@@ -11,10 +11,10 @@
 #   * Images   : produced in release.yml (Trivy image scan), not here, to avoid rebuilding
 #                all 10 images on every push.
 #
-# Cryptographic provenance (GitHub Artifact Attestations, keyless via OIDC) is wired but
-# GATED behind the repo variable ATTESTATIONS_ENABLED, because it requires a public repo or
-# GitHub Advanced Security. A portable provenance.json manifest is ALWAYS produced so the
-# build is traceable (commit, run, timestamp, version, branch) even with attestations off.
+# The two attestation steps (GitHub Artifact Attestations, keyless via OIDC) are switched off by the
+# unset repository variable ATTESTATIONS_ENABLED, and no run of them is known: see
+# docs/operations/supply-chain-security.md section 3. A portable provenance.json manifest is ALWAYS
+# produced so the build is traceable (commit, run, timestamp, version, branch) without them.
 
 name: Supply chain (SBOM)
 
@@ -113,8 +113,7 @@ jobs:
           path: sbom/backend/*.cdx.json
           retention-days: 90
 
-      # Cryptographic provenance attestation — GATED (needs public repo or GHAS).
-      - name: Attest backend SBOMs
+      - name: Attest where the backend SBOM files were built (off)
         if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
         uses: actions/attest-build-provenance@v4
         with:
@@ -158,7 +157,7 @@ jobs:
           path: sbom/frontend.cdx.json
           retention-days: 90
 
-      - name: Attest frontend SBOM
+      - name: Attest where the frontend SBOM file was built (off)
         if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
         uses: actions/attest-build-provenance@v4
         with:

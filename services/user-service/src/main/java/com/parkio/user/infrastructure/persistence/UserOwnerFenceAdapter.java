@@ -20,6 +20,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class UserOwnerFenceAdapter implements UserOwnerFence {
 
     static final int LOCK_CLASS = 0x55534631; // "USF1"
+    /** A lock of its own beside the fence: a hash collision only makes two users take turns. */
+    static final int LISTS_LOCK_CLASS = 0x55534C31; // "USL1"
     /** PostgreSQL {@code lock_not_available}: the wait ended at {@code lock_timeout}. */
     static final String LOCK_NOT_AVAILABLE = "55P03";
 
@@ -52,21 +54,8 @@ public class UserOwnerFenceAdapter implements UserOwnerFence {
                     Boolean.class,
                     userId));
         }
-        String previous = jdbc.queryForObject("SELECT current_setting('lock_timeout')", String.class);
-        try {
-            // The subquery sets the bound before the lock is requested; OFFSET 0 keeps it a subquery.
-            jdbc.queryForList("SELECT pg_advisory_xact_lock_shared(?, ?)"
-                            + " FROM (SELECT set_config('lock_timeout', ?, true) OFFSET 0) AS bounded",
-                    LOCK_CLASS, key(userId), lockTimeout);
-        } catch (DataAccessException e) {
-            if (e.getMostSpecificCause() instanceof SQLException sql
-                    && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
-                log.warn("Erasure fence wait for user {} exceeded {}; an account erasure may be stuck",
-                        userId, lockTimeout);
-                throw new UserException(UserErrorCode.PROFILE_BUSY);
-            }
-            throw e;
-        }
+        String previous = currentLockTimeout();
+        lockWithinTheBound("pg_advisory_xact_lock_shared", LOCK_CLASS, userId, "an account erasure");
         // Restoring the timeout and reading the tombstone do not depend on each other.
         Boolean erased = jdbc.queryForObject(
                 "SELECT set_config('lock_timeout', ?, true) AS restored,"
@@ -75,6 +64,38 @@ public class UserOwnerFenceAdapter implements UserOwnerFence {
                 previous,
                 userId);
         return !Boolean.TRUE.equals(erased);
+    }
+
+    @Override
+    public void holdLists(UUID userId) {
+        requireTransaction();
+        if (!postgresql) {
+            return;
+        }
+        String previous = currentLockTimeout();
+        lockWithinTheBound("pg_advisory_xact_lock", LISTS_LOCK_CLASS, userId, "another change of the user's lists");
+        jdbc.queryForObject("SELECT set_config('lock_timeout', ?, true)", String.class, previous);
+    }
+
+    private String currentLockTimeout() {
+        return jdbc.queryForObject("SELECT current_setting('lock_timeout')", String.class);
+    }
+
+    /** Leaves {@code lock_timeout} at the bound; the caller restores the previous value once it holds the lock. */
+    private void lockWithinTheBound(String function, int lockClass, UUID userId, String holder) {
+        try {
+            // The subquery sets the bound before the lock is requested; OFFSET 0 keeps it a subquery.
+            jdbc.queryForList("SELECT " + function + "(?, ?)"
+                            + " FROM (SELECT set_config('lock_timeout', ?, true) OFFSET 0) AS bounded",
+                    lockClass, key(userId), lockTimeout);
+        } catch (DataAccessException e) {
+            if (e.getMostSpecificCause() instanceof SQLException sql
+                    && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+                log.warn("The wait of user {} exceeded {}; {} may be stuck", userId, lockTimeout, holder);
+                throw new UserException(UserErrorCode.PROFILE_BUSY);
+            }
+            throw e;
+        }
     }
 
     @Override

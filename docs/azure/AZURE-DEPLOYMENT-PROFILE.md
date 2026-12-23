@@ -121,7 +121,7 @@ The template uses quoted placeholders so shell sourcing is valid. It intentional
 | Alertmanager/Loki/Promtail/Tempo | 128/512/128/512 MiB | disabled | no alerts/log aggregation/traces; use bounded Docker logs and daily checks |
 | JVMs, DBs, Redis, MinIO, ClamAV, exporters | existing limits | unchanged | no evidence supports shrinking safety-critical paths |
 
-JVMs retain `MaxRAMPercentage=65`, `InitialRAMPercentage=40`, capped metaspace, G1, and exit-on-OOM. Kafka retains room outside its 640-MiB heap. Build stages are not covered by runtime cgroup totals; cold builds on the 4-vCPU VM remain a live validation gate.
+JVMs retain `MaxRAMPercentage=65` (media-service 50), `InitialRAMPercentage=40`, capped metaspace, G1, and exit-on-OOM. Kafka retains room outside its 640-MiB heap. Build stages are not covered by runtime cgroup totals; cold builds on the 4-vCPU VM remain a live validation gate.
 
 ## Re-enable criteria
 

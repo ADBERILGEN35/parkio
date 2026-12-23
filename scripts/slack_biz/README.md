@@ -15,6 +15,8 @@ python scripts/slack_biz/run_waitlist_acceptance.py
 python scripts/slack_biz/worker.py --once
 python scripts/slack_biz/worker.py --list-unknown
 python scripts/slack_biz/worker.py --resolve-unknown EVENT_ID --resolution requeue --operator alice
+python scripts/slack_biz/worker.py --list-dlt
+python scripts/slack_biz/worker.py --requeue-dead EVENT_ID --operator alice
 ```
 
 See `docs/operations/slack-biz-notifications.md`.

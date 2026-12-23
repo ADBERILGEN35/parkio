@@ -49,11 +49,13 @@ export function AppShell() {
         Bottom padding clears the fixed MobileNav (+ safe-area).
         The main region is the scroll container, so it takes focus: keyboard users can scroll pages
         that hold no focusable content.
+        Positioned, so that `sr-only` parts of a page (which are absolute) scroll with it: they would
+        make the document itself scroll, and the page slide up under the header.
       */}
       <main
         id="main-content"
         tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-desktop-nav pb-mobile-nav focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto pt-desktop-nav pb-mobile-nav focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
         {/* The map shows the record in a card of its own. */}
         {parked && pathname !== '/map' ? (

@@ -11,7 +11,7 @@ import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
@@ -1614,6 +1614,24 @@ describe('UploadPage', () => {
     expect(screen.getByText(/Selected map point/)).toBeInTheDocument();
   });
 
+  it('focuses the reason also when the browser draws a frame before React does, and again on a second press', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+    await completePhotoStep(user);
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    onTestFinished(() => frame.mockRestore());
+
+    await clickNext(user);
+    const message = await screen.findByText('Choose the location: search for a place or click the map.');
+    await waitFor(() => expect(message).toHaveFocus());
+
+    await clickNext(user);
+    await waitFor(() => expect(message).toHaveFocus());
+  });
+
   it('blocks advancing from Location until coordinates are set', async () => {
     renderUpload();
     const user = userEvent.setup();
@@ -1794,6 +1812,52 @@ describe('UploadPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Leave and discard changes' }));
     expect(await screen.findByText('Map stub')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/map');
+  });
+
+  it('says once, on the page, that the spot was created, and takes the keyboard there (LK-28)', async () => {
+    vi.mocked(showSuccess).mockClear();
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    renderUpload();
+    const user = userEvent.setup();
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByRole('heading', { name: 'Spot created' })).toHaveFocus();
+    expect(showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('takes the keyboard there when the press left it on the page around the form, as in Safari (LK-28)', async () => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
+    const { container } = renderUpload();
+    await advanceToReview(userEvent.setup());
+    container.tabIndex = 0;
+    container.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    expect(await screen.findByRole('heading', { name: 'Spot created' })).toHaveFocus();
+  });
+
+  it('tells a user who has left the form by then that the spot was created (LK-28)', async () => {
+    vi.mocked(showSuccess).mockClear();
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    let create!: () => void;
+    vi.mocked(parkingApi.createParkingSpot).mockImplementationOnce(
+      () => new Promise((resolve) => (create = () => resolve(createdSpot))),
+    );
+    const { router } = renderUpload();
+    const user = userEvent.setup();
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await waitFor(() => expect(parkingApi.createParkingSpot).toHaveBeenCalled());
+    await router.navigate('/map');
+    await user.click(await screen.findByRole('button', { name: 'Leave and discard changes' }));
+    await screen.findByText('Map stub');
+    create();
+
+    await waitFor(() => expect(showSuccess).toHaveBeenCalledWith('Spot created.'));
+    expect(showSuccess).toHaveBeenCalledTimes(1);
   });
 
   it('does not warn on successful submit redirect', async () => {

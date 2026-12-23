@@ -30,6 +30,13 @@ describe('municipalOccupancyText', () => {
     expect(text({ ...live, capacityTotal: null }, after(1)).text).toBe('57 boş');
   });
 
+  it("groups large numbers as the app's language does (LK-17)", () => {
+    const large = { ...live, availableSpaces: 1018, capacityTotal: 1240 };
+    expect(text(large, after(1))).toMatchObject({ text: '1.018 boş / 1.240 kapasite', short: '1.018' });
+    expect(text({ ...large, capacityTotal: null }, after(1)).text).toBe('1.018 boş');
+    expect(text({ ...large, availableSpaces: 0 }, after(1)).text).toBe('Dolu · 1.240 kapasite');
+  });
+
   it('calls a car park without a free place full', () => {
     const full = { ...live, availableSpaces: 0, capacityTotal: 60 };
     expect(text(full, after(1))).toEqual({ kind: 'live', full: true, text: 'Dolu · 60 kapasite', short: 'Dolu' });

@@ -91,7 +91,7 @@ export function ParkHerePinDialog({ question, saving, onSave, onClose }: ParkHer
             aria-busy={saving}
             onClick={() => place && !saving && onSave(place)}
           >
-            <Icon name="local_parking" className="text-[18px] leading-none" />
+            <Icon name="local_parking" className="text-[1.125rem] leading-none" />
             {saving ? t('parkingSession.start.saving') : t('parkingSession.start.pinSave')}
           </Button>
           <Button type="button" variant="ghost" className="min-w-0 flex-1" disabled={saving} onClick={onClose}>

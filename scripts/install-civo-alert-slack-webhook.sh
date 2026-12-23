@@ -2,9 +2,9 @@
 # Install operator Slack webhook into Civo hosted-beta env WITHOUT echoing the secret.
 # Usage (on parkio-civo-prod as civo, from a local tty — never paste the URL into chat):
 #   umask 077
-#   printf '%s' 'https://hooks.slack.com/services/...' > /tmp/parkio-slack-webhook.in
-#   sudo bash scripts/install-civo-alert-slack-webhook.sh /tmp/parkio-slack-webhook.in
-#   shred -u /tmp/parkio-slack-webhook.in 2>/dev/null || rm -f /tmp/parkio-slack-webhook.in
+#   read -rsp 'Webhook URL: ' url; printf '%s' "$url" > ~/parkio-slack-webhook.in; unset url
+#   sudo bash scripts/install-civo-alert-slack-webhook.sh ~/parkio-slack-webhook.in
+#   shred -u ~/parkio-slack-webhook.in
 set -euo pipefail
 
 SRC="${1:-}"
@@ -31,10 +31,11 @@ if [ ! -f "$ENVF" ]; then
   exit 2
 fi
 
-python3 - "$ENVF" "$URL" "$CHANNEL" <<'PY'
+# The path of the file, not the address: arguments are visible in the process list.
+python3 - "$ENVF" "$SRC" "$CHANNEL" <<'PY'
 import re, sys
 from pathlib import Path
-envf, url, channel = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+envf, url, channel = Path(sys.argv[1]), "".join(Path(sys.argv[2]).read_text().split()), sys.argv[3]
 text = envf.read_text()
 updates = {
     "PARKIO_ALERT_SLACK_WEBHOOK_URL": url,
@@ -50,14 +51,8 @@ envf.write_text(text)
 print(f"updated {envf} keys={[k for k in updates]} channel={channel} webhook=SET")
 PY
 
+# The production file set: the image by digest, and no start without a receiver.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT/docker"
-COMPOSE=(docker compose --env-file "$ENVF"
-  -f docker-compose.yml
-  -f docker-compose.apps.yml
-  -f docker-compose.hosted-beta.yml
-  -f docker-compose.azure-hosted-beta.yml)
-
-# Alertmanager is profile-disabled in azure overlay; start it explicitly.
-"${COMPOSE[@]}" --profile azure-disabled-observability up -d --no-deps --force-recreate alertmanager
+PARKIO_ENV_FILE="$ENVF" bash "$ROOT/scripts/parkio-prod-compose.sh" \
+  up -d --no-build --no-deps --force-recreate alertmanager
 echo "alertmanager recreated; confirm receiver is slack via sanitized grep (api_url REDACTED)."

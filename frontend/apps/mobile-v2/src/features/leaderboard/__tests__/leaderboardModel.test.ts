@@ -66,7 +66,7 @@ describe('leaderboardModel', () => {
   });
 
   it('builds anonymous labels from user ids', () => {
-    expect(anonymousDriverLabel('abcd-efgh-ijkl', (id) => `Driver ${id}`)).toBe('Driver ABCD');
+    expect(anonymousDriverLabel({ userId: 'abcd-efgh-ijkl' }, (id) => `Driver ${id}`)).toBe('Driver ABCD');
   });
 
   it('truncates long display names safely', () => {

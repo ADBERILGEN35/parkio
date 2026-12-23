@@ -10,6 +10,7 @@ import com.parkio.parking.application.LinkCandidateGenerationService;
 import com.parkio.parking.application.port.LinkCandidateGenerationRunPort;
 import com.parkio.parking.externalsource.registry.LinkCandidatePolicy;
 import com.parkio.parking.infrastructure.config.RegistryProperties;
+import com.parkio.parking.infrastructure.lifecycle.LinkCandidateGenerationRunRecoveryStartup;
 import com.parkio.parking.infrastructure.metrics.RegistryMetrics;
 import com.parkio.parking.infrastructure.persistence.LinkCandidateGenerationRunAdapter;
 import com.parkio.parking.infrastructure.persistence.LinkCandidatePairDiscoveryAdapter;
@@ -17,6 +18,7 @@ import com.parkio.parking.infrastructure.persistence.RegistryPersistenceAdapter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -154,13 +156,37 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
         assertThat(count("SELECT count(*) FROM municipal_link_candidates")).isEqualTo(1);
     }
 
+    /** İZUM's raw record hash covers its free and occupied counts, and its capacity is their sum. */
+    @Test
+    void aRejectedPairIsNotProposedAgainWhenOnlyTheCountsChange() {
+        insertFixtures();
+        orchestrator.generate(request(false, true));
+        jdbc.sql("""
+                UPDATE municipal_link_candidates
+                SET review_state='REJECTED', reviewed_by='admin', decision_ts=now(),
+                    rejection_reason='not same', version=1, updated_at=now()
+                """).update();
+        jdbc.sql("""
+                UPDATE municipal_facility_source_links
+                SET raw_record_hash='izum-1-other-counts', updated_at=now()
+                WHERE external_id='izum-1'
+                """).update();
+        jdbc.sql("UPDATE municipal_parking_facilities SET capacity_total=98 WHERE id=:id")
+                .param("id", FACILITY_A).update();
+
+        var rerun = orchestrator.generate(request(false, true));
+
+        assertThat(rerun.aggregates().duplicatesSuppressed()).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM municipal_link_candidates")).isEqualTo(1);
+    }
+
     @Test
     void changedSourceVersionAllowsNewCandidate() {
         insertFixtures();
         orchestrator.generate(request(false, true));
         jdbc.sql("""
                 UPDATE municipal_facility_source_links
-                SET raw_record_hash='osm-1-v2', updated_at=now()
+                SET source_name='Konak Otoparki 2', raw_record_hash='osm-1-v2', updated_at=now()
                 WHERE external_id='osm-1'
                 """).update();
 
@@ -211,6 +237,34 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
                 new LinkCandidateGenerationRunPort.Aggregates(0, 0, 0, 0, 0, Map.of(), 0, 1),
                 "[]", "discovery_failure", Instant.now(), 1);
         assertThat(runAdapter.tryStart(startRequest())).isPresent();
+    }
+
+    /** Nothing is left to finish a run that a stopped process had started, and it blocks its pair of sources. */
+    @Test
+    void aRunCutOffByARestartIsEndedAtTheNextStart() {
+        Instant start = Instant.parse("2026-12-23T10:00:00Z");
+        UUID cutOff = runAdapter.tryStart(startRequest(start.minusSeconds(90))).orElseThrow();
+        assertThat(runAdapter.tryStart(startRequest(start))).isEmpty();
+
+        new LinkCandidateGenerationRunRecoveryStartup(runAdapter, Clock.fixed(start, ZoneOffset.UTC)).run(null);
+
+        var ended = runAdapter.findById(cutOff).orElseThrow();
+        assertThat(ended.status()).isEqualTo("FAILED");
+        assertThat(ended.failureCategory()).isEqualTo("process_restarted");
+        assertThat(ended.completedAt()).isEqualTo(start);
+        assertThat(ended.durationMs()).isEqualTo(90_000);
+        assertThat(runAdapter.tryStart(startRequest(start))).isPresent();
+    }
+
+    @Test
+    void theRecoveryLeavesARunOfThisProcessAlone() {
+        Instant start = Instant.parse("2026-12-23T10:00:00Z");
+        var recovery = new LinkCandidateGenerationRunRecoveryStartup(runAdapter, Clock.fixed(start, ZoneOffset.UTC));
+        UUID own = runAdapter.tryStart(startRequest(start.plusMillis(1))).orElseThrow();
+
+        recovery.run(null);
+
+        assertThat(runAdapter.findById(own).orElseThrow().status()).isEqualTo("RUNNING");
     }
 
     @Test
@@ -296,9 +350,13 @@ class MunicipalRegistryCandidateGenerationPostgresIT {
     }
 
     private LinkCandidateGenerationRunPort.StartRequest startRequest() {
+        return startRequest(Instant.now());
+    }
+
+    private LinkCandidateGenerationRunPort.StartRequest startRequest(Instant startedAt) {
         return new LinkCandidateGenerationRunPort.StartRequest(
                 "IZUM_OSM", LinkCandidatePolicy.ALGORITHM_VERSION, true, false,
-                100, 100, 1000, 20, "{}", "admin", "it", Instant.now());
+                100, 100, 1000, 20, "{}", "admin", "it", startedAt);
     }
 
     private void insertFixtures() {

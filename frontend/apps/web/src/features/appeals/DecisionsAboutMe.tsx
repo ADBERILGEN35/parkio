@@ -89,7 +89,7 @@ function DecisionItem({
       <div className="mt-sm">
         {item.appealable ? (
           <Button variant={selected ? 'primary' : 'outline'} aria-pressed={selected} onClick={onAppeal}>
-            <Icon name="balance" className="text-[16px] leading-none" />
+            <Icon name="balance" className="text-[1rem] leading-none" />
             {t('parking:reports.appealThisDecision')}
           </Button>
         ) : item.appealStatus ? (

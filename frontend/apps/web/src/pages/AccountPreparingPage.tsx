@@ -220,7 +220,7 @@ export function AccountPreparingPage() {
       <main className="flex min-h-screen flex-col items-center justify-center gap-lg bg-background px-md py-xl text-on-background">
         <Surface level="card" className="w-full max-w-md p-lg text-center">
           <span className="mx-auto mb-md flex h-16 w-16 items-center justify-center rounded-full bg-tertiary-container/40 text-tertiary">
-            <Icon name="info" className="text-[32px] leading-none" />
+            <Icon name="info" className="text-[2rem] leading-none" />
           </span>
           <h1 className="m-0 text-headline-md text-on-surface">{t('auth:preparing.readyTitle')}</h1>
           <p className="m-0 mt-sm text-body-md text-on-surface-variant">
@@ -229,7 +229,7 @@ export function AccountPreparingPage() {
           <div className="mt-lg flex justify-center">
             <Button onClick={onContinue}>
               {t('auth:preparing.continue')}
-              <Icon name="arrow_forward" className="text-[16px] leading-none" />
+              <Icon name="arrow_forward" className="text-[1rem] leading-none" />
             </Button>
           </div>
         </Surface>
@@ -242,7 +242,7 @@ export function AccountPreparingPage() {
       <Surface level="card" className="w-full max-w-md p-lg text-center">
         <span className="mx-auto mb-md flex h-16 w-16 items-center justify-center rounded-full bg-primary-container/50 text-primary">
           {timedOut ? (
-            <Icon name="schedule" className="text-[32px] leading-none" />
+            <Icon name="schedule" className="text-[2rem] leading-none" />
           ) : (
             <SkeletonBlock className="h-8 w-8" rounded="full" />
           )}
@@ -260,11 +260,11 @@ export function AccountPreparingPage() {
         {timedOut ? (
           <div className="mt-lg flex flex-col items-center justify-center gap-sm sm:flex-row">
             <Button onClick={onRetry} disabled={signingOut}>
-              <Icon name="refresh" className="text-[16px] leading-none" />
+              <Icon name="refresh" className="text-[1rem] leading-none" />
               {t('auth:preparing.tryAgain')}
             </Button>
             <Button variant="ghost" onClick={onSignOut} disabled={signingOut}>
-              <Icon name="logout" className="text-[16px] leading-none" />
+              <Icon name="logout" className="text-[1rem] leading-none" />
               {signingOut ? t('auth:preparing.signingOut') : t('auth:preparing.signOut')}
             </Button>
           </div>

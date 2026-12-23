@@ -29,6 +29,7 @@ import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -301,18 +302,19 @@ class RefreshTokenSecurityIntegrationTest {
 
     @Test
     void staleRefreshTokenUpdateFailsOptimisticLocking() {
+        // Not a fixed date: the clean-up of this context deletes tokens that expired more than 30 days ago.
+        Instant now = Instant.now();
         RefreshToken saved = refreshTokens.save(RefreshToken.issueRoot(
                 UUID.randomUUID(),
                 "optimistic-" + UUID.randomUUID(),
-                Instant.parse("2026-07-09T00:00:00Z"),
-                Instant.parse("2026-06-09T00:00:00Z")));
+                now.plus(Duration.ofDays(30)),
+                now));
         RefreshToken firstReader = refreshTokens.findByTokenHash(saved.tokenHash()).orElseThrow();
         RefreshToken secondReader = refreshTokens.findByTokenHash(saved.tokenHash()).orElseThrow();
-        Instant revokedAt = Instant.parse("2026-06-09T00:00:00Z");
 
-        firstReader.revoke(RefreshTokenRevocationReason.ROTATED, revokedAt);
+        firstReader.revoke(RefreshTokenRevocationReason.ROTATED, now);
         refreshTokens.save(firstReader);
-        secondReader.revoke(RefreshTokenRevocationReason.ROTATED, revokedAt);
+        secondReader.revoke(RefreshTokenRevocationReason.ROTATED, now);
 
         assertThatThrownBy(() -> refreshTokens.save(secondReader))
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class);

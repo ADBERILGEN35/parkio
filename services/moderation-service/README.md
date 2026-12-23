@@ -26,8 +26,10 @@ moderation-service owns **moderation cases, user reports, appeals, violation rec
 and moderation decisions**. It makes the final call on flagged content (ai-context/02)
 but **never mutates** parking, user, gamification or media data directly
 (ai-context/03): every outcome is emitted as an event for the owning service to react
-to. `user_id` everywhere is the platform-wide authUserId. AI output (when it lands) is
-**advisory only** — moderators decide, the model does not.
+to. `user_id` everywhere is the platform-wide authUserId. The automatic photo check
+decides about a spot that still waits for it, in parking-service (publish, send to a
+person, or refuse a photo that clearly shows no parking place, owner decision D-B4);
+this service opens cases from its results and never decides from them.
 
 ## API
 
@@ -43,7 +45,7 @@ the application service (defense in depth, fail closed).
 | Method & path | Purpose |
 |---------------|---------|
 | `POST /reports` | File a report against a target (PARKING_SPOT / USER / MEDIA); description at most 1000 characters. Reporting one's own account or one's own spot is refused (`403 FORBIDDEN`), and a spot parking-service does not know (`404 SPOT_NOT_FOUND`); a spot report `spot_owners` does not know is checked with parking-service's submitter check before the report's transaction, and taken unchecked while parking-service cannot answer (an outage must not lose safety signals; counted in `parkio.moderation.report.unchecked` by failure kind); a second serious report from the same reporter on a target whose case is still open is refused (`409 DUPLICATE_REPORT`). One user files at most 30 reports in 24 hours (D-P6, `parkio.moderation.report-limit.*`); the next is refused with `429 RATE_LIMITED` and `Retry-After` (whole seconds until the oldest counted report leaves the window), before parking-service is asked anything. A spot that ended while published can be reported for 24 hours after it ended (`parkio.moderation.ended-spot-report-window`), later `409 SPOT_REPORT_WINDOW_CLOSED`. A USER or MEDIA target is not looked up in another service: a report naming an unknown id opens a case staff dismiss, and the limit bounds a flood. The answer is the report as `GET /reports/me` shows it, `caseState` included |
-| `GET /reports/me` | The caller's own reports, newest first, each with `caseState`: `null` when the report fed no case, `OPEN` while its case waits or is in review, `CLOSED` once the case is resolved, dismissed or expired; nothing about the outcome, the action or who decided |
+| `GET /reports/me` | The caller's newest 100 reports, newest first, each with `caseState`: `null` when the report fed no case, `OPEN` while its case waits or is in review, `CLOSED` once the case is resolved, dismissed or expired; nothing about the outcome, the action or who decided |
 | `GET /cases/me` | The newest 50 decisions about the caller: RESOLVED cases about their account, and rejections of spots whose recorded owner they are; each with `appealable`, `appealStatus` and the additive `targetType` (`USER` / `PARKING_SPOT`), `spotId` (null for account cases) and `appealDeadline` (null when the decision cannot be appealed by the caller or the window is `PT0S`). Needs only `X-User-Id` (no role), so the restricted appeal session reaches it |
 | `POST /appeals` | Appeal a decision listed there while it is `appealable` (note at most 1000 characters); past the window or not a decision against the caller `409 CASE_NOT_APPEALABLE`. Needs only `X-User-Id` |
 
@@ -125,7 +127,9 @@ the application service (defense in depth, fail closed).
   decision on the spot, approve or reject, from the case list or the queue, is refused with
   `409 CASE_EXPIRED` (owner decision): abuse or illegal content in the photo goes to a separate
   case about the user. No new case opens on the spot; a serious report about it is recorded
-  without one. A photo's case that reaches the spot later closes there too.
+  without one. A photo's case that reaches the spot later closes there too. The same holds for a spot
+  whose photo the automatic check refused (`ParkingSpotRejectionApplied` with `source=AI`, reason
+  `AI_REJECTED`).
 - Everything that opens, moves, decides or expires a spot's case first locks the spot's row in
   `spot_moderation_locks` (V18) for the rest of its transaction. So the spot's review failure and
   an AI result, a community signal, a report or a decision about the spot never interleave on
@@ -218,6 +222,11 @@ The erasure backfill (`ErasureBackfillJob`, D-P7) adds no migration and ships in
 replaces, cannot be brought back: forward fix only. An earlier image, even one from before #986, shows the sentinel
 where it showed the erased id: the columns have no constraint, and staff views take any well-formed id.
 
+Closing the cases of automatically refused spots adds no migration: `AI_REJECTED` is one more reason in
+`spot_review_failures` and `moderation_cases.expiry_reason`. The release before it reads both, so it is an
+acceptable rollback; while it runs, a refusal leaves its case open again, which the spot moderation runbook's
+steps ("Cases of spots the automatic check refused") close afterwards.
+
 ## Event handling (inbox)
 
 Upstream events (see `docs/architecture/event-contracts.md`) are consumed
@@ -236,7 +245,13 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   After a re-share of the photo the link follows the new spot (the one whose review has not
   failed, the newer one, or the one whose creation moderation saw), so a later result for the
   media alone reaches the live spot; the gap is described in `event-contracts.md`.
-  Only a media object no result linked to a spot gets a `MEDIA` case.
+  Only a media object no result linked to a spot gets a `MEDIA` case, and only for a legal risk:
+  the refusal of a photo no spot uses (`FAILED` / `NOT_A_PARKING_SPOT`) opens none.
+- `ParkingSpotRejectionApplied` with `source=AI` → the automatic check ended a spot that was still
+  waiting for it: records the end (`spot_review_failures`, reason `AI_REJECTED`) and closes the spot's
+  open case and its linked photos' open cases as `EXPIRED`, without a decision or an event. It may
+  arrive before or after the AI result. No such event follows a refusal of a spot that was published
+  already, so that case stays open for staff. `source=MODERATOR` is ignored.
 - `ParkingSpotReviewFailed` (#814) → records the failure (`spot_review_failures`, the first
   one kept) and closes the spot's open case as `EXPIRED`; the photo's case still on its media
   moves to the spot and expires with it. No event is emitted. Events from before the release

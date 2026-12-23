@@ -147,7 +147,7 @@ public class NotificationApplicationService {
         this.clock = clock;
     }
 
-    // --- Event handlers (invoked directly for now; a Kafka consumer will call them) ---
+    // --- Event handlers (called by the Kafka consumers) ---
 
     /**
      * Spot created. Fan-out to nearby users is NOT implemented yet (location/user

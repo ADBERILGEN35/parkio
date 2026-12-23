@@ -80,7 +80,7 @@ function LayerToggle({
           : 'border-outline-variant/40 bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container',
       )}
     >
-      <Icon name={icon} className="text-[14px] leading-none" filled={pressed} />
+      <Icon name={icon} className="text-[0.875rem] leading-none" filled={pressed} />
       {label}
     </button>
   );
