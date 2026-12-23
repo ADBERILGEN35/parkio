@@ -1,12 +1,17 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Stack, usePathname } from 'expo-router';
 import { peekPendingAuthGateIntent } from '@/features/auth/authGateIntents';
 import { resolvePostLoginHref } from '@/features/auth/resolvePostLoginHref';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
+/** Opened from a mail: they also work on a phone where somebody is signed in (D-D6). */
+const MAIL_LINK_PATHS: readonly string[] = ['/reset-password', '/verify-email'];
+
 export default function AuthLayout() {
   const theme = useTheme();
-  const authStatus = useAuthStore((s) => s.status);
+  const status = useAuthStore((s) => s.status);
+  const fromMail = MAIL_LINK_PATHS.includes(usePathname());
+  const authStatus = fromMail ? 'anonymous' : status;
 
   if (authStatus === 'authenticated') {
     // Honor pending AuthGate resume (e.g. facility-detail) instead of always map.

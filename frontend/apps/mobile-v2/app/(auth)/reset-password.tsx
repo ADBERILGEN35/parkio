@@ -11,7 +11,20 @@ import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
+import { signOut } from '@/services/auth';
+import { unregisterPushToken } from '@/services/pushNotifications';
+import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
+
+/**
+ * The reset ended every session of the account on the server, so the one on this phone goes too, as
+ * in the browser. Never a reason to call the reset itself failed.
+ */
+async function leaveOldSession(): Promise<void> {
+  if (useAuthStore.getState().status === 'anonymous') return;
+  await unregisterPushToken().catch(() => undefined);
+  await signOut().catch(() => undefined);
+}
 
 /**
  * New-password entry. The reset email links to the web app only, and the app has no app links
@@ -57,6 +70,7 @@ export default function ResetPasswordScreen() {
     setSubmitting(true);
     try {
       await authApi.resetPassword({ token, newPassword: password });
+      await leaveOldSession();
       setSuccess(true);
     } catch (raw) {
       setError(describeApiError(raw, t));
