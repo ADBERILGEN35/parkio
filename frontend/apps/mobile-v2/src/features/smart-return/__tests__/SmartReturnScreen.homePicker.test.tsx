@@ -1,3 +1,4 @@
+import { DeviceEventEmitter, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, type LatLng } from '@parkio/geo';
 import type { SmartReturnSettings } from '@parkio/types';
@@ -135,8 +136,26 @@ describe('Smart Return home picker (S-D8)', () => {
   });
 
   it('keeps the name field above the keyboard, which covers a modal window', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
     const view = await openPicker(HOME);
-    expect(view.getByTestId('home-picker-keyboard').props.style).toBeDefined();
-    expect(view.getByTestId('home-picker-keyboard')).toContainElement(view.getByPlaceholderText('Etiket (örn. Ev)'));
+    const area = view.getByTestId('home-picker-keyboard');
+    expect(area).toContainElement(view.getByPlaceholderText('Etiket (örn. Ev)'));
+    const keyboardAt = (event: string, screenY: number) =>
+      act(async () => {
+        DeviceEventEmitter.emit(event, { duration: 0, easing: 'keyboard', endCoordinates: { screenY, height: 300 } });
+      });
+    const room = () => StyleSheet.flatten(view.getByTestId('home-picker-keyboard').props.style).paddingBottom ?? 0;
+    await act(async () => {
+      fireEvent(area, 'layout', {
+        persist: () => undefined,
+        nativeEvent: { layout: { x: 0, y: 60, width: 360, height: 700 } },
+      });
+    });
+    await keyboardAt('keyboardDidShow', 500);
+    expect(room()).toBe(260);
+    // Android's hide event names a height without the system bars.
+    await keyboardAt('keyboardDidHide', 684);
+    expect(room()).toBe(0);
+    jest.restoreAllMocks();
   });
 });

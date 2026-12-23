@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
@@ -11,6 +11,7 @@ import { Chip } from '@/components/ui/Chip';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { IconButton } from '@/components/ui/IconButton';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
@@ -338,7 +339,7 @@ function HomePicker({
     <SafeAreaView style={[styles.pickerSafe, { backgroundColor: colors.background }]}>
       <ScreenHeader title={t('smartReturn.setHome')} onBack={onCancel} />
       {/* A modal window is not resized for the keyboard: the map gives way instead. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.pickerBody} testID="home-picker-keyboard">
+      <KeyboardSpace ios testID="home-picker-keyboard">
         <View style={styles.pickerMapWrap}>
           <MapSurface
             ref={mapRef}
@@ -383,7 +384,7 @@ function HomePicker({
             onPress={() => onConfirm(center)}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSpace>
     </SafeAreaView>
   );
 }
@@ -402,7 +403,6 @@ const styles = StyleSheet.create({
   privacyCard: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   privacyText: { flex: 1 },
   pickerSafe: { flex: 1 },
-  pickerBody: { flex: 1 },
   pickerMapWrap: { flex: 1, margin: 16, borderRadius: 20, overflow: 'hidden' },
   pickerMap: { flex: 1 },
   pickerPin: {

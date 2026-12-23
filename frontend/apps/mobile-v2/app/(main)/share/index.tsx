@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -13,6 +11,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { WizardProgress } from '@/components/ui/WizardProgress';
 import { DetailsStep } from '@/features/share/steps/DetailsStep';
 import { LocationStep } from '@/features/share/steps/LocationStep';
@@ -224,8 +223,7 @@ export default function ShareWizardScreen() {
         <WizardProgress steps={stepLabels} activeIndex={stepIndex} />
       </View>
 
-      {/* Android 15+ draws edge to edge and no longer resizes the window for the keyboard. */}
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardSpace ios>
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={styles.scroll}
@@ -253,7 +251,7 @@ export default function ShareWizardScreen() {
             loading={publishPhase !== 'idle'}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSpace>
 
       <ConfirmModal
         visible={cancelConfirmVisible}
@@ -272,7 +270,6 @@ export default function ShareWizardScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  flex: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

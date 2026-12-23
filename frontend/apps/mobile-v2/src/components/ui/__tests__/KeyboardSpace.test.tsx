@@ -5,6 +5,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { AuthScreen } from '@/features/auth/AuthScreen';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { KeyboardSpace } from '../KeyboardSpace';
+import { Sheet } from '../Sheet';
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
@@ -16,12 +17,14 @@ describe('forms and the Android keyboard', () => {
     jest.restoreAllMocks();
   });
 
-  const heightOf = () => StyleSheet.flatten(screen.getByTestId('keyboard-space').props.style).height;
+  /** The room left free at the lower end of the area. */
+  const roomOf = (testID = 'keyboard-space') =>
+    (StyleSheet.flatten(screen.getByTestId(testID).props.style).paddingBottom as number | undefined) ?? 0;
 
   /** The form's area is 700 high from y = 60; the keyboard then covers everything below y = 500. */
-  async function openKeyboard() {
+  async function openKeyboard(testID = 'keyboard-space') {
     await act(async () => {
-      fireEvent(screen.getByTestId('keyboard-space'), 'layout', {
+      fireEvent(screen.getByTestId(testID), 'layout', {
         persist: () => undefined,
         nativeEvent: { layout: { x: 0, y: 60, width: 360, height: 700 } },
       });
@@ -31,6 +34,17 @@ describe('forms and the Android keyboard', () => {
         duration: 0,
         easing: 'keyboard',
         endCoordinates: { screenX: 0, screenY: 500, width: 360, height: 300 },
+      });
+    });
+  }
+
+  /** Android names the height without the system bars here: 684 for an area that ends at 760. */
+  async function closeKeyboard() {
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidHide', {
+        duration: 0,
+        easing: 'keyboard',
+        endCoordinates: { screenX: 0, screenY: 684, width: 360, height: 0 },
       });
     });
   }
@@ -52,12 +66,27 @@ describe('forms and the Android keyboard', () => {
         </AuthScreen>
       ),
     ],
-  ])('%s ends above the keyboard on Android', async (_name, render) => {
+  ])('%s ends above the keyboard on Android and takes all the room back after it', async (_name, render) => {
     jest.replaceProperty(Platform, 'OS', 'android');
     renderWithProviders(render());
     await openKeyboard();
-    // 60 + 440 = 500, the upper edge of the keyboard.
-    expect(heightOf()).toBe(440);
+    // From 500, the upper edge of the keyboard, to 760.
+    expect(roomOf()).toBe(260);
+    await closeKeyboard();
+    expect(roomOf()).toBe(0);
+  });
+
+  it('leaves no strip under a sheet either', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    renderWithProviders(
+      <Sheet visible onClose={() => undefined}>
+        <TextInput />
+      </Sheet>,
+    );
+    await openKeyboard('sheet-host');
+    expect(roomOf('sheet-host')).toBe(260);
+    await closeKeyboard();
+    expect(roomOf('sheet-host')).toBe(0);
   });
 
   it('leaves the area alone on iOS, where the scroll view makes the room itself', async () => {
@@ -68,7 +97,7 @@ describe('forms and the Android keyboard', () => {
       </KeyboardSpace>,
     );
     await openKeyboard();
-    expect(heightOf()).toBeUndefined();
+    expect(roomOf()).toBe(0);
   });
 
   /** `automaticallyAdjustKeyboardInsets` exists on iOS only: alone it leaves Android covered. */
