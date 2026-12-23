@@ -18,9 +18,14 @@ export function toMapSpotMarkers(spots: readonly PublicSpot[], t: Translator): M
       expiresAt: spot.expiresAt,
       live: isOpenSpot(spot),
       warning: spot.status === 'SUSPICIOUS' || warning !== null,
-      accessibilityLabel: warning
-        ? `${t('map.community.markerA11y')}, ${t(`spot.warningShort.${warning}`)}`
-        : t('map.community.markerA11y'),
+      // With the address, so that two pins do not have the same name.
+      accessibilityLabel: [
+        t('map.community.markerA11y'),
+        spot.addressText?.trim(),
+        warning ? t(`spot.warningShort.${warning}`) : null,
+      ]
+        .filter(Boolean)
+        .join(', '),
     };
   });
 }

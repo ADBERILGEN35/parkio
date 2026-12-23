@@ -2,10 +2,11 @@ import { AccessibilityInfo } from 'react-native';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { meKeys } from '@/data/keys';
 import { renderWithProviders } from '@/test/renderWithProviders';
-import { PICKED_DESTINATION } from './savedPlacesTestDoubles';
+import { HOME_ID, NAMELESS_HOME_ITEM, PICKED_DESTINATION, STAMP } from './savedPlacesTestDoubles';
 
 const mockUpsertWork = jest.fn();
 const mockUpsertHome = jest.fn();
+let mockSavedPlaces: unknown[] = [];
 
 jest.mock('@/services/api', () => ({
   placesApi: {
@@ -16,10 +17,10 @@ jest.mock('@/services/api', () => ({
 
 jest.mock('@/features/smart-parking-assistant/useQuickActionSources', () => ({
   useQuickActionSources: () => ({
-    snapshot: { savedPlaces: [] },
+    snapshot: { savedPlaces: mockSavedPlaces },
     descriptors: [
-      { kind: 'HOME', availability: 'UNCONFIGURED' },
-      { kind: 'WORK', availability: 'UNCONFIGURED' },
+      { kind: 'HOME', availability: mockSavedPlaces.length ? 'AVAILABLE' : 'UNCONFIGURED' },
+      { kind: 'WORK', availability: mockSavedPlaces.length ? 'AVAILABLE' : 'UNCONFIGURED' },
     ],
     saved: { data: [] },
     favouriteDestinations: { data: [] },
@@ -44,6 +45,34 @@ describe('QuickActionsRow saving home and work', () => {
   beforeEach(() => {
     mockUpsertWork.mockReset();
     mockUpsertHome.mockReset();
+    mockSavedPlaces = [];
+  });
+
+  it('saves a home without a name of its own as work without one', async () => {
+    mockUpsertWork.mockResolvedValue({ id: 'w1' });
+    renderWithProviders(
+      <QuickActionsRow enabled onSelectDestination={jest.fn()} onParkedCar={jest.fn()} onSelectFavouriteParking={jest.fn()} />,
+    );
+    fireEvent.press(screen.getByText('İş ekle'));
+    fireEvent.press(screen.getByText('pick nameless home'));
+    await waitFor(() =>
+      expect(mockUpsertWork).toHaveBeenCalledWith({ ...NAMELESS_HOME_ITEM.destination, label: '' }),
+    );
+  });
+
+  it.each([
+    ['HOME', 'Home', 'Ev'],
+    ['WORK', 'Work', 'İş'],
+  ])('opens a %s without a name of its own under the word of the app', (kind, label, word) => {
+    mockSavedPlaces = [
+      { id: HOME_ID, kind, label, labelIsDefault: true, latitude: 38.42, longitude: 27.13, source: 'GEOCODING', createdAt: STAMP, updatedAt: STAMP },
+    ];
+    const onSelectDestination = jest.fn();
+    renderWithProviders(
+      <QuickActionsRow enabled onSelectDestination={onSelectDestination} onParkedCar={jest.fn()} onSelectFavouriteParking={jest.fn()} />,
+    );
+    fireEvent.press(screen.getByText(word));
+    expect(onSelectDestination.mock.calls[0]?.[0]).toMatchObject({ label: word });
   });
 
   it('picks a place for unconfigured home, saves it as home and refreshes Smart Return', async () => {

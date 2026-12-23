@@ -147,6 +147,7 @@ export function QuickActionsRow({
   const handleAction = useCallback(
     (descriptor: QuickActionDescriptor) => {
       const { kind, availability } = descriptor;
+      const names = { HOME: t('assistant.quickActions.home'), WORK: t('assistant.quickActions.work') };
       if (kind === 'HOME') {
         if (availability === 'UNCONFIGURED') {
           trackQuickActionUnavailable(kind, availability);
@@ -161,7 +162,7 @@ export function QuickActionsRow({
         const place = resolveHomePlace(sources.snapshot.savedPlaces);
         if (!place) return;
         trackQuickActionSelected(kind, availability);
-        onSelectDestination(destinationFromSavedPlace(place), 'HOME_QUICK_ACTION');
+        onSelectDestination(destinationFromSavedPlace(place, names), 'HOME_QUICK_ACTION');
         return;
       }
       if (kind === 'WORK') {
@@ -178,7 +179,7 @@ export function QuickActionsRow({
         const place = resolveWorkPlace(sources.snapshot.savedPlaces);
         if (!place) return;
         trackQuickActionSelected(kind, availability);
-        onSelectDestination(destinationFromSavedPlace(place), 'WORK_QUICK_ACTION');
+        onSelectDestination(destinationFromSavedPlace(place, names), 'WORK_QUICK_ACTION');
         return;
       }
       if (kind === 'PARKED_CAR') {
@@ -239,6 +240,7 @@ export function QuickActionsRow({
       sources.favouriteDestinations.data,
       sources.recentDestinations.data,
       sources.snapshot.savedPlaces,
+      t,
     ],
   );
 
@@ -404,7 +406,7 @@ export function QuickActionsRow({
           if (saveInFlight.current) return;
           saveInFlight.current = true;
           const kind = savingKind;
-          saveMutation.mutate(item.destination, {
+          saveMutation.mutate(item, {
             onSettled: () => {
               saveInFlight.current = false;
             },
