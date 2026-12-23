@@ -2715,6 +2715,43 @@ describe('ModerationPage queue decision on a review that is over (RVP-4)', () =>
   });
 });
 
+describe('ModerationPage place of a queue row whose review is over (RVP-4)', () => {
+  it('keeps the row between its neighbours', async () => {
+    const spots = [
+      waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5),
+      waitingSpot(NEWER_SPOT_ID, 'Newer Street 2', 20, 10),
+      waitingSpot('0b8f6c3a-0000-0000-0000-0000000000e3', 'Newest Street 3', 15, 15),
+    ];
+    useModerationHandlers(spots);
+    server.use(
+      http.post(SPOT_DECISION_URL, () => {
+        server.use(http.get(`${API_BASE}/parking/review-queue`, () => HttpResponse.json([spots[0], spots[2]])));
+        return HttpResponse.json(apiErrorBody('CASE_EXPIRED', 'Refused.'), { status: 409 });
+      }),
+    );
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+
+    const refused = (await reviewQueueItems())[1]!;
+    await userEvent.setup().click(within(refused).getByRole('button', { name: 'Reject' }));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['moderation', 'spot-review-queue'])).toMatchObject({
+        items: [{ id: OLDER_SPOT_ID }, { id: '0b8f6c3a-0000-0000-0000-0000000000e3' }],
+      }),
+    );
+    const rows = await reviewQueueItems();
+    expect(rows.map((row) => /(Older|Newer|Newest) Street \d/.exec(row.textContent ?? '')?.[0])).toEqual([
+      'Older Street 1',
+      'Newer Street 2',
+      'Newest Street 3',
+    ]);
+    expect(within(rows[1]!).getByRole('button', { name: 'Remove from list' })).toBeInTheDocument();
+  });
+});
+
 describe('ModerationPage case about an erased account (RVP-10)', () => {
   it('names the account as deleted and offers only the dismissal', async () => {
     useModerationHandlers();

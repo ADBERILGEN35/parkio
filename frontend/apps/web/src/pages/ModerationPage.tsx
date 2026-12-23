@@ -284,10 +284,11 @@ function SpotReviewQueueCard() {
     .filter((item) => !decidedSpotIds.has(item.id))
     .map((item) => ({ item, receivedAt }));
   const fetchedIds = new Set(fetched.map(({ item }) => item.id));
+  // Oldest first, as the server lists them: a kept spot stays where the moderator was looking.
   const waiting = [
     ...fetched,
     ...[...conflictedSpots.values()].filter(({ item }) => !fetchedIds.has(item.id)),
-  ];
+  ].sort((left, right) => Date.parse(left.item.createdAt) - Date.parse(right.item.createdAt));
   const headingRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const waitingIds = waiting.map(({ item }) => item.id);
