@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/state/authStore';
 import { chooseAccountLocale, sendUnsentLocale } from '../accountLocale';
+import * as jsonStore from '../jsonStore';
 import { readJson, removeJson } from '../jsonStore';
 
 const mockUpdate = jest.fn();
@@ -25,6 +26,14 @@ describe('a language choice reaches the account', () => {
     await chooseAccountLocale('en');
     await sendUnsentLocale();
     expect(mockUpdate.mock.calls).toEqual([[{ preferredLocale: 'en' }]]);
+  });
+
+  it('is sent also when the phone cannot store it', async () => {
+    signIn('user-a');
+    const failing = jest.spyOn(jsonStore, 'writeJson').mockResolvedValue(undefined);
+    await chooseAccountLocale('en');
+    failing.mockRestore();
+    expect(sent()).toEqual(['en']);
   });
 
   it('is sent at the next start when it failed', async () => {
