@@ -191,8 +191,9 @@ export function ActiveParkingSessionBanner() {
   const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
   const busy = terminal.busy || confirmingActive;
   const status = terminalStatusCopy(terminal.phase, t);
-  const completeBlocked = busy || terminal.operation === 'cancel';
-  const cancelBlocked = busy || terminal.operation === 'complete';
+  // Only an unclear outcome blocks the other button: a refusal, or a press without a network, ended nothing.
+  const completeBlocked = busy || terminal.phase === 'ambiguousCancel';
+  const cancelBlocked = busy || terminal.phase === 'ambiguousComplete';
   // A record that claimed a community spot: cancelling it inside its window reopens the spot.
   const claimUndoUntil = session.spotId ? (session.claimUndoableUntil ?? null) : null;
   // The window is the server's: counted on its time, so a wrong phone clock neither hides the

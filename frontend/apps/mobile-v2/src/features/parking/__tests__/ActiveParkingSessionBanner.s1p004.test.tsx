@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { NetworkError } from '@parkio/api-client';
+import { ConflictError, NetworkError } from '@parkio/api-client';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { parkingKeys } from '@/data/keys';
@@ -174,6 +174,33 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
       expect(api.parkingApi.completeParkingSession).not.toHaveBeenCalled();
       expect(screen.queryByTestId('active-parking-session')).toBeNull();
     });
+  });
+
+  // MM-15: nothing was accepted, so nothing is unclear.
+  it.each(['offline', 'refused'])('keeps "Ayrıldım" usable after a cancellation that was %s', async (why) => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(activeParkingSessionFixture);
+    (api.parkingApi.cancelParkingSession as jest.Mock).mockRejectedValue(
+      new ConflictError({
+        code: 'PARKING_SESSION_REFUSED',
+        message: 'refused',
+        traceId: 't1',
+        timestamp: '2026-07-21T09:00:00Z',
+      }),
+    );
+    renderBanner();
+    await waitFor(() => expect(screen.getByText('İptal')).toBeTruthy());
+    if (why === 'offline') act(() => onlineManager.setOnline(false));
+    try {
+      fireEvent.press(screen.getByText('İptal'));
+      await waitFor(() => expect(screen.getByText('İptal et')).toBeTruthy());
+      await act(async () => {
+        fireEvent.press(screen.getByText('İptal et'));
+      });
+      await waitFor(() => expect(screen.getByText('Tekrar dene')).toBeTruthy());
+      expect(screen.getByLabelText('Ayrıldım')).toBeEnabled();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
   });
 
   it('ambiguous complete shows retry without raw errors and blocks cancel', async () => {
