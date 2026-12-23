@@ -240,6 +240,15 @@ test.describe('/map panels', () => {
         });
       // Polled: the card slides in.
       await expect.poll(room, `${width}x${height}`).toBeGreaterThanOrEqual(8);
+      if (width >= 1024) continue;
+      // The room moves nothing: the sheet, the card and the map's controls stay 8 px apart.
+      const gaps = async () => {
+        const boxes = [page.getByTestId('map-floating-controls'), card, page.getByRole('region', { name: 'Search results', exact: true })];
+        const [rail, cards, sheet] = await Promise.all(boxes.map((part) => part.boundingBox()));
+        if (!rail || !cards || !sheet) return 'no boxes';
+        return [cards.y - (rail.y + rail.height), sheet.y - (cards.y + cards.height)].map(Math.round);
+      };
+      await expect.poll(gaps, `${width}x${height}`).toEqual([8, 8]);
     }
   });
 
