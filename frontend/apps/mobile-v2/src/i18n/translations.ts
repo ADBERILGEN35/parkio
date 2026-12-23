@@ -684,6 +684,8 @@ export const tr = {
   'share.draft.discarded': 'Taslak silindi',
   'share.draft.photoMissing': 'Taslak fotoğrafı bulunamadı — yeni bir fotoğraf ekleyin.',
   'share.gallery.permissionDenied': 'Galeri izni gerekli. Ayarlardan fotoğraf erişimini açabilirsiniz.',
+  'share.gallery.needsRestart':
+    'Galeri açılamıyor. Uygulamayı kapatıp yeniden açın veya fotoğrafı kamerayla çekin.',
   'share.leave.title': 'Paylaşımı iptal etmek istiyor musunuz?',
   'share.leave.body': 'Girdiğiniz bilgiler ve seçtiğiniz fotoğraf silinecek.',
   'share.leave.stay': 'Devam et',
@@ -1982,6 +1984,8 @@ export const en: Record<TranslationKey, string> = {
   'share.draft.discarded': 'Draft deleted',
   'share.draft.photoMissing': 'Draft photo is missing — add a new photo.',
   'share.gallery.permissionDenied': 'Photo library permission is required. You can enable it in Settings.',
+  'share.gallery.needsRestart':
+    'The gallery cannot be opened. Close the app and open it again, or take the photo with the camera.',
   'share.leave.title': 'Cancel this share?',
   'share.leave.body': 'The information you entered and the selected photo will be deleted.',
   'share.leave.stay': 'Continue',
