@@ -154,7 +154,8 @@
     "mapTitle": "Map",
     "markerTitle": "Map marker",
     "toggleAttribution": "Show or hide the map credits",
-    "mapFeedback": "Improve this map"
+    "mapFeedback": "Improve this map",
+    "twoFingers": "Use two fingers to move the map"
   },
   "municipal": {
     "inventoryLabel": "Municipal parking",

@@ -118,6 +118,7 @@ export function MunicipalFacilityLocationSection({
               height={240}
               ariaLabel={mapAria}
               markerPresentation="municipal"
+              cooperativeGestures
             />
           </div>
         )}

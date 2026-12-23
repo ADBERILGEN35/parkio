@@ -8,6 +8,8 @@ import { LazySpotMap } from './lazyMaps';
 import { SpotMap } from './SpotMap';
 
 interface MapProps {
+  cooperativeGestures?: boolean;
+  locale?: Record<string, string>;
   onError?: (event: unknown) => void;
   onStyleData?: () => void;
   children?: React.ReactNode;
@@ -75,5 +77,18 @@ describe('SpotMap', () => {
     expect(screen.queryByTestId('spot-map')).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('spot-map')).toBeInTheDocument();
+  });
+
+  it('leaves a swipe on the car park page to the page, and says how the map moves (LK-32)', async () => {
+    const { unmount } = renderWithProviders(
+      <MunicipalFacilityLocationSection facility={makeMunicipalFacility()} facilityTitle="Konak Otopark" />,
+    );
+    await screen.findByTestId('marker');
+    expect(map.props?.cooperativeGestures).toBe(true);
+    expect(map.props?.locale?.['CooperativeGesturesHandler.MobileHelpText']).toBe('Use two fingers to move the map');
+    unmount();
+
+    renderWithProviders(<SpotMap latitude={41} longitude={29} />);
+    expect(map.props?.cooperativeGestures).toBeFalsy();
   });
 });

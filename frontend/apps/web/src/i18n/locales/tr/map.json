@@ -154,7 +154,8 @@
     "mapTitle": "Harita",
     "markerTitle": "Harita işaretçisi",
     "toggleAttribution": "Harita kaynaklarını göster veya gizle",
-    "mapFeedback": "Bu haritayı iyileştir"
+    "mapFeedback": "Bu haritayı iyileştir",
+    "twoFingers": "Haritayı kaydırmak için iki parmağınızı kullanın"
   },
   "municipal": {
     "inventoryLabel": "Belediye otoparkı",

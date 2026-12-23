@@ -17,6 +17,8 @@ export interface SpotMapProps {
    * without forking the map stack; default is the pin of a community spot.
    */
   markerPresentation?: 'default' | 'municipal';
+  /** One finger scrolls the page the map stands on; the map moves with two. */
+  cooperativeGestures?: boolean;
 }
 
 /**
@@ -29,6 +31,7 @@ export function SpotMap({
   height = 220,
   ariaLabel,
   markerPresentation = 'default',
+  cooperativeGestures = false,
 }: SpotMapProps) {
   // Without the map's worker or WebGL 2 the map would stay empty: its box says that it could not load
   // (D-F3a).
@@ -50,6 +53,7 @@ export function SpotMap({
         mapStyle={getMapStyle()}
         locale={mapLibreLocale}
         scrollZoom={false}
+        cooperativeGestures={cooperativeGestures}
         dragRotate={false}
         pitchWithRotate={false}
         style={{ height: '100%', width: '100%', borderRadius: '0.5rem' }}
