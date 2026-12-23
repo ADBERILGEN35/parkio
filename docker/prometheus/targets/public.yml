@@ -1,0 +1,10 @@
+# The public addresses of production, for the job blackbox-public (docker/prometheus/prometheus.yml).
+# Mounted by docker/docker-compose.civo-alertmanager.yml only, which scripts/parkio-prod-compose.sh appends:
+# every other host has other addresses, or none.
+- targets: ["https://app.parkio.dev/"]
+  labels: { component: public-web, __param_module: http_2xx }
+- targets: ["https://api.parkio.dev/actuator/health"]
+  labels: { component: public-api, __param_module: http_2xx }
+# Caddy answers 403 to everything on the media host that is not a photo (docker/caddy/Caddyfile).
+- targets: ["https://media.parkio.dev/"]
+  labels: { component: public-media, __param_module: http_403 }

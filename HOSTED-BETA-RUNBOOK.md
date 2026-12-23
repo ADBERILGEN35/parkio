@@ -341,7 +341,7 @@ oldest first, one batch per run.
 
 - `parkio_parking_expired_before_approved_count_total` and
   `parkio_parking_expired_before_approved` — **must both stay 0**. Non-zero means a
-  spot's lifetime was consumed by moderation; page on it.
+  spot's lifetime was consumed by moderation; `ParkioSpotExpiredBeforeApproval` pages on it.
 - `parkio_parking_moderation_overdue_count` — spots still pending more than 5 minutes past
   `max-publishable-age`, counted from the database whether or not the timeout job runs.
   `ParkioSpotReviewOverdue` fires when it stays above 0 for 10 minutes: the timeout job is

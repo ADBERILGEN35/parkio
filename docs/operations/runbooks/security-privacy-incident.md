@@ -1,10 +1,10 @@
-#  security privacy incident.Groups[1].Value + security privacy incident.Groups[2].Value.ToUpper() ecurity security privacy incident.Groups[1].Value + security privacy incident.Groups[2].Value.ToUpper() rivacy security privacy incident.Groups[1].Value + security privacy incident.Groups[2].Value.ToUpper() ncident
+# Security privacy incident
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-0/1 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | None: found on a dashboard, in the logs or by a report |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Isolate; preserve evidence; rotate keys
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

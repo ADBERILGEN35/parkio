@@ -138,24 +138,54 @@ DLT retention is 14 days (within the 14–30d band) to allow triage/redrive.
 
 `replicas` comes from `parkio.kafka.replication-factor` (default **1** for the
 single-broker docker-compose). **Production must override** to ≥ 3 (with
-`min.insync.replicas=2`, `acks=all`) via `PARKIO_KAFKA_REPLICATION_FACTOR`.
+`min.insync.replicas=2`, `acks=all`) via `PARKIO_KAFKA_REPLICATION_FACTOR`. The variable is
+not mapped in Compose: the Compose set runs one broker, where only 1 works.
 
 ## Producer / consumer config assumptions
 
 Set in each service's `application.yml` (`spring.kafka.*`); the broker is externalized
 via `PARKIO_KAFKA_BOOTSTRAP_SERVERS` (default `localhost:29092`, the compose host
-listener; in-cluster use `kafka:9092`).
+listener; in-cluster use `kafka:9092`). That variable is not mapped in Compose, which sets
+`SPRING_KAFKA_BOOTSTRAP_SERVERS` instead.
 
 - **Producer:** `acks=all`, `enable.idempotence=true`, `StringSerializer` key,
-  `JsonSerializer` value.
-- **Consumer:** `group-id = <service name>` (one consumer group per service),
-  `auto-offset-reset=earliest` (local/dev), `enable-auto-commit=false` (commit only
-  after successful processing + inbox write), `StringDeserializer` key, and
-  `ErrorHandlingDeserializer` → `JsonDeserializer` for the value (poison messages route
-  to the DLT instead of blocking the partition).
+  `com.parkio.platform.messaging.EventValueSerializer` value: an `EventEnvelope` as JSON, a
+  `String` as it is. The relays send envelopes; the dead-letter recoverer sends the text the
+  listener received, so a dead letter has the value the record had on its topic.
+- **Consumer:** each `@KafkaListener` names its group, for example `parkio.notification`; account
+  erasure has groups of its own (`parkio.notification.erasure`). The listeners use the container factory of the
+  service's `*KafkaConsumerConfig`, not the consumer settings of `application.yml`:
+  `auto-offset-reset=earliest`, `enable-auto-commit=false` (commit only after successful processing +
+  inbox write), `StringDeserializer` for key and value. The listener reads the text as an
+  `EventEnvelope` itself; what fails there is retried and then dead-lettered like any other failure.
 - **Listener:** `ack-mode=manual` (explicit ack after handling + inbox).
-- **Admin:** `fail-fast=false` so a missing broker at startup never fails the context
-  (there are no relay/consumers yet).
+- **Admin:** `fail-fast=false` so a missing broker at startup never fails the context.
+
+### Consumer error handling
+
+All consumers use `com.parkio.platform.messaging.ConsumerErrorHandling` (user-service has its own version with
+the same five minutes):
+
+| Failure | Attempts | Then |
+|---|---|---|
+| The database cannot be reached, or a lock conflict (`TransientDataAccessException`, `DataAccessResourceFailureException`, `CannotCreateTransactionException` anywhere in the cause chain) | pauses of 1, 2, 4, 8, 16 s, then 30 s, for about five minutes | `parkio.dlt.<service>` |
+| Any other failure, an unreadable record included | three, 500 ms apart | `parkio.dlt.<service>` |
+
+Two services try other failures for longer, because their events change an account: auth-service about two minutes
+and user-service about one minute. Both give up an unreadable record at once. parking-service gives every other
+failure six attempts, 2 s apart.
+
+What a pause does to the records behind it:
+
+- The listener's thread sleeps through the pause, so **all partitions this listener reads wait**, not only the
+  record's own. The other listeners of the service go on. Order within the partition is kept.
+- Once the database is back, the record is handled at the next attempt, at most 30 s later, and the records behind
+  it follow.
+- While the database stays away, every record gets its own five minutes. An outage of an hour dead-letters about
+  eleven records per listener instead of everything that arrived.
+- One pause and the work of one poll must fit into `max.poll.interval.ms`, or the broker takes the partitions away.
+  The interval is 300 s. In ai-validation-service it is 180 s, for 50 s of work and a 30 s pause;
+  the service refuses to start with settings that do not fit.
 
 ### Required Jackson (de)serialization compatibility
 
@@ -250,9 +280,11 @@ and rolled back the entire batch — so one bad row stalled every later event fo
 - **Claim query** is now
   `WHERE published = false AND dead_lettered = false ORDER BY created_at, id … FOR UPDATE
   SKIP LOCKED`, backed by a partial index `idx_outbox_events_relayable`.
-- **Deterministic poison** (unreadable payload, no topic mapping) and **transient
-  failures** (broker down/timeout) both count toward `max-attempts`. This is intentional
-  for minimalism, with one operational caveat (below).
+- **Deterministic poison** (unreadable payload, no topic mapping) counts toward `max-attempts` at once.
+  A **transient failure** (broker down, timeout) first waits: `first_transient_failure_at` keeps the time of the
+  first one, and only when they have lasted longer than `parkio.kafka.relay.max-transient-deferral-ms`
+  (15 minutes) does each further one count (#425). A
+  successful publish or a redrive clears the column.
 - **No separate DLQ table.** A `dead_lettered` status column on `outbox_events` keeps the
   poison row co-located with its payload/headers — the table *is* the DLQ.
 
@@ -274,28 +306,15 @@ Tunables (per service `application.yml`, all overridable by env):
 | `parkio.kafka.relay.poll-interval-ms` | `1000` | Relay poll interval. |
 | `parkio.kafka.relay.send-timeout-ms` | `10000` | Shared deadline for awaiting a batch's broker acks (sends are pipelined, not serial). |
 
-> **Operational caveat (broker outage vs poison).** Because transient send failures also
-> increment `failure_count`, a broker outage lasting longer than ~`max-attempts` poll
-> cycles will dead-letter rows that *would* have succeeded. They are **not lost** — they
-> are retained and redrivable (`UPDATE outbox_events SET dead_lettered = false,
-> failure_count = 0 WHERE dead_lettered = true`). For a planned outage longer than the
-> window, set `parkio.kafka.relay.enabled=false` or raise `max-attempts` first.
+> **Broker outage.** A shorter outage than 15 minutes dead-letters nothing. In a longer one the rows start to
+> count, and those that reach `max-attempts` are dead-lettered: retained with their payload, not lost. For a
+> planned longer outage set `parkio.kafka.relay.enabled=false` first.
 
-### Manual inspection / redrive (current limitation)
+### Inspection and redrive
 
-There is **no automated redrive tooling yet**. Dead-lettered rows are inspected and
-redriven with SQL against the owning service's database:
-
-```sql
--- Inspect poison rows
-SELECT id, event_type, failure_count, last_failed_at, last_failure_reason
-FROM outbox_events WHERE dead_lettered = true ORDER BY last_failed_at DESC;
-
--- Redrive one row after fixing the root cause (relay re-claims it next poll)
-UPDATE outbox_events
-SET dead_lettered = false, failure_count = 0, last_failure_reason = NULL
-WHERE id = '<row-id>';
-```
+`scripts/outbox-deadletter-recovery.sh` lists, retries and acknowledges dead-lettered rows. It writes an audit
+row for every action, allows three redrives of a row and resets all its failure columns; an `UPDATE` by hand does
+none of that. The steps are in the [redrive runbook](../operations/dlq-redrive-runbook.md).
 
 The consumer DLT side (`parkio.dlt.<service>`) is separate and is monitored/redriven at
 the broker level (see below).
@@ -313,8 +332,9 @@ service-local cleanup job:
 - All lifecycle jobs are disabled in test configuration unless a test
   explicitly enables or invokes them.
 
-The common property names are local to each service and can be overridden
-independently:
+The property names are local to each service. Compose passes one variable to all nine
+services, so a value in the host's env file changes them together; recreate them
+afterwards:
 
 | Property | Environment variable | Default |
 |----------|----------------------|---------|
@@ -323,7 +343,7 @@ independently:
 | `parkio.lifecycle.retention.outbox-retention` | `PARKIO_OUTBOX_RETENTION` | `P7D` |
 | `parkio.lifecycle.retention.inbox-retention` | `PARKIO_INBOX_RETENTION` | `P30D` |
 | `parkio.lifecycle.retention.fixed-delay-ms` | `PARKIO_RETENTION_FIXED_DELAY_MS` | `3600000` |
-| `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` |
+| `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` (parking-service: `5000`) |
 
 Inbox retention bounds the deduplication window. After an inbox row is deleted,
 replaying that older Kafka event can execute the consumer again. Production
@@ -369,8 +389,9 @@ older replay.
    poison-message handling: all seven relays isolate failures per-row and dead-letter a
    row after `parkio.kafka.relay.max-attempts`, exporting `parkio.outbox.deadlettered.count`
    plus the `parkio.outbox.publish.failed` / `parkio.outbox.deadlettered` counters (see
-   "Outbox DLQ / poison-message handling" above). Still open: **automated** DLT/outbox
-   redrive tooling and replay/backfill runbooks (outbox redrive is manual SQL today).
+   "Outbox DLQ / poison-message handling" above). Redrive:
+   `scripts/outbox-deadletter-recovery.sh` and `scripts/kafka-dlt-redrive.sh`, both described in the
+   [redrive runbook](../operations/dlq-redrive-runbook.md).
    **Consumer lag and DLT depth are monitored at the broker level** (e.g.
    `kafka-consumer-groups.sh --describe`, Burrow, or a Kafka exporter scraping the
    broker) — the apps deliberately do not duplicate them.
@@ -388,7 +409,8 @@ are tagged `integration`, so they are opt-in:
 | `AuthOutboxRelayKafkaIT` | auth | Real `AuthOutboxRelay` publishes `UserRegistered` to `parkio.auth.user`; asserts topic, key, routing headers and the JSON envelope+payload round-trip. When the outbox row has a trace, it is mirrored into the `traceId` header and envelope. |
 | `UserRegisteredConsumerKafkaIT` | user | Envelope produced to a real broker is consumed by the real `UserRegisteredKafkaConsumer`, deserialized and dispatched to the real `UserApplicationService` (in-memory fakes) → profile provisioned **once**; redelivery deduped by the inbox; both deliveries acked. |
 | `ParkingOutboxRelayKafkaIT` | parking | Real `ParkingOutboxRelay` publishes `ParkingSpotCreated` to `parkio.parking.spot`, keyed by spot id, with headers. |
-| `GamificationKafkaIT` | gamification | (1) `ParkingSpotCreated` envelope → real `ParkingEventsKafkaConsumer` + real `GamificationApplicationService` (fakes) awards owner points **once** across a redelivery (inbox idempotency); (2) a malformed/poison record routed through the **real container factory's error handler** lands on `parkio.dlt.gamification` (DLT behaviour). |
+| `GamificationKafkaIT` | gamification | (1) `ParkingSpotCreated` envelope → real `ParkingEventsKafkaConsumer` + real `GamificationApplicationService` (fakes) awards owner points **once** across a redelivery (inbox idempotency); (2) a malformed/poison record routed through the **real container factory's error handler** lands on `parkio.dlt.gamification` (DLT behaviour); (3) the dead letter of a readable event is the envelope itself, with the serializer of `application.yml`. |
+| `NotificationConsumerFailureKafkaIT` | notification | An event that fails for 10 s because the database is away is handled once and not dead-lettered; an unreadable one is dead-lettered after three attempts. |
 | `ParkingPostgisIntegrationTest` | parking | Starts PostGIS 16, runs every parking Flyway migration, validates the schema with Hibernate, verifies the PostGIS extension, location trigger and GiST index, and exercises radius/status/legal/expiry filtering plus nearest-first ordering through the production repository. |
 | `OutboxDlqPostgisIntegrationTest` | parking | Starts PostGIS 16 and drives the real `ParkingOutboxRelay` (with a partly-failing Kafka producer) against the real schema: a poison row dead-letters after exhausting attempts, a later row still publishes, and the native claim query then skips both — proving the `dead_lettered` columns/migration and the `published = false AND dead_lettered = false` predicate that mocked unit tests can't exercise. |
 | `MediaInfrastructureIntegrationTest` | media | Starts PostgreSQL 16 and MinIO, runs every media Flyway migration with Hibernate validation, then uploads, stats and deletes a PNG through the production MinIO adapter, and verifies a working presigned GET URL on the public endpoint. |
@@ -425,7 +447,9 @@ are tagged `integration`, so they are opt-in:
 - A full `@SpringBootTest` boot that drives the real `@KafkaListener` containers end-to-end
   (the current ITs invoke the real consumer/relay classes directly against a real broker to
   stay fast and avoid seeding reference data).
-- DLT ITs for the other consumer DLTs (`parkio.dlt.{user,notification,analytics,moderation,aivalidation}`).
+- DLT ITs with a broker exist for gamification and notification only. The other seven services are covered
+  without one: each extends `ConsumerFailureContract` (test fixtures of `platform/parkio-platform`) with its own
+  container factory and the serializer of its `application.yml`.
 - Flyway smoke coverage for the remaining service databases and S3 providers
   other than MinIO remain untested.
 

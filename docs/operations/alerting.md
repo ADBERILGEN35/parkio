@@ -82,7 +82,9 @@ If neither is set, Alertmanager uses receiver `"null"`. Alerts still evaluate; *
 - There is no PagerDuty ack workflow yet. Treating Slack as the ack channel is an operational convention, not a product feature.
 - **Do not** disable Prometheus rule evaluation to "quiet" an incident.
 
-## Synthetic acceptance {#synthetic-acceptance}
+<a id="synthetic-acceptance"></a>
+
+## Synthetic acceptance
 
 Alert: `ParkioAlertingAcceptanceTest`.
 
@@ -118,7 +120,9 @@ For the first alert, Prometheus scrapes Alertmanager's own metrics (job `alertma
 
 On Azure hosted-beta, Alertmanager is disabled. There, `PrometheusNotificationsFailing` fires five minutes after any alert becomes active, and then keeps itself active. That is accurate: alerts have nowhere to go on that path.
 
-## Heartbeat / dead-man's switch {#heartbeat}
+<a id="heartbeat"></a>
+
+## Heartbeat / dead-man's switch
 
 The delivery-failure alerts travel the path they watch, so they cannot report a host, Prometheus or Alertmanager that is simply gone. The heartbeat closes that gap from outside the hosted-beta failure domain (U06, CL-F04).
 

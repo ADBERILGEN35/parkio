@@ -4,6 +4,10 @@ Exact configuration keys, defaults, and disable behavior. Source:
 `services/parking-service/src/main/resources/application.yml` and
 `ParkingProperties` / `@ConditionalOnProperty` job classes.
 
+To use a switch, set its variable in the host's env file and recreate parking-service (a restart keeps the old
+environment). Compose passes only the variables it maps; `scripts/ci/test_runbook_settings.py` checks that it
+maps every one named here.
+
 ## Decision & Authority (WP-05.5 / WP-05.8)
 
 | Key | Env | Default | Scope | Restart | Disable behavior |
@@ -37,14 +41,14 @@ Exact configuration keys, defaults, and disable behavior. Source:
 
 ## Lifecycle / Retention
 
-| Key | Default | Risk if disabled |
-|-----|---------|------------------|
-| `parkio.lifecycle.parking-expiry.enabled` | `true` | Stale spots remain visible |
-| `parkio.lifecycle.moderation-timeout.enabled` | `true` | Spots stuck in moderation |
-| `parkio.parking.retention.ended-spots-enabled` | `true` (dry run) | Ended spots, their history and their photos are kept past 365 days |
-| `parkio.lifecycle.retention.outbox-enabled` | `true` | Outbox table growth |
-| `parkio.lifecycle.outcome-history-retention.enabled` | `true` (dry run) | Outcomes and their shadow rows are kept past 365 days; the shadow claims stay bounded |
-| `parkio.auth.erased-account-audit-retention.enabled` (auth-service) | `true` (dry run) | Audit rows about deleted accounts keep the reason an administrator typed past 90 days ([ADMIN-PANEL.md](ADMIN-PANEL.md)) |
+| Key | Env | Default | Risk if disabled |
+|-----|-----|---------|------------------|
+| `parkio.lifecycle.parking-expiry.enabled` | `PARKIO_PARKING_EXPIRY_ENABLED` | `true` | Stale spots remain visible |
+| `parkio.lifecycle.moderation-timeout.enabled` | `PARKIO_MODERATION_TIMEOUT_ENABLED` | `true` | Spots stuck in moderation |
+| `parkio.parking.retention.ended-spots-enabled` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED` | `true` (dry run) | Ended spots, their history and their photos are kept past 365 days |
+| `parkio.lifecycle.retention.outbox-enabled` | `PARKIO_OUTBOX_RETENTION_ENABLED` (one value for all nine services) | `true` | Outbox table growth |
+| `parkio.lifecycle.outcome-history-retention.enabled` | `PARKIO_OUTCOME_HISTORY_RETENTION_ENABLED` | `true` (dry run) | Outcomes and their shadow rows are kept past 365 days; the shadow claims stay bounded |
+| `parkio.auth.erased-account-audit-retention.enabled` (auth-service) | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` | `true` (dry run) | Audit rows about deleted accounts keep the reason an administrator typed past 90 days ([ADMIN-PANEL.md](ADMIN-PANEL.md)) |
 
 ## Municipal parking sources (DATA-WP-01)
 
@@ -72,9 +76,9 @@ Disabling IZUM leaves facility inventory intact; occupancy ages to STALE and
 ## Verification Procedure
 
 1. Confirm property in deployed env / `application.yml` overlay.
-2. Restart service (all switches above are restart-required unless noted).
+2. Recreate the service (all switches above are read at the start only).
 3. Check metrics: shadow counters should stop increasing (`parkio_parking_*_shadow_*`).
-4. For authority: confirm `parkio_parking_decision_authority_apply_total` not incrementing.
+4. For authority: confirm `parkio_parking_decision_authority_applied_total` not incrementing.
 
 ## Rollback Interaction
 

@@ -1,10 +1,10 @@
-#  flyway migration failure.Groups[1].Value + flyway migration failure.Groups[2].Value.ToUpper() lyway flyway migration failure.Groups[1].Value + flyway migration failure.Groups[2].Value.ToUpper() igration flyway migration failure.Groups[1].Value + flyway migration failure.Groups[2].Value.ToUpper() ailure
+# Flyway migration failure
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-1 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `CoreServiceDown`, `ServiceDown` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Stop rollout; do not edit applied migration
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

@@ -154,8 +154,9 @@ public class OsmGeoJsonParkingParser {
         if (!coords.isArray() || coords.size() < 2) {
             return null;
         }
-        double lng = coords.get(0).asDouble();
-        double lat = coords.get(1).asDouble();
+        // Without this default a missing or non-numeric coordinate would read as 0, a place outside the clip.
+        double lng = coords.get(0).asDouble(Double.NaN);
+        double lat = coords.get(1).asDouble(Double.NaN);
         if (!Double.isFinite(lat) || !Double.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
             return null;
         }

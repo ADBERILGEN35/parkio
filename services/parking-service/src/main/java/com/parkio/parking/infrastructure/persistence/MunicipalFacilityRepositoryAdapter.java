@@ -72,7 +72,11 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
     }
 
     @Override
-    public List<Facility> nearby(double lat, double lng, int radiusMeters, int limit) {
+    public List<Facility> nearby(double lat, double lng, int radiusMeters, int limit, Set<String> sourceKeys) {
+        Set<String> keys = MunicipalSourceIdentity.normalizeKeys(sourceKeys);
+        if (keys.isEmpty()) {
+            return List.of();
+        }
         return jdbc.sql("""
                 SELECT * FROM (
                   SELECT DISTINCT ON (f.id)
@@ -98,6 +102,10 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   JOIN municipal_data_sources s ON s.id=l.source_id AND s.active=true
                   WHERE f.active=true
                     AND ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
+                    AND EXISTS (
+                      SELECT 1 FROM municipal_facility_source_links lx
+                      JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
+                      WHERE lx.facility_id=f.id AND lx.active=true AND ds.source_key IN (:sourceKeys))
                   ORDER BY f.id,
                     CASE WHEN s.source_key='izmir-izum-otoparklar' THEN 0
                          WHEN s.source_key=f.primary_source_key THEN 1
@@ -107,6 +115,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 ORDER BY dist ASC, id ASC
                 LIMIT :limit
                 """).param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
+                .param("sourceKeys", keys)
                 .query(this::map).list();
     }
 

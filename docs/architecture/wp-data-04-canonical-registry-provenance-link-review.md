@@ -76,7 +76,7 @@ Registry metrics use only bounded labels: `source_family_pair`, `outcome`, `reas
 `review_state`, `field_name`, and `algorithm_version`. The `municipalRegistry` health contribution
 reports alias integrity, orphan links, no-active-source facilities, unresolved candidates, invalid
 tariff precedence, inactive-facility availability, and duplicate external IDs. It always reports UP
-and therefore cannot fail liveness.
+and therefore cannot fail liveness; `/actuator/health` does not show the report.
 
 Operator provenance/coverage aggregates (allow-listed fields only) are exposed by the
 read-only [DATA-WP-15](wp-data-15-engineering-specification.md) quality report API

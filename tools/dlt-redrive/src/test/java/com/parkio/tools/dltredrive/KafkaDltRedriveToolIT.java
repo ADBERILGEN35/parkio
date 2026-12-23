@@ -3,6 +3,7 @@ package com.parkio.tools.dltredrive;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -158,6 +159,45 @@ class KafkaDltRedriveToolIT {
         assertThat(targetEventIds()).containsExactly("e1", "e1");
     }
 
+    @Test
+    void lettersStoredAsJsonStringsArriveAsTheEnvelope() throws Exception {
+        String envelope = "{\"eventId\":\"wrapped\",\"payload\":{\"note\":\"Kadıköy\"}}";
+        String once = new ObjectMapper().writeValueAsString(envelope);
+        String twice = new ObjectMapper().writeValueAsString(once);
+        try (KafkaProducer<byte[], byte[]> producer = producer()) {
+            producer.send(record(1, "once", once)).get();
+            producer.send(record(1, "twice", twice)).get();
+        }
+        String[] selection = {"--partition", "1", "--from-offset", "2", "--to-offset", "4"};
+
+        String preview = redrive(selection);
+
+        assertThat(preview).contains("action=SUMMARY records=3 unwrapped=2 notRedrivable=0");
+        assertThat(readTarget()).isEmpty();
+
+        List<String> execute = new ArrayList<>(List.of(selection));
+        execute.add("--execute");
+        redrive(execute.toArray(String[]::new));
+
+        assertThat(readTarget()).extracting(record -> new String(record.value(), StandardCharsets.UTF_8))
+                .containsExactly("{\"eventId\":\"f2\"}", envelope, envelope);
+        assertThat(targetEventIds()).containsExactly("f2", "once", "twice");
+    }
+
+    @Test
+    void aLetterThatIsNoJsonObjectStopsTheBatchBeforeAnyWrite() throws Exception {
+        try (KafkaProducer<byte[], byte[]> producer = producer()) {
+            producer.send(record(1, "poison", "\"{ this is not valid json\"")).get();
+        }
+
+        assertThat(redrive("--partition", "1")).contains("action=SUMMARY records=4 unwrapped=0 notRedrivable=1");
+        assertThatThrownBy(() -> redrive("--execute", "--partition", "1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("-1@3 cannot be redriven: its value is not a JSON object")
+                .hasMessageContaining("nothing was redriven");
+        assertThat(targetEventIds()).isEmpty();
+    }
+
     private String redrive(String... selection) {
         List<String> args = new ArrayList<>(List.of(
                 "--bootstrap-servers", KAFKA.getBootstrapServers(),
@@ -181,15 +221,20 @@ class KafkaDltRedriveToolIT {
     }
 
     private ProducerRecord<byte[], byte[]> record(int partition, String eventId, int previousRedrives) {
-        ProducerRecord<byte[], byte[]> record = new ProducerRecord<>(dlt, partition,
-                eventId.getBytes(StandardCharsets.UTF_8), ("{\"eventId\":\"" + eventId + "\"}").getBytes(StandardCharsets.UTF_8));
-        record.headers().add(new RecordHeader("eventId", eventId.getBytes(StandardCharsets.UTF_8)));
-        record.headers().add(new RecordHeader(
-                KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, target.getBytes(StandardCharsets.UTF_8)));
+        ProducerRecord<byte[], byte[]> record = record(partition, eventId, "{\"eventId\":\"" + eventId + "\"}");
         if (previousRedrives > 0) {
             record.headers().add(new RecordHeader("parkio-redrive-attempt",
                     Integer.toString(previousRedrives).getBytes(StandardCharsets.UTF_8)));
         }
+        return record;
+    }
+
+    private ProducerRecord<byte[], byte[]> record(int partition, String eventId, String value) {
+        ProducerRecord<byte[], byte[]> record = new ProducerRecord<>(dlt, partition,
+                eventId.getBytes(StandardCharsets.UTF_8), value.getBytes(StandardCharsets.UTF_8));
+        record.headers().add(new RecordHeader("eventId", eventId.getBytes(StandardCharsets.UTF_8)));
+        record.headers().add(new RecordHeader(
+                KafkaDltRedriveTool.ORIGINAL_TOPIC_HEADER, target.getBytes(StandardCharsets.UTF_8)));
         return record;
     }
 
