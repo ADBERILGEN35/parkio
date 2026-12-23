@@ -28,7 +28,7 @@ bilgisayarında Docker ile çalışıyor. Veriler test amaçlı, gerçek değil.
 ### Kurulum
 
 Adım adım kurulum ve başlatma komutları runbook'ta:
-`docker/BETA_RUNBOOK.md`. Gereksinimler: Docker Desktop ve Node.js 22.13+. İlk Docker
+`docker/BETA_RUNBOOK.md`. Gereksinimler: Docker Desktop ve Node.js 24.15+. İlk Docker
 kurulumu ~5–6 dakika sürebilir (10 servis derleniyor), sonraki açılışlar hızlı.
 
 ### Bilinen küçük durumlar (hata değil)

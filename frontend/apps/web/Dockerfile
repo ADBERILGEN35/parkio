@@ -1,11 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ---- build stage ----
-FROM node:22-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS build
+FROM node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS build
 WORKDIR /workspace
-
-# Patch the bundled npm used in the build environment.
-RUN npm install -g npm@11.20.0 --ignore-scripts
 
 # pnpm via corepack (matches repo toolchain).
 RUN corepack enable

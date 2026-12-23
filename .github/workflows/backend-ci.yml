@@ -93,10 +93,10 @@ jobs:
       # (OpenApiDocumentExportTest), with the contract manifest the web and mobile clients rely on.
       # Drift on either side fails this check. The CI gate also requires the comparator's summary line
       # (.github/ci-gate-policy.json). The comparator uses only Node built-ins, so nothing is installed.
-      - name: Set up Node.js 22
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Parking OpenAPI contract comparison
         run: >-

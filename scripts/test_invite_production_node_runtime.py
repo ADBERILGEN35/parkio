@@ -125,11 +125,11 @@ class NodeRuntimeContractTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertIn("Node version contract is missing", result.stderr)
 
-    def test_version_contract_is_an_exact_supported_node_22_release(self) -> None:
-        self.assertRegex(EXPECTED, r"^22\.\d+\.\d+$")
+    def test_version_contract_is_an_exact_supported_node_24_release(self) -> None:
+        self.assertRegex(EXPECTED, r"^24\.\d+\.\d+$")
 
     def test_version_contract_is_the_certified_pin(self) -> None:
-        self.assertEqual(EXPECTED, "22.24.0")
+        self.assertEqual(EXPECTED, "24.24.0")
 
     def test_workflow_sets_up_and_verifies_node_before_production_secrets(self) -> None:
         workflow = WORKFLOW.read_text()
