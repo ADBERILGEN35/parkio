@@ -65,7 +65,7 @@ function renderScreen(ui: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
-  return render(
+  render(
     <SafeAreaProvider
       initialMetrics={{
         frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -81,6 +81,7 @@ function renderScreen(ui: ReactNode) {
       </ThemeProvider>
     </SafeAreaProvider>,
   );
+  return client;
 }
 
 describe('#667 decisions about the user and their appeals', () => {
@@ -217,6 +218,28 @@ describe('#667 decisions about the user and their appeals', () => {
       await waitFor(() =>
         expect(createAppeal).toHaveBeenCalledWith({ caseId: DECISION_CASE_ID, note: 'Spam yapmadım' }),
       );
+    });
+
+    // RVP-6: the list can say meanwhile that no appeal is possible any more.
+    it('keeps the form it opened, and the note, when the list is read again', async () => {
+      mockParams.caseId = DECISION_CASE_ID;
+      getCasesAboutMe.mockResolvedValue([appealable]);
+      const client = renderScreen(<ReportsScreen />);
+      fireEvent.changeText(
+        await screen.findByPlaceholderText('Kararın neden hatalı olduğunu açıklayın…'),
+        'Spam yapmadım',
+      );
+
+      getCasesAboutMe.mockResolvedValue([{ ...appealable, appealable: false }]);
+      const offer = () => screen.queryAllByLabelText('İtiraz et', { includeHiddenElements: true });
+      expect(offer()).toHaveLength(1);
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await waitFor(() => expect(offer()).toHaveLength(0));
+
+      expect(screen.getByTestId('appeal-case-id')).toHaveTextContent(DECISION_CASE_ID);
+      expect(screen.getByDisplayValue('Spam yapmadım')).toBeTruthy();
     });
 
     it('a notified case that was already appealed opens no appeal', async () => {
