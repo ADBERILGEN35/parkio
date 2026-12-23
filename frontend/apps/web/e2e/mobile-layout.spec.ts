@@ -441,6 +441,22 @@ test.describe('Mobile layout integrity', () => {
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
   });
 
+  test('both ways back from a spot that is gone are at least 24 px high', async ({ page }) => {
+    await page.route('**/api/v1/parking/spots/0b8f6c3a-0000-0000-0000-000000000010**', (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'SPOT_NOT_FOUND', message: 'Gone', traceId: 'e2e-mobile-layout' }),
+      }),
+    );
+    await login(page);
+    await page.goto('/spots/0b8f6c3a-0000-0000-0000-000000000010');
+    const links = page.locator('main a[href="/map"]');
+    await expect(links).toHaveCount(2);
+    const heights = await links.evaluateAll((all) => all.map((link) => link.getBoundingClientRect().height));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
+  });
+
   test('notification filters stay in sight without widening the document', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);

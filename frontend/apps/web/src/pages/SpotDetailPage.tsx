@@ -125,7 +125,7 @@ function SpotDetail({ spotId }: { spotId: string }) {
                 title={t('spotDetail.notFound')}
                 description={t('spotDetail.spotGone')}
                 action={
-                  <Link to={backToMap} className="text-primary">
+                  <Link to={backToMap} className="inline-block py-1.5 text-primary">
                     {t('spotDetail.backToMap')}
                   </Link>
                 }
