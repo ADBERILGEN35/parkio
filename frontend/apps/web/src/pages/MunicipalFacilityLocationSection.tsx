@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { showError } from '@/lib/toast';
 import { trackNavigationStarted } from '@/services/spaTelemetry';
@@ -27,7 +28,9 @@ export function MunicipalFacilityLocationSection({
 }: MunicipalFacilityLocationSectionProps) {
   const { t } = useTranslation('map');
   const coordsValid = isUsableParkedCoordinate(facility.latitude, facility.longitude);
-  const mapAria = t('municipal.detail.mapAria', { name: facilityTitle });
+  const mapAria = hasMunicipalSource(facility)
+    ? t('municipal.detail.mapAria', { name: facilityTitle })
+    : `${t('maplibre.mapTitle')}: ${facilityTitle}`;
   const addressText = facility.addressText?.trim();
   // A car park without a name has its address as the title of the page.
   const address = addressText === facilityTitle ? null : addressText;

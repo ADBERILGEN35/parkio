@@ -76,7 +76,7 @@ export function SelectedMunicipalFacilityPreview({
   return (
     <div
       role="group"
-      aria-label={t('municipal.previewAria', { name: title })}
+      aria-label={municipal ? t('municipal.previewAria', { name: title }) : title}
       data-testid="selected-municipal-facility-preview"
       className={cn(
         'pointer-events-auto animate-fade-in-up rounded-3xl glass-panel p-md shadow-deep ring-1 ring-secondary/15',

@@ -391,6 +391,10 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(name);
     expect(screen.getByTestId('facility-kind')).toHaveTextContent(new RegExp(`${kind}$`));
+    expect(screen.getByTestId('spot-map')).toHaveAttribute(
+      'aria-label',
+      source.startsWith('osm') ? `Map: ${name}` : `Map of municipal parking facility: ${name}`,
+    );
   });
 
   it('hides optional facility info and contact when values are absent', async () => {
@@ -462,7 +466,9 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
   it('renders location map and marker for valid coordinates', async () => {
     const mapsSpy = vi.spyOn(openMaps, 'openParkingLocationInMaps');
-    const { facility, getDetailHits, getNearbyHits } = stubFacility();
+    const { facility, getDetailHits, getNearbyHits } = stubFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+    });
 
     renderDetail(`/facilities/${FACILITY_ID}`);
 

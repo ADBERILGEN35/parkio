@@ -43,6 +43,9 @@ describe('SelectedMunicipalFacilityPreview', () => {
       <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility(facility)} onClose={() => undefined} />,
     );
     expect(screen.getByTestId('facility-kind')).toHaveTextContent(municipal ? /Municipal parking$/ : /Car park$/);
+    expect(screen.getByTestId('selected-municipal-facility-preview')).toHaveAccessibleName(
+      municipal ? /^Selected municipal facility: / : /^(?!.*municipal)/i,
+    );
   });
 
   it('gives a car park without a name and address no municipal name it has no source for (LK-26)', () => {
