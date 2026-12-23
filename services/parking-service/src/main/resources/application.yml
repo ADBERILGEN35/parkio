@@ -406,7 +406,8 @@ parkio:
       enabled: ${PARKIO_PARKING_SESSION_STALE_ENABLED:true}
       # This is the live @Scheduled delay. Keep aligned with parkio.parking.session.scheduler-rate (PT1H).
       fixed-delay-ms: ${PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS:3600000}
-      batch-size: ${PARKIO_PARKING_SESSION_STALE_BATCH_SIZE:100}
+      # Legacy override of parkio.parking.session.scheduler-batch-size; 0 leaves that one in force.
+      batch-size: ${PARKIO_PARKING_SESSION_STALE_BATCH_SIZE:0}
     moderation-timeout:
       # Resolves spots the moderation pipeline never answered for, one batch of at most
       # batch-size pending spots per run, oldest first, every fixed-delay-ms (60000 = 60 s):
