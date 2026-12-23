@@ -206,7 +206,7 @@ test('a wrong coordinate opens its panel and takes the focus; a refused permissi
 });
 
 for (const locale of ['tr', 'en']) {
-  test(`step 1 fits a phone in ${locale}: the photo's buttons in one row`, async ({ page }) => {
+  test(`step 1 and 2 fit a phone in ${locale}: the photo's buttons in one row, the whole search hint`, async ({ page }) => {
     await installBackend(page);
     await page.addInitScript((chosen) => localStorage.setItem('parkio.locale', chosen), locale);
     await openWizard(page);
@@ -222,6 +222,21 @@ for (const locale of ['tr', 'en']) {
       );
       expect(remove!.y, `${width} px`).toBe(replace!.y);
       expect(above!.y + above!.height, `${width} px`).toBeLessThanOrEqual(replace!.y);
+    }
+
+    await page.getByRole('button', { name: /^(Devam et|Continue)$/ }).click();
+    const search = page.getByRole('combobox', { name: /^(Konum ara|Search location)$/ });
+    await expect(search).toBeVisible();
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const room = await search.evaluate((input: HTMLInputElement) => {
+        const style = getComputedStyle(input);
+        const pen = document.createElement('canvas').getContext('2d')!;
+        pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const hint = pen.measureText(input.placeholder).width;
+        return input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - hint;
+      });
+      expect(room, `${width} px`).toBeGreaterThanOrEqual(0);
     }
   });
 }
