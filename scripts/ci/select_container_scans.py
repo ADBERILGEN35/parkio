@@ -70,7 +70,7 @@ NO_IMAGE = (
     "benchmarks/**", "dist/**", "test-results/**", "tmp/**", "infra/**", "web/**",
     ".github/**", "scripts/**", "docker/**",
     "*.md", "LICENSE", "CODEOWNERS", ".gitignore", ".gitattributes", ".gitleaks.toml",
-    ".node-version", "untitled.pen",
+    ".node-version",
 )
 
 GLOB = re.compile(r"[*?\[{]")

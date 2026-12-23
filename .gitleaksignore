@@ -116,7 +116,7 @@ a845371e504c22aa8c682627631be8e1c279c0ef:services/auth-service/src/test/java/com
 # Rationale classes: (1) shared disposable e2e/k6/docs password used in benchmarks/docs/tests;
 #     historical seed-real-e2e.sh fingerprints are NOT excepted here (hosted test-account rotation is owner ops; do not allowlist live-seed history blindly);
 # (2) invite-operator startup-check fixture for a real-looking token (test-only, never production);
-# (3) Pencil design-file fileToken in untitled.pen (local design artifact, not a product credential).
+# (3) Pencil design-file fileToken in untitled.pen, docs/design/parkio-app-design.pen today (local design artifact, not a product credential).
 # Never paste values here. New or out-of-baseline findings and the seeded-secret self-test still fail.
 9775b4ca988499f0fdc548305ff542c1894a49b7:services/auth-service/src/test/java/com/parkio/auth/infrastructure/config/InviteOperatorTokenStartupCheckTest.java:generic-api-key:13
 06f4a6fc2fe74ebbfe1efc07dc65cc37b0e64edd:frontend/apps/web/acceptance/support.ts:generic-api-key:31

@@ -34,7 +34,7 @@ cp .env.hosted-beta.example .env && chmod 600 .env
 
 Replace every `CHANGE_ME`. Store a copy in a secrets manager. Required:
 
-- JWT key, gateway secret, nine DB passwords, Redis, MinIO, Kafka cluster ID
+- JWT key, gateway secret, ten DB passwords, Redis, MinIO, Kafka cluster ID
 - Resend API key, Expo access token, Slack webhook, Grafana password
 - Domains, CORS, `VITE_API_BASE_URL`, `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT`
 - Explicit `PARKIO_OPENAPI_ENABLED=false`, `PARKIO_EMAIL_PROVIDER=resend`,

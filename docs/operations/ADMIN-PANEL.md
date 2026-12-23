@@ -71,15 +71,19 @@ One verification mail per address per cooldown. Within it the resend answers `42
 
 Never ship default passwords. Promote an **existing ACTIVE + verified** account:
 
-```bash
-# On the VPS (Docker network can reach auth-service:8081)
-export PARKIO_ADMIN_BOOTSTRAP_ENABLED=true
-export PARKIO_ADMIN_BOOTSTRAP_TOKEN='<long-random-secret>'
-# recreate auth-service so env is loaded, then:
-./scripts/bootstrap-super-admin.sh admin@example.com
-```
+1. On the host, set `PARKIO_ADMIN_BOOTSTRAP_ENABLED=true` and `PARKIO_ADMIN_BOOTSTRAP_TOKEN` (a new value of `openssl rand -hex 32`) in `docker/.env.azure-hosted-beta`.
+2. In the deployment directory:
+   ```bash
+   ./scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate auth-service
+   # when it is healthy: both secrets from the env file, printed nowhere
+   secret() { sed -n "s/^$1=//p" docker/.env.azure-hosted-beta | tail -1 | tr -d "\"'\r"; }
+   PARKIO_GATEWAY_INTERNAL_SECRET="$(secret PARKIO_GATEWAY_INTERNAL_SECRET)" \
+   PARKIO_ADMIN_BOOTSTRAP_TOKEN="$(secret PARKIO_ADMIN_BOOTSTRAP_TOKEN)" \
+     ./scripts/bootstrap-super-admin.sh admin@example.com
+   ```
+3. Set `PARKIO_ADMIN_BOOTSTRAP_ENABLED=false`, empty the token, and recreate auth-service again.
 
-The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway-Auth` and `X-Parkio-Admin-Bootstrap-Token`. Disable bootstrap after success (`PARKIO_ADMIN_BOOTSTRAP_ENABLED=false`).
+The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway-Auth` and `X-Parkio-Admin-Bootstrap-Token`, from inside the auth-service container: production publishes no service port.
 
 ## Web routes
 

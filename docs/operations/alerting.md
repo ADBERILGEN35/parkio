@@ -169,7 +169,7 @@ Metrics come from `scripts/lib/backup-common.sh` → `docker/prometheus/textfile
 | `BackupOffsiteStale` | production mode AND attempt timestamp older than ~25h |
 | `BackupEncryptionDisabledInProduction` | production mode AND encryption gauge 0 |
 
-Scopes: `hosted-beta` and `azure-hosted-beta`. Local/dev series do not page these.
+Scopes: `hosted-beta`, `azure-hosted-beta` and `invite-production`. Local/dev series do not page these.
 
 ## Testing
 
