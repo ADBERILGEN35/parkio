@@ -83,6 +83,9 @@ function routeFor(notification: AppNotification): string {
       return notification.metadata?.messageKey === 'spotPublished'
         ? '/(main)/(tabs)/my-spots'
         : '/(main)/reports';
+    default:
+      // A type the server learned after this version.
+      return '/(main)/(tabs)/map';
   }
 }
 
@@ -334,7 +337,7 @@ export default function NotificationsScreen() {
                 >
                   {isUnread && <View style={[styles.accent, { backgroundColor: colors.primary }]} />}
                   <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer1 }]}>
-                    <MaterialCommunityIcons name={TYPE_ICON[item.type]} size={18} color={colors.primaryInk} />
+                    <MaterialCommunityIcons name={TYPE_ICON[item.type] ?? 'bell-outline'} size={18} color={colors.primaryInk} />
                   </View>
                   <View style={styles.cardLabels}>
                     <AppText

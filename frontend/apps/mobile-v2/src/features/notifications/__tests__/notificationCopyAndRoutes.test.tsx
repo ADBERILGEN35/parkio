@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -90,6 +91,19 @@ describe('notification links', () => {
     fireEvent.press(await rowOf('Link test'));
 
     expect(mockPush).toHaveBeenCalledWith(route);
+  });
+
+  // MC-13: an installed app meets types the server learns later.
+  it('opens a screen for a type this version does not know', async () => {
+    api.getMyNotifications.mockResolvedValue([
+      notification({ type: 'NEW_KIND' as AppNotification['type'], title: 'Yeni tür', metadata: {} }),
+    ]);
+    renderScreen(<NotificationsScreen />);
+
+    fireEvent.press(await rowOf('Yeni tür'));
+
+    expect(mockPush).toHaveBeenCalledWith('/(main)/(tabs)/map');
+    expect(screen.UNSAFE_getAllByType(MaterialCommunityIcons).every((icon) => Boolean(icon.props.name))).toBe(true);
   });
 
   it('opens the owner spots for a review that failed, not the reports', async () => {
