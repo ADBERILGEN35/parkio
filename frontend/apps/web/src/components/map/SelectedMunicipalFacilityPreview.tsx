@@ -205,7 +205,7 @@ export function SelectedMunicipalFacilityPreview({
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
               onViewDetails();
             }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
           >
             <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             {t('municipal.viewFacilityDetails')}
@@ -220,7 +220,7 @@ export function SelectedMunicipalFacilityPreview({
             onClick={() => {
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
             }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
           >
             <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             {t('municipal.viewFacilityDetails')}

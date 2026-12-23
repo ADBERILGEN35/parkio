@@ -259,7 +259,7 @@ export function PlaceSearch({
               type="button"
               data-testid="place-search-clear"
               aria-label={resolvedClearLabel}
-              className="absolute right-2 top-1/2 z-[1] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+              className="absolute right-2 top-1/2 z-[1] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               onMouseDown={(event) => event.preventDefault()}
               onClick={clearQuery}
             >

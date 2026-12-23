@@ -204,3 +204,31 @@ describe('text colour tokens', () => {
     expect(contrast(token(text), token(surface))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+/**
+ * The focused control has to stand out from what is around it (WCAG 2.4.7, 1.4.11). Nothing measures that in the
+ * browser suite: it takes any change of the picture as a focus indicator, however pale, and axe has no rule for it.
+ */
+describe('focus indicators', () => {
+  const FOCUS = String.raw`(?<![\w-])(?:(?:peer|group)-)?focus(?:-visible|-within)?:(?:[\w-]+:)*`;
+
+  it('are drawn in a full colour (AY-3)', () => {
+    // At 30 % of its colour a ring had 1.5 to 2 : 1 on every surface, and the browser's own outline is taken away.
+    const faded = usages(new RegExp(`(${FOCUS}(?:ring|outline|border)-[a-z-]+/[\\w.[\\]%]+)`, 'g'));
+    expect([...faded]).toEqual([]);
+  });
+
+  it('use colours that reach 3:1 on every surface', () => {
+    const named = [...usages(new RegExp(`${FOCUS}ring-([a-z-]+)(?![\\w/-])`, 'g')).keys()];
+    const colours = named.filter((name) => new RegExp(`--color-${name}:`).test(CSS));
+    expect(colours).toContain('primary');
+    const surfaces = [...CSS.matchAll(/--color-(surface(?:-container(?:-[a-z]+)?)?): \d/g)].map((match) => match[1]!);
+    expect(surfaces.length).toBeGreaterThanOrEqual(6);
+    const weak = colours.flatMap((colour) =>
+      surfaces
+        .filter((surface) => contrast(token(colour), token(surface)) < 3)
+        .map((surface) => `${colour} on ${surface}`),
+    );
+    expect(weak).toEqual([]);
+  });
+});

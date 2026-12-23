@@ -1947,7 +1947,7 @@ function MapView({
         type="button"
         data-testid="map-search-this-area"
         onClick={searchThisArea}
-        className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+        className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
       >
         <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
         {t('searchThisArea')}

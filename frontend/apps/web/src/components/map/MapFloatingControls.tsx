@@ -19,7 +19,7 @@ export interface MapFloatingControlsProps {
 }
 
 const railButtonClass =
-  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 focus-visible:ring-inset motion-safe:active:scale-95 disabled:opacity-60';
+  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-inset motion-safe:active:scale-95 disabled:opacity-60';
 
 /**
  * Locate + zoom stack — DESIGN_SYSTEM §2.5 map controls.
@@ -60,7 +60,7 @@ export function MapFloatingControls({
           title={t('parkingSession.recenterAria')}
           data-testid="parked-car-recenter"
           onClick={onFocusParkedCar}
-          className="pointer-events-auto flex h-touch w-touch items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-lg transition-all duration-std hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+          className="pointer-events-auto flex h-touch w-touch items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-lg transition-all duration-std hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
         >
           <Icon name="directions_car" className="text-[min(1.25rem,28px)] leading-none text-primary" />
         </button>

@@ -644,7 +644,7 @@ type SpotReport = ReturnType<typeof useSpotReport>;
 const LINK_BUTTON_CLASSES =
   'inline-flex items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md font-semibold ' +
   'text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none ' +
-  'focus-visible:ring-4 focus-visible:ring-primary/30';
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
 /**
  * What the driver who took this spot sees instead of the forms: their parking record, while it runs
