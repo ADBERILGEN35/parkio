@@ -147,7 +147,7 @@ assert "path: tools" not in text and "tools/" not in text            # no checko
 assert "path: source" in text and "source_dir: source" in text
 assert "source_dir" in act["inputs"] and act["runs"]["steps"][2]["with"]["context"] == "${{ inputs.source_dir }}"
 policy = json.load(open(f"{root}/.github/ci-gate-policy.json"))
-skips = {e["job"] for e in policy["allowed_skips"] if e["workflow"] == "candidate-images.yml"}
+skips = {e["job"] for e in policy["allowed_skips"] if e["workflow"] == "candidate-images.yml" and not e.get("transition")}
 names = {ci["jobs"][j]["name"] for j in ci["jobs"] if j != "script-tests"}
 assert skips == names, skips ^ names                                 # every dispatch-only job is an allowed skip
 PY

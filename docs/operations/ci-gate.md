@@ -2,9 +2,56 @@
 
 The **CI gate** check (`.github/workflows/ci-gate.yml`, U09 / CX-F09) is green only when every
 workflow that a pull request's changes trigger has run, passed and shown that its tests ran.
-Branch protection on `api` requires only *Build & unit tests* and *Secret scan*, so on its own it
-does not notice a failed frontend, integration or container-scan job, a job that was skipped, or a
-job that ran zero tests. The gate does.
+
+Branch protection on `api` requires it, next to *Build & unit tests*, *Secret scan*, *Security CI
+summary*, *Frontend CI summary* and *Backend integration summary*. The other required checks do not
+notice a failed job in any other workflow, or a job that ran zero tests. The gate does. `master` does
+not require it (see [Limitations](#limitations)).
+
+## The base branch decides
+
+Owner decision 2026-12-22: the gate script and the policy of the **base branch** judge a pull request,
+so a pull request cannot relax its own gate through them.
+
+- `HEAD` is GitHub's merge of the pull request into its base, so `HEAD^1` is the base commit.
+  `scripts/ci/ci_gate.py` and `.github/ci-gate-policy.json` are taken from there. The gate fails when
+  `HEAD` is not that merge, or when the base has no such file.
+- The workflow files are those of the merge and are read as data only: they say which checks this pull
+  request runs.
+- A pull request that changes the script or the policy also runs its **own version**, as the step
+  "Extra: this pull request's own version of the gate". It must pass too, because it judges everyone
+  after the merge. It cannot turn a red gate green.
+
+**A change the base's policy refuses takes two pull requests:**
+
+- *A new job that skips by design.* First merge the `allowed_skips` entry with
+  `"transition": "<reason>"`; an entry with that field may name something that does not exist. Then add
+  the job and remove the field.
+- *A new name for a job or workflow with evidence.* First merge a second `evidence` entry for the new
+  name, with a `transition` reason in both entries. Then rename, and remove the old entry and the field.
+  An entry in transition still counts for a job that exists.
+- *Removing a job that has evidence.* First give its entry a `transition` reason. Then remove both.
+- *A new evidence line.* First print both lines and move the policy to the new one. Then remove the old
+  line.
+- *A lower minimum*, because a suite loses tests. First merge the lower minimum with a `transition`
+  reason, so that the unit tests accept a minimum below the suite's count. Then remove the tests and the
+  field.
+
+A higher minimum, or a new check without a skip, needs one pull request. The gate's log names every entry
+in transition, because the field switches the stale check off for it: remove it with the second step.
+
+**What a pull request can still change.** Every workflow file and script is the pull request's own, as
+in every `pull_request` workflow. Only the gate script and the policy are not. `api` asks for no
+approving review, so whoever merges must look in the diff for:
+
+- a change to `ci-gate.yml`; the gate's unit tests also run in its job before the base version is taken;
+- a workflow or job that is removed: the gate notices only the removal of one with an `evidence` entry;
+- a narrower `pull_request` trigger or path filter: the workflow is then no longer required;
+- `continue-on-error: true` on a job: it is then reported, not judged;
+- a step or script that prints test evidence, or that runs fewer tests above the minimum.
+
+If a broken gate ever reaches `api`, no pull request can pass until an
+administrator lets the repair through.
 
 ## How it decides
 
@@ -33,15 +80,16 @@ job that ran zero tests. The gate does.
 
 ## The policy file
 
-`.github/ci-gate-policy.json` says only what the YAML cannot. Any entry that names a workflow or job
-that no longer exists fails the gate as stale.
+`.github/ci-gate-policy.json` says only what the YAML cannot. An `evidence` entry that names a workflow
+or job that no longer exists fails the gate as stale, unless it has a `transition` reason. A stale
+`allowed_skips` or `ignore_workflows` entry is only noted in the log, because it lets nothing through.
 - `allowed_skips`: jobs that skip on pull requests by design, each with its reason. Examples are
   the invite-production dispatch-only jobs, the scheduled staging restore, and CodeQL while
   `CODEQL_ENABLED` is off.
 - `evidence`: a log pattern whose numbers are summed, and a minimum. Today:
   - Image build dependency cache tests: unittest's `Ran N tests`, at least 31 (#638, #653). The
-    suite requires its minimum to be its own test count, so a change that adds or drops a test also
-    changes the minimum, in the same pull request.
+    suite requires its minimum to be its own test count, so a change that adds a test raises the
+    minimum in the same pull request. Dropping one takes two ([above](#the-base-branch-decides)).
   - Backend unit tests: `Unit test evidence: N tests`, printed by `scripts/ci/junit_summary.py`
     after `./gradlew build`. N is the number of tests that ran. Skipped tests are printed beside it
     and not counted, so the gate fails a job that skipped all its tests.
@@ -58,8 +106,9 @@ that no longer exists fails the gate as stale.
     `pull_request` filter to list it.
 - `ignore_workflows`: the gate itself.
 
-When a workflow gains a dispatch- or schedule-only job, add an allowed skip with its reason. When
-a test step changes its summary line, update its evidence pattern. The gate's unit tests check
+When a workflow gains a dispatch- or schedule-only job, it needs an allowed skip with its reason. When
+a test step changes its summary line, its evidence pattern changes too. Both take two pull requests
+([above](#the-base-branch-decides)). The gate's unit tests check
 that the repository's policy matches the repository's workflows.
 
 ## Running it locally
@@ -72,17 +121,22 @@ python3 scripts/ci/ci_gate.py --repository ADBERILGEN35/parkio --head-sha <head 
   --base-ref api --timeout-minutes 0 --changed-file-list /tmp/files.txt
 ```
 
-## Before it becomes a required check (owner decision)
+## Why it holds a runner while it waits
 
-**The pull request controls the gate.** The gate runs on `pull_request`, from the pull request's
-merge commit. A pull request can therefore weaken it in three ways: an `allowed_skips` entry, a
-change to `scripts/ci/ci_gate.py`, or a workflow that drops its evidence step. That is the same
-trust level as every other pull-request workflow (the gate deliberately avoids
-`pull_request_target`). Before *CI gate* is made required, the owner should choose one of:
-- CODEOWNERS entries for `.github/ci-gate-policy.json`, `scripts/ci/` and `.github/workflows/`,
-  with code-owner review required in branch protection;
-- or running the base branch's script and policy, with the pull request's workflow files read
-  only as data.
+The gate occupies one runner from the push until the last required check ends. For the last 60 green
+runs before 2026-12-23 that was 16 minutes in the median, 45 in the 90th percentile and 71 at most.
+The alternatives were looked at on 2026-12-23, and each makes the gate weaker or less reliable:
+
+- **A run started by `workflow_run`** needs no waiting, but it starts from the default branch
+  (`master`), once per finished workflow. The check on the pull request would have to be created through
+  the API with a write token. A lost event leaves the pull request without a verdict, and a workflow
+  that never started sends no event at all, which is one of the failures the gate exists to find.
+- **An environment with a wait timer** holds no runner, but it waits a fixed time: too long for a
+  documentation change, too short for a full run.
+- **Failing as soon as one check fails** would free the runner earlier only on red pull requests. The gate
+  would then no longer pick up a re-run that turns green while it still waits, and would need a re-run
+  itself.
+- **Waiting in fewer jobs** is not possible: the gate is one job already.
 
 ## Limitations
 
@@ -100,11 +154,12 @@ trust level as every other pull-request workflow (the gate deliberately avoids
 - **Re-runs.** Re-running a failed workflow does not re-trigger the gate. Re-run *CI gate* by hand
   afterwards.
 
+- **Pull requests into `master`.** `master` has no gate script or policy, so the gate fails there. It runs
+  only when the pull request brings `ci-gate.yml` along, as a release merge of `api` does. `master` does
+  not require it.
+
 ## Not covered
 
-- **Push events.** The gate judges pull requests into `api` and `master`; branch protection
-  applies there.
-- **Making it required.** Adding *CI gate* to the required checks is a separate owner/admin action.
-  Until then it reports.
+- **Push events.** The gate judges pull requests only.
 - **Checks from other apps.** The *CodeQL* and *Trivy* code-scanning results are not workflow jobs.
   The gate judges the workflow jobs that produce them.

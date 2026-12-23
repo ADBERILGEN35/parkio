@@ -564,6 +564,9 @@ class Wiring(unittest.TestCase):
         self.assertEqual(name, "Integration tests (Testcontainers, ${{ matrix.shard }})")
         skips = [e for e in self.policy["allowed_skips"] if e["workflow"] == "backend-integration.yml"]
         evidence = [e for e in self.policy["evidence"] if e["workflow"] == "backend-integration.yml"]
+        # An entry for a job name that comes with the next pull request may stand beside it (docs/operations/ci-gate.md).
+        jobs = {job.get("name") for job in self.jobs.values()}
+        skips, evidence = ([e for e in entries if e["job"] in jobs or not e.get("transition")] for entries in (skips, evidence))
         self.assertEqual([e["job"] for e in skips], [name])
         self.assertEqual([(e["job"], e["pattern"], e["min"]) for e in evidence],
                          [(name, "Integration test evidence: (\\d+) tests", 1)])

@@ -517,9 +517,14 @@ class GateEvidenceTest(unittest.TestCase):
         # The CI gate reads this suite's `Ran N tests` (.github/ci-gate-policy.json). With the floor at the test
         # count, a test that stops running fails the gate, and a new test raises the floor in the same change.
         policy = json.loads((ROOT / ".github" / "ci-gate-policy.json").read_text(encoding="utf-8"))
-        (rule,) = [rule for rule in policy["evidence"] if rule["workflow"] == "image-build-dependency-cache.yml"]
-        self.assertEqual(rule["job"], "Read-only dependency cache tests (no Docker)")
-        self.assertEqual(rule["min"], unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]).countTestCases())
+        # An entry for a job name that comes with the next pull request may stand beside it (docs/operations/ci-gate.md).
+        (rule,) = [rule for rule in policy["evidence"] if rule["workflow"] == "image-build-dependency-cache.yml"
+                   and rule["job"] == "Read-only dependency cache tests (no Docker)"]
+        tests = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]).countTestCases()
+        if rule.get("transition"):  # the next pull request removes tests or renames the job
+            self.assertLessEqual(rule["min"], tests)
+        else:
+            self.assertEqual(rule["min"], tests)
 
 
 if __name__ == "__main__":

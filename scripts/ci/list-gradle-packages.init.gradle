@@ -1,0 +1,27 @@
+// Lists every Maven package that the build resolves, for the weekly vulnerability report
+// (.github/workflows/dependency-vulnerability-report.yml): the runtime, test and annotation processor
+// classpaths, the build plugins and the tools that plugins download. One line each:
+//   PACKAGE <group>:<name>:<version> <build>:<project path> <configuration>
+// It resolves the dependency graph only and downloads no jars. A dependency that cannot be resolved
+// fails the task, so the list is never silently short.
+//   ./gradlew --init-script scripts/ci/list-gradle-packages.init.gradle --no-configuration-cache listGradlePackages
+// buildSrc is a build of its own: run it there too, with -p buildSrc.
+allprojects {
+    tasks.register('listGradlePackages') {
+        def where = rootProject.name + project.path
+        def sources = [(where): configurations, (where + '(plugins)'): buildscript.configurations]
+        doLast {
+            sources.each { place, all ->
+                all.findAll { it.canBeResolved }.each { configuration ->
+                    def result = configuration.incoming.resolutionResult
+                    result.allDependencies.findAll { it instanceof UnresolvedDependencyResult }.each {
+                        throw new GradleException("${place} ${configuration.name}: cannot resolve ${it.attempted}", it.failure)
+                    }
+                    result.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.each {
+                        println "PACKAGE ${it.id.group}:${it.id.module}:${it.id.version} ${place} ${configuration.name}"
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,9 @@
+# CI only: Docker publishes Caddy on free loopback ports instead of 80 and 443 of the host. On
+# 2026-12-22 port 443 of two GitHub runners was already taken, and the stack did not start (runs
+# 51006864213 and 51001602322). Pass this file last, to the `up` command. A step that talks to Caddy
+# asks for its port with `docker compose port caddy 443`. Production keeps 80 and 443.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1::80"
+      - "127.0.0.1::443"
