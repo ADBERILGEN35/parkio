@@ -34,7 +34,7 @@
   },
   "profile": {
     "title": "Profil",
-    "description": "Sürücülerin ve moderatörlerin sizi tanıması için herkese açık bilgilerinizi güncel tutun.",
+    "description": "Adınızı, telefon numaranızı ve şehrinizi güncel tutun.",
     "displayName": "Görünen ad",
     "phoneNumber": "Telefon numarası",
     "phoneHint": "Başta isteğe bağlı + ve 8–15 rakam. Boşluk, -, ., ( ve ) yok sayılır.",
@@ -176,6 +176,7 @@
     "homeArea": "Ev alanı",
     "savedArea": "Kayıtlı alan",
     "saved": "Kaydedildi",
+    "notSaved": "Henüz kaydedilmedi",
     "change": "Değiştir",
     "deleteHome": "Kayıtlı ev alanını sil",
     "deleteHomeTitle": "Kayıtlı ev alanınız silinsin mi?",

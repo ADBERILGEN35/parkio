@@ -263,6 +263,12 @@ AUTH_ALLOWED = {
 YAML_PINNED = {
     # GW-07: the gateway's documented timeouts, rate limits and cache budgets.
     "gateway-service": (
+        # Limits of the waitlist notice export (waitlist-slack-notifications.md).
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_POLL_INTERVAL",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_BATCH_SIZE",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_EXPORT_ATTEMPTS",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_MAX_INBOX_BACKLOG",
+        "PARKIO_WAITLIST_OPS_NOTIFICATIONS_MIN_FREE_BYTES",
         "PARKIO_JWT_ISSUER",
         "PARKIO_GATEWAY_DOWNSTREAM_CONNECT_TIMEOUT",
         "PARKIO_GATEWAY_DOWNSTREAM_RESPONSE_TIMEOUT",
@@ -279,9 +285,9 @@ YAML_PINNED = {
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX",
-        # #904: body limits per kind of route and the media route's response timeout.
+        # #904: body limits per kind of route and the media route's response timeout; the photo check's too.
         "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
-        "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT",
+        "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT", "PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT",
         # The appeal session's audience and the downstream pool's idle limit.
         "PARKIO_JWT_APPEAL_AUDIENCE", "PARKIO_GATEWAY_DOWNSTREAM_POOL_MAX_IDLE_TIME",
     ),
@@ -293,6 +299,7 @@ YAML_PINNED = {
         "PARKIO_RESEND_READ_TIMEOUT",
         # AUTHAPI-05/AUTHAPI-14: refresh-token reuse grace window and refresh-token retention cleanup.
         "PARKIO_JWT_REFRESH_REUSE_GRACE",
+        "PARKIO_JWT_REFRESH_ABSOLUTE_TTL",
         "PARKIO_REFRESH_TOKEN_RETENTION_ENABLED",
         "PARKIO_REFRESH_TOKEN_RETENTION",
         # AUTHINF-08: the connection pool, at application.yml's 8.
@@ -323,6 +330,7 @@ YAML_PINNED = {
     # media-service's image safety limits.
     "media-service": (
         "PARKIO_MEDIA_MAX_IMAGE_WIDTH",
+        "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
         # #914: upload slots, the wait for one, and the per-account daily limit.
@@ -343,6 +351,7 @@ YAML_PINNED = {
     # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
     # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent.
     "notification-service": (
+        "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -415,6 +424,44 @@ YAML_PINNED = {
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
         # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
         "PARKIO_TRUST_SHADOW_POLICY_VERSION",
+        # Names of the runbooks that no file mapped before (scripts/ci/test_runbook_settings.py): the review
+        # windows, the switches of the kill-switch catalogue, and single limits.
+        "PARKIO_SPOT_ACTIVE_DURATION",
+        "PARKIO_MODERATION_VALIDATION_TIMEOUT",
+        "PARKIO_MODERATION_VALIDATION_RETRY_BACKOFF",
+        "PARKIO_MODERATION_MAX_VALIDATION_ATTEMPTS",
+        "PARKIO_MODERATION_REVIEW_TIMEOUT",
+        "PARKIO_MODERATION_MAX_PUBLISHABLE_AGE",
+        "PARKIO_MODERATION_TIMEOUT_ENABLED",
+        "PARKIO_MODERATION_TIMEOUT_FIXED_DELAY_MS",
+        "PARKIO_MODERATION_TIMEOUT_BATCH_SIZE",
+        "PARKIO_PARKING_EXPIRY_ENABLED",
+        "PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS",
+        "PARKIO_PARKING_EXPIRY_BATCH_SIZE",
+        "PARKIO_MODERATION_CONSUMER_ENABLED",
+        "PARKIO_AI_VALIDATION_CONSUMER_ENABLED",
+        "PARKIO_OUTCOME_VALIDATION_ENABLED",
+        "PARKIO_TRUST_SHADOW_ENABLED",
+        "PARKIO_REWARD_SHADOW_ENABLED",
+        "PARKIO_FRAUD_SHADOW_ENABLED",
+        "PARKIO_CALIBRATION_ENABLED",
+        "PARKIO_PARKING_DECISION_SHADOW_ENABLED",
+        "PARKIO_PARKING_DECISION_AUTHORITY_ENABLED",
+        "PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE",
+        "PARKIO_PARKING_EXPOSURE_SHADOW_ENABLED",
+        "PARKIO_PARKING_EXPOSURE_SHADOW_SAMPLE_PERCENT",
+        "PARKIO_PARKING_EXPOSURE_SHADOW_TIME_BUDGET_MS",
+        "PARKIO_IDEMPOTENCY_TTL",
+        "PARKIO_GEOCODING_CACHE_POSITIVE_TTL",
+        "PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_RECENT_RUN_LIMIT_DEFAULT",
+        "PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_RECENT_RUN_LIMIT_MAX",
+        # Forgotten parking sessions: the switches and periods of parking-session-stale-runbook.md.
+        "PARKIO_PARKING_SESSION_STALE_ENABLED", "PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS",
+        "PARKIO_PARKING_SESSION_CONFIRM_AFTER", "PARKIO_PARKING_SESSION_REMINDER_2_AFTER",
+        "PARKIO_PARKING_SESSION_AUTO_COMPLETE_AFTER", "PARKIO_PARKING_SESSION_SCHEDULER_RATE",
+        "PARKIO_PARKING_SESSION_SCHEDULER_BATCH_SIZE", "PARKIO_PARKING_SESSION_REMINDERS_ENABLED",
+        "PARKIO_PARKING_SESSION_AUTO_COMPLETE_ENABLED", "PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED",
+        "PARKIO_PARKING_SESSION_RETENTION_ENABLED", "PARKIO_PARKING_SESSION_RETENTION_AFTER",
         # Database session guards (0 switches one off) and the default scheduler's threads.
         "PARKIO_PARKING_DB_LOCK_TIMEOUT",
         "PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT",
@@ -438,6 +485,7 @@ YAML_PINNED = {
     ),
     # USER-04: saved places, favourites and recents; off unless the env file turns them on.
     "user-service": (
+        "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
         "PARKIO_SPA_SAVED_PLACES_ENABLED",
         "PARKIO_SPA_SAVED_PLACES_MIGRATION_ENABLED",
         "PARKIO_SPA_FAVOURITES_ENABLED",
@@ -457,6 +505,22 @@ YAML_PINNED = {
         "PARKIO_ANALYTICS_EVENTS_RETENTION_BATCH_SIZE",
     ),
 }
+
+
+# The cleanup of outbox and inbox, one shared block in docker-compose.apps.yml for all nine services.
+RETENTION_KEYS = (
+    "PARKIO_OUTBOX_RETENTION_ENABLED",
+    "PARKIO_INBOX_RETENTION_ENABLED",
+    "PARKIO_OUTBOX_RETENTION",
+    "PARKIO_INBOX_RETENTION",
+    "PARKIO_RETENTION_FIXED_DELAY_MS",
+    "PARKIO_RETENTION_BATCH_SIZE",
+)
+for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
+    YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
+for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
+                 "ai-validation-service", "analytics-service"):
+    YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
 def yaml_defaults(service, key):
@@ -485,6 +549,7 @@ MINIO_IMAGE_SERVICES = ("minio", "minio-setup")
 # never the other way round, so a head that goes back to the socket check fails (#243 review N3).
 POSTGRES_SOCKET_HEALTHCHECK = ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
 POSTGRES_TCP_HEALTHCHECK = ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+
 
 
 def strip_allowlisted_env(model, from_base=False):

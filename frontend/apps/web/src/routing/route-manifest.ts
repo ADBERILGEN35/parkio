@@ -111,7 +111,8 @@ export type RouteLifecyclePolicy =
 export type RouteRoleRequirement = 'inherit' | 'none' | 'privileged' | 'admin';
 export type RouteShellOwnership = 'none' | 'application' | 'admin';
 export type RouteLoadPolicy = 'eager' | 'lazy';
-export type RouteFallbackPolicy = 'none' | 'shared' | 'profile';
+/** `auth`: the sign-in pages, whose fallback already speaks the language of the link. */
+export type RouteFallbackPolicy = 'none' | 'shared' | 'profile' | 'auth';
 export type RouteNavigationGroup = 'primary' | 'secondary' | 'staff';
 export type RouteParameterValidator = 'uuid';
 export type RouteNavigationInterruptionPolicy = 'guarded' | 'bypass';
@@ -318,12 +319,13 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     redirectEligible: false,
     navigation: null,
   }),
-  eagerBase({
+  lazyBase({
     id: ROUTE_IDS.LOGIN,
     parentId: ROUTE_IDS.ROOT,
     kind: 'path',
     path: '/login',
     componentKey: ROUTE_COMPONENT_KEYS.LOGIN_PAGE,
+    fallback: 'auth',
     access: 'public',
     bootstrap: 'public-restore',
     lifecycle: 'public',
@@ -335,12 +337,13 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     navigationInterruption: 'bypass',
     navigation: null,
   }),
-  eagerBase({
+  lazyBase({
     id: ROUTE_IDS.REGISTER,
     parentId: ROUTE_IDS.ROOT,
     kind: 'path',
     path: '/register',
     componentKey: ROUTE_COMPONENT_KEYS.REGISTER_PAGE,
+    fallback: 'auth',
     access: 'public',
     bootstrap: 'public-restore',
     lifecycle: 'public',
@@ -352,12 +355,13 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     navigationInterruption: 'bypass',
     navigation: null,
   }),
-  eagerBase({
+  lazyBase({
     id: ROUTE_IDS.FORGOT_PASSWORD,
     parentId: ROUTE_IDS.ROOT,
     kind: 'path',
     path: '/forgot-password',
     componentKey: ROUTE_COMPONENT_KEYS.FORGOT_PASSWORD_PAGE,
+    fallback: 'auth',
     access: 'public',
     bootstrap: 'public-immediate',
     lifecycle: 'public',
@@ -369,12 +373,13 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     navigationInterruption: 'bypass',
     navigation: null,
   }),
-  eagerBase({
+  lazyBase({
     id: ROUTE_IDS.RESET_PASSWORD,
     parentId: ROUTE_IDS.ROOT,
     kind: 'path',
     path: '/reset-password',
     componentKey: ROUTE_COMPONENT_KEYS.RESET_PASSWORD_PAGE,
+    fallback: 'auth',
     access: 'public',
     bootstrap: 'public-immediate',
     lifecycle: 'public',
@@ -386,12 +391,13 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     navigationInterruption: 'bypass',
     navigation: null,
   }),
-  eagerBase({
+  lazyBase({
     id: ROUTE_IDS.CHECK_EMAIL,
     parentId: ROUTE_IDS.ROOT,
     kind: 'path',
     path: '/check-email',
     componentKey: ROUTE_COMPONENT_KEYS.CHECK_EMAIL_PAGE,
+    fallback: 'auth',
     access: 'public',
     bootstrap: 'public-immediate',
     lifecycle: 'public',
@@ -403,12 +409,13 @@ const routeManifestEntries: readonly RouteManifestEntry[] = [
     navigationInterruption: 'bypass',
     navigation: null,
   }),
-  eagerBase({
+  lazyBase({
     id: ROUTE_IDS.VERIFY_EMAIL,
     parentId: ROUTE_IDS.ROOT,
     kind: 'path',
     path: '/verify-email',
     componentKey: ROUTE_COMPONENT_KEYS.VERIFY_EMAIL_PAGE,
+    fallback: 'auth',
     access: 'public',
     bootstrap: 'public-immediate',
     lifecycle: 'public',

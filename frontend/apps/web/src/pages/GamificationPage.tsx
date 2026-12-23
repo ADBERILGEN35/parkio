@@ -20,7 +20,7 @@ import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { gamificationKeys } from '@/data/keys';
-import { enumLabel, formatRelativeAgo } from '@/lib/format';
+import { enumLabel, formatNumber, formatRelativeAgo } from '@/lib/format';
 
 /**
  * Your Impact (`/gamification`, labelled "Impact" in the nav). A user-facing
@@ -105,7 +105,10 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
             {t('gamification.levelNumber', { level: level.currentLevel })}
           </h2>
           <p className="m-0 mt-xs text-body-md text-on-surface-variant">
-            {t('gamification.totalPointsValue', { count: level.totalPoints })}
+            {t('gamification.totalPointsValue', {
+              count: level.totalPoints,
+              points: formatNumber(level.totalPoints),
+            })}
           </p>
         </div>
         {atMax ? (
@@ -115,7 +118,7 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         ) : (
           <SoftBadge tone="primary" icon="trending_up">
             {t('gamification.ptsToLevel', {
-              points: level.pointsToNextLevel,
+              points: formatNumber(level.pointsToNextLevel as number),
               level: level.currentLevel + 1,
             })}
           </SoftBadge>
@@ -126,7 +129,7 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         <MetricCard
           dense
           label={t('gamification.totalPoints')}
-          value={level.totalPoints}
+          value={formatNumber(level.totalPoints)}
           icon="stars"
         />
         <MetricCard
@@ -140,7 +143,7 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
           // The full row on a phone: the longest label is cut in half a row.
           className="col-span-2 sm:col-span-1"
           label={atMax ? t('gamification.status') : t('gamification.pointsToNext')}
-          value={atMax ? t('gamification.topLevel') : (level.pointsToNextLevel as number)}
+          value={atMax ? t('gamification.topLevel') : formatNumber(level.pointsToNextLevel as number)}
           icon={atMax ? 'workspace_premium' : 'flag'}
         />
       </div>
@@ -168,8 +171,8 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
           {atMax
             ? t('gamification.atHighestLevel')
             : t('gamification.pointsTowardNext', {
-                current: level.totalPoints,
-                next: level.nextLevelMinPoints,
+                current: formatNumber(level.totalPoints),
+                next: formatNumber(level.nextLevelMinPoints as number),
               })}
         </p>
       </div>
@@ -259,7 +262,7 @@ function TransactionItem({ entry }: { entry: PointTransactionEntry }) {
       </div>
       <SoftBadge tone={zero ? 'neutral' : earned ? 'success' : 'danger'}>
         {zero ? '' : earned ? '+' : '−'}
-        {entry.points}
+        {formatNumber(entry.points)}
       </SoftBadge>
     </li>
   );
@@ -302,17 +305,17 @@ function BenefitsContent({ policy }: { policy: GamificationAccessPolicy }) {
       <dl className="m-0 grid grid-cols-1 gap-sm sm:grid-cols-3">
         <BenefitStat
           label={t('gamification.searchRadius')}
-          value={t('gamification.radiusMeters', { meters: policy.searchRadiusMeters })}
+          value={t('gamification.radiusMeters', { meters: formatNumber(policy.searchRadiusMeters) })}
           icon="my_location"
         />
         <BenefitStat
           label={t('gamification.resultsPerSearch')}
-          value={policy.resultLimit}
+          value={formatNumber(policy.resultLimit)}
           icon="format_list_numbered"
         />
         <BenefitStat
           label={t('gamification.dailyViews')}
-          value={policy.dailyViewLimit}
+          value={formatNumber(policy.dailyViewLimit)}
           icon="visibility"
         />
       </dl>
@@ -445,17 +448,17 @@ function LevelRuleItem({
           ) : null}
         </span>
         <span className="text-label-sm text-on-surface-variant">
-          {rule.minPoints}
+          {formatNumber(rule.minPoints)}
           {rule.maxPoints === null
             ? t('gamification.ptsPlus')
-            : t('gamification.ptsRange', { max: rule.maxPoints })}
+            : t('gamification.ptsRange', { max: formatNumber(rule.maxPoints) })}
         </span>
       </div>
       <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
         {t('gamification.ruleSummary', {
-          radius: rule.searchRadiusMeters,
-          results: rule.resultLimit,
-          views: rule.dailyViewLimit,
+          radius: formatNumber(rule.searchRadiusMeters),
+          results: formatNumber(rule.resultLimit),
+          views: formatNumber(rule.dailyViewLimit),
         })}
         {rule.verifiedSpotPriority ? t('gamification.verifiedPrioritySuffix') : ''}
         {rule.notificationPriority ? t('gamification.notificationPrioritySuffix') : ''}

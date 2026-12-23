@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { useMyProfileQuery, useMyStatsQuery } from '@/data/hooks/useMeQueries';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, formatNumber } from '@/lib/format';
 import { accountStatusTone, trustBandTone } from './accountVisuals';
 
 const IMPACT_TILES = [
@@ -92,7 +92,7 @@ export function ImpactHero() {
         <FriendlyApiErrorMessage error={stats.error} onRetry={stats.refetch} retrying={stats.isFetching} />
       ) : (
         <div className="grid min-w-0 grid-cols-2 gap-sm sm:gap-md lg:grid-cols-4">
-          <MetricCard dense label={t('impact.totalPoints')} value={stats.data.totalPoints} icon="stars" />
+          <MetricCard dense label={t('impact.totalPoints')} value={formatNumber(stats.data.totalPoints)} icon="stars" />
           <MetricCard dense label={t('impact.currentLevel')} value={stats.data.currentLevel} icon="military_tech" />
           <MetricCard dense label={t('impact.trustScore')} value={stats.data.trustScore} icon="verified_user" />
           <MetricCard

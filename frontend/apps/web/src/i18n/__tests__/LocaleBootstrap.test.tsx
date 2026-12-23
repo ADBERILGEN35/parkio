@@ -2,8 +2,11 @@ import { LOCALE_STORAGE_KEY } from '@parkio/types';
 import { act, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { accountMutationKey } from '@/data/hooks/useAccountMutation';
+import { meKeys } from '@/data/keys';
 import { LocaleBootstrap } from '@/i18n/LocaleBootstrap';
 import { useLocaleStore } from '@/i18n/localeStore';
+import { preferenceKey } from '@/pages/profile/useSavePreferences';
 import { API_BASE, server } from '@/test/server';
 import { resetAuth, renderWithProviders } from '@/test/utils';
 
@@ -66,6 +69,35 @@ describe('LocaleBootstrap', () => {
     renderWithProviders(<LocaleBootstrap />, { authRoles: ['USER'] });
 
     await waitFor(() => expect(useLocaleStore.getState().locale).toBe('en'));
+  });
+
+  it.each([
+    ['leaves the page in the language that is being saved', 'preferredLocale', 'this', 'tr'],
+    ['follows the stored language while something else is saved', 'notificationsEnabled', 'this', 'en'],
+    ['follows the stored language while the last account still saves one', 'preferredLocale', 'the last', 'en'],
+  ] as const)('%s when an older one is read', async (_what, field, account, shown) => {
+    server.use(preferences('tr'));
+    const { queryClient, runtime } = renderWithProviders(<LocaleBootstrap />, { authRoles: ['USER'] });
+    await waitFor(() => expect(useLocaleStore.getState().locale).toBe('tr'));
+
+    const save = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: accountMutationKey(
+        preferenceKey(field),
+        account === 'this' ? runtime.authStore.getState().user?.id : 'account-1',
+      ),
+      mutationFn: () => new Promise<never>(() => undefined),
+    });
+    void save.execute(undefined);
+    act(() => {
+      queryClient.setQueryData(meKeys.preferencesLocaleBootstrap(), {
+        preferredRadiusMeters: 1500,
+        notificationsEnabled: true,
+        preferredLocale: 'en',
+      });
+    });
+
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(useLocaleStore.getState().locale).toBe(shown);
   });
 
   it("puts the account's language over a visitor's choice", async () => {

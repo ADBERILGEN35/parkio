@@ -25,6 +25,8 @@ import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { formatNumber } from '@/lib/format';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { RefreshFailed } from './admin/RefreshFailed';
+import { isReadRefused } from './admin/adminPageHelpers';
 
 /**
  * Platform analytics dashboard (ADMIN via manifest policy + gateway). KPI
@@ -93,12 +95,13 @@ function OverviewCard() {
 
   return (
     <Card title={t('overview.title')}>
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
-        <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <MetricCard
             label={t('overview.spotsCreated')}
             value={formatNumber(query.data.totalParkingCreated)}
@@ -214,14 +217,16 @@ function DailyCard() {
         ) : null}
       </form>
 
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="calendar_month" title={t('daily.emptyTitle')} />
       ) : (
         <DataTable
+          label={t('daily.title')}
           headers={[
             t('daily.headers.date'),
             t('daily.headers.metric'),
@@ -231,7 +236,9 @@ function DailyCard() {
         >
           {newestDayFirst(query.data).map((row) => (
             <tr key={`${row.date}-${row.metricType}`} className="border-t border-outline-variant/30">
-              <Td>{formatUtcDay(row.date)}</Td>
+              <Td>
+                <span className="whitespace-nowrap">{formatUtcDay(row.date)}</span>
+              </Td>
               <Td>
                 <MetricLabel type={row.metricType} />
               </Td>
@@ -243,14 +250,16 @@ function DailyCard() {
       )}
 
       <h3 className="mb-sm mt-lg text-body-md font-semibold text-on-surface">{t('refunds.title')}</h3>
+      <RefreshFailed query={refunds} className="mb-md" />
       {refunds.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : refunds.isError ? (
+      ) : refunds.data === undefined || isReadRefused(refunds.error) ? (
         <RetryableErrorAlert error={refunds.error} onRetry={refunds.refetch} retrying={refunds.isFetching} />
       ) : refunds.data.length === 0 ? (
         <p className="m-0 text-body-md text-on-surface-variant">{t('refunds.empty')}</p>
       ) : (
         <DataTable
+          label={t('refunds.title')}
           headers={[
             t('daily.headers.date'),
             t('refunds.headers.penaltyRefunds'),
@@ -261,7 +270,9 @@ function DailyCard() {
         >
           {newestDayFirst(refunds.data).map((row) => (
             <tr key={row.date} className="border-t border-outline-variant/30">
-              <Td>{formatUtcDay(row.date)}</Td>
+              <Td>
+                <span className="whitespace-nowrap">{formatUtcDay(row.date)}</span>
+              </Td>
               <Td>{formatNumber(row.penaltyRefunds)}</Td>
               <Td>{formatNumber(row.penaltyRefundPoints)}</Td>
               <Td>{formatNumber(row.rewardReversals)}</Td>
@@ -285,14 +296,16 @@ function ParkingCard() {
 
   return (
     <Card title={t('parking.title')}>
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="filter_alt" title={t('parking.emptyTitle')} />
       ) : (
         <DataTable
+          label={t('parking.title')}
           headers={[t('parking.headers.metric'), t('parking.headers.events'), t('parking.headers.sum')]}
         >
           {query.data.map((row) => (
@@ -321,14 +334,16 @@ function MetricsCard() {
 
   return (
     <Card title={t('metrics.title')}>
+      <RefreshFailed query={query} className="mb-md" />
       {query.isPending ? (
         <LoadingState label={t('common:actions.loading')} />
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : query.data.length === 0 ? (
         <EmptyState icon="analytics" title={t('metrics.emptyTitle')} />
       ) : (
         <DataTable
+          label={t('metrics.title')}
           headers={[
             t('metrics.headers.metric'),
             t('metrics.headers.totalCount'),
@@ -418,11 +433,12 @@ function UserLookupCard() {
         </fieldset>
       </form>
 
+      <RefreshFailed query={query} className="mt-sm" />
       {lookupUserId === null ? null : query.isPending ? (
         <div className="mt-sm">
           <LoadingState label={t('common:actions.loading')} />
         </div>
-      ) : query.isError ? (
+      ) : query.data === undefined || isReadRefused(query.error) ? (
         <div className="mt-sm">
           <RetryableErrorAlert
             error={query.error}
@@ -438,6 +454,7 @@ function UserLookupCard() {
       ) : (
         <div className="mt-md">
           <DataTable
+            label={t('userLookup.title')}
             headers={[
               t('userLookup.headers.metric'),
               t('userLookup.headers.events'),
@@ -471,9 +488,15 @@ function newestDayFirst<T extends { date: string; metricType?: string }>(rows: T
 /* Table primitives                                                           */
 /* ------------------------------------------------------------------------- */
 
-function DataTable({ headers, children }: { headers: string[]; children: ReactNode }) {
+/** Scrolls sideways on a phone and holds no link, so it takes the focus and the arrow keys itself. */
+function DataTable({ label, headers, children }: { label: string; headers: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto">
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+    >
       <table className="w-full border-collapse text-body-md">
         <thead>
           <tr>

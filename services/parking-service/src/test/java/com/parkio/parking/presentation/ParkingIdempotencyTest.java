@@ -14,6 +14,7 @@ import com.parkio.parking.application.ParkingApplicationService;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
+import com.parkio.parking.infrastructure.idempotency.RequestFingerprint;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -124,6 +125,40 @@ class ParkingIdempotencyTest {
         assertThat(count("parking_spots")).isEqualTo(1);
         assertThat(count("parking_spot_status_history")).isEqualTo(1);
         assertThat(count("outbox_events")).isEqualTo(1);
+    }
+
+    /** PC-8: input no client of ours sends is refused as the sender's mistake, not reported as a defect here. */
+    @Test
+    void malformedCreateRequestsAreRefusedAndStoreNothing() throws Exception {
+        String body = createBody(UUID.randomUUID(), "fine");
+        for (String malformed : List.of(
+                body.replace("[\"SEDAN\"]", "[null]"),
+                body.replace("[\"SEDAN\"]", "[\"SEDAN\",null]"),
+                body.replace("\"violationReasons\":[]", "\"violationReasons\":[null]"),
+                body.replace("\"fine\"", "\"a\\u0000b\""),
+                body.replace("\"fine\"", "\"fine\",\"addressText\":\"a\\u0000b\""))) {
+            assertThat(malformed).isNotEqualTo(body);
+            mockMvc.perform(authenticated(post("/api/v1/parking/spots"), UUID.randomUUID())
+                            .header("Idempotency-Key", UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(malformed))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+        assertThat(count("parking_spots")).isZero();
+        assertThat(count("idempotency_records")).isZero();
+        // A line break and letters outside ASCII are ordinary text.
+        create(UUID.randomUUID(), UUID.randomUUID().toString(), createBody(UUID.randomUUID(), "Çınar\nsokağı 🅿"));
+    }
+
+    @Test
+    void aBodyThatIsNotJsonIsAnUnsupportedMediaType() throws Exception {
+        mockMvc.perform(authenticated(post("/api/v1/parking/spots"), UUID.randomUUID())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("hello"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 
     /** One photo makes one spot; only the request that made the spot gets it back, by its key. */
@@ -303,6 +338,23 @@ class ParkingIdempotencyTest {
         assertThat(countWhere("parking_spot_status_history", "reason = 'VERIFICATION_AVAILABLE'"))
                 .isEqualTo(1);
         assertThat(countWhere("outbox_events", "event_type = 'ParkingSpotVerified'")).isEqualTo(1);
+    }
+
+    /**
+     * PC-7: the web repeats a verification with its key after the service restarted. The fingerprint may
+     * not depend on the process, or the repeat is refused as another request under the same key.
+     */
+    @Test
+    void theFingerprintOfAVerificationIsTheSameInEveryProcess() throws Exception {
+        UUID spotId = createdSpotId(UUID.randomUUID());
+        String key = UUID.randomUUID().toString();
+
+        verify(UUID.randomUUID(), spotId, key, "AVAILABLE").andExpect(status().isOk());
+
+        assertThat(jdbc.queryForObject("SELECT request_fingerprint FROM idempotency_records WHERE idempotency_key = ?",
+                String.class, key))
+                .isEqualTo(RequestFingerprint.sha256(
+                        "{\"path\":\"/api/v1/parking/spots/" + spotId + "/verify\",\"result\":\"AVAILABLE\"}"));
     }
 
     @Test

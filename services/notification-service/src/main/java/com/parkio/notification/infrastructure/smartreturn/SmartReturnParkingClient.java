@@ -9,10 +9,14 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 @Component
 public class SmartReturnParkingClient {
+
+    private static final String INTERNAL_PATH = "/internal/parking/spots/nearby";
+    private static final String PUBLIC_PATH = "/api/v1/parking/spots/nearby";
 
     private final RestClient restClient;
 
@@ -28,15 +32,33 @@ public class SmartReturnParkingClient {
                 connectTimeout, readTimeout);
     }
 
+    /**
+     * The listed spots around a saved home. The internal search stores nothing; the public one writes the
+     * place into the person's search log, so it is asked only when parking-service answers 404 because its
+     * image does not have the internal search yet.
+     */
     public List<NearbySpot> searchNearby(UUID userId, double latitude, double longitude, int radiusMeters, int limit) {
+        try {
+            return search(INTERNAL_PATH, null, latitude, longitude, radiusMeters, limit);
+        } catch (HttpClientErrorException.NotFound notThereYet) {
+            return search(PUBLIC_PATH, userId, latitude, longitude, radiusMeters, limit);
+        }
+    }
+
+    private List<NearbySpot> search(
+            String path, UUID userId, double latitude, double longitude, int radiusMeters, int limit) {
         NearbySpot[] body = restClient.get()
-                .uri(uri -> uri.path("/api/v1/parking/spots/nearby")
+                .uri(uri -> uri.path(path)
                         .queryParam("lat", latitude)
                         .queryParam("lng", longitude)
                         .queryParam("radius", radiusMeters)
                         .queryParam("limit", limit)
                         .build())
-                .header("X-User-Id", userId.toString())
+                .headers(headers -> {
+                    if (userId != null) {
+                        headers.set("X-User-Id", userId.toString());
+                    }
+                })
                 .retrieve()
                 .body(NearbySpot[].class);
         return body == null ? List.of() : Arrays.asList(body);

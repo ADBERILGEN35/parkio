@@ -1,20 +1,22 @@
 import type { LeaderboardEntry } from '@parkio/types';
 import { SoftBadge, cn } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/format';
 
 /**
- * The handle the leaderboard shows instead of a name: the first four hex digits of the user id,
- * upper-cased. The leaderboard is anonymous on web and mobile (owner decision, 2026-11-30), and
- * this is mobile-v2's `anonymousDriverLabel` derivation, so a driver has the same handle on both.
+ * What the leaderboard shows instead of a name; it is anonymous on web and mobile (owner decision,
+ * 2026-11-30). The server's `handle` is the same for every viewer. The user id is not: it is the real
+ * one on the caller's own row and a pseudonym on the others. A server that sends no handle gets the
+ * first four hex digits of the id.
  */
-function anonymousId(userId: string): string {
-  return userId.replace(/-/g, '').slice(0, 4).toUpperCase();
+function anonymousId({ handle, userId }: LeaderboardEntry): string {
+  return handle || userId.replace(/-/g, '').slice(0, 4).toUpperCase();
 }
 
-/** "Sürücü ABCD" / "Driver ABCD": the only label the leaderboard shows for anyone. */
-export function useAnonymousLabel(userId: string): string {
+/** "Sürücü 9BC1F2" / "Driver 9BC1F2": the only label the leaderboard shows for anyone. */
+export function useAnonymousLabel(entry: LeaderboardEntry): string {
   const { t } = useTranslation('parking');
-  return t('leaderboard.anonymous', { id: anonymousId(userId) });
+  return t('leaderboard.anonymous', { id: anonymousId(entry) });
 }
 
 export function initialsFor(label: string): string {
@@ -32,7 +34,7 @@ export interface LeaderboardRowProps {
 
 export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
   const { t } = useTranslation('parking');
-  const label = useAnonymousLabel(entry.userId);
+  const label = useAnonymousLabel(entry);
 
   return (
     <li
@@ -61,7 +63,7 @@ export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
       <span className="flex shrink-0 flex-col items-end gap-xs sm:flex-row sm:items-center sm:gap-md">
         <SoftBadge tone="neutral">{t('leaderboard.levelLabel', { level: entry.currentLevel })}</SoftBadge>
         <span className="text-body-md font-semibold text-on-surface">
-          {t('leaderboard.pointsValue', { points: entry.totalPoints })}
+          {t('leaderboard.pointsValue', { points: formatNumber(entry.totalPoints) })}
         </span>
       </span>
     </li>
