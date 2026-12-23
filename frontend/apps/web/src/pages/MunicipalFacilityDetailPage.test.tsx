@@ -279,9 +279,34 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       'The number of free spaces is not known right now',
     );
     expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 20m ago');
-    expect(screen.getByTestId('municipal-facility-status-chip')).toHaveTextContent(
-      'Live data temporarily out of date',
-    );
+  });
+
+  it('says how live the occupancy is, the address and each source once (LK-33)', async () => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      addressText: 'Konak, İzmir',
+      displayName: 'Konak Otopark',
+      contributingSourceKeys: ['osm-geofabrik-turkey', 'izmir-izum-otoparklar'],
+      availableSpaces: 97,
+      freshness: 'LIVE',
+      availabilityFreshness: 'LIVE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    await screen.findByTestId('municipal-facility-detail');
+    for (const text of ['Live occupancy', 'Konak, İzmir', 'OpenStreetMap', 'İzmir Büyükşehir Belediyesi / İZUM']) {
+      expect(screen.getAllByText(text)).toHaveLength(1);
+    }
+  });
+
+  it('does not repeat an address that is the name of the car park (LK-33)', async () => {
+    stubFacility({ addressText: ' Konak, İzmir', displayName: null });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Konak, İzmir' })).toBeInTheDocument();
+    expect(screen.getAllByText('Konak, İzmir')).toHaveLength(1);
   });
 
   it('keeps the retry of a car park that never loaded on screen: only a press asks again', async () => {

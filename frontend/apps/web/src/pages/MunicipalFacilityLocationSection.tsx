@@ -28,7 +28,9 @@ export function MunicipalFacilityLocationSection({
   const { t } = useTranslation('map');
   const coordsValid = isUsableParkedCoordinate(facility.latitude, facility.longitude);
   const mapAria = t('municipal.detail.mapAria', { name: facilityTitle });
-  const address = facility.addressText?.trim() || null;
+  const addressText = facility.addressText?.trim();
+  // A car park without a name has its address as the title of the page.
+  const address = addressText === facilityTitle ? null : addressText;
 
   const openInMaps = () => {
     if (!coordsValid) {
