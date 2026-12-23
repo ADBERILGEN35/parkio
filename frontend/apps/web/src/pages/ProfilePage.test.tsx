@@ -2229,7 +2229,10 @@ describe('ProfilePage', () => {
 
     // The answer comes before React renders the button enabled again. That mostly takes less than a frame, but
     // a frame that was just about to come still finds it disabled, and a disabled button takes no focus.
-    it('gives focus back to the delete button when a frame comes before it is enabled again', async () => {
+    it.each([
+      ['the delete request fails', () => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 })],
+      ['the home was not deleted', () => HttpResponse.json({ ...serverSettings, enabled: false })],
+    ])('gives focus back to the delete button when a frame comes before it is enabled again: %s', async (_why, answer) => {
       useProfileHandlers(emptyVehicle, serverSettings);
       captureClearableSaves();
       server.use(
@@ -2238,7 +2241,7 @@ describe('ProfilePage', () => {
             queueMicrotask(() => callback(performance.now()));
             return 0;
           });
-          return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 });
+          return answer();
         }),
       );
       const user = await openSettings();
