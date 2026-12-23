@@ -2,7 +2,10 @@ package com.parkio.media.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
@@ -34,6 +37,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -43,6 +47,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -90,6 +95,7 @@ class MediaAccountErasurePostgresMinioIT {
     private static final String SECRET_KEY = "parkio-test-secret";
     private static final String BUCKET = "parkio-media-erasure-it";
     private static final byte[] CONTENT = "synthetic-object".getBytes();
+    private static final AtomicInteger PHOTOS = new AtomicInteger();
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -223,6 +229,69 @@ class MediaAccountErasurePostgresMinioIT {
 
         assertThat(objectExists(row.getObjectKey())).isFalse();
         assertThat(objectExists(row.getSmallObjectKey())).isFalse();
+        assertErased(user);
+        assertThat(count("SELECT COUNT(*) FROM media_object_writes WHERE owner_user_id = ?", user)).isZero();
+        assertThat(ackRows(event.erasureRequestId())).isEqualTo(1);
+    }
+
+    /** A photo's key does not name its owner: the row alone leads to its small copy. */
+    @Test
+    void theSmallCopyNamedByARowIsErasedWhereverItIs() {
+        UUID user = UUID.randomUUID();
+        String folder = "media/" + UUID.randomUUID() + "/";
+        storeObject(user, folder + "photo.jpg");
+        storage.store(folder + "photo-small.jpg", CONTENT, "image/jpeg");
+        jdbc.update("UPDATE media_files SET small_object_key = ? WHERE owner_user_id = ?", folder + "photo-small.jpg",
+                user);
+        UserErasureRequestedEvent event = request(user);
+
+        handler.handle(event);
+
+        assertThat(objectExists(folder + "photo.jpg")).isFalse();
+        assertThat(objectExists(folder + "photo-small.jpg")).isFalse();
+        assertErased(user);
+        assertThat(ackRows(event.erasureRequestId())).isEqualTo(1);
+    }
+
+    /**
+     * Whatever happened to a photo, none of its objects outlives the account: a row (deleted ones included) or
+     * the record of a write names it, or it lies under the owner's folder like every photo of earlier versions.
+     */
+    @Test
+    void noObjectOfADeletedAccountStaysBehindWhateverHappenedToItsPhotos() throws Exception {
+        UUID user = UUID.randomUUID();
+        BucketWatch bucket = BucketWatch.start(minio, BUCKET);
+        Map<String, List<String>> objects = new LinkedHashMap<>();
+        objects.put("photo", storedBy(() -> uploadPhoto(user)));
+        objects.put("deleted photo whose objects could not be removed", storedBy(() -> {
+            UUID mediaId = uploadPhoto(user);
+            withoutRemovals(() -> mediaService.delete(mediaId, user));
+        }));
+        objects.put("failed upload whose objects could not be removed", storedBy(() -> withoutRemovals(() ->
+                withoutNewRows(() -> assertThatThrownBy(() -> uploadPhoto(user)).isNotNull()))));
+        objects.put("upload whose process died between the last write and the commit", storedBy(() ->
+                withoutRemovals(() -> dyingAfterWrites(2, () -> assertThatThrownBy(() -> uploadPhoto(user))
+                        .isInstanceOf(ProcessDied.class)))));
+        String folder = MediaApplicationService.objectKeyPrefix(user);
+        objects.put("photo of an earlier version", storedBy(() -> {
+            storeObject(user, folder + "old.jpg");
+            storage.store(folder + "old-small.jpg", CONTENT, "image/jpeg");
+            jdbc.update("UPDATE media_files SET small_object_key = ? WHERE object_key = ?", folder + "old-small.jpg",
+                    folder + "old.jpg");
+        }));
+        objects.put("object of an earlier version that nothing names", storedBy(() ->
+                storage.store(folder + "nameless.jpg", CONTENT, "image/jpeg")));
+        List<String> bystander = storedBy(() -> uploadPhoto(UUID.randomUUID()));
+        assertThat(objects.values()).extracting(List::size).containsExactly(2, 2, 2, 2, 2, 1);
+        UserErasureRequestedEvent event = request(user);
+
+        handler.handle(event);
+
+        List<String> left = bucket.added();
+        objects.values().forEach(entries -> entries.retainAll(left));
+        objects.values().removeIf(List::isEmpty);
+        assertThat(objects).as("what is left of each photo").isEmpty();
+        assertThat(left).containsExactlyInAnyOrderElementsOf(bystander);
         assertErased(user);
         assertThat(count("SELECT COUNT(*) FROM media_object_writes WHERE owner_user_id = ?", user)).isZero();
         assertThat(ackRows(event.erasureRequestId())).isEqualTo(1);
@@ -722,6 +791,68 @@ class MediaAccountErasurePostgresMinioIT {
                 UUID.randomUUID().toString(), null, null, now);
         media.markReady(now);
         mediaFiles.save(MediaPersistenceMapper.toEntity(media));
+    }
+
+    /** Uploads a new photo, large enough for a small copy. */
+    private UUID uploadPhoto(UUID owner) {
+        byte[] photo = TestImages.photoJpeg(900, 600 + PHOTOS.incrementAndGet());
+        return mediaService.upload(new UploadMediaCommand(owner, "image/jpeg", photo)).mediaId();
+    }
+
+    /** What the bucket holds after the step and did not hold before it. */
+    private List<String> storedBy(Runnable step) throws Exception {
+        BucketWatch watch = BucketWatch.start(minio, BUCKET);
+        step.run();
+        return new ArrayList<>(watch.added());
+    }
+
+    /** Runs the step while the service cannot remove any object. */
+    private void withoutRemovals(Runnable step) {
+        doThrow(new MediaStorageException("store unreachable", new IllegalStateException()))
+                .when(storage).delete(anyString());
+        try {
+            step.run();
+        } finally {
+            doCallRealMethod().when(storage).delete(anyString());
+        }
+    }
+
+    /** Runs the step while the database refuses every new media row. */
+    private void withoutNewRows(Runnable step) {
+        jdbc.execute("""
+                CREATE OR REPLACE FUNCTION u05_fail_media_insert() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'u05 injected failure of the media row'; END $$ LANGUAGE plpgsql
+                """);
+        jdbc.execute("""
+                CREATE TRIGGER u05_fail_media_insert BEFORE INSERT ON media_files
+                FOR EACH ROW EXECUTE FUNCTION u05_fail_media_insert()
+                """);
+        try {
+            step.run();
+        } finally {
+            jdbc.execute("DROP TRIGGER u05_fail_media_insert ON media_files");
+        }
+    }
+
+    /** Runs the step in a process that dies right after the store applied its n-th object write. */
+    private void dyingAfterWrites(int n, Runnable step) {
+        AtomicInteger writes = new AtomicInteger();
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            if (writes.incrementAndGet() == n) {
+                throw new ProcessDied();
+            }
+            return result;
+        }).when(storage).store(anyString(), any(), anyString());
+        try {
+            step.run();
+        } finally {
+            doCallRealMethod().when(storage).store(anyString(), any(), anyString());
+        }
+    }
+
+    /** No exception the upload handles: after it, nothing more is recorded. */
+    private static final class ProcessDied extends Error {
     }
 
     private void softDeleteKeepingObject(String key) {

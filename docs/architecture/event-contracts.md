@@ -341,7 +341,7 @@ configured so the contracts above hold and evolve safely:
 | `mediaId` | UUID (string) | yes | The stored media object's id (the external reference other services hold). |
 | `ownerUserId` | UUID (string) | yes | Uploading user (authUserId). |
 | `bucketName` | string | yes | Storage bucket (internal). |
-| `objectKey` | string | yes | Generated storage object key (internal; never user-derived). |
+| `objectKey` | string | yes | Generated storage object key (internal; random, never user-derived). Photos stored by earlier versions have the uploader's id in it. |
 | `contentType` | string | yes | Normalized stored MIME type. Uploads are currently re-encoded to `image/jpeg`. |
 | `fileSize` | integer | yes | Normalized stored size in bytes (> 0). |
 | `checksum` | string | yes | SHA-256 hex of the normalized stored content (duplicate-detection key). |

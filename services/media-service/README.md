@@ -77,9 +77,13 @@ injects a verified `X-User-Id` (and `X-User-Roles`). Requests without a valid
   it, and the storage client transmits a request body at most once (no follow-up, no retry
   once sent, no redirect, no proxy); a PUT whose outcome is unknown keeps an erasure of the
   owner pending until its object is observed. Object deletes remove every version by id
-  (never a key-only delete). See `docs/architecture/erasure-ack-outbox-contract.md` (media).
+  (never a key-only delete). An erasure removes the objects that the owner's rows (deleted
+  ones included) and recorded writes name, and everything under `media/{ownerUserId}/`, where
+  earlier versions stored all photos. See `docs/architecture/erasure-ack-outbox-contract.md`
+  (media).
 - **Storage internals are hidden:** responses never contain `bucketName`,
-  `objectKey` or `checksum`, and no access URL is ever persisted.
+  `objectKey` or `checksum`, and no access URL is ever persisted. The signed address itself
+  carries the key, so the key says nothing about the owner (see Validation).
 
 #### Parking-mediated access for visible spot photos
 
@@ -165,8 +169,11 @@ internal endpoint. See the parking-service README for the full flow.
 - Minimum size: the shorter side of the upright photo (after the EXIF orientation) must
   be at least `parkio.media.min-image-short-edge` px (default 480, `0` = off;
   `PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE`); smaller photos get `422 IMAGE_TOO_SMALL`.
-- Object keys are **generated** (`media/{ownerUserId}/{uuid}.{ext}`) — the original
-  filename and any user-controlled path are never trusted.
+- Object keys are **generated** (`media/{random}/{uuid}.{ext}`) — the original
+  filename and any user-controlled path are never trusted. Everyone who may see a photo gets
+  its address, and the key is part of it: it names no owner, and every photo has a random
+  folder of its own, so two addresses do not show that they belong to one account. Photos
+  stored by earlier versions keep their key, `media/{ownerUserId}/{uuid}.{ext}`.
 - Magic-byte detection confirms the bytes match the declared image type.
 - The malware scanner receives the original upload bytes before any image parsing.
 - Images are decoded, bounded by pixel limits, flattened to RGB, and re-encoded to
@@ -177,10 +184,11 @@ internal endpoint. See the parking-service README for the full flow.
   one upload takes does not grow with the photo's pixel count (see Upload capacity).
 - A **small copy** (longest edge 512 px, JPEG quality 0.80) is drawn from the same
   decoded image, after the decoded pixels are released, and stored beside it
-  (`media/{ownerUserId}/{uuid}-small.jpg`, column `small_object_key`); a photo no
+  (`{uuid}-small.jpg` in the photo's folder, column `small_object_key`); a photo no
   larger than that gets none. Its PUT is recorded in `media_object_writes` like the
-  photo's. Deleting the photo deletes the copy, a failed upload's cleanup removes
-  both, and account erasure sweeps the owner's key namespace, which holds both.
+  photo's; that record stays, as `APPLIED`, until the photo's row goes, because it is all
+  that leads the erasure of the version before random keys to the copy. Deleting the photo
+  deletes the copy, a failed upload's cleanup removes both, and so does account erasure.
 - A JPEG stored in several scans (a progressive one) makes the decoder hold all of its
   coefficients outside the Java heap, three bytes a pixel with halved chroma and six with
   full chroma, and redraw the image once per scan. Such a JPEG is refused with

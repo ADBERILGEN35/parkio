@@ -162,6 +162,8 @@ class UnattachedMediaCleanupPostgresMinioIT {
         assertThat(rowCount(photo.id)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM media_validation_results WHERE media_id = ?",
                 Integer.class, photo.id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_object_writes WHERE object_key IN (?, ?)",
+                Integer.class, photo.objectKey, photo.smallKey)).isZero();
     }
 
     @Test
