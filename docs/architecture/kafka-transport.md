@@ -8,7 +8,7 @@ How Parkio's asynchronous event backbone is wired. This complements
 > following end-to-end flows are live:**
 > 1. `auth-service` → `parkio.auth.user` → `user-service`
 > 2. `parking-service` → `parkio.parking.spot` → **`gamification`, `notification`,
->    `analytics`, `ai-validation`, `moderation`** (fan-out: five consumer groups on one
+>    `analytics`, `ai-validation`, `moderation`, `media`** (fan-out: six consumer groups on one
 >    topic, each handling the subset it cares about); and `parking-service` →
 >    `parkio.parking.session` for ParkingSession lifecycle (`ParkingSessionStarted` /
 >    `Completed` / `Cancelled`) — **producer live (S1-P0-08); analytics consumer live (S1-P0-09)**
@@ -43,7 +43,8 @@ How Parkio's asynchronous event backbone is wired. This complements
 >   `moderation` (`ModerationOutboxRelay`, routes case events → `parkio.moderation.case`
 >   and action events → `parkio.moderation.action`), **and `user`** (`UserOutboxRelay`,
 >   publishes `UserProfileCreated` and `NotificationsSwitchChanged` → `parkio.user.profile`).
->   **All six producing services now relay; no relay remains outstanding.**
+>   `notification` relays `NotificationCreated` and `analytics` only its erasure answers.
+>   **All nine services relay; no relay remains outstanding.**
 >   `UserProfileCreated` currently has **no consumer** — it is published for
 >   completeness/future projections (it is not on any live end-to-end flow yet).
 >   `NotificationsSwitchChanged` is consumed by notification-service (#666).
@@ -62,8 +63,8 @@ How Parkio's asynchronous event backbone is wired. This complements
 >   gamification's owner penalty needs both events, in either order; notification tells the
 >   owner from `ParkingSpotRejectionApplied` (`event-contracts.md`).
 > - **Not yet implemented:** a **consumer** for `UserProfileCreated`
->   (notification subscribes to `parkio.user.profile` only for `NotificationsSwitchChanged`);
->   `ContributionScoreUpdated` consumer.
+>   (notification subscribes to `parkio.user.profile` only for `NotificationsSwitchChanged`).
+>   `ContributionScoreUpdated` needs none: nothing publishes it any more.
 
 ## Loop guard: parking ↔ moderation (must not close the cycle)
 
@@ -327,8 +328,12 @@ service-local cleanup job:
 - Published outbox rows older than 7 days are deleted. Unpublished rows are
   never deleted by retention cleanup.
 - Processed inbox rows older than 30 days are deleted.
-- Each run deletes at most the configured batch size; the job repeats on a
-  fixed delay.
+- Rows are deleted in batches of the configured size, each in a transaction of its own, and
+  the job repeats on a fixed delay. auth-, media-, moderation-, notification-,
+  ai-validation-, gamification- and analytics-service go on until nothing old is left, at
+  most `parkio.lifecycle.retention.max-run-per-table` (`PT2M`) per table and run, on a
+  thread of their own. parking-service deletes up to `max-batches-per-run` (`20`) batches
+  per table and run, user-service one.
 - All lifecycle jobs are disabled in test configuration unless a test
   explicitly enables or invokes them.
 
@@ -342,6 +347,7 @@ afterwards:
 | `parkio.lifecycle.retention.inbox-enabled` | `PARKIO_INBOX_RETENTION_ENABLED` | `true` |
 | `parkio.lifecycle.retention.outbox-retention` | `PARKIO_OUTBOX_RETENTION` | `P7D` |
 | `parkio.lifecycle.retention.inbox-retention` | `PARKIO_INBOX_RETENTION` | `P30D` |
+| `parkio.lifecycle.retention.max-run-per-table` | `PARKIO_RETENTION_MAX_RUN_PER_TABLE` | `PT2M` (not in parking-, user-service) |
 | `parkio.lifecycle.retention.fixed-delay-ms` | `PARKIO_RETENTION_FIXED_DELAY_MS` | `3600000` |
 | `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` (parking-service: `5000`) |
 
@@ -361,7 +367,7 @@ older replay.
 
 1. **(done)** `spring-kafka` per service; common `spring.kafka.*` config; topic + DLT
    provisioning via `KafkaTopicsConfig`; the `event_id` outbox column.
-2. **(done for auth + parking + gamification + media + ai-validation + moderation + user)**
+2. **(done for all nine Kafka services)**
    **Outbox relay**: poll unpublished `outbox_events`, wrap each in the envelope (key =
    `aggregate_id`, dedup key = `event_id`), publish with the idempotent producer, mark
    `published=true` only on ack. `ModerationOutboxRelay` routes by event type to
@@ -380,13 +386,13 @@ older replay.
 4. **(next)** A **consumer** for `UserProfileCreated` on `parkio.user.profile` (the relay
    is **done** — `UserOutboxRelay`; notification consumes the topic only for
    `NotificationsSwitchChanged`); a
-   `ContributionScoreUpdated` consumer (or stop publishing it). **(done)** moderation now
+   ~~`ContributionScoreUpdated` consumer~~ (no longer published). **(done)** moderation now
    populates `ownerUserId` on `ParkingSpotRejectedByModerator`.
 5. **(partially done)** Outbox-lag metrics are live: every outbox-owning service exports
    `parkio.outbox.unpublished.count` / `parkio.outbox.oldest.unpublished.age.seconds`
    (plus `parkio.inbox.processed.count` where an inbox exists) at `/actuator/prometheus`
    — see `docs/architecture/observability-metrics.md`. **(done)** Producer-side DLQ /
-   poison-message handling: all seven relays isolate failures per-row and dead-letter a
+   poison-message handling: all nine relays isolate failures per-row and dead-letter a
    row after `parkio.kafka.relay.max-attempts`, exporting `parkio.outbox.deadlettered.count`
    plus the `parkio.outbox.publish.failed` / `parkio.outbox.deadlettered` counters (see
    "Outbox DLQ / poison-message handling" above). Redrive:

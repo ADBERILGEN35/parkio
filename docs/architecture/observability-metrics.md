@@ -929,6 +929,9 @@ you act.
    The tool preserves original headers and adds `parkio-redrive-*` audit headers. Otherwise leave
    the DLT retained and escalate; do not blindly replay poison records.
 
+5. The alert stays on until the record's retention ends, also after a redrive. Silence it for this one topic:
+   [A handled dead letter keeps the alert on](../operations/dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on).
+
 ### Runbook — `KafkaConsumerLagHigh`
 
 1. Identify `consumergroup` and `topic`; inspect that service's logs for handler failures,

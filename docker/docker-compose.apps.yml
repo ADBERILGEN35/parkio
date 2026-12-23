@@ -266,6 +266,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-auth:5432/${POSTGRES_AUTH_DB:-parkio_auth}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AUTH_USER:-parkio_auth}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: "6379"
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -575,6 +577,8 @@ services:
       PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS: ${PARKIO_MEDIA_UNATTACHED_CLEANUP_FIXED_DELAY_MS:-3600000}
       # parking-service answers which photos a spot uses (owner's delete and the clean-up).
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]
@@ -621,6 +625,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-notification:5432/${POSTGRES_NOTIFICATION_DB:-parkio_notification}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_NOTIFICATION_USER:-parkio_notification}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
       PARKIO_SMART_RETURN_SCHEDULER_ENABLED: ${PARKIO_SMART_RETURN_SCHEDULER_ENABLED:-false}
       PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED: ${PARKIO_SMART_RETURN_TEST_HOOKS_ENABLED:-false}
@@ -676,6 +682,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-moderation:5432/${POSTGRES_MODERATION_DB:-parkio_moderation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_MODERATION_USER:-parkio_moderation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_MODERATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       # Asked before moderation-service records a review-queue decision, or a decision on a spot
       # case without the owner's id: a moderator may not decide on a spot they submitted (#808).
       # Unreachable means the decision is refused (503 PARKING_UNAVAILABLE).
@@ -728,6 +736,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ai-validation:5432/${POSTGRES_AIVALIDATION_DB:-parkio_aivalidation}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AIVALIDATION_USER:-parkio_aivalidation}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AIVALIDATION_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       # Real vision classification. Default stays `heuristic` (fail-closed placeholder);
       # set PARKIO_AI_VISION_PROVIDER=gemini or claude plus that provider's API key to
       # analyse actual image bytes (claude sends the photo rendition to Anthropic, US).
