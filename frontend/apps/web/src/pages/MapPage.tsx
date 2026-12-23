@@ -1220,6 +1220,8 @@ function MapView({
   // that was `counted` when it was asked (a position, the saved home) and the page's own around the
   // default centre. A position, a home or a typed search asked for before that moves nothing any more.
   const questionRef = useRef(0);
+  /** The newest request for the position: its answer counts while its number is the last one. */
+  const positionRequestRef = useRef<{ question: number } | null>(null);
   const runSearch = useCallback(
     (
       values: NearbySearchParams,
@@ -1514,7 +1516,6 @@ function MapView({
    * too, is dropped when the user has searched somewhere in the meantime (a chosen place, a picked
    * point), so a slow fix never overrides that choice. `initial` marks the on-mount attempt.
    */
-  const firstPositionQuestionRef = useRef(0);
   const runGeolocation = useCallback(
     ({ initial }: { initial: boolean }) => {
       const geolocation =
@@ -1525,10 +1526,10 @@ function MapView({
       }
       // The page's own first request is no question of the user's: it gives way to a search made
       // before its answer, and to the saved home.
-      const question = initial ? questionRef.current : ++questionRef.current;
-      if (initial) firstPositionQuestionRef.current = question;
+      const request = { question: initial ? questionRef.current : ++questionRef.current };
+      positionRequestRef.current = request;
       const outdated = () =>
-        (initial ? firstPositionQuestionRef.current : question) !== questionRef.current ||
+        request.question !== questionRef.current ||
         (initial && searchCommittedRef.current && !defaultCenterSearchRef.current);
       setGeoStatus('locating');
       setGeoError(null);
@@ -1626,24 +1627,34 @@ function MapView({
   // The home is a question too, asked when the mode starts: the search the URL named, and one the
   // user makes before the home is known, stay (E2E-WB-41). Null while the mode is off.
   const homeQuestionRef = useRef<number | null>(initialSearch.center ? QUESTION_OUTDATED : null);
+  const askForHome = useCallback(() => {
+    const before = questionRef.current;
+    homeQuestionRef.current = ++questionRef.current;
+    // A position that is still on its way stands in until the home is there, or if it cannot be read.
+    if (positionRequestRef.current?.question === before) positionRequestRef.current.question = questionRef.current;
+  }, []);
   useEffect(() => {
     if (!smartReturnMode) {
       appliedSmartReturnHomeRef.current = null;
       homeQuestionRef.current = null;
       return;
     }
-    homeQuestionRef.current ??= ++questionRef.current;
+    if (homeQuestionRef.current === null) askForHome();
     if (smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
       appliedSmartReturnHomeRef.current = null;
       return;
     }
-    // One search around the home, with the right distance: not one before it is known and one after.
+    // One search around the home with the right distance, not one without it first, unless it is late.
     if (awaitsSmartReturnDistance) return;
     const home = `${smartReturnHomeLatitude},${smartReturnHomeLongitude}`;
     if (appliedSmartReturnHomeRef.current === home) return;
     const firstHome = appliedSmartReturnHomeRef.current === null;
     appliedSmartReturnHomeRef.current = home;
-    if (firstHome && homeQuestionRef.current !== questionRef.current) return;
+    if (firstHome) {
+      if (homeQuestionRef.current !== questionRef.current) return;
+      // The home was asked for after that position.
+      if (positionRequestRef.current) positionRequestRef.current.question = QUESTION_OUTDATED;
+    }
     const optional = currentOptionalSearchFields();
     if (!optional) return;
     applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
@@ -1652,6 +1663,7 @@ function MapView({
     runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, ...optional }, { counted: true });
   }, [
     applyCoords,
+    askForHome,
     currentOptionalSearchFields,
     runSearch,
     awaitsSmartReturnDistance,
@@ -1662,9 +1674,7 @@ function MapView({
 
   /** Asks for the home again: it counts as asked for now, after a "Use my location" for example. */
   const retrySmartReturn = () => {
-    homeQuestionRef.current = ++questionRef.current;
-    // The page's own request for the position goes on: should the home fail again, the map starts there.
-    firstPositionQuestionRef.current = questionRef.current;
+    askForHome();
     void smartReturnQuery.refetch();
   };
   // Its answer takes the focused button away. The notice that follows, about the home or about how to

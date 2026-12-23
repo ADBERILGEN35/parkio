@@ -892,13 +892,32 @@ describe('PublicExplorePage', () => {
 
     it('leaves the text and the list of a search the visitor is typing when the position comes', async () => {
       const answer = await pressLocateAndWait();
+      await answer.fail();
       const field = screen.getByRole('combobox', { name: 'Search destination' });
-      await userEvent.type(field, 'Forum');
+      await userEvent.type(field, 'For');
+      // Some browsers leave the focus in the field when a button is pressed.
+      fireEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.keyboard('um');
       await screen.findByRole('option', { name: /Forum Bornova/ });
 
       await answer.fix();
 
       expect(field).toHaveValue('Forum');
+      expect(field).toHaveFocus();
+      expect(screen.getByRole('option', { name: /Forum Bornova/ })).toBeInTheDocument();
+    });
+
+    it('leaves the list open that the visitor went back to when the position comes', async () => {
+      const answer = await pressLocateAndWait();
+      await answer.fail();
+      const field = screen.getByRole('combobox', { name: 'Search destination' });
+      await userEvent.type(field, 'Forum');
+      await screen.findByRole('option', { name: /Forum Bornova/ });
+      await userEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.click(field);
+
+      await answer.fix();
+
       expect(field).toHaveFocus();
       expect(screen.getByRole('option', { name: /Forum Bornova/ })).toBeInTheDocument();
     });
@@ -920,8 +939,8 @@ describe('PublicExplorePage', () => {
       );
       const field = screen.getByRole('combobox', { name: 'Search destination' });
       await userEvent.type(field, 'Forum');
-      await userEvent.click(screen.getByTestId('map-floating-locate'));
-      await userEvent.type(field, '{Enter}');
+      fireEvent.click(screen.getByTestId('map-floating-locate'));
+      await userEvent.keyboard('{Enter}');
 
       await answer.fix();
       expect(field).toHaveValue('Forum');

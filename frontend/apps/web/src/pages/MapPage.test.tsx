@@ -685,6 +685,31 @@ describe('MapPage', () => {
       expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
     });
 
+    it('goes home, and drops the single hit of a search typed before that', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let answered = false;
+      const { router } = openPlainMap();
+      server.use(
+        http.get(GEOCODING_URL, async () => {
+          await held;
+          answered = true;
+          return HttpResponse.json({ results: [valiItems[0]] });
+        }),
+      );
+      await userEvent.setup().type(await screen.findByLabelText('Search location'), 'vali{Enter}');
+      await act(() => router.navigate('/map?smartReturn=1'));
+      await atHome();
+
+      answer();
+      await waitFor(() => expect(answered).toBe(true));
+      await act(() => wait(50));
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+    });
+
     it('waits for the distance also on a map that has been open for a while', async () => {
       const now = Date.now();
       vi.useRealTimers();
@@ -995,6 +1020,67 @@ describe('MapPage', () => {
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
       expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
       expect(searched).toHaveLength(2);
+    });
+
+    it('goes to a position asked for before the retry when the home fails again', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let fix: (latitude: number) => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = (latitude) => success({ coords: { latitude, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      act(() => fix(38.5));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+      const before = settings.requests;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(settings.requests).toBe(before + 1));
+      await act(() => wait(50));
+
+      act(() => fix(38.6));
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.6,27.2']));
+    });
+
+    it('does not bring back a position asked for before a point the user picked', async () => {
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, () => new HttpResponse(null, { status: 500 })),
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      );
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map?lat=38.42&lng=27.14'] });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Use my location' }));
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+      await act(() => router.navigate('/map?smartReturn=1'));
+
+      act(() => fix());
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
+    });
+
+    it('starts at the position when Smart Return began before it came and the home cannot be read', async () => {
+      const { searched } = serveFailingSettings();
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      const { router } = renderWithProviders(<MapPage />, { initialEntries: ['/map'] });
+      await act(() => router.navigate('/map?smartReturn=1'));
+      act(() => fix());
+
+      expect(await screen.findByText(failure)).toBeInTheDocument();
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
     });
 
     it('still starts at the position when a retry fails, also when the position came while it ran', async () => {

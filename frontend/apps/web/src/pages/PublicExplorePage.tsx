@@ -135,7 +135,7 @@ export function PublicExplorePage() {
    * press of locate raise the number, and a position asked for before that moves nothing any more.
    */
   const questionRef = useRef(0);
-  /** The visitor has typed or searched in the field since they pressed locate: that comes after it. */
+  /** The visitor has gone to the search field, typed or searched since they pressed locate: that comes after it. */
   const fieldUsedRef = useRef(false);
   const noteFieldUse = () => {
     fieldUsedRef.current = true;
@@ -474,6 +474,7 @@ export function PublicExplorePage() {
               className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[440px] md:items-start"
             >
               <div
+                onFocus={noteFieldUse}
                 onInput={noteFieldUse}
                 onSubmit={noteFieldUse}
                 data-testid="public-explore-destination-search"

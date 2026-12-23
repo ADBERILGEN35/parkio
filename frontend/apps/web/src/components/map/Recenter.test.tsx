@@ -73,6 +73,15 @@ describe('Recenter', () => {
     expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 17 }));
   });
 
+  it('does not zoom out for a wider view than a street that is not the city, as on /upload', () => {
+    const { rerender } = render(<Recenter lat={38.42} lng={27.13} zoom={15} requestKey={1} />);
+    map.state.zoom = 17;
+
+    rerender(<Recenter lat={38.5} lng={27.2} zoom={13} requestKey={2} />);
+
+    expect(map.easeTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [27.2, 38.5], zoom: 17 }));
+  });
+
   it('zooms out to the city for a position known only roughly, also at the same point again', () => {
     const { rerender } = render(<Recenter lat={38.42} lng={27.13} zoom={15} requestKey={1} />);
     map.state.zoom = 15;
