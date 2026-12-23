@@ -70,7 +70,7 @@ export function useAnsweredRowFocus(
   useEffect(() => {
     const row = answered.current;
     if (!row || waiting.includes(row.id)) return;
-    // Used up here in every case: a later change of the list must not pull the focus.
+    // Used up by the first read that has the answer: a later change of the list must not pull the focus.
     answered.current = null;
     const rows = listRef.current?.querySelectorAll<HTMLLIElement>(':scope > li') ?? [];
     const kept = ids.indexOf(row.id);
