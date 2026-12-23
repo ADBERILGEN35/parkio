@@ -69,13 +69,16 @@ class LiveSpotNearbyPlanIT {
                            now() - interval '2 days', now() - interval '2 days'
                     FROM generate_series(0, %d - 1) AS g
                     """.formatted(LAT, LNG, EXPIRED_SPOTS));
-            // 30 live spots on a ring about 33 km out: 15 ACTIVE, 10 VERIFIED, 5 SUSPICIOUS that are listed.
+            // 30 live spots on a ring 33 to 35 km out: 15 ACTIVE, 10 VERIFIED, 5 SUSPICIOUS that are listed.
+            // The ring widens with g. On a plain ring mirrored spots are equally far, and the search orders by
+            // distance alone, so the plan would decide their order.
             st.execute("""
                     INSERT INTO parking_spots (id, owner_user_id, media_id, latitude, longitude,
                         suitable_vehicle_types, parking_context, legal_status, status, confidence_score,
                         filled_report_count, expires_at, activated_at, moderation_deadline_at)
                     SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-                           %s + 0.3 * sin(g * 2 * pi() / 30), %s + 0.38 * cos(g * 2 * pi() / 30),
+                           %s + 0.3 * (1 + g * 0.002) * sin(g * 2 * pi() / 30),
+                           %s + 0.38 * (1 + g * 0.002) * cos(g * 2 * pi() / 30),
                            'CAR', 'STREET', 'LEGAL',
                            CASE WHEN g < 15 THEN 'ACTIVE' WHEN g < 25 THEN 'VERIFIED' ELSE 'SUSPICIOUS' END,
                            0.5, 0, now() + interval '1 hour', now(), now()
