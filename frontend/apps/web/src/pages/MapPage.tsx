@@ -41,7 +41,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useSonner } from 'sonner';
 import { useAuthStore } from '@/auth/store';
 import { trackProductEvent } from '@/services/productAnalytics';
-import { BottomSheet, COLLAPSED_PEEK, type SheetState } from '@/components/map/BottomSheet';
+import { BottomSheet, type SheetState } from '@/components/map/BottomSheet';
+import { useCollapsedPeek } from '@/components/map/collapsedPeek';
 import { DiscoveryResults } from '@/components/map/DiscoveryResults';
 import { MapLayerVisibilityControls } from '@/components/map/MapLayerVisibilityControls';
 import { MunicipalFacilityResults } from '@/components/map/MunicipalFacilityResults';
@@ -260,7 +261,7 @@ const NO_PHONE_TOP_EDGE: PhoneTopEdge = { inset: 0, belowBannerRoom: 0, limit: n
  * The {@link PhoneTopEdge} below `overlay`, kept current as the overlay or the page resizes. A resize
  * is measured when the ResizeObserver answers, a frame or more after the change.
  */
-function usePhoneTopEdge(overlay: HTMLElement | null): PhoneTopEdge {
+function usePhoneTopEdge(overlay: HTMLElement | null, sheetPeek: number): PhoneTopEdge {
   const [edge, setEdge] = useState<PhoneTopEdge>(NO_PHONE_TOP_EDGE);
   useLayoutEffect(() => {
     if (!overlay) {
@@ -271,7 +272,7 @@ function usePhoneTopEdge(overlay: HTMLElement | null): PhoneTopEdge {
     const measure = () => {
       const bottom = overlay.offsetTop + overlay.offsetHeight + SHEET_TOP_GAP;
       const bannerRoom = Number.parseFloat(getComputedStyle(overlay).paddingTop) || 0;
-      const limit = page ? page.clientHeight - COLLAPSED_PEEK : null;
+      const limit = page ? page.clientHeight - sheetPeek : null;
       const next: PhoneTopEdge = {
         inset: Math.max(0, limit === null ? bottom : Math.min(bottom, limit)),
         belowBannerRoom: bottom - bannerRoom,
@@ -294,7 +295,7 @@ function usePhoneTopEdge(overlay: HTMLElement | null): PhoneTopEdge {
     observer.observe(overlay, { box: 'border-box' });
     if (page) observer.observe(page);
     return () => observer.disconnect();
-  }, [overlay]);
+  }, [overlay, sheetPeek]);
   return edge;
 }
 
@@ -509,7 +510,8 @@ function MapView({
   // On phones the expanded sheet stops below the page's own top overlay (search, quick actions, alerts),
   // so the overlay cannot cover the sheet's handle or the attribution in its peek.
   const [phoneTopOverlay, setPhoneTopOverlay] = useState<HTMLElement | null>(null);
-  const phoneTopEdge = usePhoneTopEdge(phoneTopOverlay);
+  const sheetPeek = useCollapsedPeek();
+  const phoneTopEdge = usePhoneTopEdge(phoneTopOverlay, sheetPeek);
   const sheetTopInset = phoneTopEdge.inset;
   /** Visual emphasis for the parked-car marker (card stays non-dismissible). */
   const [parkedCarSelected, setParkedCarSelected] = useState(false);
@@ -898,7 +900,7 @@ function MapView({
   // place searched is not under the sheet, and keeps its controls there. While hardly any of the map
   // shows (the sheet fully open, the search options open), it stays as it was.
   const [sheetSize, setSheetSize] = useState<{ height: number; state: SheetState | null }>({
-    height: COLLAPSED_PEEK,
+    height: sheetPeek,
     state: null,
   });
   const handleSheetHeightChange = useCallback(
@@ -910,7 +912,7 @@ function MapView({
   const [searchPanel, setSearchPanel] = useState<HTMLElement | null>(null);
   const searchPanelHeight = useElementHeight(searchPanel);
   const { width: overlayWidth } = phoneTopEdge;
-  const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + COLLAPSED_PEEK;
+  const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + sheetPeek;
   /** For what lies at the top of the page, 8 px from its edge: as high as the page at most. */
   const overlayMaxHeight =
     mapHeight === null ? undefined : { maxHeight: `calc(${mapHeight - 16}px - ${offlineRoom})` };
@@ -2561,7 +2563,7 @@ function MapView({
                 ? { top: DESKTOP_EDGE + searchPanelHeight + DESKTOP_CARD_GAP, bottom: DESKTOP_EDGE }
                 : {
                     top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? toastRoom : 0, offlineRoom)})`,
-                    bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
+                    bottom: sheetPeek + PHONE_CARD_GAP,
                   }
             }
           >

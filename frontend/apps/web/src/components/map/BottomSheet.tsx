@@ -9,26 +9,19 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import { remInPx } from '@/lib/remInPx';
+import { useCollapsedPeek } from './collapsedPeek';
 
 /** Snap positions, ordered from least to most content revealed. */
 export type SheetState = 'collapsed' | 'half' | 'expanded';
 
 const ORDER: SheetState[] = ['collapsed', 'half', 'expanded'];
 
-/**
- * Always-visible peek (drag handle + summary), in px. Exported so map overlays
- * (e.g. the selected-spot preview) can anchor just above the peek instead of
- * hardcoding a magic offset that drifts when the peek height changes.
- * It holds text, so it is as many rem at every text size: 88 px at the normal one.
- */
-export const COLLAPSED_PEEK = 5.5 * remInPx();
 /** Viewport-based revealed height for the half state. */
 const HALF_VIEWPORT_FRACTION = 0.48;
 /** Room in px the half state leaves above it on a short screen: the map's controls, or a few markers. */
 const MIN_ROOM_ABOVE_HALF = 144;
-/** The least the half state shows, however short the screen: the peek and the first rows below it. */
-const MIN_HALF = COLLAPSED_PEEK + 80;
+/** The least the half state shows below the peek, however short the screen: the first rows. */
+const MIN_HALF_CONTENT = 80;
 /** Drag distance (px) past which a flick advances one snap point. */
 const FLICK_THRESHOLD = 44;
 /** Pointer travel (px) that counts as a drag rather than a tap. */
@@ -110,6 +103,7 @@ export function BottomSheet({
   const [viewportHeight, setViewportHeight] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight : 720,
   );
+  const peek = useCollapsedPeek();
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
   const startYRef = useRef(0);
@@ -167,19 +161,19 @@ export function BottomSheet({
   const offsetFor = useCallback(
     (target: SheetState): number => {
       const box = height || (typeof window !== 'undefined' ? window.innerHeight * 0.85 : 640);
-      const available = Math.max(COLLAPSED_PEEK, Math.min(box, (room || box) - topInset));
+      const available = Math.max(peek, Math.min(box, (room || box) - topInset));
       let revealed = available;
-      if (target === 'collapsed') revealed = COLLAPSED_PEEK;
+      if (target === 'collapsed') revealed = peek;
       else if (target === 'half') {
-        revealed = clamp(viewportHeight * HALF_VIEWPORT_FRACTION, COLLAPSED_PEEK + 220, 480);
+        revealed = clamp(viewportHeight * HALF_VIEWPORT_FRACTION, peek + 220, 480);
         if (!contentBeside) {
-          revealed = Math.min(revealed, Math.max(MIN_HALF, (room || box) - topInset - MIN_ROOM_ABOVE_HALF));
+          revealed = Math.min(revealed, Math.max(peek + MIN_HALF_CONTENT, (room || box) - topInset - MIN_ROOM_ABOVE_HALF));
         }
         revealed = Math.min(revealed, available);
       }
       return Math.max(0, box - revealed);
     },
-    [contentBeside, height, room, topInset, viewportHeight],
+    [contentBeside, height, peek, room, topInset, viewportHeight],
   );
   const offset = offsetFor(state);
   const revealedHeight = height > 0 ? height - offset : 0;
@@ -288,7 +282,7 @@ export function BottomSheet({
     >
       {/* As tall as the peek, however much its lines hold: the content starts below it, and does not
           move when the footer fills. */}
-      <div className="flex shrink-0 flex-col" style={{ minHeight: COLLAPSED_PEEK }}>
+      <div className="flex shrink-0 flex-col" style={{ minHeight: peek }}>
         <button
           ref={handleRef}
           type="button"

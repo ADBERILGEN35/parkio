@@ -48,10 +48,15 @@ const runningRecord = () => ({
   completionType: null,
 });
 
+const ONE_PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 async function openMap(
   page: Page,
   size: { width: number; height: number },
-  { parked = false, place = '' }: { parked?: boolean; place?: string } = {},
+  { parked = false, place = '', tiles = false }: { parked?: boolean; place?: string; tiles?: boolean } = {},
 ) {
   await page.setViewportSize(size);
   await page.addInitScript(() => {
@@ -63,7 +68,10 @@ async function openMap(
     }).observe({ type: 'layout-shift', buffered: true });
   });
   await page.route(/openstreetmap\.org|api\.maptiler\.com|fonts\.(googleapis|gstatic)\.com/, (route) =>
-    route.abort(),
+    // Without its tiles the page says so, in a notice below the search row.
+    tiles && /\.png$/.test(new URL(route.request().url()).pathname)
+      ? route.fulfill({ contentType: 'image/png', body: ONE_PIXEL })
+      : route.abort(),
   );
   const json = (data: unknown) => ({
     status: 200,
@@ -441,5 +449,33 @@ test.describe('/map panels', () => {
     await page.keyboard.press('Escape');
     await expect(card).toHaveCount(0);
     await expect(marker(page, 6)).toBeFocused();
+  });
+
+  test('leave the parked car room for its buttons on a phone held sideways with text at 200 %', async ({ page }) => {
+    // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await openMap(page, { width: 640, height: 360 }, { parked: true, tiles: true });
+    const handle = page.getByRole('button', { name: /Search results, half/ });
+    await handle.press('ArrowDown');
+    await expect(page.getByRole('button', { name: /Search results, collapsed/ })).toBeVisible();
+    await restOf(page, 'section[aria-label="Search results"][data-state]');
+
+    // Each one scrolls into the room between the search row and the sheet, and shows enough to be found.
+    for (const button of ['active-parking-find-my-car', 'active-parking-cancel', 'active-parking-leave']) {
+      const target = page.getByTestId(button);
+      await target.click({ trial: true, timeout: 5_000 });
+      await expect(target).toBeInViewport({ ratio: 0.6 });
+    }
+    await page.getByTestId('active-parking-leave').click();
+    await page.getByTestId('active-parking-confirm-leave').click({ trial: true, timeout: 5_000 });
+
+    // The closed sheet still shows its line and the sources of the map above the tab bar.
+    const bar = (await page.getByRole('navigation').locator('visible=true').last().boundingBox())!;
+    for (const line of ['map-sheet-summary', 'map-attribution']) {
+      const box = (await page.getByTestId(line).boundingBox())!;
+      expect(box.height, line).toBeGreaterThan(20);
+      expect(box.y + box.height, line).toBeLessThanOrEqual(bar.y + 0.5);
+    }
   });
 });
