@@ -5,7 +5,15 @@
 import './maplibreSetup';
 import { useEffect, useRef } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
+import { DEFAULT_MAP_ZOOM } from './mapConfig';
 import { startFlight, type MapFlightRef } from './mapFlight';
+
+export interface RecenterTarget {
+  lat: number;
+  lng: number;
+  zoom?: number;
+  requestKey?: number;
+}
 
 /**
  * Imperatively recenters the map when the target coordinates change — the map is
@@ -19,34 +27,28 @@ import { startFlight, type MapFlightRef } from './mapFlight';
  * - A new `requestKey` is an explicit "take me there" (locate, a chosen place): the map goes
  *   back to the centre even when it is the point it was given before, and zooms in to `zoom`
  *   when it shows a wider area. It never zooms out a user who is closer already, also when
- *   the request brings a new `zoom`.
+ *   the request brings a new `zoom`. A request for the city view, a position known only roughly,
+ *   does zoom out: close up, the map would show a street that is likely the wrong one.
+ * - `answered` is the target a map made anew needs no move for: it starts at the user's own view.
  */
 export function Recenter({
   lat,
   lng,
   zoom,
   requestKey,
+  answered = null,
   flight,
-}: {
-  lat: number;
-  lng: number;
-  zoom?: number;
-  requestKey?: number;
+}: RecenterTarget & {
+  answered?: RecenterTarget | null;
   /** Shared with {@link CenterInUncovered}: the centre then lies in the part of the map left free. */
   flight?: MapFlightRef;
 }) {
   const { current: map } = useMap();
-  const appliedRef = useRef<{
-    map: unknown;
-    lat: number;
-    lng: number;
-    zoom?: number;
-    requestKey?: number;
-  } | null>(null);
+  const appliedRef = useRef<(RecenterTarget & { map: unknown }) | null>(null);
 
   useEffect(() => {
     if (!map) return;
-    const applied = appliedRef.current?.map === map ? appliedRef.current : null;
+    const applied = appliedRef.current?.map === map ? appliedRef.current : answered;
     // React runs effects twice on mount in development. A second move with nothing new would
     // read the zoom of the first one, which has only just begun, and cancel the closer view.
     if (
@@ -62,13 +64,13 @@ export function Recenter({
     let nextZoom = map.getZoom();
     if (zoom !== undefined) {
       if (applied === null) nextZoom = zoom;
-      else if (requestKey !== applied.requestKey) nextZoom = Math.max(nextZoom, zoom);
+      else if (requestKey !== applied.requestKey) nextZoom = zoom <= DEFAULT_MAP_ZOOM ? zoom : Math.max(nextZoom, zoom);
       else if (zoom !== applied.zoom) nextZoom = zoom;
     }
     startFlight(map, flight, (options) =>
       map.easeTo({ center: [lng, lat], zoom: nextZoom, duration: 600, ...options }),
     );
-  }, [lat, lng, zoom, requestKey, map, flight]);
+  }, [lat, lng, zoom, requestKey, answered, map, flight]);
 
   return null;
 }

@@ -100,6 +100,9 @@ describe('ActiveParkingSessionDetails', () => {
     expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
     expect(screen.getByText('Parked')).toBeInTheDocument();
     expect(screen.getByTestId('active-parking-source')).toHaveTextContent('Saved by you');
+    const elapsed = screen.getByTestId('active-parking-elapsed');
+    expect(elapsed).toHaveTextContent(/^Parked for \d+ (hr|min)/);
+    expect(elapsed).toHaveAccessibleName(/^Elapsed parking time \d+ (hr|min)/);
     expect(screen.queryByText(session.id)).not.toBeInTheDocument();
     expect(screen.queryByText(/38\.42/)).not.toBeInTheDocument();
 
