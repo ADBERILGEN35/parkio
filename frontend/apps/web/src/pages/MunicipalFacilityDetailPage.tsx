@@ -173,6 +173,7 @@ function FacilityOccupancySection({
           <div
             className="grid grid-cols-1 gap-sm sm:grid-cols-3"
             data-testid="municipal-availability-copy"
+            role="group"
             aria-label={t('municipal.detail.occupancyMetricsAria')}
           >
             <OccupancyMetric

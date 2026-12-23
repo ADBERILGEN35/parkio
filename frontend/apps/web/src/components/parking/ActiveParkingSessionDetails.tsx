@@ -114,7 +114,6 @@ export function ActiveParkingSessionDetails({
           <p
             className="m-0 mt-xs text-label-sm font-medium tabular-nums text-on-surface-variant"
             data-testid="active-parking-elapsed"
-            aria-label={t('parkingSession.elapsedAria', { duration: elapsed })}
           >
             {t('parkingSession.elapsed', { duration: elapsed })}
           </p>

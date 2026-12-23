@@ -2608,7 +2608,6 @@ function MapView({
               data-testid="map-sheet-summary"
               aria-live="polite"
               aria-atomic="true"
-              aria-label={t('sheet.summaryLiveRegionAria')}
             >
               {summaryText}
             </span>

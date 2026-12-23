@@ -81,4 +81,17 @@ describe('markup rules', () => {
     expect(live.length).toBeGreaterThan(10);
     expect(places(live.filter(({ attributes }) => /empty:hidden/.test(attributes.get('className') ?? '')))).toEqual([]);
   });
+
+  /**
+   * ARIA does not let a paragraph, a plain div or span, or text-level elements carry a name: a screen reader ignores
+   * it, or reads it in place of the text (AY-14).
+   */
+  it('gives no name to an element that may not carry one', () => {
+    const nameless = new Set(['b', 'code', 'dd', 'del', 'div', 'dt', 'em', 'i', 'ins', 'mark', 'p', 'pre', 'small', 'span', 'strong', 'sub', 'sup', 'time']);
+    const named = elements.filter(
+      ({ tag, attributes }) =>
+        nameless.has(tag) && !attributes.has('role') && (attributes.has('aria-label') || attributes.has('aria-labelledby')),
+    );
+    expect(places(named)).toEqual([]);
+  });
 });
