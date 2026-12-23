@@ -529,6 +529,32 @@ describe('ParkingHistoryCard', () => {
     expect(elsewhere).toHaveFocus();
   });
 
+  // The answer comes before React renders the empty list. That mostly takes less than a frame, but a frame that
+  // was just about to come finds no empty list yet.
+  it.each([
+    ['the last record', 'parking-history-delete', 'parking-history-confirm-delete', completed.id],
+    ['all records', 'parking-history-delete-all', 'parking-history-confirm-delete-all', 'history'],
+  ])('gives the keyboard to the empty list after deleting %s, also when a frame comes early', async (_what, trigger, confirm, path) => {
+    let deleted = false;
+    server.use(
+      http.get(historyUrl(), () => HttpResponse.json({ items: deleted ? [] : [completed], nextCursor: null })),
+      http.delete(`${API_BASE}/parking/sessions/${path}`, () => {
+        deleted = true;
+        vi.spyOn(window, 'requestAnimationFrame').mockImplementationOnce((callback) => {
+          queueMicrotask(() => callback(performance.now()));
+          return 0;
+        });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderHistory();
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId(trigger));
+    await user.click(screen.getByTestId(confirm));
+
+    await waitFor(() => expect(screen.getByTestId('parking-history-empty-focus')).toHaveFocus());
+  });
+
   it('keeps the list when delete-all fails', async () => {
     server.use(
       http.get(historyUrl(), () =>

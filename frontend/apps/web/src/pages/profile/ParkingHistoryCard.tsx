@@ -15,7 +15,6 @@ import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { shareParkingLocation } from '@/components/parking/shareParkingLocation';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
-import { isFocusLost } from '@/components/routeFocus';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useParkingSessionHistoryQuery } from '@/data/hooks/useParkingSessionQueries';
 import {
@@ -31,6 +30,7 @@ import {
   terminalDurationParts,
 } from '@/lib/parkingSessionHistoryFormat';
 import { showError, showErrorWithCopyableText, showInfo, showSuccess } from '@/lib/toast';
+import { focusWhenReady } from './focusWhenReady';
 
 type RowPhase = 'idle' | 'confirming-delete' | 'deleting';
 type SectionDeletePhase = 'idle' | 'confirming' | 'deleting';
@@ -140,17 +140,11 @@ export function ParkingHistoryCard() {
   const hasEligibleHistory = items.length > 0;
 
   const focusAfterRowDelete = useCallback((neighborId: string | null) => {
-    requestAnimationFrame(() => {
-      if (neighborId) {
-        const next = document.querySelector<HTMLElement>(
-          `[data-history-session-id="${neighborId}"]`,
-        );
-        if (next) {
-          next.focus();
-          return;
-        }
-      }
-      emptyFocusRef.current?.focus();
+    focusWhenReady(() => {
+      const next = neighborId
+        ? document.querySelector<HTMLElement>(`[data-history-session-id="${neighborId}"]`)
+        : null;
+      return next ?? emptyFocusRef.current;
     });
   }, []);
 
@@ -174,9 +168,7 @@ export function ParkingHistoryCard() {
       await deleteAll.mutateAsync();
       if (isStillSignedIn()) showSuccess(t('parkingHistory.deleteAllSuccess'));
       setSectionPhase('idle');
-      requestAnimationFrame(() => {
-        if (isFocusLost()) emptyFocusRef.current?.focus();
-      });
+      focusWhenReady(() => emptyFocusRef.current, { onlyIfLost: true });
     } catch {
       if (!isAnotherSignedIn()) showError(t('parkingHistory.deleteAllError'));
       setSectionPhase('idle');

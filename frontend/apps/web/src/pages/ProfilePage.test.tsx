@@ -2227,6 +2227,31 @@ describe('ProfilePage', () => {
       );
     });
 
+    // The answer comes before React renders the button enabled again. That mostly takes less than a frame, but
+    // a frame that was just about to come still finds it disabled, and a disabled button takes no focus.
+    it('gives focus back to the delete button when a frame comes before it is enabled again', async () => {
+      useProfileHandlers(emptyVehicle, serverSettings);
+      captureClearableSaves();
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, () => {
+          vi.spyOn(window, 'requestAnimationFrame').mockImplementationOnce((callback) => {
+            queueMicrotask(() => callback(performance.now()));
+            return 0;
+          });
+          return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 });
+        }),
+      );
+      const user = await openSettings();
+
+      await user.click(screen.getByRole('button', { name: 'Delete saved home area' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(showError).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Delete saved home area' })).toHaveFocus(),
+      );
+    });
+
     it('does not report a deletion the server did not make', async () => {
       useProfileHandlers(emptyVehicle, serverSettings);
       captureClearableSaves({ honoursClear: false });
