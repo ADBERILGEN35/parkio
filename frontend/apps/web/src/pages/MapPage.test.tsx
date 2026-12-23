@@ -685,6 +685,35 @@ describe('MapPage', () => {
       expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
     });
 
+    it('waits for the distance also on a map that has been open for a while', async () => {
+      const now = Date.now();
+      vi.useRealTimers();
+      vi.useFakeTimers({ now, shouldAdvanceTime: true });
+      try {
+        const { router } = openPlainMap();
+        const searched: (string | null)[] = [];
+        server.use(
+          http.get(`${API_BASE}/users/me/preferences`, async () => {
+            await delay(500);
+            return HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' });
+          }),
+          http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+            searched.push(new URL(request.url).searchParams.get('radius'));
+            return HttpResponse.json([spot]);
+          }),
+        );
+        await act(() => vi.advanceTimersByTimeAsync(4_000));
+        searched.length = 0;
+
+        await act(() => router.navigate('/map?smartReturn=1'));
+        await atHome();
+
+        await waitFor(() => expect(searched).toEqual(['2500']));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('goes home again when it is started once more, after a search elsewhere', async () => {
       const { router } = openPlainMap();
       await act(() => router.navigate('/map?smartReturn=1'));
@@ -813,6 +842,44 @@ describe('MapPage', () => {
       await waitFor(() => expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=2500']));
     });
 
+    it('does not wait longer than 3 s for the distance, and takes it when it comes after all', async () => {
+      const now = Date.now();
+      vi.useRealTimers();
+      vi.useFakeTimers({ now, shouldAdvanceTime: true });
+      try {
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        const searched: string[] = [];
+        server.use(
+          http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(smartReturnSettings)),
+          http.get(`${API_BASE}/users/me/preferences`, async () => {
+            await held;
+            return storedDistance(2500)();
+          }),
+          http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+            searched.push(new URL(request.url).search);
+            return HttpResponse.json([spot]);
+          }),
+        );
+        renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(searched).toEqual([]);
+
+        await act(() => vi.advanceTimersByTimeAsync(1_500));
+        await waitFor(() => expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=1000']));
+        expect(screen.getByText('Showing parking near your saved home.')).toBeInTheDocument();
+
+        answer();
+        await waitFor(() =>
+          expect(searched).toEqual(['?lat=38.4237&lng=27.1428&radius=1000', '?lat=38.4237&lng=27.1428&radius=2500']),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('searches elsewhere with the usual distance', async () => {
       const { searched } = await openSmartReturnMap(storedDistance(300));
 
@@ -903,6 +970,134 @@ describe('MapPage', () => {
       await act(() => wait(50));
       expect(screen.getByText(failure)).toBeInTheDocument();
       expect(retry).toHaveFocus();
+    });
+
+    it('goes home for a retry, also when a position asked for before it comes later', async () => {
+      const { settings, searched } = serveFailingSettings();
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      act(() => fix());
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Use my location' }));
+
+      settings.fail = false;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2', '38.4237,27.1428']));
+      act(() => fix());
+
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(searched).toHaveLength(2);
+    });
+
+    it('still starts at the position when a retry fails, also when the position came while it ran', async () => {
+      const { searched } = serveFailingSettings();
+      let fix: () => void = () => undefined;
+      stubGeolocation({
+        getCurrentPosition: (success) => {
+          fix = () => success({ coords: { latitude: 38.5, longitude: 27.2 } } as GeolocationPosition);
+        },
+      });
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+      act(() => fix());
+
+      await waitFor(() => expect(searched).toEqual(['38.5,27.2']));
+      expect(screen.getByText(failure)).toBeInTheDocument();
+    });
+
+    describe.each([
+      ['a phone', 390, 844],
+      ['a desktop', 1280, 800],
+    ])('after a retry by keyboard on %s', (_, width, height) => {
+      let size: ReturnType<typeof stubWindowSize>;
+      beforeEach(() => {
+        size = stubWindowSize(width, height);
+      });
+      afterEach(() => size.restore());
+
+      it.each([
+        ['the home', smartReturnSettings, 'Showing parking near your saved home.'],
+        [
+          'the way to set it up',
+          { ...smartReturnSettings, homeLatitude: null, homeLongitude: null },
+          'Set up Smart Return in Profile to search near your saved home.',
+        ],
+      ])('moves the focus to the notice about %s', async (__, answer, said) => {
+        serveFailingSettings();
+        renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+        await screen.findByText(failure);
+        server.use(http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(answer)));
+
+        screen.getByRole('button', { name: 'Try again' }).focus();
+        await userEvent.setup().keyboard('{Enter}');
+
+        const notice = await screen.findByText(said);
+        await waitFor(() => expect(notice.parentElement).toHaveFocus());
+      });
+    });
+
+    it('leaves the focus where it is when the button did not have it any more', async () => {
+      serveFailingSettings();
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/smart-return`, async () => {
+          await held;
+          return HttpResponse.json(smartReturnSettings);
+        }),
+      );
+      const retry = screen.getByRole('button', { name: 'Try again' });
+      await userEvent.setup().click(retry);
+      act(() => retry.blur());
+
+      answer();
+
+      await screen.findByText('Showing parking near your saved home.');
+      await act(() => wait(30));
+      expect(document.body).toHaveFocus();
+    });
+
+    it('leaves the focus where the user puts it between the button and the notice', async () => {
+      const { settings } = serveFailingSettings();
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/users/me/preferences`, async () => {
+          await held;
+          return HttpResponse.json({ preferredRadiusMeters: 2500, notificationsEnabled: true, preferredLocale: 'en' });
+        }),
+      );
+      renderWithProviders(<MapPage />, { initialEntries: ['/map?smartReturn=1'] });
+      await screen.findByText(failure);
+      settings.fail = false;
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.queryByText(failure)).not.toBeInTheDocument());
+      expect(document.body).toHaveFocus();
+      const search = screen.getByLabelText('Search location');
+      await user.click(search);
+
+      answer();
+
+      await screen.findByText('Showing parking near your saved home.');
+      await act(() => wait(30));
+      expect(search).toHaveFocus();
     });
 
     it('says so, starts at the position, and searches around the home after a retry', async () => {

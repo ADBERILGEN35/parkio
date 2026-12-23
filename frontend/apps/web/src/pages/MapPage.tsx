@@ -76,6 +76,7 @@ import {
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { focusIsLost } from '@/lib/focusIsLost';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -199,6 +200,8 @@ const GEO_DEFAULT_CENTER_KEYS = {
  * timeout does not count.
  */
 const FIRST_POSITION_WAIT_MS = 3_000;
+/** How long a search around the saved home waits for the stored distance, from the start of Smart Return. */
+const SMART_RETURN_DISTANCE_WAIT_MS = 3_000;
 
 /** Parse a watched coordinate field; blank/non-finite values yield NaN (no center). */
 function parseCoord(value: unknown): number {
@@ -567,7 +570,15 @@ function MapView({
   // result is on the map, the search uses that distance too, unless the form or the URL names a radius.
   // `params` stay without it, so it is not written into the URL as a radius the user typed.
   const preferencesQuery = useMyPreferencesQuery({ enabled: isAuthenticated && smartReturnMode });
-  const smartReturnDistanceKnown = !preferencesQuery.isPending;
+  const smartReturnDistancePending = smartReturnMode && preferencesQuery.isPending;
+  // Not for long: without it the search takes the default, and once more the stored one when it comes.
+  const [smartReturnDistanceLate, setSmartReturnDistanceLate] = useState(false);
+  useEffect(() => {
+    if (!smartReturnDistancePending) return;
+    const timer = setTimeout(() => setSmartReturnDistanceLate(true), SMART_RETURN_DISTANCE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [smartReturnDistancePending]);
+  const awaitsSmartReturnDistance = smartReturnDistancePending && !smartReturnDistanceLate;
   const smartReturnDistance = preferencesQuery.data?.preferredRadiusMeters ?? SMART_RETURN_DEFAULT_DISTANCE_METERS;
   const spotSearchParams = useMemo<NearbySearchParams | null>(
     () =>
@@ -1503,6 +1514,7 @@ function MapView({
    * too, is dropped when the user has searched somewhere in the meantime (a chosen place, a picked
    * point), so a slow fix never overrides that choice. `initial` marks the on-mount attempt.
    */
+  const firstPositionQuestionRef = useRef(0);
   const runGeolocation = useCallback(
     ({ initial }: { initial: boolean }) => {
       const geolocation =
@@ -1514,8 +1526,9 @@ function MapView({
       // The page's own first request is no question of the user's: it gives way to a search made
       // before its answer, and to the saved home.
       const question = initial ? questionRef.current : ++questionRef.current;
+      if (initial) firstPositionQuestionRef.current = question;
       const outdated = () =>
-        question !== questionRef.current ||
+        (initial ? firstPositionQuestionRef.current : question) !== questionRef.current ||
         (initial && searchCommittedRef.current && !defaultCenterSearchRef.current);
       setGeoStatus('locating');
       setGeoError(null);
@@ -1625,7 +1638,7 @@ function MapView({
       return;
     }
     // One search around the home, with the right distance: not one before it is known and one after.
-    if (!smartReturnDistanceKnown) return;
+    if (awaitsSmartReturnDistance) return;
     const home = `${smartReturnHomeLatitude},${smartReturnHomeLongitude}`;
     if (appliedSmartReturnHomeRef.current === home) return;
     const firstHome = appliedSmartReturnHomeRef.current === null;
@@ -1641,7 +1654,7 @@ function MapView({
     applyCoords,
     currentOptionalSearchFields,
     runSearch,
-    smartReturnDistanceKnown,
+    awaitsSmartReturnDistance,
     smartReturnMode,
     smartReturnHomeLatitude,
     smartReturnHomeLongitude,
@@ -1649,9 +1662,26 @@ function MapView({
 
   /** Asks for the home again: it counts as asked for now, after a "Use my location" for example. */
   const retrySmartReturn = () => {
-    homeQuestionRef.current = questionRef.current;
+    homeQuestionRef.current = ++questionRef.current;
+    // The page's own request for the position goes on: should the home fail again, the map starts there.
+    firstPositionQuestionRef.current = questionRef.current;
     void smartReturnQuery.refetch();
   };
+  // Its answer takes the focused button away. The notice that follows, about the home or about how to
+  // set it up, takes the focus, unless the user has gone on to something else.
+  const smartReturnNoticeRef = useRef<HTMLDivElement>(null);
+  const smartReturnFocusDueRef = useRef(false);
+  const attachSmartReturnFailure = useCallback(
+    (notice: HTMLDivElement) => () => {
+      smartReturnFocusDueRef.current = notice.contains(document.activeElement);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!smartReturnFocusDueRef.current || !smartReturnNoticeRef.current) return;
+    smartReturnFocusDueRef.current = false;
+    if (focusIsLost()) smartReturnNoticeRef.current.focus({ preventScroll: true });
+  });
 
   const locate = () => runGeolocation({ initial: false });
 
@@ -2009,7 +2039,11 @@ function MapView({
             ) : null}
 
             {showSmartReturnReadyBanner ? (
-              <div className="m-0 mt-sm flex items-center gap-xs rounded-2xl bg-primary/10 px-md py-sm text-label-sm font-medium text-primary">
+              <div
+                ref={smartReturnNoticeRef}
+                tabIndex={-1}
+                className="m-0 mt-sm flex items-center gap-xs rounded-2xl bg-primary/10 px-md py-sm text-label-sm font-medium text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
                 <Icon name="home_pin" className="text-[16px] leading-none" />
                 <span className="flex-1">{t('smartReturnReady')}</span>
                 <button
@@ -2024,7 +2058,11 @@ function MapView({
             ) : null}
 
             {showSmartReturnSetupNotice ? (
-              <div className="m-0 mt-sm flex flex-col gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface">
+              <div
+                ref={smartReturnNoticeRef}
+                tabIndex={-1}
+                className="m-0 mt-sm flex flex-col gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
                 <span>{t('smartReturnSetup')}</span>
                 <Link to="/profile?section=smart-return" className="font-semibold text-primary hover:underline">
                   {t('smartReturnOpen')}
@@ -2033,13 +2071,15 @@ function MapView({
             ) : null}
 
             {showSmartReturnFailedNotice ? (
-              <RefreshFailedNotice
-                testId="map-smart-return-failed"
-                className="mt-sm"
-                message={t('smartReturnFailed')}
-                retryLabel={t('discovery.refreshRetry')}
-                onRetry={retrySmartReturn}
-              />
+              <div ref={attachSmartReturnFailure} className="contents">
+                <RefreshFailedNotice
+                  testId="map-smart-return-failed"
+                  className="mt-sm"
+                  message={t('smartReturnFailed')}
+                  retryLabel={t('discovery.refreshRetry')}
+                  onRetry={retrySmartReturn}
+                />
+              </div>
             ) : null}
 
             {geoStatus !== 'idle' && geoError ? (
@@ -2222,7 +2262,11 @@ function MapView({
               {searchAreaControl}
 
               {showSmartReturnReadyBanner ? (
-                <div className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">
+                <div
+                  ref={smartReturnNoticeRef}
+                  tabIndex={-1}
+                  className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
                   <Icon name="home_pin" className="text-[14px] leading-none" />
                   <span className="flex-1 truncate">{t('smartReturnReady')}</span>
                   <button
@@ -2237,7 +2281,11 @@ function MapView({
               ) : null}
 
               {showSmartReturnSetupNotice ? (
-                <div className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl">
+                <div
+                  ref={smartReturnNoticeRef}
+                  tabIndex={-1}
+                  className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
                   <p className="m-0">{t('smartReturnSetup')}</p>
                   <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
                     {t('smartReturnOpen')}
@@ -2246,13 +2294,15 @@ function MapView({
               ) : null}
 
               {showSmartReturnFailedNotice ? (
-                <RefreshFailedNotice
-                  testId="map-smart-return-failed"
-                  className="mx-auto mt-xs w-full max-w-[430px] bg-surface/90 shadow-soft backdrop-blur-xl"
-                  message={t('smartReturnFailed')}
-                  retryLabel={t('discovery.refreshRetry')}
-                  onRetry={retrySmartReturn}
-                />
+                <div ref={attachSmartReturnFailure} className="contents">
+                  <RefreshFailedNotice
+                    testId="map-smart-return-failed"
+                    className="mx-auto mt-xs w-full max-w-[430px] bg-surface/90 shadow-soft backdrop-blur-xl"
+                    message={t('smartReturnFailed')}
+                    retryLabel={t('discovery.refreshRetry')}
+                    onRetry={retrySmartReturn}
+                  />
+                </div>
               ) : null}
 
               {geoStatus !== 'idle' && geoError ? (
