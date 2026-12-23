@@ -36,7 +36,7 @@ export function AdminDashboardPage() {
               retrying={dashboard.isFetching}
             />
           ) : (
-            <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <MetricCard
                 label={t('dashboard.metrics.totalUsers')}
                 value={formatNumber(dashboard.data.totalUsers)}
@@ -96,7 +96,7 @@ export function AdminDashboardPage() {
           ) : overview.data === undefined || isReadRefused(overview.error) ? (
             <p className="m-0 text-body-md text-on-surface-variant">{t('dashboard.analyticsUnavailable')}</p>
           ) : (
-            <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <MetricCard
                 label={t('dashboard.metrics.spotsCreated')}
                 value={formatNumber(overview.data.totalParkingCreated)}

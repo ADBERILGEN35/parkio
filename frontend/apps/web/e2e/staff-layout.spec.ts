@@ -134,6 +134,13 @@ async function openStaffPage(page: Page, path: string, width: number, locale: 't
 const pageOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/** The numbers of the tiles that run over the edge of their box. */
+const cutNumbers = (page: Page) =>
+  page
+    .locator('main p')
+    .filter({ hasText: /^[\d.,%]+$/ })
+    .evaluateAll((values) => values.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+
 test.describe('Staff pages on phones and tablets', () => {
   test('the address of an account wraps in the title', async ({ page }) => {
     await openStaffPage(page, `/admin/users/${DRIVER_ID}`, 360, 'tr');
@@ -142,4 +149,15 @@ test.describe('Staff pages on phones and tablets', () => {
     expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   });
+
+  for (const width of [360, 640, 768, 820, 1024, 1280]) {
+    test(`the numbers stay inside their tiles at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, '/admin', width, 'tr');
+      await expect(page.getByText('1.284.500')).toHaveCount(2);
+      expect(await cutNumbers(page)).toEqual([]);
+      await page.goto('/admin/analytics');
+      await expect(page.getByText('12.284.500')).toBeVisible();
+      expect(await cutNumbers(page)).toEqual([]);
+    });
+  }
 });

@@ -101,7 +101,7 @@ function OverviewCard() {
       ) : query.data === undefined || isReadRefused(query.error) ? (
         <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
       ) : (
-        <div className="grid grid-cols-2 gap-md md:grid-cols-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           <MetricCard
             label={t('overview.spotsCreated')}
             value={formatNumber(query.data.totalParkingCreated)}
