@@ -3,7 +3,7 @@ import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueries, useQuery, type UseMutationResult } from '@tanstack/react-query';
 import type { SavedPlace } from '@parkio/types';
-import { resolveHomePlace, resolveWorkPlace } from '@parkio/validation';
+import { resolveHomePlace, resolveWorkPlace, savedPlaceTitle } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -172,16 +172,18 @@ export function SavedPlacesScreen({
   const home = resolveHomePlace(saved.data);
   const work = resolveWorkPlace(saved.data);
 
+  const names = { HOME: t('savedPlaces.home'), WORK: t('savedPlaces.work') };
+
   const savedPlaceRow = (kind: 'HOME' | 'WORK', place: SavedPlace | null) => (
     <Row
-      title={t(kind === 'HOME' ? 'savedPlaces.home' : 'savedPlaces.work')}
+      title={names[kind]}
       subtitle={
         saved.isPending
           ? t('savedPlaces.loading')
           : saved.isError
             ? t('savedPlaces.loadFailed')
             : place
-              ? place.label
+              ? savedPlaceTitle(place, names)
               : t('savedPlaces.notSet')
       }
     >
@@ -357,11 +359,11 @@ export function SavedPlacesScreen({
         onSelect={(item) => {
           if (!picker) return;
           const kind = picker;
-          const mutation =
-            kind === 'HOME' ? actions.setHome : kind === 'WORK' ? actions.setWork : actions.addFavouriteDestination;
           // The sheet closes either way, so the result above the list is seen.
           setPicker(null);
-          run(mutation, item.destination, PICKER_DONE[kind]);
+          if (kind === 'HOME') run(actions.setHome, item, PICKER_DONE[kind]);
+          else if (kind === 'WORK') run(actions.setWork, item, PICKER_DONE[kind]);
+          else run(actions.addFavouriteDestination, item.destination, PICKER_DONE[kind]);
         }}
       />
 

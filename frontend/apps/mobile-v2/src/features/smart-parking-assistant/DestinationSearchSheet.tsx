@@ -163,12 +163,13 @@ function DestinationSearchBody({
       composeDestinationSearch({
         query,
         savedPlaces: saved.data ?? [],
+        savedPlaceNames: { HOME: t('assistant.kinds.home'), WORK: t('assistant.kinds.work') },
         favouriteDestinations: favourites.data ?? [],
         recentDestinations: recents.data ?? [],
         geocodingResults,
         geocodeMinLength: GEOCODE_MIN,
       }),
-    [favourites.data, geocodingResults, query, recents.data, saved.data],
+    [favourites.data, geocodingResults, query, recents.data, saved.data, t],
   );
 
   const loadState = discoveryLoadState(places);

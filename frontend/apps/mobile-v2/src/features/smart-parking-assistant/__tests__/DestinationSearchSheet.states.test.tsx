@@ -5,14 +5,21 @@ import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockPlaceSearch = jest.fn();
+let mockSavedPlaces: unknown[] = [];
 
 jest.mock('@/features/map/hooks', () => ({
   usePlaceSearch: (...args: unknown[]) => mockPlaceSearch(...args),
 }));
 jest.mock('@tanstack/react-query', () => {
   const actual = jest.requireActual('@tanstack/react-query');
-  // Saved, favourite and recent places: none.
-  return { ...actual, useQuery: () => ({ data: [], isError: false }) };
+  // Favourite and recent places: none.
+  return {
+    ...actual,
+    useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+      data: queryKey.includes('saved') ? mockSavedPlaces : [],
+      isError: false,
+    }),
+  };
 });
 
 import { DestinationSearchSheet } from '../DestinationSearchSheet';
@@ -37,7 +44,21 @@ function renderSheet() {
 
 /** MMAP-20 (a) and E2E-M1-10: a failed place search is not "no results". */
 describe('DestinationSearchSheet search states', () => {
-  beforeEach(() => mockPlaceSearch.mockReset());
+  beforeEach(() => {
+    mockPlaceSearch.mockReset();
+    mockSavedPlaces = [];
+  });
+
+  it('lists and hands on a home without a name of its own under the word of the app', () => {
+    mockPlaceSearch.mockReturnValue(search({}));
+    mockSavedPlaces = [
+      { id: 'h1', kind: 'HOME', label: 'Home', labelIsDefault: true, latitude: 38.42, longitude: 27.13, source: 'MAP_PIN' },
+    ];
+    const onSelect = jest.fn();
+    renderWithProviders(<DestinationSearchSheet open near={AREA} onClose={jest.fn()} onSelect={onSelect} />);
+    fireEvent.press(screen.getByLabelText(/^Ev\. /));
+    expect(onSelect.mock.calls[0]?.[0]).toMatchObject({ destination: { label: 'Ev' }, labelIsDefault: true });
+  });
 
   it('says the search cannot run when the provider did not answer, and retries', () => {
     const refetch = jest.fn();

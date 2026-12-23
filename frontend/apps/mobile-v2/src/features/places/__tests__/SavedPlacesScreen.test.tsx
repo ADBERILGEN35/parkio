@@ -7,6 +7,7 @@ import {
   FACILITY_ID,
   FAVOURITE_ID,
   HOME_ID,
+  NAMELESS_HOME_ITEM,
   PICKED_DESTINATION,
   STAMP,
 } from './savedPlacesTestDoubles';
@@ -115,6 +116,28 @@ describe('SavedPlacesScreen', () => {
     expect(await screen.findByText('Ev adresiniz kaydedildi.')).toBeTruthy();
     expect(mockPlacesApi.upsertHome).toHaveBeenCalledWith(PICKED_BODY);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: meKeys.smartReturn() });
+  });
+
+  it('calls a home without a name of its own by the word of the app', async () => {
+    mockPlacesApi.listSavedPlaces.mockResolvedValue([
+      { id: HOME_ID, kind: 'HOME', label: 'Home', labelIsDefault: true, latitude: 38.42, longitude: 27.13, source: 'GEOCODING', createdAt: STAMP, updatedAt: STAMP },
+    ]);
+    renderWithProviders(<SavedPlacesScreen />);
+    // The title of the row and the name of the place.
+    await waitFor(() => expect(screen.getAllByText('Ev')).toHaveLength(2));
+    expect(screen.queryByText('Home')).toBeNull();
+  });
+
+  it.each([
+    ['home', 'upsertHome'],
+    ['work', 'upsertWork'],
+  ] as const)('saves a place without a name of its own as %s without one', async (kind, upsert) => {
+    renderWithProviders(<SavedPlacesScreen />);
+    await pressSet(kind);
+    fireEvent.press(screen.getByText('pick nameless home'));
+    await waitFor(() =>
+      expect(mockPlacesApi[upsert]).toHaveBeenCalledWith({ ...NAMELESS_HOME_ITEM.destination, label: '' }),
+    );
   });
 
   it('asks before removing home, says Smart Return turns off, and refreshes it', async () => {

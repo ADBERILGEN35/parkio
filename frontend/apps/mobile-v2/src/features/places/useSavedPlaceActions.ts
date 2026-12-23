@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import type { Destination } from '@parkio/types';
-import { savedPlaceBodyFromDestination } from '@parkio/validation';
+import type { Destination, DestinationSearchItem } from '@parkio/types';
+import { homeOrWorkBodyFromItem, savedPlaceBodyFromDestination } from '@parkio/validation';
 import { meKeys, placesKeys } from '@/data/keys';
 import { placesApi } from '@/services/api';
 import { savedPlaceFailure } from './savedPlaceFailure';
@@ -23,13 +23,11 @@ export function useSavedPlaceActions() {
 
   return {
     setHome: useMutation({
-      mutationFn: (destination: Destination) =>
-        placesApi.upsertHome(savedPlaceBodyFromDestination(destination)),
+      mutationFn: (item: DestinationSearchItem) => placesApi.upsertHome(homeOrWorkBodyFromItem(item)),
       onSuccess: refresh(placesKeys.savedRoot(), meKeys.smartReturn()),
     }),
     setWork: useMutation({
-      mutationFn: (destination: Destination) =>
-        placesApi.upsertWork(savedPlaceBodyFromDestination(destination)),
+      mutationFn: (item: DestinationSearchItem) => placesApi.upsertWork(homeOrWorkBodyFromItem(item)),
       onSuccess: refresh(placesKeys.savedRoot()),
     }),
     removeSavedPlace: useMutation({
