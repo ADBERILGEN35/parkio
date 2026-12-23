@@ -16,6 +16,7 @@ import com.parkio.moderation.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.moderation.application.event.ParkingSpotCreatedEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import java.time.Instant;
@@ -111,6 +112,30 @@ class ParkingEventsKafkaConsumerTest {
         assertThat(captor.getValue().parkingSpotId()).isEqualTo(spotId);
         assertThat(captor.getValue().mediaId()).isEqualTo(mediaId);
         assertThat(captor.getValue().reason()).isEqualTo("STALE_BEFORE_PUBLICATION");
+        verify(ack).acknowledge();
+    }
+
+    /** The automatic refusal of a spot, with every field parking-service sends. */
+    @Test
+    void dispatchesParkingSpotRejectionAppliedAndAcks() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("source", "AI");
+        payload.put("occurredAt", "2026-12-22T12:00:00Z");
+        // Producer fields moderation does not use must be tolerated.
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("reasonCode", "INDOOR_SCENE");
+        payload.put("appliedAfterEnd", false);
+        payload.put("wasPublished", false);
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotRejectionApplied", payload),
+                "ParkingSpotRejectionApplied", ack);
+
+        verify(service).handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(eventId, spotId, "AI",
+                Instant.parse("2026-12-22T12:00:00Z")));
         verify(ack).acknowledge();
     }
 

@@ -32,7 +32,10 @@ public class AdminAuditRecorder {
         this.clock = clock;
     }
 
-    /** In the caller's transaction: a row exists exactly when what it describes was committed. */
+    /**
+     * In the caller's transaction: a row exists exactly when what it describes was committed. The resend of a
+     * verification mail has none, so that no connection waits for the provider; it writes its row last.
+     */
     public void record(AdminAuditAction action, AdminAuditResult result, UUID actorId, Set<String> actorRoles,
                        UUID targetId, String reason, AdminAuditDetails details) {
         // Cut to its columns: a long id from outside must not take the action down with the insert.

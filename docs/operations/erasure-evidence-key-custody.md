@@ -30,7 +30,8 @@ Production duration for object retention remains **unset** (discarded 400-day pl
 
 JSON, read from `parkio.privacy.account-erasure.durable-store.object-lock.trust-file`
 (`PARKIO_ERASURE_STORE_TRUST_FILE`). The signing key is selected by `producer-key-id`
-(`PARKIO_ERASURE_STORE_PRODUCER_KEY_ID`).
+(`PARKIO_ERASURE_STORE_PRODUCER_KEY_ID`). Both are not mapped in Compose for production; only
+`docker/docker-compose.recovery-drill.yml` passes them.
 
 ```json
 {

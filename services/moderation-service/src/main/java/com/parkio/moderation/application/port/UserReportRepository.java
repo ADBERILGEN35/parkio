@@ -31,6 +31,10 @@ public interface UserReportRepository {
     /** Whether the reporter already filed a report that fed the case. */
     boolean existsByReporterAndCaseId(UUID reporterUserId, UUID caseId);
 
+    /** How many of their own reports a user sees. */
+    int REPORTS_OF_REPORTER_LIMIT = 100;
+
+    /** The newest {@value #REPORTS_OF_REPORTER_LIMIT} reports the user filed, newest first. */
     List<UserReport> findByReporterUserId(UUID reporterUserId);
 
     /** Whether any user report fed the case. */

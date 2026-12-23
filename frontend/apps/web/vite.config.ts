@@ -2,11 +2,12 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
+import { fileAddressPlugin } from './vite-plugins/fileAddress';
 import { isMapSharedModule, isMapWorkerModule, mapWorkerPlugin } from './vite-plugins/mapWorker';
 import { productionBuildsPlugin } from './vite-plugins/productionBuilds';
 import { isSharedPackageSource } from './vite-plugins/sharedPackages';
 import { serviceWorkerVersionPlugin } from './vite-plugins/serviceWorkerVersion';
-import { staffOnDemandPlugin } from './vite-plugins/staffOnDemand';
+import { authPagesFilePlugin, staffOnDemandPlugin } from './vite-plugins/staffOnDemand';
 
 const errorReportingProvider = process.env.VITE_FRONTEND_ERROR_REPORTING ?? 'disabled';
 const sourcemap = errorReportingProvider === 'disabled' ? false : 'hidden';
@@ -17,9 +18,11 @@ export default defineConfig({
   plugins: [
     react(),
     productionBuildsPlugin(),
+    fileAddressPlugin(),
     mapWorkerPlugin(),
     serviceWorkerVersionPlugin(),
     staffOnDemandPlugin(),
+    authPagesFilePlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
   ],
   resolve: {
@@ -91,9 +94,13 @@ export default defineConfig({
           if (id.includes('node_modules/@tanstack/react-query') || id.includes('node_modules/zustand')) {
             return 'app-vendor';
           }
+          // Loaded with the first page that has a form: the start-up files have none.
+          if (/node_modules\/(react-hook-form|@hookform)\//.test(id)) {
+            return 'form-vendor';
+          }
           // Libraries every start-up needs. In a chunk of their own they keep its name (and the
           // browser's cached copy) across releases that change only app code.
-          if (/node_modules\/(axios|react-hook-form|@hookform|zod|i18next|react-i18next|sonner)\//.test(id)) {
+          if (/node_modules\/(axios|zod|i18next|react-i18next|sonner)\//.test(id)) {
             return 'lib-vendor';
           }
         },

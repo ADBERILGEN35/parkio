@@ -88,18 +88,13 @@
       "id": 5,
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum(rate(parkio_parking_decision_authority_duration_seconds_bucket[5m])) by (le))",
-          "legendFormat": "p50",
+          "expr": "sum(rate(parkio_parking_decision_authority_duration_seconds_sum[5m])) / sum(rate(parkio_parking_decision_authority_duration_seconds_count[5m]))",
+          "legendFormat": "average",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum(rate(parkio_parking_decision_authority_duration_seconds_bucket[5m])) by (le))",
-          "legendFormat": "p95",
-          "refId": "B"
-        },
-        {
-          "expr": "histogram_quantile(0.99, sum(rate(parkio_parking_decision_authority_duration_seconds_bucket[5m])) by (le))",
-          "legendFormat": "p99",
+          "expr": "max(parkio_parking_decision_authority_duration_seconds_max)",
+          "legendFormat": "slowest",
           "refId": "C"
         }
       ],

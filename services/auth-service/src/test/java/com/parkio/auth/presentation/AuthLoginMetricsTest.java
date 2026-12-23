@@ -18,6 +18,7 @@ import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import com.parkio.auth.infrastructure.metrics.AuthMetrics;
 import com.parkio.auth.infrastructure.web.ClientIdentityResolver;
 import com.parkio.auth.presentation.dto.ForgotPasswordRequest;
@@ -30,7 +31,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 /**
  * Verifies login outcome counters increment on the login path — counters only,
@@ -176,8 +176,7 @@ class AuthLoginMetricsTest {
     /** Of two rotations of one token only one wins. The loser's cookie is by then the winner's, so it stays. */
     @Test
     void aRefreshThatLosesTheRotationRaceKeepsItsCookie() {
-        when(authService.refresh(any())).thenThrow(
-                new ObjectOptimisticLockingFailureException(Object.class, "synthetic-id"));
+        when(authService.refresh(any())).thenThrow(new RefreshRaceLostException());
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Origin", "http://localhost:5173");
         request.setCookies(new Cookie(refreshCookieProperties().getName(), "synthetic-value"));

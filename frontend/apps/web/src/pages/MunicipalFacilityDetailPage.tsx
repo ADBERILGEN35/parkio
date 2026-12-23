@@ -20,6 +20,8 @@ import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQuer
 import { useMunicipalFacilityDetailQuery } from '@/data/hooks/useParkingQueries';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { FavouriteParkingToggle } from '@/features/smart-parking-assistant/FavouriteParkingToggle';
+import { hasMunicipalSource } from '@/lib/carParkKind';
+import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
@@ -90,7 +92,7 @@ function OccupancyMetric({
       className="flex min-w-0 flex-col gap-xs rounded-2xl bg-surface-container/70 px-md py-sm"
       data-testid={testId}
     >
-      <span className="text-headline-sm font-semibold tabular-nums text-on-surface">{value}</span>
+      <span className="text-headline-sm font-semibold tabular-nums text-on-surface">{formatNumber(value)}</span>
       <span className="text-label-sm text-on-surface-variant">{label}</span>
     </div>
   );
@@ -190,7 +192,7 @@ function FacilityOccupancySection({
           >
             {occupancyKind === 'stale_live' && facility.capacityTotal != null
               ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                  capacity: facility.capacityTotal,
+                  capacity: formatNumber(facility.capacityTotal),
                 })}`
               : t(`municipal.${availabilityCopyKey}`)}
           </p>
@@ -296,15 +298,15 @@ function FacilityDetailBody({
   const activeSessionQuery = useActiveParkingSessionQuery({ enabled: isAuthenticated });
   const hasActive =
     isAuthenticated && activeSessionQuery.data?.status === 'ACTIVE';
+  const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
     facility.addressText?.trim() ||
-    t('municipal.unnamedFacility');
+    t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   // The page owns the clock: a detail left open stops calling aged occupancy live (#669).
   const nowMs = useDiscoveryClock();
   const freshnessClock = useMemo(() => ({ nowMs, receivedAtMs }), [nowMs, receivedAtMs]);
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
-  const dataSourceLabels = municipalDataSourceLabels(facility);
   const typeKey = facilityTypeLabelKey(facility.facilityType);
 
   return (
@@ -314,47 +316,32 @@ function FacilityDetailBody({
       className="flex flex-col gap-lg"
     >
       <header className="flex flex-col gap-sm" data-testid="municipal-facility-header">
-        <div className="flex flex-wrap items-center gap-xs">
-          <SoftBadge tone="success" icon="garage" className="w-fit">
-            {t('municipal.inventoryLabel')}
-          </SoftBadge>
-          {dataSourceLabels.map((label) => (
-            <SoftBadge key={label} tone="neutral" className="w-fit" data-testid="municipal-source-badge">
-              {label}
-            </SoftBadge>
-          ))}
-        </div>
+        <SoftBadge tone="success" icon="garage" className="w-fit" data-testid="facility-kind">
+          {t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet')}
+        </SoftBadge>
         <h1
           id="municipal-facility-detail-title"
           className="m-0 text-headline-md text-on-surface md:text-headline-lg"
         >
           {title}
         </h1>
-        <div className="flex flex-wrap items-center gap-x-sm gap-y-xs text-label-sm text-on-surface-variant">
-          {distanceMeters != null ? (
-            <span
-              className="inline-flex items-center gap-xs rounded-full bg-secondary/10 px-sm py-xs font-semibold text-secondary"
-              data-testid="municipal-facility-distance"
-            >
-              <Icon name="near_me" className="text-[14px] leading-none" />
-              {formatDistance(distanceMeters)}
-            </span>
-          ) : null}
-          <span
-            className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
-            data-testid="municipal-facility-status-chip"
-          >
-            <Icon name="schedule" className="text-[14px] leading-none" />
-            {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
-          </span>
-          {typeKey ? (
-            <span className="inline-flex items-center gap-xs rounded-full bg-surface-container px-xs py-xs">
-              {t(typeKey)}
-            </span>
-          ) : null}
-        </div>
-        {facility.addressText && facility.displayName ? (
-          <p className="m-0 text-body-md text-on-surface-variant">{facility.addressText}</p>
+        {distanceMeters != null || typeKey ? (
+          <div className="flex flex-wrap items-center gap-x-sm gap-y-xs text-label-sm text-on-surface-variant">
+            {distanceMeters != null ? (
+              <span
+                className="inline-flex items-center gap-xs rounded-full bg-secondary/10 px-sm py-xs font-semibold text-secondary"
+                data-testid="municipal-facility-distance"
+              >
+                <Icon name="near_me" className="text-[14px] leading-none" />
+                {formatDistance(distanceMeters)}
+              </span>
+            ) : null}
+            {typeKey ? (
+              <span className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs">
+                {t(typeKey)}
+              </span>
+            ) : null}
+          </div>
         ) : null}
         {isAuthenticated && !hasActive ? (
           <ParkHereAtFacilityButton

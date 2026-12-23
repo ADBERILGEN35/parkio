@@ -186,6 +186,44 @@ class ErasedUserLateWritePostgresIT {
                 .isZero();
     }
 
+    /** PC-3 / RC-2: the rejection stays as it was, without the person who decided it. */
+    @Test
+    void erasingAModeratorTakesTheirIdOffTheSpotsTheyRejected() {
+        UUID moderator = UUID.randomUUID();
+        UUID colleague = UUID.randomUUID();
+        Instant now = Instant.parse("2026-10-14T12:20:00Z");
+        UUID theirs = rejectedBy(moderator, now);
+        UUID other = rejectedBy(colleague, now);
+        var before = rejection(theirs);
+        assertThat(before.remove("rejected_by")).isEqualTo(moderator);
+        long version = version(theirs);
+
+        erasure.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), moderator, now));
+
+        var after = rejection(theirs);
+        assertThat(after.remove("rejected_by")).isNull();
+        assertThat(after).isEqualTo(before).containsEntry("rejection_reason_text", "Blurred")
+                .containsEntry("status", "REJECTED");
+        // A copy that another transaction loaded earlier cannot write the id back.
+        assertThat(version(theirs)).isEqualTo(version + 1);
+        assertThat(rejection(other)).containsEntry("rejected_by", colleague);
+    }
+
+    private UUID rejectedBy(UUID moderator, Instant now) {
+        UUID spotId = parking.createSpot(createCommand(UUID.randomUUID())).id();
+        parking.rejectSpotByModerator(spotId, UUID.randomUUID(), now, moderator, "Blurred");
+        return spotId;
+    }
+
+    private java.util.Map<String, Object> rejection(UUID spotId) {
+        return jdbc.queryForMap("SELECT status, rejection_reason_code, rejection_reason_text, rejection_source, "
+                + "rejected_at, rejected_by, updated_at FROM parking_spots WHERE id = ?", spotId);
+    }
+
+    private long version(UUID spotId) {
+        return jdbc.queryForObject("SELECT version FROM parking_spots WHERE id = ?", Long.class, spotId);
+    }
+
     @Test
     void concurrentEraseAndCreateLeaveNoSpotsForErasedUser() throws Exception {
         UUID user = UUID.randomUUID();

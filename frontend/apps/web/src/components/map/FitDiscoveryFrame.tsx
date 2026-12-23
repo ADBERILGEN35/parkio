@@ -24,10 +24,14 @@ export interface FitDiscoveryFrameProps {
   anchor: LatLng;
   /** Renderable municipal parking coordinates currently shown as green pins. */
   points: readonly LatLng[];
-  /** Stable key for the current discovery response (origin + facility ids). */
+  /** Stable key for the search whose results are framed: another one is framed anew. */
   revision: string;
   /** When false, skip framing (e.g. while a fetch is in flight). */
   enabled: boolean;
+  /** The closest the frame may come: a street, or the city for an anchor known only roughly. */
+  maxZoom?: number;
+  /** The revision a map made anew needs no frame for, as in `Recenter`. */
+  answered?: string | null;
   /**
    * Controls drawn over the top of the map. The frame keeps every point at least a marker's half height
    * below them, so no marker starts under them (Asana 1219147334320125), also when a notice makes them
@@ -46,10 +50,12 @@ export function FitDiscoveryFrame({
   points,
   revision,
   enabled,
+  maxZoom = MAX_FIT_ZOOM,
+  answered = null,
   topOverlayRef,
 }: FitDiscoveryFrameProps) {
   const { current: map } = useMap();
-  const appliedRevisionRef = useRef<string | null>(null);
+  const appliedRevisionRef = useRef(answered);
   const openedAtRef = useRef(anchor);
   /** The frame the map was given last. */
   const frameRef = useRef<{ bounds: LngLatBounds; top: number } | null>(null);
@@ -68,11 +74,11 @@ export function FitDiscoveryFrame({
   }, [map]);
 
   const fit = useCallback((target: MapRef, bounds: LngLatBounds, top: number, duration: number) => {
-    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom: MAX_FIT_ZOOM, duration });
+    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom, duration });
     frameRef.current = { bounds, top };
     // The camera reports the start of this move before fitBounds returns.
     movedRef.current = false;
-  }, []);
+  }, [maxZoom]);
 
   useEffect(() => {
     if (!map || !enabled || points.length === 0) return;

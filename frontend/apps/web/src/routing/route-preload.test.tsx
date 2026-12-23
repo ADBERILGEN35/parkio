@@ -20,6 +20,23 @@ vi.mock('@/pages/NotificationsPage', () => {
   return { NotificationsPage: () => <h1>Notifications page</h1> };
 });
 
+/** The file of the reports page: its own address never answers, as Chromium behaves after one failure. */
+const reports = vi.hoisted(() => ({ served: false, addresses: [] as string[] }));
+vi.mock('@/pages/ReportsPage', () => {
+  throw new TypeError('Failed to fetch dynamically imported module: http://app.test/assets/ReportsPage.js');
+});
+vi.mock('@/lib/importAgain', async (importOriginal) => {
+  const { importNamed } = await importOriginal<typeof import('@/lib/importAgain')>();
+  return {
+    importNamed: (load: () => Promise<Record<string, unknown>>, name: string) =>
+      importNamed(load, name, async (address) => {
+        reports.addresses.push(address);
+        if (!reports.served) throw new TypeError(`Failed to fetch dynamically imported module: ${address}`);
+        return { ReportsPage: () => <h1>Reports page</h1> };
+      }),
+  };
+});
+
 describe('route module preloading', () => {
   it('loads the module of the page a path opens, and of no other page', async () => {
     preloadRouteModules(compileAppRoutes(), '/leaderboard');
@@ -72,6 +89,22 @@ describe('route module preloading', () => {
     });
     expect(committed).toContain('fallback');
     expect(screen.getByRole('heading', { name: 'Notifications page' })).toBeInTheDocument();
+  });
+
+  it('opens a page whose early load failed, once its file can be fetched again', async () => {
+    const registration = ROUTE_ELEMENT_REGISTRY[ROUTE_COMPONENT_KEYS.REPORTS_PAGE];
+    registration.preload?.();
+    await vi.waitFor(() => expect(reports.addresses).toHaveLength(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    reports.served = true;
+    await renderInBoundary(registration.lazyComponent!);
+
+    expect(await screen.findByRole('heading', { name: 'Reports page' })).toBeInTheDocument();
+    expect(reports.addresses[1]).toMatch(/\/assets\/ReportsPage\.js\?again=\d+$/);
+    expect(reports.addresses[1]).not.toBe(reports.addresses[0]);
   });
 
   it('reports a failed load to the error boundary, and a later preload recovers', async () => {

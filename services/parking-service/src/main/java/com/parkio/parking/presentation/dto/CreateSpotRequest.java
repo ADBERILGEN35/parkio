@@ -6,6 +6,7 @@ import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.ViolationReason;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Set;
 import java.util.UUID;
@@ -19,11 +20,11 @@ public record CreateSpotRequest(
         @NotNull UUID mediaId,
         @NotNull Double latitude,
         @NotNull Double longitude,
-        @Size(max = 512) String addressText,
-        @Size(max = 1000) String description,
+        @Size(max = 512) @Pattern(regexp = "[^\\x00]*", message = "must not contain the character U+0000") String addressText,
+        @Size(max = 1000) @Pattern(regexp = "[^\\x00]*", message = "must not contain the character U+0000") String description,
         boolean manualLocationEdited,
-        @NotEmpty Set<VehicleType> suitableVehicleTypes,
+        @NotEmpty Set<@NotNull VehicleType> suitableVehicleTypes,
         @NotNull ParkingContext parkingContext,
         @NotNull LegalStatus legalStatus,
-        Set<ViolationReason> violationReasons) {
+        Set<@NotNull ViolationReason> violationReasons) {
 }

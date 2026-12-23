@@ -4,10 +4,7 @@ import type {
   MunicipalFacility,
   MunicipalFacilityNearbyParams,
   NearbySearchParams,
-  Destination,
-  DestinationSearchItem,
   ParkingCandidate,
-  AssistantDestinationOrigin,
   RoadsideSegmentNearbyParams,
 } from '@parkio/types';
 import {
@@ -49,6 +46,7 @@ import { DiscoveryResults } from '@/components/map/DiscoveryResults';
 import { MapLayerVisibilityControls } from '@/components/map/MapLayerVisibilityControls';
 import { MunicipalFacilityResults } from '@/components/map/MunicipalFacilityResults';
 import {
+  APPROXIMATE_POSITION_METERS,
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
   LOCATED_ZOOM,
@@ -68,7 +66,7 @@ import {
 } from '@/components/parking/ActiveParkingSessionCard';
 import { ParkHereStartControl } from '@/components/parking/ParkHereStartControl';
 import { frontendConfig } from '@/config/env';
-import { useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
+import { useMyPreferencesQuery, useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { parkingKeys } from '@/data/keys';
 import {
   useNearbyMunicipalFacilitiesQuery,
@@ -76,8 +74,10 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { hasMunicipalSource } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
+import { focusIsLost } from '@/lib/focusIsLost';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -100,6 +100,7 @@ import {
   type SpotSort,
 } from '@/lib/spotDiscovery';
 import {
+  awaitsFirstRows,
   formatDiscoveryChromeCtaLabel,
   formatDiscoveryChromeSummary,
   resolveMapDiscoveryChrome,
@@ -116,12 +117,7 @@ import {
   serializeMapSearchUrlState,
   type MapSearchUrlState,
 } from '@/lib/mapSearchUrlState';
-import {
-  parseAssistantUrlState,
-  serializeAssistantUrlState,
-  stripAssistantUrlParams,
-  type AssistantUrlState,
-} from '@/lib/assistantUrlState';
+import { stripAssistantUrlParams } from '@/lib/assistantUrlParams';
 import { ASSISTANT_RECOMMEND_RADIUS_METERS } from '@/lib/recommendationPresentation';
 import {
   clampMunicipalRadiusMeters,
@@ -134,19 +130,21 @@ import {
   toMunicipalFacilityFromRoadside,
   useRoadsidePublication,
 } from '@/lib/roadsideInventory';
-import {
-  AssistantEntryControl,
-  DestinationSearchPanel,
-  QuickActionsBar,
-  RecommendationsPanel,
-  useSmartParkingAssistant,
-} from '@/features/smart-parking-assistant';
+import type { MapAssistantState } from '@/features/smart-parking-assistant/MapAssistant';
+import { importAgain } from '@/lib/importAgain';
 import { trackAssistantOpened, trackReturnToCarStarted } from '@/services/spaTelemetry';
 
 const NearbySpotsMap = lazy(
   withFailedStylesheets(() =>
     import('@/components/map/NearbySpotsMap').then((m) => ({ default: m.NearbySpotsMap })),
   ),
+);
+
+/** Asked for by a build with the assistant on only; the route shows its fallback until the file is there. */
+const MapAssistant = lazy(() =>
+  importAgain(() => import('@/features/smart-parking-assistant/MapAssistant')).then((m) => ({
+    default: m.MapAssistant,
+  })),
 );
 
 /**
@@ -203,6 +201,8 @@ const GEO_DEFAULT_CENTER_KEYS = {
  * timeout does not count.
  */
 const FIRST_POSITION_WAIT_MS = 3_000;
+/** How long a search around the saved home waits for the stored distance, from the start of Smart Return. */
+const SMART_RETURN_DISTANCE_WAIT_MS = 3_000;
 
 /** Parse a watched coordinate field; blank/non-finite values yield NaN (no center). */
 function parseCoord(value: unknown): number {
@@ -217,6 +217,11 @@ const SHEET_TOP_GAP = 8;
 const PHONE_TOAST_ROOM = 88;
 /** Gap in px between the collapsed sheet and the cards above it. */
 const PHONE_CARD_GAP = 8;
+/** Room in px above and below the cards inside their scroller, which would cut off their shadow (LK-23). */
+const CARD_SHADOW_ROOM = 8;
+/** On a desktop: the panels' distance in px from the page's edges, and the gap between the search panel and the cards. */
+const DESKTOP_EDGE = 16;
+const DESKTOP_CARD_GAP = 8;
 /** Height in px of the map's control rail with a gap above and below it, and of its parked-car button. */
 const MAP_RAIL_ROOM = 150;
 const PARKED_CAR_BUTTON_ROOM = 50;
@@ -349,6 +354,10 @@ function phoneTopEdgeCss(edge: PhoneTopEdge, extra = 0, offlineRoom = OFFLINE_RO
 const THOUSANDS_GROUP = /^\s*[1-9]\d{0,2}(?:[., \u00a0\u202f]\d{3})+(?:[.,]\d+)?\s*$/;
 /** What the radius field holds for such a value: no number, so the schema refuses it. */
 const AMBIGUOUS_RADIUS = 'ambiguous-separator';
+/** The Smart Return distance of an account whose own cannot be read: the server's default. */
+const SMART_RETURN_DEFAULT_DISTANCE_METERS = 1_000;
+/** The number of a question that something newer has replaced from the start. */
+const QUESTION_OUTDATED = -1;
 /** The form's rules for the fields a search away from the typed coordinates still takes. */
 const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
@@ -361,6 +370,26 @@ export function MapPage({
   /** Test override for VITE_SMART_PARKING_ASSISTANT_ENABLED. */
   smartParkingAssistantEnabled?: boolean;
 } = {}) {
+  if (!smartParkingAssistantEnabled) {
+    return <MapView municipalDiscoveryEnabled={municipalDiscoveryEnabled} assistant={null} />;
+  }
+  return (
+    <MapAssistant municipalDiscoveryEnabled={municipalDiscoveryEnabled}>
+      {(assistant) => (
+        <MapView municipalDiscoveryEnabled={municipalDiscoveryEnabled} assistant={assistant} />
+      )}
+    </MapAssistant>
+  );
+}
+
+function MapView({
+  municipalDiscoveryEnabled,
+  assistant,
+}: {
+  municipalDiscoveryEnabled: boolean;
+  /** The smart parking assistant; null in a build without it. */
+  assistant: MapAssistantState | null;
+}) {
   const { t, i18n } = useTranslation('map');
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -372,31 +401,7 @@ export function MapPage({
     () => mapDiscoveryUrlStateKey(persistedMapUiState, { municipalDiscoveryEnabled }),
     [municipalDiscoveryEnabled, persistedMapUiState],
   );
-  const assistantUrlState = useMemo(
-    () =>
-      parseAssistantUrlState(searchParams, {
-        assistantEnabled: smartParkingAssistantEnabled,
-      }),
-    [searchParams, smartParkingAssistantEnabled],
-  );
-  const setAssistantUrlState = useCallback(
-    (next: AssistantUrlState) => {
-      if (!smartParkingAssistantEnabled) return;
-      const serialized = serializeAssistantUrlState(searchParams, next, {
-        assistantEnabled: true,
-      });
-      if (serialized.toString() !== searchParams.toString()) {
-        setSearchParams(serialized, { replace: false });
-      }
-    },
-    [searchParams, setSearchParams, smartParkingAssistantEnabled],
-  );
-  const assistant = useSmartParkingAssistant({
-    enabled: smartParkingAssistantEnabled,
-    municipalDiscoveryEnabled,
-    urlState: assistantUrlState,
-    onUrlStateChange: setAssistantUrlState,
-  });
+  const destination = assistant?.destination ?? null;
   const smartReturnMode = searchParams.get('smartReturn') === '1';
   // The search the URL named when the page opened: a reload, Back from a detail page, a shared link.
   const [initialSearch] = useState(() => {
@@ -540,9 +545,58 @@ export function MapPage({
   // drops spots past expiresAt between the nearby queries' 30 s refetches.
   const nowMs = useDiscoveryClock();
 
+  const smartReturnQuery = useMySmartReturnQuery({
+    enabled: isAuthenticated && smartReturnMode,
+    staleTime: 30_000,
+  });
+
+  const smartReturnHomeLatitude = smartReturnQuery.data?.homeLatitude ?? null;
+  const smartReturnHomeLongitude = smartReturnQuery.data?.homeLongitude ?? null;
+  const smartReturnHomeConfigured = smartReturnHomeLatitude !== null && smartReturnHomeLongitude !== null;
+  // Only while the search is the one around the home: its sentence names the results on the page.
+  const showSmartReturnReadyBanner =
+    smartReturnMode &&
+    smartReturnBannerOpen &&
+    smartReturnHomeConfigured &&
+    centerSource?.kind === 'home';
+  const showSmartReturnSetupNotice =
+    smartReturnMode &&
+    smartReturnBannerOpen &&
+    smartReturnQuery.isSuccess &&
+    !smartReturnHomeConfigured;
+  // The settings could not be read, also while a retry runs. The page then starts as without the mode,
+  // and offers the retry until the user searches somewhere of their own.
+  const smartReturnFailed =
+    smartReturnMode && smartReturnQuery.data === undefined && smartReturnQuery.isFetchedAfterMount;
+  const showSmartReturnFailedNotice =
+    smartReturnFailed &&
+    (centerSource === null || centerSource.kind === 'location' || centerSource.kind === 'default');
+
+  // The Smart Return notice speaks of spots within the account's Smart Return distance. While its
+  // result is on the map, the search uses that distance too, unless the form or the URL names a radius.
+  // `params` stay without it, so it is not written into the URL as a radius the user typed.
+  const preferencesQuery = useMyPreferencesQuery({ enabled: isAuthenticated && smartReturnMode });
+  const smartReturnDistancePending = smartReturnMode && preferencesQuery.isPending;
+  // Not for long: without it the search takes the default, and once more the stored one when it comes.
+  const [smartReturnDistanceLate, setSmartReturnDistanceLate] = useState(false);
+  useEffect(() => {
+    if (!smartReturnDistancePending) return;
+    const timer = setTimeout(() => setSmartReturnDistanceLate(true), SMART_RETURN_DISTANCE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [smartReturnDistancePending]);
+  const awaitsSmartReturnDistance = smartReturnDistancePending && !smartReturnDistanceLate;
+  const smartReturnDistance = preferencesQuery.data?.preferredRadiusMeters ?? SMART_RETURN_DEFAULT_DISTANCE_METERS;
+  const spotSearchParams = useMemo<NearbySearchParams | null>(
+    () =>
+      params && showSmartReturnReadyBanner && params.radius === undefined
+        ? { ...params, radius: smartReturnDistance }
+        : params,
+    [params, showSmartReturnReadyBanner, smartReturnDistance],
+  );
+
   // Nearby hook keeps prior results via placeholderData while a re-search loads
   // (new center/radius/"use my location") instead of flashing the skeleton.
-  const search = useNearbySpotsQuery(params);
+  const search = useNearbySpotsQuery(spotSearchParams);
   const municipalParams = useMemo((): MunicipalFacilityNearbyParams | null => {
     if (!params) return null;
     return {
@@ -596,6 +650,23 @@ export function MapPage({
     isAuthenticated && activeSessionQuery.data?.status === 'ACTIVE'
       ? activeSessionQuery.data
       : null;
+  // The record's card, which may ask whether the car is still there, shows only while the phone sheet is
+  // down, so the page's first search does not open the sheet over a running record (LK-4). A record that
+  // is known only after that search takes the sheet down again, unless the user has used it or searched.
+  const recordKnown = !activeSessionQuery.isPending;
+  const recordRuns = activeSession !== null;
+  const recordRef = useRef({ known: false, runs: false });
+  const sheetAwaitsRecordRef = useRef(false);
+  useLayoutEffect(() => {
+    recordRef.current = { known: recordKnown, runs: recordRuns };
+    if (!sheetAwaitsRecordRef.current) return;
+    sheetAwaitsRecordRef.current = false;
+    if (recordRuns) setSheetState('collapsed');
+  }, [recordKnown, recordRuns]);
+  const handleSheetStateChange = useCallback((state: SheetState) => {
+    sheetAwaitsRecordRef.current = false;
+    setSheetState(state);
+  }, []);
   const parkedCarCoords = useMemo(() => {
     if (!activeSession) return null;
     if (!isUsableParkedCoordinate(activeSession.latitude, activeSession.longitude)) return null;
@@ -630,22 +701,6 @@ export function MapPage({
     enabled: isAuthenticated,
     staleTime: 5 * 60_000,
   });
-
-  const smartReturnQuery = useMySmartReturnQuery({
-    enabled: isAuthenticated && smartReturnMode,
-    staleTime: 30_000,
-  });
-
-  const smartReturnHomeLatitude = smartReturnQuery.data?.homeLatitude ?? null;
-  const smartReturnHomeLongitude = smartReturnQuery.data?.homeLongitude ?? null;
-  const smartReturnHomeConfigured = smartReturnHomeLatitude !== null && smartReturnHomeLongitude !== null;
-  const showSmartReturnReadyBanner =
-    smartReturnMode && smartReturnBannerOpen && smartReturnHomeConfigured;
-  const showSmartReturnSetupNotice =
-    smartReturnMode &&
-    smartReturnBannerOpen &&
-    smartReturnQuery.isSuccess &&
-    !smartReturnHomeConfigured;
 
   // Distance is computed from the *real* searched center; no center ⇒ no distance.
   // Memoized so distance/sort recompute only when the data or center truly change.
@@ -813,19 +868,19 @@ export function MapPage({
     );
   }, [selectedMunicipalFacility, searchCenter]);
 
-  // A selected place's card is the last of the phone card stack, with its actions at its foot.
+  // A selected place's card is the last of the card stack, with its actions at its foot.
   // While a place is selected, a stack taller than its room scrolls from its end, so those actions
   // stay in view while the room above the sheet or the cards change (WMAP-27); the head of the first
   // card is what scrolls away then. A newly selected place, or the stack shown again under a
   // collapsed sheet, starts at that end even after the user scrolled up. Without a selected place
   // the stack scrolls from its head, as it did before.
-  const [phoneCardScroller, setPhoneCardScroller] = useState<HTMLDivElement | null>(null);
+  const [cardScroller, setCardScroller] = useState<HTMLDivElement | null>(null);
   const selectedPlace = selectedMunicipalFacility ?? selectedSpot;
   const selectedCardKey = selectedPlace?.id ?? null;
   useLayoutEffect(() => {
     // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
-    if (phoneCardScroller && selectedCardKey !== null) phoneCardScroller.scrollTop = phoneCardScroller.scrollHeight;
-  }, [phoneCardScroller, selectedCardKey, sheetState]);
+    if (cardScroller && selectedCardKey !== null) cardScroller.scrollTop = cardScroller.scrollHeight;
+  }, [cardScroller, selectedCardKey, sheetState]);
 
   // How far the page's panels reach into the map. The map centres what it shows in the rest, so the
   // place searched is not under the sheet, and keeps its controls there. While hardly any of the map
@@ -838,7 +893,10 @@ export function MapPage({
     (height: number, state: SheetState) => setSheetSize({ height, state }),
     [],
   );
-  const phoneCardsHeight = useElementHeight(phoneCardScroller);
+  const cardsHeight = useElementHeight(cardScroller);
+  // On a desktop the cards start below the search panel, however tall it is (LK-3).
+  const [searchPanel, setSearchPanel] = useState<HTMLElement | null>(null);
+  const searchPanelHeight = useElementHeight(searchPanel);
   const { width: overlayWidth } = phoneTopEdge;
   const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + COLLAPSED_PEEK;
   /** For what lies at the top of the page, 8 px from its edge: as high as the page at most. */
@@ -847,9 +905,9 @@ export function MapPage({
   const nextInsets = useMemo((): MapViewInsets => {
     if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH, bottom: 0, left: 0 };
     if (sheetBesideMap) return { top: 0, right: 0, bottom: 0, left: overlayWidth };
-    const cards = phoneCardsHeight > 0 ? phoneCardsHeight + PHONE_CARD_GAP : 0;
+    const cards = cardsHeight > 0 ? cardsHeight - 2 * CARD_SHADOW_ROOM + PHONE_CARD_GAP : 0;
     return { top: sheetTopInset, right: 0, bottom: sheetSize.height + cards, left: 0 };
-  }, [isDesktop, overlayWidth, phoneCardsHeight, sheetBesideMap, sheetSize.height, sheetTopInset]);
+  }, [isDesktop, overlayWidth, cardsHeight, sheetBesideMap, sheetSize.height, sheetTopInset]);
   const mapRoom = isDesktop || mapHeight === null ? Infinity : mapHeight - nextInsets.top - nextInsets.bottom;
   const mapCovered = mapRoom < MIN_MAP_ROOM;
   const [coveredInsets, setCoveredInsets] = useState(nextInsets);
@@ -857,6 +915,12 @@ export function MapPage({
   const insetsSettled = isDesktop || sheetSize.state === null || sheetSize.state === sheetState;
   if (insetsSettled && !mapCovered && coveredInsets !== nextInsets) setCoveredInsets(nextInsets);
   const controlsFit = mapRoom >= MAP_RAIL_ROOM + (parkedCarCoords ? PARKED_CAR_BUTTON_ROOM : 0);
+  // Keep recenter reachable when ACTIVE even if a spot preview is selected.
+  const railShown = isDesktop || (controlsFit && (selectedPlace === null || Boolean(parkedCarCoords)));
+  // Without room for the rail over an open map the search row has the locate button (LK-34). Not while a
+  // place's card or the whole sheet takes that room: closing them brings a button back, and the search
+  // field would change its width with each of them.
+  const locateInSearchRow = !controlsFit && selectedPlace === null && sheetState !== 'expanded';
 
   const selectSpot = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
@@ -967,26 +1031,12 @@ export function MapPage({
 
   // Strip assistant URL params when the feature flag is off.
   useEffect(() => {
-    if (smartParkingAssistantEnabled) return;
+    if (assistant) return;
     const stripped = stripAssistantUrlParams(searchParams);
     if (stripped.toString() !== searchParams.toString()) {
       setSearchParams(stripped, { replace: true });
     }
-  }, [searchParams, setSearchParams, smartParkingAssistantEnabled]);
-
-  const handleAssistantConfirm = useCallback(
-    (item: DestinationSearchItem) => {
-      assistant.confirmDestination(item);
-    },
-    [assistant],
-  );
-
-  const handleQuickSelectDestination = useCallback(
-    (destination: Destination, origin: AssistantDestinationOrigin) => {
-      assistant.selectAssistantDestination(destination, origin);
-    },
-    [assistant],
-  );
+  }, [assistant, searchParams, setSearchParams]);
 
   const handleQuickParkedCar = useCallback(() => {
     if (!parkedCarCoords || !activeSession) return;
@@ -999,7 +1049,7 @@ export function MapPage({
   const handleSelectSpotWithAssistant = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
       selectSpot(id, origin);
-      if (!assistant.enabled || !assistant.destination) return;
+      if (!assistant?.destination) return;
       if (id == null) {
         assistant.selectCandidateById(null);
         return;
@@ -1015,7 +1065,7 @@ export function MapPage({
   const handleSelectMunicipalWithAssistant = useCallback(
     (id: string | null, origin: DiscoverySelectionOrigin = 'system') => {
       selectMunicipalFacility(id, origin);
-      if (!assistant.enabled || !assistant.destination) return;
+      if (!assistant?.destination) return;
       if (id == null) {
         assistant.selectCandidateById(null);
         return;
@@ -1149,8 +1199,8 @@ export function MapPage({
   // or was taken, and the page says so; after a new search it just is not there.
   const selectedSpotSeenInRef = useRef<NearbySearchParams | null>(null);
   useEffect(() => {
-    if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = params;
-  }, [params, selectedSpot, spotAnswerSettled]);
+    if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = spotSearchParams;
+  }, [selectedSpot, spotAnswerSettled, spotSearchParams]);
   const [selectedSpotGoneNotice, setSelectedSpotGoneNotice] = useState<string | null>(null);
   useEffect(() => {
     if (selectedId !== null) setSelectedSpotGoneNotice(null);
@@ -1164,12 +1214,12 @@ export function MapPage({
       setSelectedId(null);
       setSelectionOrigin(null);
       if (namedByUrl && !isDesktop) setSheetState('half');
-      if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === params) {
+      if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === spotSearchParams) {
         setSelectedSpotGoneNotice(t('selectedSpotGone'));
       }
       selectedSpotSeenInRef.current = null;
     }
-  }, [isDesktop, params, selectedId, spotAnswerSettled, spotsWithDistance, t]);
+  }, [isDesktop, selectedId, spotAnswerSettled, spotSearchParams, spotsWithDistance, t]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -1198,14 +1248,28 @@ export function MapPage({
 
   // True once any search has been committed; the on-mount location answer must not replace it.
   const searchCommittedRef = useRef(initialSearch.center !== null);
+  // Only the last question counts, as in the share wizard: every search raises the number, except one
+  // that was `counted` when it was asked (a position, the saved home) and the page's own around the
+  // default centre. A position, a home or a typed search asked for before that moves nothing any more.
+  const questionRef = useRef(0);
+  /** The newest request for the position: its answer counts while its number is the last one. */
+  const positionRequestRef = useRef<{ question: number } | null>(null);
   const runSearch = useCallback(
     (
       values: NearbySearchParams,
-      { reveal = true, defaultCenter = false }: { reveal?: boolean; defaultCenter?: boolean } = {},
+      {
+        reveal = true,
+        defaultCenter = false,
+        counted = defaultCenter,
+      }: { reveal?: boolean; defaultCenter?: boolean; counted?: boolean } = {},
     ) => {
       searchCommittedRef.current = true;
+      sheetAwaitsRecordRef.current = false;
       defaultCenterSearchRef.current = defaultCenter;
       mapMovedSinceDefaultSearchRef.current = false;
+      if (!counted) questionRef.current += 1;
+      // A notice about the position speaks of the search before this one, or of the default centre.
+      if (!defaultCenter) setGeoError(null);
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
@@ -1375,7 +1439,7 @@ export function MapPage({
 
   const handleAssistantSelectCandidate = useCallback(
     (candidate: ParkingCandidate) => {
-      assistant.selectCandidate(candidate);
+      assistant?.selectCandidate(candidate);
       const municipal = candidate.channel === 'MUNICIPAL_FACILITY';
       const inResults = municipal
         ? visibleMunicipalFacilities.some((facility) => facility.id === candidate.refId)
@@ -1410,23 +1474,23 @@ export function MapPage({
   // When a destination is confirmed (or restored from URL), center discovery nearby.
   const lastAssistantDestKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!assistant.destination) {
+    if (!destination) {
       lastAssistantDestKeyRef.current = null;
       return;
     }
-    const key = `${assistant.destination.latitude},${assistant.destination.longitude},${assistant.destination.label}`;
+    const key = `${destination.latitude},${destination.longitude},${destination.label}`;
     if (lastAssistantDestKeyRef.current === key) return;
     lastAssistantDestKeyRef.current = key;
-    applyCoords(assistant.destination.latitude, assistant.destination.longitude);
+    applyCoords(destination.latitude, destination.longitude);
     setMapZoom(LOCATED_ZOOM);
-    setCenterSource({ kind: 'destination', label: assistant.destination.label });
+    setCenterSource({ kind: 'destination', label: destination.label });
     runSearch({
-      lat: assistant.destination.latitude,
-      lng: assistant.destination.longitude,
+      lat: destination.latitude,
+      lng: destination.longitude,
       radius: ASSISTANT_RECOMMEND_RADIUS_METERS,
     });
     if (!isDesktop) setSheetState('half');
-  }, [applyCoords, assistant.destination, isDesktop, runSearch]);
+  }, [applyCoords, destination, isDesktop, runSearch]);
 
   /**
    * A click on the map background moves the search to that point. It searches quietly: the
@@ -1481,9 +1545,9 @@ export function MapPage({
   );
 
   /**
-   * Resolve the browser location, take the map there and search around it. `initial` marks
-   * the on-mount attempt: its answer is dropped when the user has searched somewhere in the
-   * meantime (a chosen place, a picked point), so a slow fix never overrides that choice.
+   * Resolve the browser location, take the map there and search around it. The answer, a failure
+   * too, is dropped when the user has searched somewhere in the meantime (a chosen place, a picked
+   * point), so a slow fix never overrides that choice. `initial` marks the on-mount attempt.
    */
   const runGeolocation = useCallback(
     ({ initial }: { initial: boolean }) => {
@@ -1493,6 +1557,13 @@ export function MapPage({
         searchWithoutPosition('unavailable', { initial });
         return;
       }
+      // The page's own first request is no question of the user's: it gives way to a search made
+      // before its answer, and to the saved home.
+      const request = { question: initial ? questionRef.current : ++questionRef.current };
+      positionRequestRef.current = request;
+      const outdated = () =>
+        request.question !== questionRef.current ||
+        (initial && searchCommittedRef.current && !defaultCenterSearchRef.current);
       setGeoStatus('locating');
       setGeoError(null);
       if (initial) setFirstPositionPending(true);
@@ -1500,6 +1571,7 @@ export function MapPage({
         (position) => {
           if (initial) setFirstPositionPending(false);
           setGeoStatus('idle');
+          if (outdated()) return;
           // A late position replaces the page's default-centre search, not a search the user made,
           // nor a map the user moved since, nor one with something selected: the new answer may not
           // hold it, and the fallback never clears a selection (B2 of #1012).
@@ -1512,20 +1584,29 @@ export function MapPage({
           if (!optional) return;
           const lat = Number(position.coords.latitude.toFixed(6));
           const lng = Number(position.coords.longitude.toFixed(6));
+          const approximate = position.coords.accuracy > APPROXIMATE_POSITION_METERS;
           setValue('lat', lat, { shouldValidate: true });
           setValue('lng', lng, { shouldValidate: true });
-          setMapZoom(LOCATED_ZOOM);
+          setMapZoom(approximate ? DEFAULT_MAP_ZOOM : LOCATED_ZOOM);
           setRecenterRequest((request) => request + 1);
           setCenterSource({ kind: 'location' });
-          // A selection restored from the URL keeps the phone sheet down for its preview, and a late
-          // position that replaces the quiet default-centre search stays quiet too.
-          runSearch(
-            { lat, lng, ...optional },
-            { reveal: !(initial && (restoredSelection || searchCommittedRef.current)) },
-          );
+          // A selection restored from the URL keeps the phone sheet down for its preview, a running
+          // record for its card, and a late position that replaces the quiet default-centre search stays
+          // quiet too.
+          const quiet = restoredSelection || searchCommittedRef.current || recordRef.current.runs;
+          runSearch({ lat, lng, ...optional }, { reveal: !(initial && quiet), counted: true });
+          sheetAwaitsRecordRef.current = initial && !recordRef.current.known;
+          if (approximate) {
+            setGeoStatus('error');
+            setGeoError(t('geoApproximate'));
+          }
         },
         (error) => {
           if (initial) setFirstPositionPending(false);
+          if (outdated()) {
+            setGeoStatus('idle');
+            return;
+          }
           // A fix slower than the timeout ends here too, with TIMEOUT.
           searchWithoutPosition(error.code === error.PERMISSION_DENIED ? 'denied' : 'failed', {
             initial,
@@ -1534,7 +1615,7 @@ export function MapPage({
         { enableHighAccuracy: false, timeout: 10_000 },
       );
     },
-    [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue],
+    [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue, t],
   );
 
   // One bounded wait for the first position (E2E-WB-36): when it ends with no answer, the map searches
@@ -1557,34 +1638,90 @@ export function MapPage({
   }, [firstPositionPending]);
 
   // Attempt geolocation exactly once per mount so the map opens on a useful view. Not when the
-  // URL names the place to search: that needs no device position, and no permission prompt.
+  // URL names the place to search, or the user has searched already: that needs no device position,
+  // and no permission prompt. Smart Return starts at the saved home instead, if that can be read.
   const autoLocatedRef = useRef(false);
   useEffect(() => {
-    if (smartReturnMode) return;
+    if (smartReturnMode && !smartReturnFailed) return;
     if (autoLocatedRef.current) return;
     autoLocatedRef.current = true;
-    if (initialSearch.center) return;
+    if (searchCommittedRef.current) return;
     runGeolocation({ initial: true });
-  }, [initialSearch.center, runGeolocation, smartReturnMode]);
+  }, [runGeolocation, smartReturnFailed, smartReturnMode]);
 
   // Only a new home area moves the map: a refetch that changes the rest, such as today's state after
   // user-service rolls it over at midnight (#717), must not pull a moved map back home. The effect also
   // re-runs when `runSearch` changes with the breakpoint, so it remembers the pair it last applied
   // and moves only for a different one (#738). Leaving the mode forgets it.
   const appliedSmartReturnHomeRef = useRef<string | null>(null);
+  // The home is a question too, asked when the mode starts: the search the URL named, and one the
+  // user makes before the home is known, stay (E2E-WB-41). Null while the mode is off.
+  const homeQuestionRef = useRef<number | null>(initialSearch.center ? QUESTION_OUTDATED : null);
+  const askForHome = useCallback(() => {
+    const before = questionRef.current;
+    homeQuestionRef.current = ++questionRef.current;
+    // A position that is still on its way stands in until the home is there, or if it cannot be read.
+    if (positionRequestRef.current?.question === before) positionRequestRef.current.question = questionRef.current;
+  }, []);
   useEffect(() => {
-    if (!smartReturnMode || smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
+    if (!smartReturnMode) {
+      appliedSmartReturnHomeRef.current = null;
+      homeQuestionRef.current = null;
+      return;
+    }
+    if (homeQuestionRef.current === null) askForHome();
+    if (smartReturnHomeLatitude === null || smartReturnHomeLongitude === null) {
       appliedSmartReturnHomeRef.current = null;
       return;
     }
+    // One search around the home with the right distance, not one without it first, unless it is late.
+    if (awaitsSmartReturnDistance) return;
     const home = `${smartReturnHomeLatitude},${smartReturnHomeLongitude}`;
     if (appliedSmartReturnHomeRef.current === home) return;
+    const firstHome = appliedSmartReturnHomeRef.current === null;
     appliedSmartReturnHomeRef.current = home;
+    if (firstHome) {
+      if (homeQuestionRef.current !== questionRef.current) return;
+      // The home was asked for after that position.
+      if (positionRequestRef.current) positionRequestRef.current.question = QUESTION_OUTDATED;
+    }
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
     applyCoords(smartReturnHomeLatitude, smartReturnHomeLongitude);
     setMapZoom(LOCATED_ZOOM);
     setCenterSource({ kind: 'home' });
-    runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, radius: 1000 });
-  }, [applyCoords, runSearch, smartReturnMode, smartReturnHomeLatitude, smartReturnHomeLongitude]);
+    runSearch({ lat: smartReturnHomeLatitude, lng: smartReturnHomeLongitude, ...optional }, { counted: true });
+  }, [
+    applyCoords,
+    askForHome,
+    currentOptionalSearchFields,
+    runSearch,
+    awaitsSmartReturnDistance,
+    smartReturnMode,
+    smartReturnHomeLatitude,
+    smartReturnHomeLongitude,
+  ]);
+
+  /** Asks for the home again: it counts as asked for now, after a "Use my location" for example. */
+  const retrySmartReturn = () => {
+    askForHome();
+    void smartReturnQuery.refetch();
+  };
+  // Its answer takes the focused button away. The notice that follows, about the home or about how to
+  // set it up, takes the focus, unless the user has gone on to something else.
+  const smartReturnNoticeRef = useRef<HTMLDivElement>(null);
+  const smartReturnFocusDueRef = useRef(false);
+  const attachSmartReturnFailure = useCallback(
+    (notice: HTMLDivElement) => () => {
+      smartReturnFocusDueRef.current = notice.contains(document.activeElement);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!smartReturnFocusDueRef.current || !smartReturnNoticeRef.current) return;
+    smartReturnFocusDueRef.current = false;
+    if (focusIsLost()) smartReturnNoticeRef.current.focus({ preventScroll: true });
+  });
 
   const locate = () => runGeolocation({ initial: false });
 
@@ -1609,6 +1746,8 @@ export function MapPage({
     if (communityRefreshFailed) void search.refetch();
     if (municipalRefreshFailed) void municipalSearch.refetch();
   };
+  const communityPending = awaitsFirstRows(search, spotsWithDistance.length);
+  const municipalPending = awaitsFirstRows(municipalSearch, municipalFacilities.length);
   const discoveryChrome = useMemo(
     () =>
       resolveMapDiscoveryChrome({
@@ -1616,13 +1755,13 @@ export function MapPage({
         communityLayerVisible,
         municipalLayerVisible,
         hasSearchParams: params !== null,
-        communityPending: search.isPending,
+        communityPending,
         // A failed refetch keeps the cached results on screen (#669); the summary describes
         // them, and the result lists say the refresh failed.
         communityError: communityLoadFailed,
         communityVisibleCount: visibleSpots.length,
         communityTotalCount: spotsWithDistance.length,
-        municipalPending: municipalSearch.isPending,
+        municipalPending,
         municipalError: municipalLoadFailed,
         municipalVisibleCount: visibleMunicipalFacilities.length,
         municipalTotalCount: municipalFacilities.length,
@@ -1632,11 +1771,11 @@ export function MapPage({
       communityLayerVisible,
       municipalLayerVisible,
       params,
-      search.isPending,
+      communityPending,
       communityLoadFailed,
       visibleSpots.length,
       spotsWithDistance.length,
-      municipalSearch.isPending,
+      municipalPending,
       municipalLoadFailed,
       visibleMunicipalFacilities.length,
       municipalFacilities.length,
@@ -1649,14 +1788,17 @@ export function MapPage({
   );
   const selectedMapAnnouncement = useMemo(() => {
     if (selectionOrigin === 'map' && selectedMunicipalFacility) {
+      const municipal = hasMunicipalSource(selectedMunicipalFacility);
       const name =
         selectedMunicipalFacility.displayName?.trim() ||
         selectedMunicipalFacility.addressText?.trim() ||
-        t('municipal.unnamedFacility');
-      return t('mapSelection.municipal', { name });
+        t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
+      return t(municipal ? 'mapSelection.municipal' : 'mapSelection.carPark', { name });
     }
     if (selectionOrigin === 'map' && selectedSpot) {
-      const address = selectedSpot.addressText?.trim() || t('currentLocation');
+      const address =
+        selectedSpot.addressText?.trim() ||
+        `${selectedSpot.latitude.toFixed(5)}, ${selectedSpot.longitude.toFixed(5)}`;
       return t('mapSelection.community', { address });
     }
     if (selectionOrigin === 'map' && parkedCarSelected) {
@@ -1672,8 +1814,8 @@ export function MapPage({
     search: null,
     communityFirst: true,
   });
-  if (spotAnswerSettled && listOrder.search !== params) {
-    setListOrder({ search: params, communityFirst: spotsWithDistance.length > 0 });
+  if (spotAnswerSettled && listOrder.search !== spotSearchParams) {
+    setListOrder({ search: spotSearchParams, communityFirst: spotsWithDistance.length > 0 });
   }
   const { communityFirst } = listOrder;
   // Until the first answer is there, which list leads is open: the municipal one waits for it, or it
@@ -1751,10 +1893,10 @@ export function MapPage({
     // `contents`: the lists stay rows of the panel around them. The small chips and selects in them are
     // at least 24 px high, for touch (WCAG 2.5.8).
     <div className="contents [&_button]:min-h-6 [&_select]:min-h-6">
-      {smartParkingAssistantEnabled && assistant.destination ? (
+      {assistant && destination ? (
         <div className="mb-md">
-          <RecommendationsPanel
-            destination={assistant.destination}
+          <assistant.RecommendationsPanel
+            destination={destination}
             recommendations={assistant.recommendations}
             selectedCandidateId={assistant.candidateId}
             onSelectCandidate={handleAssistantSelectCandidate}
@@ -1809,7 +1951,7 @@ export function MapPage({
     </div>
   );
   const searchAreaControl =
-    viewMovedAway && !assistant.destination && !mapUnavailable ? (
+    viewMovedAway && !destination && !mapUnavailable ? (
       <button
         type="button"
         data-testid="map-search-this-area"
@@ -1926,7 +2068,10 @@ export function MapPage({
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
-          <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
+          <div
+            ref={setSearchPanel}
+            className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep"
+          >
             <h1 className="m-0 text-title-lg text-on-surface">{t('title')}</h1>
             <p className="m-0 mt-xs text-label-sm text-on-surface-variant">{t('subtitle')}</p>
 
@@ -1938,7 +2083,11 @@ export function MapPage({
             ) : null}
 
             {showSmartReturnReadyBanner ? (
-              <div className="m-0 mt-sm flex items-center gap-xs rounded-2xl bg-primary/10 px-md py-sm text-label-sm font-medium text-primary">
+              <div
+                ref={smartReturnNoticeRef}
+                tabIndex={-1}
+                className="m-0 mt-sm flex items-center gap-xs rounded-2xl bg-primary/10 px-md py-sm text-label-sm font-medium text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
                 <Icon name="home_pin" className="text-[16px] leading-none" />
                 <span className="flex-1">{t('smartReturnReady')}</span>
                 <button
@@ -1953,11 +2102,27 @@ export function MapPage({
             ) : null}
 
             {showSmartReturnSetupNotice ? (
-              <div className="m-0 mt-sm flex flex-col gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface">
+              <div
+                ref={smartReturnNoticeRef}
+                tabIndex={-1}
+                className="m-0 mt-sm flex flex-col gap-xs rounded-2xl bg-surface-container px-md py-sm text-label-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
                 <span>{t('smartReturnSetup')}</span>
                 <Link to="/profile?section=smart-return" className="font-semibold text-primary hover:underline">
                   {t('smartReturnOpen')}
                 </Link>
+              </div>
+            ) : null}
+
+            {showSmartReturnFailedNotice ? (
+              <div ref={attachSmartReturnFailure} className="contents">
+                <RefreshFailedNotice
+                  testId="map-smart-return-failed"
+                  className="mt-sm"
+                  message={t('smartReturnFailed')}
+                  retryLabel={t('discovery.refreshRetry')}
+                  onRetry={retrySmartReturn}
+                />
               </div>
             ) : null}
 
@@ -1983,29 +2148,29 @@ export function MapPage({
             ) : null}
 
             <div className="mt-md">
-              <PlaceSearch onSelect={selectPlace} near={visibleCenter} />
+              <PlaceSearch onSelect={selectPlace} near={visibleCenter} questionRef={questionRef} />
             </div>
 
-            {smartParkingAssistantEnabled ? (
+            {assistant ? (
               assistant.searchOpen ? (
-                <DestinationSearchPanel
+                <assistant.DestinationSearchPanel
                   open
                   onClose={assistant.closeSearch}
-                  onSelect={handleAssistantConfirm}
+                  onSelect={assistant.confirmDestination}
                 />
-              ) : !assistant.destination ? (
+              ) : !destination ? (
                 <>
-                  <AssistantEntryControl
+                  <assistant.AssistantEntryControl
                     onOpen={() => {
                       trackAssistantOpened();
                       assistant.openSearch();
                     }}
                   />
-                  <QuickActionsBar
-                    enabled={smartParkingAssistantEnabled}
+                  <assistant.QuickActionsBar
+                    enabled
                     authenticated={isAuthenticated}
                     visible
-                    onSelectDestination={handleQuickSelectDestination}
+                    onSelectDestination={assistant.selectAssistantDestination}
                     onParkedCar={handleQuickParkedCar}
                     onSelectFavouriteParking={handleQuickFavouriteParking}
                   />
@@ -2057,9 +2222,11 @@ export function MapPage({
             className="mx-auto flex max-w-[430px] flex-col gap-xs [&>*]:pointer-events-auto"
             style={overlayMaxHeight}
           >
-            <div className="flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
-              {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
-                <AssistantEntryControl
+            {/* Its blur makes the row a stacking context, so the search's answers rise over the line and the
+                notices below it only as far as the row itself does (LK-2). */}
+            <div className="relative z-10 flex items-center gap-xs rounded-full border border-outline-variant/30 bg-surface/90 p-xs shadow-deep backdrop-blur-xl">
+              {assistant && !destination && !assistant.searchOpen ? (
+                <assistant.AssistantEntryControl
                   compact
                   onOpen={() => {
                     trackAssistantOpened();
@@ -2073,21 +2240,24 @@ export function MapPage({
                     placeholder={t('searchPlaceholder')}
                     onSelect={selectPlace}
                     near={visibleCenter}
+                    questionRef={questionRef}
                   />
                 </div>
               )}
+              {locateInSearchRow ? (
+                <button
+                  type="button"
+                  aria-label={t('locateAria')}
+                  onClick={locate}
+                  disabled={geoStatus === 'locating'}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                >
+                  <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[20px] leading-none" />
+                </button>
+              ) : null}
               <button
                 type="button"
-                aria-label={t('locateAria')}
-                onClick={locate}
-                disabled={geoStatus === 'locating'}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-              >
-                <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[20px] leading-none" />
-              </button>
-              <button
-                type="button"
-                aria-label={t('filtersAria')}
+                aria-label={t('searchOptions')}
                 aria-expanded={advancedOpen}
                 onClick={() => {
                   setAdvancedOpen((open) => !open);
@@ -2099,23 +2269,23 @@ export function MapPage({
               </button>
             </div>
 
-            {smartParkingAssistantEnabled && assistant.searchOpen ? (
+            {assistant?.searchOpen ? (
               <div className="rounded-2xl border border-outline-variant/30 bg-surface/95 p-xs shadow-deep backdrop-blur-xl">
-                <DestinationSearchPanel
+                <assistant.DestinationSearchPanel
                   open
                   onClose={assistant.closeSearch}
-                  onSelect={handleAssistantConfirm}
+                  onSelect={assistant.confirmDestination}
                 />
               </div>
             ) : null}
 
-            {smartParkingAssistantEnabled && !assistant.destination && !assistant.searchOpen ? (
+            {assistant && !destination && !assistant.searchOpen ? (
               <div className="rounded-2xl border border-outline-variant/30 bg-surface/95 p-sm shadow-deep backdrop-blur-xl">
-                <QuickActionsBar
-                  enabled={smartParkingAssistantEnabled}
+                <assistant.QuickActionsBar
+                  enabled
                   authenticated={isAuthenticated}
                   visible
-                  onSelectDestination={handleQuickSelectDestination}
+                  onSelectDestination={assistant.selectAssistantDestination}
                   onParkedCar={handleQuickParkedCar}
                   onSelectFavouriteParking={handleQuickFavouriteParking}
                 />
@@ -2140,7 +2310,11 @@ export function MapPage({
               {searchAreaControl}
 
               {showSmartReturnReadyBanner ? (
-                <div className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl">
+                <div
+                  ref={smartReturnNoticeRef}
+                  tabIndex={-1}
+                  className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
                   <Icon name="home_pin" className="text-[14px] leading-none" />
                   <span className="flex-1 truncate">{t('smartReturnReady')}</span>
                   <button
@@ -2155,11 +2329,27 @@ export function MapPage({
               ) : null}
 
               {showSmartReturnSetupNotice ? (
-                <div className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl">
+                <div
+                  ref={smartReturnNoticeRef}
+                  tabIndex={-1}
+                  className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
                   <p className="m-0">{t('smartReturnSetup')}</p>
                   <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
                     {t('smartReturnOpen')}
                   </Link>
+                </div>
+              ) : null}
+
+              {showSmartReturnFailedNotice ? (
+                <div ref={attachSmartReturnFailure} className="contents">
+                  <RefreshFailedNotice
+                    testId="map-smart-return-failed"
+                    className="mx-auto mt-xs w-full max-w-[430px] bg-surface/90 shadow-soft backdrop-blur-xl"
+                    message={t('smartReturnFailed')}
+                    retryLabel={t('discovery.refreshRetry')}
+                    onRetry={retrySmartReturn}
+                  />
                 </div>
               ) : null}
 
@@ -2303,7 +2493,7 @@ export function MapPage({
         }
 
         const stack = (
-          <div className="flex flex-col gap-sm">
+          <div className={cn('flex flex-col gap-sm', isDesktop && 'w-[360px]')}>
             {showActiveError ? (
               <ActiveParkingSessionErrorCard onRetry={() => void activeSessionQuery.refetch()} />
             ) : null}
@@ -2311,10 +2501,10 @@ export function MapPage({
               <ActiveParkingSessionCard session={activeSession} onFocusCar={focusParkedCar} />
             ) : null}
             {showParkHere ? (
-              // On a phone, a place's card below takes the room: "I parked" keeps one row, so its
-              // title and the place's actions both stay in view under a toast (WEBX-07, WMAP-27).
+              // A place's card below takes the room: "I parked" keeps one row, so its title and the
+              // place's actions both stay in view under a toast or the search panel (WEBX-07, WMAP-27, LK-3).
               // So it does on a short screen, where the cards share a few rows with the map.
-              <ParkHereStartControl compact={!isDesktop && (selectedCardKey !== null || shortScreen)} />
+              <ParkHereStartControl compact={selectedCardKey !== null || (!isDesktop && shortScreen)} />
             ) : null}
             {showSpotPreview || showMunicipalPreview ? (
               <div ref={previewRef}>
@@ -2338,36 +2528,41 @@ export function MapPage({
           </div>
         );
 
-        if (isDesktop) {
-          return (
-            <div className="pointer-events-none absolute bottom-md left-md z-[1060] w-[360px]">
-              {stack}
-            </div>
-          );
-        }
-
         return (
-          // Below the top overlay (and a toast), never under it: a tall card stack scrolls instead.
+          // Below the search panel or the top overlay (and a toast), never under it: a tall card stack
+          // scrolls instead.
           <div
-            data-testid="map-phone-card-stack"
+            data-testid={isDesktop ? 'map-desktop-card-stack' : 'map-phone-card-stack'}
             className={cn(
-              'pointer-events-none absolute left-0 z-[1060] flex flex-col justify-end px-sm',
-              sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0',
+              'pointer-events-none absolute z-[1060] flex flex-col justify-end',
+              isDesktop ? 'left-0' : cn('left-0', sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0'),
             )}
-            style={{
-              top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? PHONE_TOAST_ROOM : 0, offlineRoom)})`,
-              bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
-            }}
+            style={
+              isDesktop
+                ? { top: DESKTOP_EDGE + searchPanelHeight + DESKTOP_CARD_GAP, bottom: DESKTOP_EDGE }
+                : {
+                    top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? PHONE_TOAST_ROOM : 0, offlineRoom)})`,
+                    bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
+                  }
+            }
           >
             {/* While a place is selected the stack scrolls from its end (WMAP-27): a reversed column of
                 one child, so only where scrolling starts changes, never the order of the cards or of
                 the focus. The stack must stay its only child. */}
             <div
-              ref={setPhoneCardScroller}
+              ref={setCardScroller}
               className={cn(
-                'mx-auto max-h-full w-full max-w-[430px] overflow-y-auto overscroll-contain',
+                'shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain',
+                // The mouse gets a scrollbar beside the cards, which keep their width. On a phone the cards
+                // are 430 px wide at most, 8 px from the edges, in a scroller as wide as the page.
+                isDesktop ? 'thin-scrollbar pointer-events-auto px-md' : 'px-[max(0.5rem,calc(50%-215px))]',
                 selectedCardKey !== null && 'flex flex-col-reverse',
               )}
+              style={{
+                paddingBlock: CARD_SHADOW_ROOM,
+                marginBlock: -CARD_SHADOW_ROOM,
+                maxHeight: `calc(100% + ${2 * CARD_SHADOW_ROOM}px)`,
+              }}
             >
               {stack}
             </div>
@@ -2385,16 +2580,16 @@ export function MapPage({
         >
           <div className="pointer-events-auto flex h-full min-h-0 flex-col glass-panel shadow-sheet-left animate-slide-in-right rounded-l-[2rem]">
             <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto p-md hide-scrollbar">{discovery}</div>
-            <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm" />
+            <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm text-[11px]" />
           </div>
         </section>
       ) : (
         <BottomSheet
           state={sheetState}
-          onStateChange={setSheetState}
+          onStateChange={handleSheetStateChange}
           ariaLabel={t('sheet.searchResultsAria')}
           handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
-          peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" />}
+          peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" className="text-[11px]" />}
           topInset={sheetTopInset}
           contentBeside={sheetBesideMap}
           onRevealedHeightChange={handleSheetHeightChange}
@@ -2449,10 +2644,7 @@ export function MapPage({
             height="100%"
             onLocate={locate}
             locating={geoStatus === 'locating'}
-            // Keep recenter reachable when ACTIVE even if a spot preview is selected.
-            showFloatingControls={
-              isDesktop || (controlsFit && (selectedPlace === null || Boolean(parkedCarCoords)))
-            }
+            showFloatingControls={railShown}
             coveredInsets={coveredInsets}
             centerInUncovered={!isDesktop}
             keepInView={selectedPlace}
@@ -2479,16 +2671,16 @@ export function MapPage({
             }
             selectionSummary={selectedMapAnnouncement}
             destinationMarker={
-              assistant.destination
+              destination
                 ? {
-                    latitude: assistant.destination.latitude,
-                    longitude: assistant.destination.longitude,
-                    label: assistant.destination.label,
+                    latitude: destination.latitude,
+                    longitude: destination.longitude,
+                    label: destination.label,
                   }
                 : null
             }
             recommendedRefIds={
-              assistant.enabled && assistant.destination ? assistant.recommendedRefIds : undefined
+              assistant && destination ? assistant.recommendedRefIds : undefined
             }
             onStyleUnavailable={() => setMapUnavailable(true)}
             onStyleRecovered={() => setMapUnavailable(false)}

@@ -2,7 +2,9 @@ package com.parkio.parking.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -90,7 +92,7 @@ class MunicipalFacilityQueryServiceTest {
                 id, "Live lot", "IZELMAN A.S.", "IZELMAN A.S.",
                 MunicipalFacilityQueryService.IZUM_ATTRIBUTION,
                 MunicipalSourceIdentity.IZUM, Set.of(MunicipalSourceIdentity.IZUM));
-        when(facilities.nearby(38.4, 27.1, 1000, 10)).thenReturn(List.of(facility));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(facility));
         when(facilities.findById(id)).thenReturn(Optional.of(facility));
         when(snapshots.latestForFacility(id)).thenReturn(Optional.of(
                 new MunicipalOccupancySnapshotRepository.Snapshot(
@@ -136,7 +138,7 @@ class MunicipalFacilityQueryServiceTest {
                 id, "OSM lot", null, "OpenStreetMap contributors / Geofabrik GmbH",
                 "OpenStreetMap contributors",
                 MunicipalSourceIdentity.OSM, Set.of(MunicipalSourceIdentity.OSM));
-        when(facilities.nearby(38.4, 27.1, 1000, 10)).thenReturn(List.of(osm));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(osm));
         when(facilities.findById(id)).thenReturn(Optional.of(osm));
         when(snapshots.latestForFacility(id)).thenReturn(Optional.empty());
 
@@ -186,7 +188,7 @@ class MunicipalFacilityQueryServiceTest {
                 id, "IZELMAN lot", "IZELMAN A.S.", "IZELMAN A.S.",
                 "Izmir Metropolitan Municipality / IZELMAN A.S.",
                 IzelmanSourceKeys.OPEN, Set.of(IzelmanSourceKeys.OPEN));
-        when(facilities.nearby(38.4, 27.1, 1000, 10)).thenReturn(List.of(izelmanFacility));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(izelmanFacility));
         when(facilities.findById(id)).thenReturn(Optional.of(izelmanFacility));
         when(snapshots.latestForFacility(id)).thenReturn(Optional.of(
                 new MunicipalOccupancySnapshotRepository.Snapshot(
@@ -287,7 +289,7 @@ class MunicipalFacilityQueryServiceTest {
                 MunicipalSourceIdentity.ISPARK, Set.of(MunicipalSourceIdentity.ISPARK),
                 "{\"isOpen\":0,\"district\":\"AVCILAR\"}");
         when(facilities.findById(id)).thenReturn(Optional.of(closed));
-        when(facilities.nearby(40.9712, 28.7185, 1000, 10)).thenReturn(List.of(closed));
+        when(facilities.nearby(eq(40.9712), eq(28.7185), eq(1000), eq(10), anySet())).thenReturn(List.of(closed));
         when(snapshots.latestForFacility(id)).thenReturn(Optional.of(
                 new MunicipalOccupancySnapshotRepository.Snapshot(
                         270, 7, 263, Instant.parse("2026-07-30T05:59:50Z"), 5L, true)));

@@ -1551,6 +1551,35 @@ class AuthApplicationServiceTest {
         assertThat(service.verifyEmail(new VerifyEmailCommand(resent)).emailVerified()).isTrue();
     }
 
+    /** AU-7: nothing went out, so the address gets its hour back and the next registration mails a link. */
+    @Test
+    void aRefusedRegistrationMailGivesTheAddressItsHourBack() {
+        registrationMailLimiter.oneMailAnHour = true;
+        emailVerificationSender.failure = EmailDeliveryException.refused("provider 429 (rate_limited)");
+        service.register(new RegisterCommand("refused-mail@example.com", VALID_PASSWORD));
+        emailVerificationSender.failure = null;
+
+        service.register(new RegisterCommand("refused-mail@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("refused-mail@example.com")).isEqualTo(1);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(
+                emailVerificationSender.tokenFor("refused-mail@example.com"))).emailVerified()).isTrue();
+    }
+
+    /** After a time-out the mail may be in the mailbox, so the hour goes on, as for a reset. */
+    @Test
+    void aRegistrationMailThatMayHaveGoneOutKeepsTheHour() {
+        registrationMailLimiter.oneMailAnHour = true;
+        emailVerificationSender.failure = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+        service.register(new RegisterCommand("unclear-mail@example.com", VALID_PASSWORD));
+        emailVerificationSender.failure = null;
+
+        service.register(new RegisterCommand("unclear-mail@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("unclear-mail@example.com")).isZero();
+    }
+
     @Test
     void resetPasswordEnforcesPolicyConsumesTokenRevokesRefreshAndBumpsEpoch() {
         AuthResult session = registerVerifiedAndLogin("reset@example.com");
@@ -1684,6 +1713,69 @@ class AuthApplicationServiceTest {
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.PASSWORD_UNCHANGED);
         assertThatThrownBy(() -> service.checkResetToken(rawToken))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+    }
+
+    /**
+     * AU-4 with D-A1: an appeal needs the password, so a suspended owner who forgot it chooses a new one. That
+     * lifts nothing: the account stays suspended, sign-in is refused as before, and only the appeal opens.
+     */
+    @Test
+    void aSuspendedOwnerWhoForgotThePasswordChoosesANewOneForTheAppeal() {
+        registerVerified("suspended@example.com");
+        UUID userId = authUsers.findByEmail("suspended@example.com").orElseThrow().id();
+        service.handleUserSuspended(suspendedEvent(userId, NOW));
+
+        service.forgotPassword(new ForgotPasswordCommand("suspended@example.com"));
+        String link = passwordResetEmailSender.tokenFor("suspended@example.com");
+        assertThat(link).isNotNull();
+        service.checkResetToken(link);
+        service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        LoginCommand signIn = new LoginCommand("suspended@example.com", NEW_PASSWORD, CLIENT);
+        assertThatThrownBy(() -> service.login(signIn))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.USER_NOT_ACTIVE);
+        assertThat(service.appealSession(signIn).accessToken()).isEqualTo("appeal-" + userId);
+    }
+
+    /** A banned account, one being deleted and a deleted one get no reset; nor does an older link work for them. */
+    @Test
+    void aBannedOrDeletedAccountGetsNoReset() {
+        for (AuthUserStatus closed : List.of(
+                AuthUserStatus.BANNED, AuthUserStatus.ERASURE_IN_PROGRESS, AuthUserStatus.ERASED)) {
+            String email = "closed-" + closed.ordinal() + "@example.com";
+            assertGetsNoReset(new AuthUser(UUID.randomUUID(), email, passwordHasher.hash(VALID_PASSWORD), closed, null,
+                    Set.of(USER_ROLE), NOW, 0L));
+        }
+    }
+
+    /** Its address was never proven, and an appeal session is refused to it, so a new password opens nothing. */
+    @Test
+    void aSuspendedAccountThatNeverVerifiedGetsNoReset() {
+        service.register(new RegisterCommand("never-verified@example.com", VALID_PASSWORD));
+        AuthUser user = authUsers.findByEmail("never-verified@example.com").orElseThrow();
+        user.suspend(NOW, CASE_A);
+
+        assertGetsNoReset(user);
+    }
+
+    private void assertGetsNoReset(AuthUser user) {
+        authUsers.save(user);
+        String earlierLink = "earlier-link-" + user.email();
+        passwordResetTokens.save(PasswordResetToken.issue(
+                user.id(), refreshTokenHasher.hash(earlierLink), NOW.plus(Duration.ofHours(1)), NOW));
+
+        service.forgotPassword(new ForgotPasswordCommand(user.email()));
+
+        assertThat(passwordResetEmailSender.sentEmails()).as("%s", user.status()).isEmpty();
+        assertThatThrownBy(() -> service.checkResetToken(earlierLink))
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
+        assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(earlierLink, NEW_PASSWORD)))
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
     }
@@ -2398,6 +2490,63 @@ class AuthApplicationServiceTest {
         // No exception thrown.
     }
 
+    /**
+     * AU-1: a sign-out can carry a token that a refresh has already replaced: the refresh's answer was lost, or
+     * somebody else refreshed first. It ends the session all the same, and no other.
+     */
+    @Test
+    void aSignOutWithAReplacedTokenEndsItsSessionAndNoOther() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        AuthResult otherDevice = service.login(new LoginCommand("user@example.com", VALID_PASSWORD, CLIENT));
+        long epoch = service.sessionEpoch(session.user().id());
+        AuthResult refreshed = service.refresh(new RefreshTokenCommand(session.refreshToken()));
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken()))).isTrue();
+
+        assertThat(tokenOf(refreshed).revokedReason()).isEqualTo(RefreshTokenRevocationReason.LOGOUT);
+        assertThatThrownBy(() -> service.refresh(new RefreshTokenCommand(refreshed.refreshToken())))
+                .isInstanceOf(AuthException.class)
+                .extracting(e -> ((AuthException) e).errorCode())
+                .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+        // A sign-out, not a theft: the replaced token keeps its reason and nothing else of the account ends.
+        assertThat(tokenOf(session).revokedReason()).isEqualTo(RefreshTokenRevocationReason.ROTATED);
+        assertThat(tokenOf(session).isReusedDetected()).isFalse();
+        assertThat(service.sessionEpoch(session.user().id())).isEqualTo(epoch);
+        assertThat(outbox.sessionsRevoked).isEmpty();
+        assertThat(service.refresh(new RefreshTokenCommand(otherDevice.refreshToken())).refreshToken()).isNotBlank();
+    }
+
+    /** C27 holds for a replaced token as well, as long as its session goes on. */
+    @Test
+    void aSignOutWithAReplacedTokenExpectingAnotherAccountEndsNothing() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        AuthResult otherDevice = service.login(new LoginCommand("user@example.com", VALID_PASSWORD, CLIENT));
+        AuthResult refreshed = service.refresh(new RefreshTokenCommand(session.refreshToken()));
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isFalse();
+        assertThat(tokenOf(refreshed).isRevoked()).isFalse();
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), session.user().id()))).isTrue();
+        assertThat(tokenOf(refreshed).isRevoked()).isTrue();
+        // This session is over, so nothing is left to protect; that another device is signed in does not matter.
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isTrue();
+        assertThat(tokenOf(otherDevice).isRevoked()).isFalse();
+    }
+
+    /** As for a refresh: a replaced token past its own lifetime no longer says anything about its session. */
+    @Test
+    void aSignOutWithAnExpiredReplacedTokenEndsNothing() {
+        AuthResult session = registerVerifiedAndLogin("user@example.com");
+        clock.advance(Duration.ofDays(10));
+        AuthResult refreshed = service.refresh(new RefreshTokenCommand(session.refreshToken()));
+        clock.advance(Duration.ofDays(21));
+
+        assertThat(service.logout(new LogoutCommand(session.refreshToken()))).isTrue();
+        assertThat(service.logout(new LogoutCommand(session.refreshToken(), UUID.randomUUID()))).isTrue();
+
+        assertThat(tokenOf(refreshed).isRevoked()).isFalse();
+    }
+
     // --- Session epoch (access-token revocation) --------------------------
 
     @Test
@@ -2748,6 +2897,25 @@ class AuthApplicationServiceTest {
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.INVALID_REFRESH_TOKEN);
+    }
+
+    @Test
+    void aRestoredAccountThatNeverVerifiedWaitsForItsVerificationAgain() {
+        service.register(new RegisterCommand("pending-restored@example.com", VALID_PASSWORD));
+        UUID userId = authUsers.findByEmail("pending-restored@example.com").orElseThrow().id();
+        service.handleUserSuspended(suspendedEvent(userId, NOW.minusSeconds(60)));
+
+        service.handleUserRestored(restoredEvent(userId, NOW));
+
+        assertThat(authUsers.findById(userId).orElseThrow().status())
+                .isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        // "Forgot password" is a way out again: its link proves the address (D-D3).
+        service.forgotPassword(new ForgotPasswordCommand("pending-restored@example.com"));
+        String link = passwordResetEmailSender.tokenFor("pending-restored@example.com");
+        assertThat(link).isNotNull();
+        service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
+        assertThat(service.login(new LoginCommand("pending-restored@example.com", NEW_PASSWORD, CLIENT))
+                .accessToken()).isNotBlank();
     }
 
     @Test
@@ -3239,11 +3407,19 @@ class AuthApplicationServiceTest {
     private static final class FakeRegistrationMailLimiter implements RegistrationMailLimiter {
         private final java.util.Set<String> blocked = new java.util.HashSet<>();
         private final Map<String, Integer> asked = new HashMap<>();
+        private final java.util.Set<String> running = new java.util.HashSet<>();
+        /** The real rule: a second mail to an address waits until the first one's hour is over or given back. */
+        private boolean oneMailAnHour;
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             asked.merge(normalizedEmail, 1, Integer::sum);
-            return !blocked.contains(normalizedEmail);
+            return !blocked.contains(normalizedEmail) && (!oneMailAnHour || running.add(normalizedEmail));
+        }
+
+        @Override
+        public void release(String normalizedEmail) {
+            running.remove(normalizedEmail);
         }
     }
 

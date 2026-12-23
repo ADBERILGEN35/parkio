@@ -24,7 +24,7 @@ during the pending window can recreate failure counters and waits (at most 24 h)
 known-client markers. Of the marker's four writers (`docs/architecture/login-throttling.md`), a login, a
 change-password and a refresh-token rotation are refused for a non-active account before the marker is
 written (the erasure request has also revoked the account's refresh tokens), and a password reset is
-refused for a non-active account; a deletion request never marks a client known.
+refused for an account that is being erased; a deletion request never marks a client known.
 
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 
@@ -32,7 +32,10 @@ Coordinator: **auth-service**. It does not write other service databases.
 
 ## API
 
-- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only
+- `DELETE /api/v1/account` — JWT + password confirmation; user id from token only. Answers 202 with the deletion
+  state and ends every session of the account. It leaves the browser's refresh cookie in place, as `logout-all`
+  does (auth-service README): a web client signs its browser out afterwards with `POST /api/v1/auth/logout`,
+  naming the deleted account in `expectedUserId`, so that an account signed in meanwhile keeps its session
 - `GET /api/v1/account/deletion-status`
 - Gateway route `account-erasure` (`/api/v1/account/**`) is authenticated
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
@@ -81,12 +84,47 @@ Participants: `user`, `parking`, `media`, `moderation`, `gamification`,
 Idempotency: repeat `DELETE` returns existing status; handlers tombstone-first;
 acks upsert by `(erasure_request_id, service_name)`.
 
+## Web app
+
+The address for an app store's "delete your account" link is `https://<app host>/delete-account`. Signed out, it leads
+through sign-in and back. It is useful only while the switch is on: with the switch off it leads to the profile, so give
+it to a store after `PARKIO_ACCOUNT_ERASURE_ENABLED=true`, not before.
+
+The profile page asks `GET /account/deletion-status` on a visit and shows "Delete account" as the last row of the account
+card only after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row
+and no message, and the next visit asks again. So one expected 403 per profile visit is normal while the switch is off,
+and no web release is needed to turn the feature on or off.
+
+`DeleteAccountPage.tsx` says what goes and what stays, then asks for the password. Its texts are
+`account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+
+| Answer | Page |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs out as "Sign out of all devices" does; `/deletion-requested` says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | how long to wait, as at a password change |
+| 5xx, no answer, 409 `CONFLICT` (another request at that moment) | says that it is not known whether the request arrived; it can be sent again |
+| 401 to the first request | an ordinary end of the session: sign-in, then back to the page |
+
+A request without an answer is remembered for as long as the session lasts, on every page. When the server then ends the
+session (401 to any request of the app), `/deletion-requested` says that the deletion has probably started, and that a
+sign-in which works shows that the account was not deleted. It is forgotten when the session is renewed, because a deletion
+revokes the refresh tokens in its own transaction, and when the visitor signs out. A page load forgets it too.
+
+`/deletion-requested` opens over a filled-in share form without asking, and the form's details are not kept in the tab. The
+sign-in page after it does not name other reasons for the end of the session.
+
+An answer that arrives after another account has signed in in the browser changes nothing in the page. The refresh cookie
+is the server's part: while the 202 clears it, a late one signs the next account out of the browser. The request is sent
+without credentials, which prevents that only while the API is on another origin than the app. The release image has the
+API on the app's own origin, so the 202 must have stopped clearing the cookie before the switch is turned on.
+
 ## Policy matrix (summary)
 
 | Area | Policy |
 |------|--------|
 | Auth credentials / refresh / reset tokens | Hard delete / revoke; user row retained as ERASED tombstone without recoverable email |
-| Admin audit log (`admin_audit_events`) | Retain: who acted on which account id, when, and the reason an administrator typed. When the erasure completes, the moderation case id and its reason code are cleared from the decisions about the account and from those it made, so the log no longer names the case |
+| Admin audit log (`admin_audit_events`) | Retain who did what to which account id, when and with which result. When the erasure completes, the moderation case id and its reason code are cleared from the decisions about the account and from those it made, so the log no longer names the case. 90 days after the deletion was requested, the reason an administrator typed and the other personal parts of the rows about the account are cleared too, in dry run by default (see "Audit rows of deleted accounts" below) |
 | User profile, Saved Places, favourites, recents, preferences, vehicle | Hard delete |
 | ParkingSession | Hard delete (including active) |
 | Community spots | Retain shared fact; `owner_user_id` → sentinel `00000000-0000-4000-8000-000000000001`; photo, description and address cleared. An open spot is ended first: pending → `REVIEW_FAILED`, published → `EXPIRED` (history reason `OWNER_ERASED`), stamped only with times the spot already had, never the erasure time (#816) |
@@ -99,7 +137,7 @@ acks upsert by `(erasure_request_id, service_name)`.
 | Ranking evaluations | No user id — retain aggregates |
 | Gateway waitlist | Email-only, not `authUserId` — out of this workflow |
 | SPA telemetry | Designed without user id / coords / facility ids |
-| Backups | Not mutated. 14-day retention. Ledger `erasure-tombstones.json` in stamp |
+| Backups | Not mutated. Local copies are kept 14 days, offsite copies up to about 42 days (deleted at 35 days, recoverable for 7 more; see backup-runbook.md). Ledger `erasure-tombstones.json` in stamp |
 | Erasure transport copies (published outbox rows, erasure command and ACK records, dead-lettered records) | Not erased; bounded by transport retention (see "Transport copies" below) |
 | Earlier events on the domain topics (for example `parkio.parking.spot`) | Not erased; topic retention 7 or 30 days in source; not covered by B6 (see "Transport copies" below) |
 
@@ -159,7 +197,39 @@ them.
 | analytics | `parkio.analytics.erasure` | Delete `analytics_events` and `user_analytics_snapshots`; daily/parking aggregates untouched |
 | ai-validation | `parkio.ai-validation.erasure` | `requested_by_user_id` → sentinel |
 
-Left unchanged (no account user id): ranking evaluation tables, municipal operator VARCHAR, analytics daily/parking snapshots, AI findings without requester id.
+Left unchanged (no account user id): ranking evaluation tables, analytics daily/parking snapshots, AI findings without requester id.
+
+Also left unchanged: the reviewer columns of the municipal registry in parking-service (`municipal_link_review_audit.reviewer`, `municipal_link_candidates.reviewed_by`, `municipal_facility_aliases.created_by`, `municipal_link_candidate_generation_runs.operator_user_id`). They hold the account id of the administrator who reviewed a car park record; the reasons beside them are about car parks, not about people. The review and generation endpoints are off by default.
+
+## Audit rows of deleted accounts
+
+This is a project decision (2026-12-23), not a legal opinion.
+
+**Rule.** A row of `admin_audit_events` about an erased account loses its personal parts 90 days after the deletion was requested, or 90 days after the row was written when that is later (a refused action on a deleted account is recorded too). The row itself stays, because it is the only proof of what an administrator did.
+
+| Column | After the period |
+|--------|------------------|
+| `occurred_at`, `actor_user_id`, `actor_roles`, `action_type`, `target_resource_type`, `target_resource_id`, `result` | stay: who did what to which account id, when and with which result |
+| `reason` (free text an administrator typed, or the reason code of a moderation case) | cleared |
+| `correlation_id`, `trace_id` | cleared; the request logs they point to are kept for 7 days by default |
+| `metadata_json` | keeps `role`, `revokedCount`, `errorCode` and `origin`, only as codes and numbers; everything else is cleared: `sessionId`, `caseId`, `caseReason`, the e-mail address in a bootstrap row, unknown or unreadable content |
+
+**Why 90 days.** It is the period the project already uses for moderation's notes about ended spots, for notifications and for photo check results. It leaves time to look into a complaint about an administrator, and it is longer than the 30-day appeal window. A shorter period than those 30 days is refused at start. Backups still hold the cleared text until they expire themselves, up to about 42 days later. The account id can stay: auth-service keeps the same id in `erased_user_tombstones` and on the emptied account row for good, so that a restored backup cannot bring the account back, and nothing beside it says who the person was.
+
+**What is left alone.** A refused action on an account id that does not exist: the id belongs to nobody, so the row stays as it is, with its reason. Rows about an account that is not `ERASED` or has no tombstone: living accounts, a deletion still in progress, an account a restored backup brought back until it is erased again (its first deletion time then counts). Rows an erased administrator wrote about another account belong to that account; the administrator's id stays, without a name or address behind it.
+
+**How.** `ErasedAccountAuditRetentionJob` in auth-service, in the shape of the other clean-up jobs: `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_ENABLED` (true), `_DRY_RUN` (true), `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` (`P90D`) and `_BATCH_SIZE` (1000 rows per hourly run). In dry run it only counts. The operator's steps are in [ADMIN-PANEL.md](../operations/ADMIN-PANEL.md), "Clearing audit rows about deleted accounts". For the rows about an account, it also covers what erasures completed before auth-service cleared case ids left behind; the decisions such an account made about others keep their case id.
+
+**Other services.** The reason typed in the admin panel is stored only in auth-service; the events it publishes do not carry it. Notes that staff wrote on moderation cases and appeals stay without a period, on rows that no longer name the user (D-P7). `outbox_recovery_audit` in the nine services holds an operator's name and reason about a stuck event, not about an account.
+
+**For a lawyer to confirm:**
+- 90 days for the typed reason: long enough to answer a complaint or claim, and not longer than needed;
+- backups holding the cleared text for up to about 42 more days;
+- the rest of the row, with the account id, staying without a time limit;
+- the id of an administrator who deleted their own account staying on the rows they wrote;
+- who decides that rows are held longer while a complaint or claim is open;
+- staff notes on moderation cases and appeals staying without a period (D-P7);
+- whether the privacy text has to name this log and its period.
 
 ## Transport copies
 
@@ -202,7 +272,7 @@ Limits of these bounds:
 ## Resurrection prevention
 
 Tombstones store **only** `auth_user_id` + `erased_at`. Retention must exceed
-backup retention (14d) so a restored dump can be locked again.
+backup retention (14 days locally, up to about 42 days offsite) so a restored dump can be locked again.
 
 `scripts/backup-databases.sh` exports `erasure-tombstones.json`.
 `scripts/lib/erasure-tombstones.sh` `parkio_replay_erasure_tombstones` applies
@@ -279,7 +349,7 @@ The single production host `parkio-civo-prod` runs the Compose project `parkio`.
 | Verification | The same allowlisted mutation, with every guard unchanged. It runs through `docker exec` into `postgres-auth`, using that container's own socket and `POSTGRES_USER` / `POSTGRES_DB`. No database credential leaves the container. |
 | HTTP | Each request runs inside the `gateway-service` container (`http://localhost:8080`). The whole request (URL, headers, body, bearer) is a curl config on stdin (`curl --config -`), so no password, token or invite is put on a command line. That pipe is the only `docker exec -i`. Every other `docker exec` gets no stdin, so a caller that feeds its commands on stdin keeps them. |
 | Database reads | Every SELECT runs in a read-only session (`PGOPTIONS=-c default_transaction_read_only=on`). Only the allowlisted verification writes. |
-| Erasure | `scripts/acceptance/erase-priv001-synthetic-principal.sh`, civo-production only. **Binding.** The account row must hold the credentials file's allowlisted email, or after erasure `erased-<id>@invalid.localhost`. When the file has no `auth_user_id`, the account is found by that email and the id is added to the file. Exit 4 means no account holds that email: it was never registered, or it was already erased and keeps only its tombstone email. **`--delete`.** The row must be ACTIVE. A PENDING_VERIFICATION row (a create that stopped after registration) first gets the allowlisted verification, which only accepts an account registered within the last hour. The tool then logs in again, because the access token from create may have expired after 15 minutes. It requires the new token's subject to equal `auth_user_id`, then sends one canonical `DELETE /api/v1/account`. **Observation.** Read-only SELECTs give the latest request's status, each participant's ACK, the account state, and optionally other accounts' requests since the window started. The expected participants are auth-service's eight; `PARKIO_ACCOUNT_ERASURE_PARTICIPANTS` in the operator's shell is ignored. |
+| Erasure | `scripts/acceptance/erase-priv001-synthetic-principal.sh`, civo-production only. **Binding.** The account row must hold the credentials file's allowlisted email, or after erasure `erased-<id>@invalid.localhost`. When the file has no `auth_user_id`, the account is found by that email and the id is added to the file. Exit 4 means no account holds that email: it was never registered, or it was already erased and keeps only its tombstone email. **`--delete`.** The row must be ACTIVE. A PENDING_VERIFICATION row (a create that stopped after registration) first gets the allowlisted verification, which only accepts an account registered within the last hour. The tool then logs in again, because the access token from create may have expired after 15 minutes. It requires the new token's subject to equal `auth_user_id`, then sends one canonical `DELETE /api/v1/account`. **Observation.** Read-only SELECTs give the latest request's status, each participant's ACK, the account state, and optionally other accounts' requests since the window started. The expected participants are auth-service's eight; `PARKIO_ACCOUNT_ERASURE_PARTICIPANTS` in the operator's shell is ignored, and the variable is not mapped in Compose: a shorter list would complete a deletion without one of the services. |
 | `--expect` | **`COMPLETE`** passes when the latest request is COMPLETE, all eight participants acked SUCCESS, and the account is ERASED.<br>**`IN_PROGRESS --hold-seconds N`** passes when the request is still IN_PROGRESS after the hold, was never COMPLETE meanwhile, and at least one SUCCESS ACK is missing.<br>**Why a failing participant shows as IN_PROGRESS.** Participants ACK only SUCCESS, after their erase commits. A failed or stopped participant sends no ACK, so the request stays IN_PROGRESS. A FAILED ACK, which no participant sends today, would make the request FAILED_RETRYING. That fails `IN_PROGRESS`; `COMPLETE` keeps waiting, since FAILED_RETRYING is not terminal.<br>**Query failures.** Three consecutive failed queries end the observation as FAIL, with evidence. |
 | Inspection | `inspect-priv001-synthetic-residue.sh` accepts civo-production. It stays read-only and auth-database-only. It now reports `participant_acks` and `erasure_request_status` in every environment, invite-production included; nothing parses the key set. |
 | Not changed here | Flags, registration mode, invite creation and services. |

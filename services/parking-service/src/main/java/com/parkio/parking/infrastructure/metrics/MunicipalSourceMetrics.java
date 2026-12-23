@@ -15,6 +15,7 @@ import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.kayseri.KayseriMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.konya.KonyaMunicipalParkingAdapter;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -84,6 +85,9 @@ public class MunicipalSourceMetrics {
     private void registerSourceGauges(
             String sourceKey, MunicipalSourceOperatingMode defaultMode, SourceGaugeState state) {
         String mode = resolveModeLabel(sourceKey, defaultMode);
+        // At 0 from the start: Prometheus sees no increase in a series that begins at 1, so the first
+        // recovery after a start would raise no message.
+        recoveries(sourceKey);
         Gauge.builder("parkio.municipal.source.consecutive_failures", state.consecutiveFailures, AtomicInteger::get)
                 .tag("source_key", sourceKey)
                 .tag("source_mode", mode)
@@ -118,6 +122,17 @@ public class MunicipalSourceMetrics {
         // skipped and missing facilities stayed active. Kept in memory: a restart starts again at 0.
         Gauge.builder("parkio.municipal.sync.consecutive_incomplete_snapshots",
                         state.consecutiveIncompleteSnapshots, AtomicInteger::get)
+                .tag("source_key", sourceKey)
+                .tag("source_mode", mode)
+                .register(registry);
+        // The same runs without those whose whole gap is a recorded absence: what the İZUM alert reads.
+        Gauge.builder("parkio.municipal.sync.consecutive_unexplained_snapshots",
+                        state.consecutiveUnexplainedSnapshots, AtomicInteger::get)
+                .tag("source_key", sourceKey)
+                .tag("source_mode", mode)
+                .register(registry);
+        Gauge.builder("parkio.municipal.sync.known_absent_facilities",
+                        state.knownAbsentFacilities, AtomicInteger::get)
                 .tag("source_key", sourceKey)
                 .tag("source_mode", mode)
                 .register(registry);
@@ -182,6 +197,12 @@ public class MunicipalSourceMetrics {
         }
     }
 
+    private Counter recoveries(String sourceKey) {
+        return registry.counter("parkio.municipal.source.recoveries",
+                "source_key", sourceKey,
+                "source_mode", resolveModeLabel(sourceKey, MunicipalSourceOperatingMode.SCHEDULED));
+    }
+
     private String resolveModeLabel(String sourceKey, MunicipalSourceOperatingMode fallback) {
         try {
             return com.parkio.parking.application.MunicipalSourceOperatingModePolicy
@@ -237,6 +258,12 @@ public class MunicipalSourceMetrics {
                 && (result.status() == MunicipalSyncRunStatus.SUCCESS
                         || result.status() == MunicipalSyncRunStatus.PARTIAL_SUCCESS)) {
             syncState.lastActiveLinkCount.set(result.activeLinkCount());
+            syncState.knownAbsentFacilities.set(result.knownAbsentFacilities());
+            if (result.incompleteSnapshotSkipped() && !result.onlyKnownAbsences()) {
+                syncState.consecutiveUnexplainedSnapshots.incrementAndGet();
+            } else {
+                syncState.consecutiveUnexplainedSnapshots.set(0);
+            }
         }
         if (result.incompleteSnapshotSkipped()) {
             registry.counter("parkio.municipal.sync.reconciliation_skipped",
@@ -276,11 +303,7 @@ public class MunicipalSourceMetrics {
                     || result.status() == MunicipalSyncRunStatus.PARTIAL_SUCCESS)
                     && prior > 0
                     && current == 0) {
-                registry.counter("parkio.municipal.source.recoveries",
-                                "source_key", sourceKey,
-                                "source_mode", resolveModeLabel(
-                                        sourceKey, MunicipalSourceOperatingMode.SCHEDULED))
-                        .increment();
+                recoveries(sourceKey).increment();
             }
             state.previousConsecutiveFailures.set(current);
         }
@@ -452,6 +475,8 @@ public class MunicipalSourceMetrics {
         private final AtomicInteger failuresInWindow = new AtomicInteger();
         private final AtomicInteger lastActiveLinkCount = new AtomicInteger();
         private final AtomicInteger consecutiveIncompleteSnapshots = new AtomicInteger();
+        private final AtomicInteger consecutiveUnexplainedSnapshots = new AtomicInteger();
+        private final AtomicInteger knownAbsentFacilities = new AtomicInteger();
         private final AtomicReference<Instant> unchangedSince = new AtomicReference<>();
         private final AtomicLong unchangedFeedSeconds = new AtomicLong();
         private final AtomicLong unchangedFeedThresholdSeconds = new AtomicLong();

@@ -14,7 +14,7 @@ import {
   setProductAnalyticsConsent,
 } from '@/services/productAnalytics';
 import { useFollowServerValues } from './useFollowServerValues';
-import { useSavePreferences } from './useSavePreferences';
+import { usePendingSaves, useSavePreferences } from './useSavePreferences';
 
 /**
  * The switch governs push notifications only; the language and the Smart Return search distance
@@ -47,13 +47,15 @@ export function PreferencesCard() {
 function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   const { t } = useTranslation('settings');
   const syncFromServer = useLocaleStore((s) => s.syncFromServer);
+  const pendingLanguages = usePendingSaves('preferredLocale');
   const notificationsHintId = useId();
 
   useEffect(() => {
-    if (preferences.preferredLocale) {
+    // While a choice is on its way, the stored language is an older one: the page stays in the chosen.
+    if (preferences.preferredLocale && pendingLanguages().length === 0) {
       syncFromServer(preferences.preferredLocale);
     }
-  }, [preferences.preferredLocale, syncFromServer]);
+  }, [pendingLanguages, preferences.preferredLocale, syncFromServer]);
 
   const mutation = useSavePreferences('notificationsEnabled', { announce: true });
 

@@ -1,10 +1,10 @@
-#  nearby search latency.Groups[1].Value + nearby search latency.Groups[2].Value.ToUpper() earby nearby search latency.Groups[1].Value + nearby search latency.Groups[2].Value.ToUpper() earch nearby search latency.Groups[1].Value + nearby search latency.Groups[2].Value.ToUpper() atency
+# Nearby search latency
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-2 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `GatewayHighLatencyP95`, `GatewayLatencyP95High` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Disable exposure shadow if enabled
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

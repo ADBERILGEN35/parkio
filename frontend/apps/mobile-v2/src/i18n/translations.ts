@@ -38,7 +38,6 @@ function accountDeletionStrings(locale: 'tr' | 'en'): Record<AccountDeletionKey,
 
 export const tr = {
   // ── Common ────────────────────────────────────────────────────────────────
-  'common.appName': 'Parkio',
   'common.ok': 'Tamam',
   'common.cancel': 'Vazgeç',
   'common.save': 'Kaydet',
@@ -48,15 +47,11 @@ export const tr = {
   'common.retry': 'Tekrar dene',
   'common.close': 'Kapat',
   'common.delete': 'Sil',
-  'common.edit': 'Düzenle',
-  'common.done': 'Bitti',
   'common.skip': 'Atla',
   'common.allow': 'İzin ver',
   'common.notNow': 'Şimdi değil',
-  'common.showMore': 'Daha fazla göster',
   'common.loading': 'Yükleniyor…',
   'common.offline': 'Bağlantı yok',
-  'common.offlineBody': 'İnternet bağlantısı yok — bazı işlemler bekletilecek.',
   'common.offlineLoad': 'Çevrimdışıyken yüklenemiyor. Bağlantınız gelince kendiliğinden yenilenir.',
   'common.points': 'puan',
   'common.level': 'Seviye',
@@ -83,7 +78,6 @@ export const tr = {
   'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
   'common.crash.home': 'Başlangıca dön',
   'common.requiredField': 'Bu alan zorunlu',
-  'common.copied': 'Kopyalandı',
 
   // ── Spot status (icon + label everywhere, never color alone) ─────────────
   'status.PENDING_VALIDATION': 'Doğrulanıyor',
@@ -162,7 +156,7 @@ export const tr = {
     'Katkı yaptıkça arama yarıçapınız 300 metreden 2500 metreye kadar genişler.',
   'onboarding.permission.location.title': 'Konum',
   'onboarding.permission.location.body':
-    'Yakınınızdaki yerleri göstermek için — sadece uygulamayı kullanırken. Hareket geçmişiniz kaydedilmez.',
+    'Yakınınızdaki yerleri göstermek için — sadece uygulamayı kullanırken.',
   'onboarding.permission.notifications.title': 'Bildirimler',
   'onboarding.permission.notifications.body':
     'Yeriniz doğrulanınca ve Akıllı Dönüş hatırlatmaları için.',
@@ -182,7 +176,6 @@ export const tr = {
     'Yakındaki otoparkları haritada görmek için giriş yapabilirsiniz.',
   'publicExplore.unavailable.signIn': 'Giriş yapın',
   'publicExplore.summary.loading': 'Otoparklar yükleniyor…',
-  'publicExplore.summary.total': '{count} belediye otoparkı',
   'publicExplore.summary.nearYou': 'Konumunuza yakın {count} belediye otoparkı',
   'publicExplore.summary.inArea': 'Bu bölgede {count} belediye otoparkı',
   'publicExplore.summary.communitySupport': '{count} topluluk park yeri de mevcut',
@@ -281,8 +274,6 @@ export const tr = {
   'auth.verify.verifying': 'E-postanız doğrulanıyor…',
   'auth.verify.successTitle': 'E-posta doğrulandı',
   'auth.verify.successBody': 'Hesabınız hazır. Şimdi giriş yapabilirsiniz.',
-  'auth.verify.expiredTitle': 'Bağlantının süresi dolmuş',
-  'auth.verify.expiredBody': 'Yeni bir doğrulama bağlantısı isteyebilirsiniz.',
   'auth.forgot.title': 'Şifrenizi sıfırlayın',
   'auth.forgot.body': 'E-postanızı girin; sıfırlama bağlantısı gönderelim.',
   'auth.forgot.cta': 'Sıfırlama bağlantısı gönder',
@@ -320,7 +311,6 @@ export const tr = {
   'map.searchThisArea': 'Bu bölgede ara',
   'map.recentSearches': 'Son aramalar',
   'map.noPlaceResults': 'Sonuç bulunamadı',
-  'map.locating': 'Konum bulunuyor…',
   'map.permission.title': 'Konum kapalı',
   'map.permission.body':
     'Yakınınızdaki yerleri göstermek için konum izni verin — sadece uygulamayı kullanırken.',
@@ -365,7 +355,6 @@ export const tr = {
   'map.viewLimit.cta': 'Seviyenizi yükseltin',
   'map.refreshFailed.body': 'Harita sonuçları yenilenemedi. Gösterilen bilgiler güncel olmayabilir.',
   'map.refreshFailed.retry': 'Tekrar deneyin',
-  'map.spotsFound': '{count} yer bulundu',
   'map.radiusChip': '{radius} · Sv {level}',
 
   // Municipal facility map preview (MOBILE-MUNI-V2-02)
@@ -455,14 +444,9 @@ export const tr = {
 
   // ── Spot (cards, sheet, detail, actions) ─────────────────────────────────
   'spot.remaining': '{time} kaldı',
-  'spot.lastTwoMinutes': 'Son 2 dakika',
   'spot.justShared': 'Az önce paylaşıldı',
   'spot.sharedAgo': '{time} önce paylaşıldı',
-  'spot.verifiedAgo': '{time} önce doğrulandı',
   'spot.verifications': '{count} doğrulama',
-  'spot.noVerifications': 'Henüz doğrulanmadı',
-  'spot.distance.m': '{m} m',
-  'spot.distance.km': '{km} km',
   'spot.verify': 'Doğrula',
   'spot.claim': 'Buraya park ettim',
   'spot.report': 'Bildir',
@@ -472,7 +456,6 @@ export const tr = {
   'spot.timeline.shared': 'Paylaşıldı',
   'spot.timeline.verified': 'Doğrulandı',
   'spot.countdownSub': 'Her doğrulama süreyi uzatır',
-  'spot.sharedBy': 'Paylaşan',
   'spot.address.unknown': 'Adres belirtilmedi',
   'spot.pendingOwner.title': 'Fotoğrafınız kontrol ediliyor',
   'spot.pendingOwner.body':
@@ -503,7 +486,6 @@ export const tr = {
   'rejection.rejectedAt': 'Reddedilme zamanı',
   'rejection.rejectedBy': 'Reddeden',
   'rejection.policyVersion': 'Politika sürümü',
-  'rejection.moderatorNoteLabel': 'Moderatör notu',
   'rejection.source.AI_POLICY': 'AI doğrulama',
   'rejection.source.MODERATOR': 'Moderatör',
   'rejection.source.SYSTEM_MIGRATION': 'Sistem geçişi',
@@ -644,8 +626,6 @@ export const tr = {
   'share.upload.uploadingAgain':
     'Fotoğrafınız artık sunucuda değil. Yeniden yüklüyoruz; yükleme bitince tekrar “Paylaş”a dokunun.',
   'share.upload.offline': 'Bağlantı yok — bağlanınca otomatik yüklenecek.',
-  'share.upload.queued': 'Sırada',
-  'share.upload.cancel': 'Yüklemeyi iptal et',
   'share.upload.cancelled': 'Yükleme iptal edildi',
   'share.gps.searching': 'GPS sinyali aranıyor…',
   'share.gps.low': 'Konum hassasiyeti düşük (±{m} m)',
@@ -657,7 +637,6 @@ export const tr = {
   'share.location.address': 'Adres',
   'share.location.addressPlaceholder': 'Cadde, mahalle veya yer adı',
   'share.location.addressHelper': 'Adres yazın veya aşağıdan arayın — pin de güncellenir.',
-  'share.location.searchPlaceholder': 'Adres veya yer ara',
   'share.location.useMyLocation': 'Konumuma git',
   'share.location.manualEdited': 'Pin elle düzeltildi',
   'share.location.addressPicked': 'Pin seçtiğiniz adrese taşındı',
@@ -702,10 +681,7 @@ export const tr = {
   'share.photoMissing': 'Önce bir fotoğraf ekleyin.',
   'share.annotate.title': 'Boş park yerini işaretleyin',
   'share.annotate.hint': 'Parmağınızla boş alanı bir kutuya alın.',
-  'share.annotate.required': 'Devam etmek için boş park yerini işaretleyin.',
   'share.annotate.tooSmall': 'Kutu çok küçük — görüntünün en az %{percent}’ini kaplamalı.',
-  'share.validation.reviewBody':
-    'Boş alan algılandı ancak uygunluğu kesinleştirilemedi. Paylaşımınız kısa bir incelemeye alındı.',
 
   // ── My spots ─────────────────────────────────────────────────────────────
   'mySpots.title': 'Yerlerim',
@@ -864,7 +840,6 @@ export const tr = {
   'reports.sent.noCase': 'Kayıt alındı',
   'reports.penalties.empty':
     'Hesabınız veya paylaştığınız park yerleri hakkında bir moderasyon kararı verilirse burada görünür ve ona buradan itiraz edebilirsiniz.',
-  'reports.penalties.title': 'Moderasyon kararları',
   'reports.decisions.error': 'Hakkınızdaki kararlar yüklenemedi.',
   'reports.decision.APPROVE': 'Kapatıldı, ihlal bulunmadı',
   'reports.decision.REJECT': 'Hakkınızdaki rapor haklı bulundu',
@@ -884,10 +859,6 @@ export const tr = {
   'reports.appealDeadline': 'Son itiraz tarihi: {date}',
   'reports.appealPeriodEnded': 'İtiraz süresi doldu: {date}',
   'reports.viewSpot': 'Park yerini görüntüle',
-  'reports.case.OPEN': 'Açık',
-  'reports.case.IN_REVIEW': 'İncelemede',
-  'reports.case.RESOLVED': 'Sonuçlandı',
-  'reports.case.REJECTED': 'Kapatıldı (ihlal yok)',
   'reports.appeal.OPEN': 'İtiraz açık',
   'reports.appeal.ACCEPTED': 'İtiraz kabul edildi',
   'reports.appeal.REJECTED': 'İtiraz reddedildi',
@@ -932,7 +903,7 @@ export const tr = {
     'Dönüş saatinize yakın, evinizin çevresinde bu mesafe içindeki boş park yerlerini ararız.',
   'smartReturn.distance.loadError': 'Arama mesafeniz yüklenemedi.',
   'smartReturn.privacy':
-    'Hareket geçmişiniz kaydedilmez. Sadece ayarladığınız saate yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',
+    'Sadece ayarladığınız saate yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',
   'smartReturn.morning.title': 'Bugün araçla mı çıktınız?',
   'smartReturn.morning.estimated': 'Tahmini dönüş {time}',
   'smartReturn.morning.yes': 'Evet, araçla',
@@ -959,9 +930,7 @@ export const tr = {
   'smartReturn.saved': 'Akıllı Dönüş ayarlarınız kaydedildi.',
 
   // ── Profile ──────────────────────────────────────────────────────────────
-  'profile.title': 'Profil',
   'profile.memberSince': '{date} tarihinden beri üye',
-  'profile.stats.trust': 'Güven',
   'profile.stats.level': 'Seviye',
   'profile.stats.points': 'Puan',
   'profile.section.account': 'Hesap',
@@ -1095,15 +1064,12 @@ export const tr = {
   'profile.about.stage': 'Kapalı beta',
   'profile.about.footer': '© {year} Parkio · Harita verisi: OpenStreetMap katkıda bulunanlar',
   'profile.about.privacyNote':
-    'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir, hareket geçmişi tutulmaz.',
+    'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir.',
   // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
   'legal.terms': 'Kullanım Koşulları',
   'legal.privacy': 'Gizlilik Politikası',
   'legal.opensInBrowser': 'Tarayıcıda açılır.',
   'legal.openFailed': 'Bağlantı açılamadı. Lütfen daha sonra yeniden deneyin.',
-  'profile.trust.title': 'Güven & ilerleme',
-  'profile.trust.explain':
-    'Güven puanı 100 ile başlar; doğrulanan katkılarla artar, moderasyon kararlarıyla azalır.',
 
   // ── Staff moderation ─────────────────────────────────────────────────────
   'mod.title': 'Moderasyon',
@@ -1120,7 +1086,6 @@ export const tr = {
   'mod.case.assigned': 'Üstlenildi',
   'mod.case.unassigned': 'Atanmadı',
   'mod.case.evidence': 'Kanıt',
-  'mod.case.spotSnapshot': 'Yer bilgisi',
   'mod.case.resolution': 'Karar',
   'mod.case.noteLabel': 'Karar notu (isteğe bağlı)',
   'mod.case.notePlaceholder': 'Kararın gerekçesi…',
@@ -1186,9 +1151,7 @@ export const tr = {
   'mod.appeals.resolved': 'İtiraz sonuçlandı.',
   'mod.analytics.title': 'Analitik',
   'mod.analytics.loadError': 'Analitik verileri yüklenemedi.',
-  'mod.analytics.today': 'Bugün',
   'mod.analytics.created': 'Paylaşılan',
-  'mod.analytics.active': 'Şu an aktif',
   'mod.analytics.verified': 'Doğrulamalar',
   'mod.analytics.claimed': 'Alınan',
   'mod.analytics.rejected': 'Reddedilen',
@@ -1196,9 +1159,7 @@ export const tr = {
   // --- Active ParkingSession (S1-P0-02) ---
   'parkingSession.loading': 'Aktif park oturumu yükleniyor…',
   'parkingSession.error': 'Aktif park oturumu alınamadı',
-  'parkingSession.empty': 'Şu an aktif park oturumunuz yok',
   'parkingSession.active.title': 'Aktif park',
-  'parkingSession.active.started': '{time} itibarıyla',
   'parkingSession.active.status': 'Aktif',
   'parkingSession.active.a11y': 'Aktif park oturumu, geçen süre {time}',
   'parkingSession.active.elapsed': '{duration}',
@@ -1221,7 +1182,6 @@ export const tr = {
   'parkingSession.stale.leaveCancel': 'Vazgeç',
   'parkingSession.history.completion.manual': 'Elle bitirildi',
   'parkingSession.history.completion.auto': 'Otomatik bitirildi',
-  'parkingSession.complete.ambiguousTitle': 'Sonuç belirsiz',
   'parkingSession.complete.ambiguousBody': 'Tamamlama isteği belirsiz kaldı. Tekrar deneyin.',
   'parkingSession.complete.retryA11y': 'Tamamlamayı yeniden dene',
   'parkingSession.cancel.cta': 'İptal',
@@ -1238,11 +1198,9 @@ export const tr = {
   'parkingSession.claimUndo.until':
     'Yanlışlıkla mı işaretlediniz? {time} saatine kadar iptal ederseniz park yeri yeniden açılır.',
   'parkingSession.cancel.confirmCta': 'İptal et',
-  'parkingSession.cancel.ambiguousTitle': 'İptal belirsiz',
   'parkingSession.cancel.ambiguousBody': 'İptal isteği belirsiz kaldı. Tekrar deneyin.',
   'parkingSession.cancel.retryA11y': 'İptali yeniden dene',
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
-  'parkingSession.terminal.rejectedTitle': 'İşlem yapılamadı',
   'parkingSession.terminal.rejectedBody': 'Park oturumu güncellenemedi. Tekrar deneyin.',
   'parkingSession.terminal.offlineBody': 'İnternet bağlantınız yok, istek gönderilmedi. Bağlanınca tekrar deneyin.',
   'parkingSession.terminal.retry': 'Tekrar dene',
@@ -1318,20 +1276,14 @@ export const tr = {
   'parkingSession.start.rejectedBody': 'Park oturumu başlatılamadı. Tekrar deneyin.',
 
   // --- Parked car unification (WP-SPA-11) ---
-  'parkedCar.title': 'Park ettiğim araç',
   'parkedCar.markerA11y': 'Park ettiğim araç',
-  'parkedCar.return': 'Araca dön',
-  'parkedCar.end': 'Parkı bitir',
-  'parkedCar.unavailable': 'Park konumu kullanılamıyor',
   'parkedCar.parkHere.cta': 'Buraya park ettim',
   'parkedCar.parkHere.a11y': 'Bu otoparkta park ettiğimi kaydet',
   'parkedCar.parkHere.saving': 'Kaydediliyor…',
   'parkedCar.parkHere.success': 'Park konumunuz kaydedildi.',
   'parkedCar.parkHere.alreadyActive': 'Zaten park edilmiş bir aracınız var.',
   'parkedCar.parkHere.failed': 'Park kaydedilemedi. Tekrar deneyin.',
-  'parkedCar.endFailed': 'Park sonlandırılamadı. Tekrar deneyin.',
 
-  'push.channelName': 'Parkio bildirimleri',
 
   // ── Smart Parking Assistant (WP-SPA-09) ───────────────────────────────────
   'assistant.entryPrompt': 'Nereye gidiyorsunuz?',
@@ -1387,7 +1339,6 @@ export const tr = {
   'assistant.quickActions.addHome': 'Ev ekle',
   'assistant.quickActions.addWork': 'İş ekle',
   'assistant.quickActions.unavailable': 'Şu anda kullanılamıyor',
-  'assistant.quickActions.empty': 'Henüz yok',
   'assistant.quickActions.loading': 'Yükleniyor…',
   'assistant.quickActions.parkingFallback': 'Favori otopark',
   // ── API errors: the shared catalogue (#674), one message per code on both apps ──
@@ -1398,7 +1349,6 @@ export const tr = {
 export type TranslationKey = keyof typeof tr;
 
 export const en: Record<TranslationKey, string> = {
-  'common.appName': 'Parkio',
   'common.ok': 'OK',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
@@ -1408,15 +1358,11 @@ export const en: Record<TranslationKey, string> = {
   'common.retry': 'Try again',
   'common.close': 'Close',
   'common.delete': 'Delete',
-  'common.edit': 'Edit',
-  'common.done': 'Done',
   'common.skip': 'Skip',
   'common.allow': 'Allow',
   'common.notNow': 'Not now',
-  'common.showMore': 'Show more',
   'common.loading': 'Loading…',
   'common.offline': 'No connection',
-  'common.offlineBody': 'You are offline — some actions will be queued.',
   'common.offlineLoad': "This can't load while you're offline. It reloads by itself once you're back online.",
   'common.points': 'points',
   'common.level': 'Level',
@@ -1441,7 +1387,6 @@ export const en: Record<TranslationKey, string> = {
   'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
   'common.crash.home': 'Back to the start',
   'common.requiredField': 'This field is required',
-  'common.copied': 'Copied',
 
   'status.PENDING_VALIDATION': 'Validating',
   'status.PENDING_REVIEW': 'Under review',
@@ -1513,7 +1458,7 @@ export const en: Record<TranslationKey, string> = {
     'As you contribute, your search radius grows from 300 m up to 2500 m.',
   'onboarding.permission.location.title': 'Location',
   'onboarding.permission.location.body':
-    'To show spots near you — only while you use the app. No movement history is stored.',
+    'To show spots near you — only while you use the app.',
   'onboarding.permission.notifications.title': 'Notifications',
   'onboarding.permission.notifications.body':
     'For verification updates and Smart Return reminders.',
@@ -1531,7 +1476,6 @@ export const en: Record<TranslationKey, string> = {
   'publicExplore.unavailable.body': 'You can sign in to see parking nearby on the map.',
   'publicExplore.unavailable.signIn': 'Sign in',
   'publicExplore.summary.loading': 'Loading parking…',
-  'publicExplore.summary.total': '{count} municipal parking facilities',
   'publicExplore.summary.nearYou': '{count} municipal parking facilities near you',
   'publicExplore.summary.inArea': '{count} municipal parking facilities in this area',
   'publicExplore.summary.communitySupport':
@@ -1628,8 +1572,6 @@ export const en: Record<TranslationKey, string> = {
   'auth.verify.verifying': 'Verifying your email…',
   'auth.verify.successTitle': 'Email verified',
   'auth.verify.successBody': 'Your account is ready. You can sign in now.',
-  'auth.verify.expiredTitle': 'Link expired',
-  'auth.verify.expiredBody': 'You can request a new verification link.',
   'auth.forgot.title': 'Reset your password',
   'auth.forgot.body': "Enter your email and we'll send a reset link.",
   'auth.forgot.cta': 'Send reset link',
@@ -1663,7 +1605,6 @@ export const en: Record<TranslationKey, string> = {
   'map.searchThisArea': 'Search this area',
   'map.recentSearches': 'Recent searches',
   'map.noPlaceResults': 'No results',
-  'map.locating': 'Finding your location…',
   'map.permission.title': 'Location is off',
   'map.permission.body': 'Allow location to see spots near you — only while using the app.',
   'map.permission.openSettings': 'Open settings',
@@ -1706,7 +1647,6 @@ export const en: Record<TranslationKey, string> = {
   'map.viewLimit.cta': 'Level up',
   'map.refreshFailed.body': "Couldn't refresh the map results. What you see may be out of date.",
   'map.refreshFailed.retry': 'Try again',
-  'map.spotsFound': '{count} spots found',
   'map.radiusChip': '{radius} · Lv {level}',
 
   'map.municipal.unnamed': 'Municipal parking',
@@ -1794,14 +1734,9 @@ export const en: Record<TranslationKey, string> = {
     'No municipal parking nearby matches these filters. You can reset the filters.',
 
   'spot.remaining': '{time} left',
-  'spot.lastTwoMinutes': 'Last 2 minutes',
   'spot.justShared': 'Just shared',
   'spot.sharedAgo': 'Shared {time} ago',
-  'spot.verifiedAgo': 'Verified {time} ago',
   'spot.verifications': '{count} verifications',
-  'spot.noVerifications': 'Not verified yet',
-  'spot.distance.m': '{m} m',
-  'spot.distance.km': '{km} km',
   'spot.verify': 'Verify',
   'spot.claim': 'I parked here',
   'spot.report': 'Report',
@@ -1811,7 +1746,6 @@ export const en: Record<TranslationKey, string> = {
   'spot.timeline.shared': 'Shared',
   'spot.timeline.verified': 'Verified',
   'spot.countdownSub': 'Every verification extends it',
-  'spot.sharedBy': 'Shared by',
   'spot.address.unknown': 'No address given',
   'spot.pendingOwner.title': 'Your photo is being checked',
   'spot.pendingOwner.body': 'Usually takes under a minute. Your spot goes live once approved.',
@@ -1840,7 +1774,6 @@ export const en: Record<TranslationKey, string> = {
   'rejection.rejectedAt': 'Rejected at',
   'rejection.rejectedBy': 'Rejected by',
   'rejection.policyVersion': 'Policy version',
-  'rejection.moderatorNoteLabel': 'Moderator note',
   'rejection.source.AI_POLICY': 'AI validation',
   'rejection.source.MODERATOR': 'Moderator',
   'rejection.source.SYSTEM_MIGRATION': 'System migration',
@@ -1979,8 +1912,6 @@ export const en: Record<TranslationKey, string> = {
   'share.upload.uploadingAgain':
     'Your photo is no longer on the server. We are uploading it again; tap “Share” again when it is done.',
   'share.upload.offline': 'No connection — it will upload automatically when back online.',
-  'share.upload.queued': 'Queued',
-  'share.upload.cancel': 'Cancel upload',
   'share.upload.cancelled': 'Upload cancelled',
   'share.gps.searching': 'Searching for GPS signal…',
   'share.gps.low': 'Location accuracy is low (±{m} m)',
@@ -1992,7 +1923,6 @@ export const en: Record<TranslationKey, string> = {
   'share.location.address': 'Address',
   'share.location.addressPlaceholder': 'Street, neighborhood or place name',
   'share.location.addressHelper': 'Type an address or search below — the pin follows.',
-  'share.location.searchPlaceholder': 'Search address or place',
   'share.location.useMyLocation': 'Go to my location',
   'share.location.manualEdited': 'Pin adjusted manually',
   'share.location.addressPicked': 'Pin moved to the address you picked',
@@ -2036,10 +1966,7 @@ export const en: Record<TranslationKey, string> = {
   'share.photoMissing': 'Add a photo first.',
   'share.annotate.title': 'Mark the empty parking space',
   'share.annotate.hint': 'Drag a box around the free space.',
-  'share.annotate.required': 'Mark the empty parking space to continue.',
   'share.annotate.tooSmall': 'Box is too small — it must cover at least {percent}% of the image.',
-  'share.validation.reviewBody':
-    'An empty area was detected but suitability could not be confirmed. Your spot was sent for a short review.',
 
   'mySpots.title': 'My spots',
   'mySpots.empty.title': "You haven't shared a spot yet.",
@@ -2190,7 +2117,6 @@ export const en: Record<TranslationKey, string> = {
   'reports.sent.noCase': 'Recorded',
   'reports.penalties.empty':
     'If a moderation decision is made about your account or a spot you shared, it appears here and you can appeal it from here.',
-  'reports.penalties.title': 'Moderation decisions',
   'reports.decisions.error': 'Could not load the decisions about you.',
   'reports.decision.APPROVE': 'Closed, no violation found',
   'reports.decision.REJECT': 'The report about you was upheld',
@@ -2207,10 +2133,6 @@ export const en: Record<TranslationKey, string> = {
   'reports.appealDeadline': 'Appeal by {date}',
   'reports.appealPeriodEnded': 'Appeal period ended: {date}',
   'reports.viewSpot': 'View spot',
-  'reports.case.OPEN': 'Open',
-  'reports.case.IN_REVIEW': 'In review',
-  'reports.case.RESOLVED': 'Resolved',
-  'reports.case.REJECTED': 'Closed (no violation)',
   'reports.appeal.OPEN': 'Appeal open',
   'reports.appeal.ACCEPTED': 'Appeal accepted',
   'reports.appeal.REJECTED': 'Appeal rejected',
@@ -2252,7 +2174,7 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.distanceHint': 'Near your return time, we look for free spots within this distance of your home.',
   'smartReturn.distance.loadError': 'Your search distance could not be loaded.',
   'smartReturn.privacy':
-    'No movement history is stored. We only check real spots around your home near the time you set.',
+    'We only check real spots around your home near the time you set.',
   'smartReturn.morning.title': 'Did you leave by car today?',
   'smartReturn.morning.estimated': 'Estimated return {time}',
   'smartReturn.morning.yes': 'Yes, by car',
@@ -2278,9 +2200,7 @@ export const en: Record<TranslationKey, string> = {
   'smartReturn.needsHome': 'Set your home location first.',
   'smartReturn.saved': 'Smart Return settings saved.',
 
-  'profile.title': 'Profile',
   'profile.memberSince': 'Member since {date}',
-  'profile.stats.trust': 'Trust',
   'profile.stats.level': 'Level',
   'profile.stats.points': 'Points',
   'profile.section.account': 'Account',
@@ -2410,14 +2330,11 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.stage': 'Closed beta',
   'profile.about.footer': '© {year} Parkio · Map data: OpenStreetMap contributors',
   'profile.about.privacyNote':
-    'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server, and no movement history is kept.',
+    'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server.',
   'legal.terms': 'Terms of Service',
   'legal.privacy': 'Privacy Policy',
   'legal.opensInBrowser': 'Opens in your browser.',
   'legal.openFailed': 'The link could not be opened. Please try again later.',
-  'profile.trust.title': 'Trust & progress',
-  'profile.trust.explain':
-    'Trust starts at 100; it grows with verified contributions and drops with moderation decisions.',
 
   'mod.title': 'Moderation',
   'mod.filter.OPEN': 'Open',
@@ -2433,7 +2350,6 @@ export const en: Record<TranslationKey, string> = {
   'mod.case.assigned': 'Assigned',
   'mod.case.unassigned': 'Unassigned',
   'mod.case.evidence': 'Evidence',
-  'mod.case.spotSnapshot': 'Spot snapshot',
   'mod.case.resolution': 'Resolution',
   'mod.case.noteLabel': 'Resolution note (optional)',
   'mod.case.notePlaceholder': 'Reasoning for the decision…',
@@ -2498,9 +2414,7 @@ export const en: Record<TranslationKey, string> = {
   'mod.appeals.resolved': 'Appeal resolved.',
   'mod.analytics.title': 'Analytics',
   'mod.analytics.loadError': 'Analytics could not be loaded.',
-  'mod.analytics.today': 'Today',
   'mod.analytics.created': 'Shared',
-  'mod.analytics.active': 'Active now',
   'mod.analytics.verified': 'Verifications',
   'mod.analytics.claimed': 'Claimed',
   'mod.analytics.rejected': 'Rejected',
@@ -2508,9 +2422,7 @@ export const en: Record<TranslationKey, string> = {
   // --- Active ParkingSession (S1-P0-02) ---
   'parkingSession.loading': 'Loading active parking session…',
   'parkingSession.error': 'Could not load active parking session',
-  'parkingSession.empty': 'No active parking session',
   'parkingSession.active.title': 'Active parking',
-  'parkingSession.active.started': 'Since {time}',
   'parkingSession.active.status': 'Active',
   'parkingSession.active.a11y': 'Active parking session, elapsed {time}',
   'parkingSession.active.elapsed': '{duration}',
@@ -2533,7 +2445,6 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.stale.leaveCancel': 'Cancel',
   'parkingSession.history.completion.manual': 'Ended manually',
   'parkingSession.history.completion.auto': 'Ended automatically',
-  'parkingSession.complete.ambiguousTitle': 'Result unclear',
   'parkingSession.complete.ambiguousBody': 'Completion may still finish. Retry safely.',
   'parkingSession.complete.retryA11y': 'Retry completion',
   'parkingSession.cancel.cta': 'Cancel',
@@ -2549,11 +2460,9 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.cancel.spotStaysTaken': 'Parking record cancelled. The spot stays taken.',
   'parkingSession.claimUndo.until': 'Marked it by mistake? Cancel before {time} and the spot opens again.',
   'parkingSession.cancel.confirmCta': 'Cancel session',
-  'parkingSession.cancel.ambiguousTitle': 'Cancel unclear',
   'parkingSession.cancel.ambiguousBody': 'Cancellation may still finish. Retry safely.',
   'parkingSession.cancel.retryA11y': 'Retry cancellation',
   'parkingSession.terminal.reconciling': 'Checking status…',
-  'parkingSession.terminal.rejectedTitle': 'Could not update',
   'parkingSession.terminal.rejectedBody': 'The parking session could not be updated. Try again.',
   'parkingSession.terminal.offlineBody': 'You are offline, so nothing was sent. Try again once you are connected.',
   'parkingSession.terminal.retry': 'Try again',
@@ -2629,21 +2538,15 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.start.rejectedBody': 'The parking session could not be started. Try again.',
 
   // --- Parked car unification (WP-SPA-11) ---
-  'parkedCar.title': 'My parked car',
   'parkedCar.markerA11y': 'My parked car',
-  'parkedCar.return': 'Return to car',
-  'parkedCar.end': 'End parking',
-  'parkedCar.unavailable': 'Parked location unavailable',
   'parkedCar.parkHere.cta': 'I parked here',
   'parkedCar.parkHere.a11y': 'Save that you parked at this facility',
   'parkedCar.parkHere.saving': 'Saving…',
   'parkedCar.parkHere.success': 'Parking location saved.',
   'parkedCar.parkHere.alreadyActive': 'You already have a parked car.',
   'parkedCar.parkHere.failed': 'Could not save parking. Try again.',
-  'parkedCar.endFailed': 'Could not end parking. Try again.',
 
 
-  'push.channelName': 'Parkio notifications',
 
   // ── Smart Parking Assistant (WP-SPA-09) ───────────────────────────────────
   'assistant.entryPrompt': 'Where are you going?',
@@ -2699,7 +2602,6 @@ export const en: Record<TranslationKey, string> = {
   'assistant.quickActions.addHome': 'Add home',
   'assistant.quickActions.addWork': 'Add work',
   'assistant.quickActions.unavailable': 'Unavailable right now',
-  'assistant.quickActions.empty': 'None yet',
   'assistant.quickActions.loading': 'Loading…',
   'assistant.quickActions.parkingFallback': 'Favourite parking',
   ...apiErrorStrings('en'),
