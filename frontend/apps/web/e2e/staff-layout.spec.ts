@@ -131,7 +131,11 @@ const ANSWERS: Record<string, unknown> = {
 /** Opens a page with its own fonts in place: they arrive after the first text and change what is measured. */
 async function openWithFonts(page: Page, path: string) {
   await page.goto(path);
-  const loaded = await page.evaluate(async () => (await Promise.all([...document.fonts].map((f) => f.load()))).length);
+  const loaded = await page.evaluate(async () => {
+    // Not the stand-in: it is a font of the computer (Arial), and the CI runner has none.
+    const own = [...document.fonts].filter((font) => !font.family.includes('Fallback'));
+    return (await Promise.all(own.map((font) => font.load()))).length;
+  });
   expect(loaded).toBeGreaterThan(0);
 }
 
