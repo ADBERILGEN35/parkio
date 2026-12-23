@@ -1,6 +1,7 @@
 import type { LeaderboardEntry } from '@parkio/types';
 import { SoftBadge, cn } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/lib/format';
 
 /**
  * What the leaderboard shows instead of a name; it is anonymous on web and mobile (owner decision,
@@ -62,7 +63,7 @@ export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
       <span className="flex shrink-0 flex-col items-end gap-xs sm:flex-row sm:items-center sm:gap-md">
         <SoftBadge tone="neutral">{t('leaderboard.levelLabel', { level: entry.currentLevel })}</SoftBadge>
         <span className="text-body-md font-semibold text-on-surface">
-          {t('leaderboard.pointsValue', { points: entry.totalPoints })}
+          {t('leaderboard.pointsValue', { points: formatNumber(entry.totalPoints) })}
         </span>
       </span>
     </li>

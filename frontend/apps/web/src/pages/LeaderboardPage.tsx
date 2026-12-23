@@ -15,6 +15,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LeaderboardRow, initialsFor, useAnonymousLabel } from '@/components/product/LeaderboardRow';
 import { gamificationKeys } from '@/data/keys';
+import { formatNumber } from '@/lib/format';
 
 /** "Show more" steps over the existing `limit` param (no real pagination). */
 const LIMIT_STEPS = [10, 20, 50, 100] as const;
@@ -182,7 +183,7 @@ function YourStanding({
         </p>
         <div className="grid min-w-0 grid-cols-3 gap-sm sm:gap-md">
           <MetricCard dense label={t('leaderboard.rank')} value={`#${entry.rank}`} icon="trophy" />
-          <MetricCard dense label={t('leaderboard.points')} value={entry.totalPoints} icon="stars" />
+          <MetricCard dense label={t('leaderboard.points')} value={formatNumber(entry.totalPoints)} icon="stars" />
           <MetricCard dense label={t('leaderboard.level')} value={entry.currentLevel} icon="military_tech" />
         </div>
       </Surface>
@@ -266,7 +267,7 @@ function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean })
         ) : null}
       </p>
 
-      <p className="m-0 text-headline-md text-primary">{entry.totalPoints}</p>
+      <p className="m-0 text-headline-md text-primary">{formatNumber(entry.totalPoints)}</p>
       <p className="m-0 text-label-sm uppercase tracking-wider text-on-surface-variant">
         {t('leaderboard.points')}
       </p>

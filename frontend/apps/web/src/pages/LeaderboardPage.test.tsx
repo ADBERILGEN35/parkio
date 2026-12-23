@@ -192,6 +192,20 @@ describe('LeaderboardPage', () => {
     expect(table).not.toHaveTextContent(/\(you\)|Level|pts/);
   });
 
+  it('groups the digits of long numbers', async () => {
+    const rows = [...entries.map((entry) => ({ ...entry, totalPoints: 90_000 - entry.rank })), { ...entries[3]!, rank: 5, userId: '55555555-0000-0000-0000-000000000005', totalPoints: 12_340 }];
+    useLeaderboardHandlers({ rows });
+    const { container } = renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    const podium = await screen.findByRole('region', { name: 'Top contributors' });
+    expect(within(podium).getByText('89,999')).toBeInTheDocument();
+    expect(await screen.findByText('Your standing')).toBeInTheDocument();
+    // The podium and the card above it.
+    expect(screen.getAllByText('89,998')).toHaveLength(2);
+    expect(screen.getByText('12,340 pts')).toBeInTheDocument();
+    expect(container).not.toHaveTextContent(/8999\d|12340/);
+  });
+
   it('highlights the current user with a "Your standing" card', async () => {
     useLeaderboardHandlers();
     renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
