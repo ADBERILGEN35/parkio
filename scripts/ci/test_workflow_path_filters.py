@@ -88,7 +88,7 @@ def reads(workflow, stop=()):
 def scope(workflow, step="scope"):
     """The rule of a detect job (scripts/ci/detect_path_scope.sh): does a change of this path alone start the work?"""
     job = WORKFLOWS[workflow]["jobs"]["detect"]
-    env = {**job.get("env", {}), **next(entry for entry in job["steps"] if entry.get("id") == step)["env"]}
+    env = {**job.get("env", {}), **next(entry for entry in job["steps"] if entry.get("id") == step).get("env", {})}
     counted, ignored = re.compile(env["PATH_REGEX"]), re.compile(env.get("IGNORE_REGEX") or "$^")
     return lambda path: bool(counted.search(path)) and not ignored.search(path)
 
@@ -243,8 +243,8 @@ class WebScope(PathFilterTest):
 
     IN_SCOPE = staticmethod(scope("frontend-ci.yml"))
     # What Vitest and Playwright load. The scripts beside them are run by other workflows, with their own filters.
-    TESTED = re.compile(r"^(frontend/(apps/web/(src|e2e|a11y|acceptance)/|apps/web/[^/]+\.ts$|packages/)|web/marketing/"
-                        r"|scripts/(serve|validate)-marketing-site\.mjs$)")
+    TESTED = re.compile(r"^(frontend/(apps/web/(src|e2e|a11y|acceptance|vite-plugins)/|apps/web/[^/]+\.ts$|packages/)"
+                        r"|web/marketing/|scripts/(serve|validate)-marketing-site\.mjs$)")
     CODE = re.compile(r"\.(ts|tsx|mjs|cjs|js)$")
 
     def test_every_file_that_the_web_tests_name_is_in_scope(self):
@@ -260,9 +260,75 @@ class WebScope(PathFilterTest):
         self.assertEqual({name: files for name, files in outside.items() if not self.IN_SCOPE(name)}, {},
                          "read by web tests: PATH_REGEX and the push paths in frontend-ci.yml must match it")
 
+    def test_only_a_change_of_phone_files_skips_the_browser_suites(self):
+        browsers = scope("frontend-ci.yml", "web")
+        for path in (*FILES, "frontend/new", "frontend/apps/new/x.ts", "frontend/apps/mobile-new/x.ts", "web/marketing/new"):
+            phone = path.startswith(("frontend/apps/mobile/", "frontend/apps/mobile-v2/"))
+            self.assertEqual(browsers(path), self.IN_SCOPE(path) and not phone, path)
+
+    def test_no_browser_suite_reads_a_phone_file(self):
+        phone = re.compile(r"\bmobile-v2\b|\bapps/mobile\b|@parkio/mobile\b")
+        readers = {file for file in FILES if self.TESTED.search(file) and self.CODE.search(file)
+                   and phone.search(code_of(file, (ROOT / file).read_text(encoding="utf-8")))}
+        # Vitest runs this one, and its job runs for phone files too.
+        self.assertEqual(readers, {"frontend/apps/web/src/appLinks.test.ts"})
+
     def test_a_push_and_a_pull_request_have_the_same_scope(self):
         for path in (*FILES, "frontend/new", "web/marketing/new"):
             self.assertEqual(ci_gate.filter_matches(path, paths_of("frontend-ci.yml", "push")), self.IN_SCOPE(path), path)
+
+
+class BrowserSuites(PathFilterTest):
+    """Frontend CI's browser job: a condition that names no part of its matrix would skip a suite in a green job."""
+
+    JOBS = WORKFLOWS["frontend-ci.yml"]["jobs"]
+    ELSEWHERE = {"e2e", "e2e:ui",  # by hand
+                 "e2e:real", "e2e:map-engines"}  # frontend-real-e2e.yml, web-map-engines.yml
+
+    def test_every_step_after_the_browser_belongs_to_one_part_and_no_part_is_empty(self):
+        parts, steps = self.JOBS["e2e-regression"]["strategy"]["matrix"]["suite"], self.JOBS["e2e-regression"]["steps"]
+        browser = next(number for number, step in enumerate(steps) if step.get("id") == "browser")
+        *suites, results = steps[browser + 1:]
+        self.assertEqual(results["if"], "${{ failure() }}")
+        used = set()
+        for step in suites:
+            with self.subTest(step=step["name"]):
+                part = re.fullmatch(r"\$\{\{ !cancelled\(\) && steps\.browser\.outcome == 'success' "
+                                    r"&& matrix\.suite == '(\w+)' \}\}", step["if"]).group(1)
+                self.assertIn(part, parts)
+                used.add(part)
+        self.assertEqual(used, set(parts))
+
+    def test_every_browser_suite_of_the_web_app_runs_once(self):
+        scripts = json.loads((ROOT / "frontend/apps/web/package.json").read_text(encoding="utf-8"))["scripts"]
+        suites = {name for name, command in scripts.items() if "playwright test" in command} - self.ELSEWHERE
+        self.assertGreaterEqual(len(suites), 12)
+        run = [line for job in self.JOBS.values() for step in job["steps"] for line in step.get("run", "").splitlines()]
+        for command in (*sorted(suites), "exec playwright test e2e/wp03-routing.spec.ts"):
+            with self.subTest(command=command):
+                self.assertEqual(sum(f"--filter @parkio/web {command} " in f"{line} " for line in run), 1)
+
+    def test_each_suite_keeps_its_results(self):
+        # Playwright empties its output folder first, and the job uploads the results of every suite at its end.
+        scripts = json.loads((ROOT / "frontend/apps/web/package.json").read_text(encoding="utf-8"))["scripts"]
+        commands = [scripts[name] for name in scripts if name not in self.ELSEWHERE]
+        commands += [step.get("run", "") for step in self.JOBS["e2e-regression"]["steps"]]
+        folders = [re.findall(r"--output=(\S+)", command) for command in commands
+                   if "playwright test" in command and "playwright.a11y.config.ts" not in command]  # sets its folders itself
+        self.assertEqual([found for found in folders if len(found) != 1], [])
+        self.assertEqual(len({found[0] for found in folders}), len(folders))
+
+    def test_the_summary_holds_each_job_to_the_scope_that_starts_it(self):
+        held = {}
+        for step in self.JOBS["summary"]["steps"]:
+            if "path_filtered_summary_gate.sh" in step.get("run", ""):
+                for job in re.findall(r"needs\.([\w-]+)\.result", step["env"]["WORK_RESULTS"]):
+                    held[job] = step["env"]["RUN"]
+        self.assertEqual(held, {"frontend-build": "${{ needs.detect.outputs.run }}",
+                                "e2e-regression": "${{ needs.detect.outputs.web }}"})
+        self.assertEqual({job: self.JOBS[job]["if"] for job in held},
+                         {"frontend-build": "needs.detect.outputs.run == 'true'",
+                          "e2e-regression": "needs.detect.outputs.web == 'true'"})
 
 
 if __name__ == "__main__":
