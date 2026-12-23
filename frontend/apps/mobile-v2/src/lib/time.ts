@@ -1,3 +1,4 @@
+import { countLabel } from '@/i18n/countLabel';
 import { translatorFor, type Translator } from '@/i18n/translate';
 
 /**
@@ -61,12 +62,16 @@ export function formatSharedAgo(
   if (elapsed < 60_000) {
     return t('spot.justShared');
   }
+  const days = Math.floor(elapsed / 86_400_000);
+  if (days >= 1) {
+    return countLabel(t, 'spot.daysAgo', days);
+  }
   return t('spot.sharedAgo', { time: formatShortDuration(elapsed, locale) });
 }
 
 /** 24-hour clock "14:05". */
-export function formatClock(iso: string): string {
-  const date = new Date(iso);
+export function formatClock(at: string | Date): string {
+  const date = new Date(at);
   if (Number.isNaN(date.getTime())) {
     return '';
   }

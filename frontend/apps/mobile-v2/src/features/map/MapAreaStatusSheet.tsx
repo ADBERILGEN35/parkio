@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   LayoutAnimation,
   Platform,
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { useT } from '@/i18n/LocaleProvider';
+import { formatClock } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 
@@ -77,17 +78,7 @@ export function MapAreaStatusSheet({
   });
 
   const maxExpanded = Math.round(windowHeight * 0.42);
-  const refreshedLabel = useMemo(() => {
-    if (!lastRefreshedAt) return null;
-    try {
-      return lastRefreshedAt.toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return null;
-    }
-  }, [lastRefreshedAt]);
+  const refreshedLabel = lastRefreshedAt ? formatClock(lastRefreshedAt) : null;
 
   if (!visible || dismissed) {
     return null;
