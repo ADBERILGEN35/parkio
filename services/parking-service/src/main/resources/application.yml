@@ -402,6 +402,9 @@ parkio:
       enabled: ${PARKIO_PARKING_EXPIRY_ENABLED:true}
       fixed-delay-ms: ${PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS:60000}
       batch-size: ${PARKIO_PARKING_EXPIRY_BATCH_SIZE:100}
+      # A run goes on batch after batch while spots expire, for at most this long. The other jobs wait for the
+      # same few scheduler threads (PARKIO_PARKING_SCHEDULING_POOL_SIZE), so keep it short.
+      max-run: ${PARKIO_PARKING_EXPIRY_MAX_RUN:PT30S}
     parking-session-stale:
       # Master switch for the stale-session job (reminders + auto-complete + optional retention).
       enabled: ${PARKIO_PARKING_SESSION_STALE_ENABLED:true}
@@ -428,6 +431,8 @@ parkio:
       enabled: ${PARKIO_OUTCOME_VALIDATION_ENABLED:true}
       fixed-delay-ms: ${PARKIO_OUTCOME_VALIDATION_FIXED_DELAY_MS:60000}
       batch-size: ${PARKIO_OUTCOME_VALIDATION_BATCH_SIZE:100}
+      # A run goes on while a batch comes back full, for at most this long (see parking-expiry).
+      max-run: ${PARKIO_OUTCOME_VALIDATION_MAX_RUN:PT30S}
     trust-shadow:
       enabled: ${PARKIO_TRUST_SHADOW_ENABLED:true}
       fixed-delay-ms: ${PARKIO_TRUST_SHADOW_FIXED_DELAY_MS:60000}
