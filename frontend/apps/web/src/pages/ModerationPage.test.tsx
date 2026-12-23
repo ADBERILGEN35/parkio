@@ -3085,6 +3085,20 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
     await waitFor(() => expect(closedBlock(detail)).toHaveFocus());
   });
 
+  it('goes to the outcome when the case turns out to be closed before it is taken over', async () => {
+    useModerationHandlers();
+    let now: ModerationCase = { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID };
+    server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(now)));
+    const user = userEvent.setup();
+    const detail = await openFirstCase(['MODERATOR']);
+    const assign = await within(detail).findByRole('button', { name: 'Assign to me' });
+    now = closedCase;
+    await user.click(assign);
+
+    await within(detail).findByText(/it can no longer be assigned or resolved/);
+    await waitFor(() => expect(closedBlock(detail)).toHaveFocus());
+  });
+
   it('leaves the keyboard where the moderator moved it while the case was decided', async () => {
     vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
     useModerationHandlers();

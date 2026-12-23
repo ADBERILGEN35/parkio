@@ -978,6 +978,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const [takeOverFrom, setTakeOverFrom] = useState<string | null>(null);
   // The case was let go or changed hands before the prompt could open, or while it was open.
   const [holderMoved, setHolderMoved] = useState<{ holder: string | null } | null>(null);
+  // The read before the prompt found the case closed.
+  const [foundClosed, setFoundClosed] = useState(false);
   const checkingHolder = useRef(false);
   const askToTakeOver = async (shownHolder: string) => {
     if (checkingHolder.current) return;
@@ -985,7 +987,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
     try {
       const fresh = await query.refetch();
       // A failed read shows its error in place of the case, and a closed case shows as closed.
-      if (!fresh.isSuccess || isClosedModerationStatus(fresh.data.status)) return;
+      if (!fresh.isSuccess) return;
+      if (isClosedModerationStatus(fresh.data.status)) {
+        setFoundClosed(true);
+        return;
+      }
       const heldBy = fresh.data.assignedModeratorId;
       if (heldBy === shownHolder) setTakeOverFrom(heldBy);
       else if (heldBy !== signedInUserId) setHolderMoved({ holder: heldBy });
@@ -1052,7 +1058,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const closedHere =
     query.data !== undefined &&
     isClosedModerationStatus(query.data.status) &&
-    (resolveMutation.isSuccess || resolveMutation.isError || assignMutation.isError);
+    (resolveMutation.isSuccess || resolveMutation.isError || assignMutation.isError || foundClosed);
   useEffect(() => {
     if (closedHere && closedRef.current) moveLostFocus(closedRef.current);
   }, [closedHere]);
