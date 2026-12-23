@@ -420,6 +420,17 @@ export function UploadPage() {
     isBlank(values.latitude) && isBlank(values.longitude) && Boolean(errors.latitude || errors.longitude);
   const locationErrorRef = useRef<HTMLParagraphElement>(null);
   const coordinatesRef = useRef<HTMLDetailsElement>(null);
+  // A new object for each refusal of the location step, so a second one moves the focus again.
+  const [refusedLocation, setRefusedLocation] = useState<{
+    focus: 'message' | 'latitude' | 'longitude' | 'addressText';
+  } | null>(null);
+  // An effect, not a frame: a frame can come before React has drawn the message, and the focus
+  // would stay on "Continue".
+  useEffect(() => {
+    if (!refusedLocation) return;
+    if (refusedLocation.focus === 'message') locationErrorRef.current?.focus();
+    else setFocus(refusedLocation.focus);
+  }, [refusedLocation, setFocus]);
   const addressId = useId();
   const addressCountId = useId();
   const vehicleTypesId = useId();
@@ -676,10 +687,7 @@ export function UploadPage() {
       // The coordinate inputs sit in a collapsed panel. A wrong one is shown there; with no location
       // at all the step's visible message takes the focus instead.
       if (wrong && typed && coordinatesRef.current) coordinatesRef.current.open = true;
-      requestAnimationFrame(() => {
-        if (wrong && !typed) locationErrorRef.current?.focus();
-        else setFocus(wrong ?? 'addressText');
-      });
+      setRefusedLocation({ focus: wrong && !typed ? 'message' : (wrong ?? 'addressText') });
       return false;
     }
     if (current === STEP_DETAILS) {

@@ -11,7 +11,7 @@ import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
@@ -1612,6 +1612,24 @@ describe('UploadPage', () => {
 
     expect(screen.getByText('41.500000, 29.500000')).toBeInTheDocument();
     expect(screen.getByText(/Selected map point/)).toBeInTheDocument();
+  });
+
+  it('focuses the reason also when the browser draws a frame before React does, and again on a second press', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+    await completePhotoStep(user);
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    onTestFinished(() => frame.mockRestore());
+
+    await clickNext(user);
+    const message = await screen.findByText('Choose the location: search for a place or click the map.');
+    await waitFor(() => expect(message).toHaveFocus());
+
+    await clickNext(user);
+    await waitFor(() => expect(message).toHaveFocus());
   });
 
   it('blocks advancing from Location until coordinates are set', async () => {
