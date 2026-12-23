@@ -2408,9 +2408,9 @@ describe('MapPage Parking Session (Park Here)', () => {
   it.each([
     ['phone', false],
     ['desktop', true],
-  ])('keeps "I parked" on one row only on a phone with a place selected: %s (WEBX-07)', async (_, isDesktop) => {
+  ])('keeps "I parked" on one row only while a place is selected: %s (WEBX-07, LK-3)', async (_, isDesktop) => {
     // WMAP-27: on a phone the selected place's card and "I parked" share the room above the sheet,
-    // which a toast makes smaller, so "I parked" keeps one row while a place is selected.
+    // which a toast makes smaller. On a laptop they share the room below the search panel.
     const desktop = stubDesktopQuery(isDesktop);
     try {
       server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])));
@@ -2425,11 +2425,7 @@ describe('MapPage Parking Session (Park Here)', () => {
       await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
       expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
 
-      if (isDesktop) {
-        expect(screen.getByTestId('park-here-start')).not.toHaveAttribute('data-compact');
-      } else {
-        expect(screen.getByTestId('park-here-start')).toHaveAttribute('data-compact', 'true');
-      }
+      expect(screen.getByTestId('park-here-start')).toHaveAttribute('data-compact', 'true');
 
       await user.click(screen.getByRole('button', { name: /close/i }));
       await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());

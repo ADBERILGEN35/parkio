@@ -33,10 +33,25 @@ const spots = Array.from({ length: 6 }, (_, index) => {
   };
 });
 
+/** A record that has run for two hours, so its card asks whether the car is still there. */
+const runningRecord = () => ({
+  id: '0b8f6c3a-0000-4000-a000-000000000001',
+  status: 'ACTIVE',
+  parkingSource: 'MANUAL',
+  startedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+  endedAt: null,
+  // North of the spots, clear of their markers.
+  latitude: CENTER.lat + 0.002,
+  longitude: CENTER.lng,
+  estimatedFee: null,
+  lastConfirmedAt: null,
+  completionType: null,
+});
+
 async function openMap(
   page: Page,
   size: { width: number; height: number },
-  { place = '' }: { place?: string } = {},
+  { parked = false, place = '' }: { parked?: boolean; place?: string } = {},
 ) {
   await page.setViewportSize(size);
   await page.addInitScript(() => {
@@ -56,7 +71,9 @@ async function openMap(
     body: JSON.stringify(data),
   });
   await page.route('**/api/v1/parking/spots/nearby**', (route) => route.fulfill(json(spots)));
-  await page.route('**/api/v1/parking/sessions/active', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/parking/sessions/active', (route) =>
+    route.fulfill(parked ? json(runningRecord()) : { status: 204 }),
+  );
   await page.route('**/api/v1/notifications/me*', (route) => route.fulfill(json([])));
   await page.route('**/api/v1/notifications/me/unread-count', (route) => route.fulfill(json({ count: 0 })));
   await mockSignedInSession(page);
@@ -149,6 +166,26 @@ test.describe('/map panels', () => {
 
       // In its upper part, where the line below the field lay over it.
       await page.getByRole('option', { name: /Pier 1/ }).click({ trial: true, timeout: 5_000, position: { x: 60, y: 14 } });
+    });
+  }
+
+  for (const { width, height } of [
+    { width: 1366, height: 657 },
+    { width: 1280, height: 593 },
+  ]) {
+    test(`keep every button of the cards clear of the search panel at ${width}x${height}`, async ({ page }) => {
+      await openMap(page, { width, height }, { parked: true });
+      await expect(page.getByTestId('active-parking-session-card')).toBeVisible();
+      await marker(page, 1).click();
+      await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeVisible();
+      const cards = page
+        .getByTestId('active-parking-session-card')
+        .or(page.getByRole('group', { name: /1 Harbour Road/ }));
+
+      // The answers of its question, the way to the car, and the spot's own.
+      const buttons = await cards.getByRole('button').or(cards.getByRole('link')).all();
+      expect(buttons.length).toBeGreaterThan(5);
+      for (const button of buttons) await button.click({ trial: true, timeout: 5_000 });
     });
   }
 

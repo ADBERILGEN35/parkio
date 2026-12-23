@@ -216,6 +216,9 @@ const SHEET_TOP_GAP = 8;
 const PHONE_TOAST_ROOM = 88;
 /** Gap in px between the collapsed sheet and the cards above it. */
 const PHONE_CARD_GAP = 8;
+/** On a desktop: the panels' distance in px from the page's edges, and the gap between the search panel and the cards. */
+const DESKTOP_EDGE = 16;
+const DESKTOP_CARD_GAP = 8;
 /** Height in px of the map's control rail with a gap above and below it, and of its parked-car button. */
 const MAP_RAIL_ROOM = 150;
 const PARKED_CAR_BUTTON_ROOM = 50;
@@ -845,19 +848,19 @@ function MapView({
     );
   }, [selectedMunicipalFacility, searchCenter]);
 
-  // A selected place's card is the last of the phone card stack, with its actions at its foot.
+  // A selected place's card is the last of the card stack, with its actions at its foot.
   // While a place is selected, a stack taller than its room scrolls from its end, so those actions
   // stay in view while the room above the sheet or the cards change (WMAP-27); the head of the first
   // card is what scrolls away then. A newly selected place, or the stack shown again under a
   // collapsed sheet, starts at that end even after the user scrolled up. Without a selected place
   // the stack scrolls from its head, as it did before.
-  const [phoneCardScroller, setPhoneCardScroller] = useState<HTMLDivElement | null>(null);
+  const [cardScroller, setCardScroller] = useState<HTMLDivElement | null>(null);
   const selectedPlace = selectedMunicipalFacility ?? selectedSpot;
   const selectedCardKey = selectedPlace?.id ?? null;
   useLayoutEffect(() => {
     // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
-    if (phoneCardScroller && selectedCardKey !== null) phoneCardScroller.scrollTop = phoneCardScroller.scrollHeight;
-  }, [phoneCardScroller, selectedCardKey, sheetState]);
+    if (cardScroller && selectedCardKey !== null) cardScroller.scrollTop = cardScroller.scrollHeight;
+  }, [cardScroller, selectedCardKey, sheetState]);
 
   // How far the page's panels reach into the map. The map centres what it shows in the rest, so the
   // place searched is not under the sheet, and keeps its controls there. While hardly any of the map
@@ -870,7 +873,10 @@ function MapView({
     (height: number, state: SheetState) => setSheetSize({ height, state }),
     [],
   );
-  const phoneCardsHeight = useElementHeight(phoneCardScroller);
+  const cardsHeight = useElementHeight(cardScroller);
+  // On a desktop the cards start below the search panel, however tall it is (LK-3).
+  const [searchPanel, setSearchPanel] = useState<HTMLElement | null>(null);
+  const searchPanelHeight = useElementHeight(searchPanel);
   const { width: overlayWidth } = phoneTopEdge;
   const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + COLLAPSED_PEEK;
   /** For what lies at the top of the page, 8 px from its edge: as high as the page at most. */
@@ -879,9 +885,9 @@ function MapView({
   const nextInsets = useMemo((): MapViewInsets => {
     if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH, bottom: 0, left: 0 };
     if (sheetBesideMap) return { top: 0, right: 0, bottom: 0, left: overlayWidth };
-    const cards = phoneCardsHeight > 0 ? phoneCardsHeight + PHONE_CARD_GAP : 0;
+    const cards = cardsHeight > 0 ? cardsHeight + PHONE_CARD_GAP : 0;
     return { top: sheetTopInset, right: 0, bottom: sheetSize.height + cards, left: 0 };
-  }, [isDesktop, overlayWidth, phoneCardsHeight, sheetBesideMap, sheetSize.height, sheetTopInset]);
+  }, [isDesktop, overlayWidth, cardsHeight, sheetBesideMap, sheetSize.height, sheetTopInset]);
   const mapRoom = isDesktop || mapHeight === null ? Infinity : mapHeight - nextInsets.top - nextInsets.bottom;
   const mapCovered = mapRoom < MIN_MAP_ROOM;
   const [coveredInsets, setCoveredInsets] = useState(nextInsets);
@@ -2037,7 +2043,10 @@ function MapView({
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
-          <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep">
+          <div
+            ref={setSearchPanel}
+            className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] shrink-0 animate-fade-in-up glass-panel rounded-2xl p-md shadow-deep"
+          >
             <h1 className="m-0 text-title-lg text-on-surface">{t('title')}</h1>
             <p className="m-0 mt-xs text-label-sm text-on-surface-variant">{t('subtitle')}</p>
 
@@ -2457,7 +2466,7 @@ function MapView({
         }
 
         const stack = (
-          <div className="flex flex-col gap-sm">
+          <div className={cn('flex flex-col gap-sm', isDesktop && 'w-[360px]')}>
             {showActiveError ? (
               <ActiveParkingSessionErrorCard onRetry={() => void activeSessionQuery.refetch()} />
             ) : null}
@@ -2465,10 +2474,10 @@ function MapView({
               <ActiveParkingSessionCard session={activeSession} onFocusCar={focusParkedCar} />
             ) : null}
             {showParkHere ? (
-              // On a phone, a place's card below takes the room: "I parked" keeps one row, so its
-              // title and the place's actions both stay in view under a toast (WEBX-07, WMAP-27).
+              // A place's card below takes the room: "I parked" keeps one row, so its title and the
+              // place's actions both stay in view under a toast or the search panel (WEBX-07, WMAP-27, LK-3).
               // So it does on a short screen, where the cards share a few rows with the map.
-              <ParkHereStartControl compact={!isDesktop && (selectedCardKey !== null || shortScreen)} />
+              <ParkHereStartControl compact={selectedCardKey !== null || (!isDesktop && shortScreen)} />
             ) : null}
             {showSpotPreview || showMunicipalPreview ? (
               <div ref={previewRef}>
@@ -2492,34 +2501,33 @@ function MapView({
           </div>
         );
 
-        if (isDesktop) {
-          return (
-            <div className="pointer-events-none absolute bottom-md left-md z-[1060] w-[360px]">
-              {stack}
-            </div>
-          );
-        }
-
         return (
-          // Below the top overlay (and a toast), never under it: a tall card stack scrolls instead.
+          // Below the search panel or the top overlay (and a toast), never under it: a tall card stack
+          // scrolls instead.
           <div
-            data-testid="map-phone-card-stack"
+            data-testid={isDesktop ? 'map-desktop-card-stack' : 'map-phone-card-stack'}
             className={cn(
-              'pointer-events-none absolute left-0 z-[1060] flex flex-col justify-end px-sm',
-              sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0',
+              'pointer-events-none absolute z-[1060] flex flex-col justify-end',
+              isDesktop ? 'left-md' : cn('left-0 px-sm', sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0'),
             )}
-            style={{
-              top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? PHONE_TOAST_ROOM : 0, offlineRoom)})`,
-              bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
-            }}
+            style={
+              isDesktop
+                ? { top: DESKTOP_EDGE + searchPanelHeight + DESKTOP_CARD_GAP, bottom: DESKTOP_EDGE }
+                : {
+                    top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? PHONE_TOAST_ROOM : 0, offlineRoom)})`,
+                    bottom: COLLAPSED_PEEK + PHONE_CARD_GAP,
+                  }
+            }
           >
             {/* While a place is selected the stack scrolls from its end (WMAP-27): a reversed column of
                 one child, so only where scrolling starts changes, never the order of the cards or of
                 the focus. The stack must stay its only child. */}
             <div
-              ref={setPhoneCardScroller}
+              ref={setCardScroller}
               className={cn(
-                'mx-auto max-h-full w-full max-w-[430px] overflow-y-auto overscroll-contain',
+                'max-h-full overflow-y-auto overflow-x-hidden overscroll-contain',
+                // The mouse gets a scrollbar beside the cards, which keep their width.
+                isDesktop ? 'thin-scrollbar pointer-events-auto pr-md' : 'mx-auto w-full max-w-[430px]',
                 selectedCardKey !== null && 'flex flex-col-reverse',
               )}
             >
