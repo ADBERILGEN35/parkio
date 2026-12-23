@@ -388,6 +388,30 @@ class SecretsOnPullRequests(unittest.TestCase):
             self.assertEqual(check.check_workflow("w.yml", {"on": on, "jobs": {"build": job}}), [], on)
 
 
+class TokenRights(unittest.TestCase):
+    """Security CI gave every job the right to write alerts, and the SBOM jobs could ask for a signing token."""
+
+    def problems(self, granted, jobs=("build", "publish"), **job):
+        workflow = {"on": "push", "jobs": {name: {"steps": [{"run": "true"}], **job} for name in jobs}}
+        return check.check_workflow("w.yml", workflow if granted is None else {**workflow, "permissions": granted})
+
+    def test_a_write_right_for_all_jobs_is_refused(self):
+        for granted, named in (({"contents": "read", "security-events": "write"}, "security-events: write"),
+                               ({"id-token": "write", "attestations": "write"}, "id-token: write, attestations: write"),
+                               ("write-all", "write-all")):
+            found = self.problems(granted)
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith(f"w.yml: gives all 2 jobs {named};"), found[0])
+
+    def test_reading_and_a_right_that_one_job_names_pass(self):
+        for granted in (None, {}, "read-all", {"contents": "read", "actions": "read", "packages": "none"}):
+            self.assertEqual(self.problems(granted), [], granted)
+        self.assertEqual(self.problems({"contents": "read"}, permissions={"packages": "write"}), [])
+
+    def test_a_workflow_of_one_job_may_say_it_at_the_top(self):
+        self.assertEqual(self.problems({"actions": "write"}, jobs=("dispatch",)), [])
+
+
 class CompositeActions(unittest.TestCase):
     def action(self, *steps):
         return {"name": "x", "runs": {"using": "composite", "steps": list(steps)}}

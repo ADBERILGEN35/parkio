@@ -210,10 +210,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: version
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -260,10 +256,26 @@ jobs:
           path: sbom/*.cdx.json
           retention-days: 90
 
-      # Switched off: the variable is not set, and no run of this step is known. See
-      # docs/operations/supply-chain-security.md section 3 for what it would attest and publish.
-      - name: Attest where the SBOM files were built (off)
-        if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
+  # Switched off: the variable is not set, and no run of this job is known. See
+  # docs/operations/supply-chain-security.md section 3 for what it would attest and publish. A job of
+  # its own: with id-token: write a job can sign as this workflow, and the job above runs Gradle plugins.
+  attest-sboms:
+    name: Attest where the SBOM files were built (off)
+    if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
+    needs: sbom
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the SBOMs
+        uses: actions/download-artifact@v8
+        with:
+          name: release-sboms
+          path: sbom
+
+      - name: Attest
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: "sbom/*.cdx.json"

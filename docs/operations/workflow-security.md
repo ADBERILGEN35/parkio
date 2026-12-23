@@ -1,9 +1,9 @@
 # Workflow security (CL-F40)
 
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
-`.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces eight
+`.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces nine
 rules, on the workflows and on the composite actions under `.github/actions`. The rules about Gradle
-caches and about secrets are about workflows only.
+caches, secrets and write rights are about workflows only.
 
 ## Third-party actions are pinned
 
@@ -133,6 +133,25 @@ hand or by the scheduler needs the secret, the job or the step names that event:
 ```yaml
 if: github.event_name == 'workflow_dispatch' && inputs.azure_offsite
 ```
+
+## Write rights are given to one job
+
+A workflow with more than one job has only read rights in the `permissions:` at its top. The job that
+needs to write names the right itself:
+
+```yaml
+permissions:
+  contents: read
+jobs:
+  publish:
+    permissions:
+      contents: read      # a job that names its rights gets no others
+      packages: write
+```
+
+Every other job runs code of others, such as Gradle plugins, npm packages and the tests, and that code
+could use the job's token. A step that is switched off keeps its right as long as its job runs, so such
+a step is a job of its own (`attest-sboms` in `supply-chain.yml`).
 
 ## Pull requests save no Gradle cache
 

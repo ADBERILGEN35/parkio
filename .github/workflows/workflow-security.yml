@@ -1,8 +1,9 @@
 # Workflow security (CL-F40): third-party actions pinned to commit SHAs (docker actions to
 # digests), no dispatch input or event field substituted into a script, Java set up before Gradle,
 # no Gradle cache saved on a pull request (#653), cosign at its pinned version, no container with the
-# Docker socket, Trivy from its one pinned place, and no secret read on a pull request. It covers the
-# composite actions too. See scripts/ci/check_workflow_security.py for the rules and their exemptions.
+# Docker socket, Trivy from its one pinned place, no secret read on a pull request, and no write right for
+# all jobs of a workflow. It covers the composite actions too. See scripts/ci/check_workflow_security.py for
+# the rules and their exemptions.
 name: Workflow security
 
 on:

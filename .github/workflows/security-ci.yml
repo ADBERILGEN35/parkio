@@ -36,13 +36,9 @@ on:
     branches: [api, master]
   workflow_dispatch:
 
-# Least-privilege for the Code Scanning path. security-events: write is only
-# consumed by the SARIF-upload steps, which are themselves gated on
-# CODEQL_ENABLED; it is harmless (unused) while the gate is off.
+# The three jobs that publish to Code Scanning ask for security-events: write themselves.
 permissions:
   contents: read
-  security-events: write
-  actions: read
 
 concurrency:
   # A run that is started by hand or by master's scheduler has a group of its own: a merge into api must not
@@ -103,6 +99,10 @@ jobs:
     if: ${{ vars.CODEQL_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -160,6 +160,10 @@ jobs:
     name: Dependency vulnerability scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -320,6 +324,10 @@ jobs:
     if: ${{ needs.select.outputs.any == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:

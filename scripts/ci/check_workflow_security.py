@@ -41,12 +41,14 @@
    and no job runs in a deployment environment. Dependabot's pull requests get such a secret empty, so
    the job can only fail there, and the code of every other pull request could read it. A job or step
    whose `if:` has the && term `github.event_name == '<another event>'`, or the guard of rule 4, may.
+9. A workflow with more than one job grants no write permission at its top. The jobs that run the build's
+   plugins and tests could use it too; the job that needs it names it.
 
 Rules 6 and 7 read every value of a workflow except names and comment lines in scripts. Scripts called
 from a step are not traced.
 
 The composite actions in this repository (.github/actions/**/action.yml and action.yaml) are held to
-every rule except 4 and 8 like a job, and a docker action there to rule 1 for its image. A step may use a
+every rule except 4, 8 and 9 like a job, and a docker action there to rule 1 for its image. A step may use a
 local action from .github/actions only, and a job a local workflow from .github/workflows only, because
 nothing checks one that lies elsewhere.
 
@@ -169,6 +171,16 @@ def secret_problems(part: dict, without: str = "") -> list[str]:
             for what in found]
 
 
+def token_problem(workflow: dict) -> str | None:
+    granted, jobs = workflow.get("permissions"), len(workflow.get("jobs") or {})
+    if isinstance(granted, dict):
+        granted = ", ".join(f"{scope}: write" for scope, level in granted.items() if level == "write")
+    elif granted != "write-all":
+        granted = None
+    return f"gives all {jobs} jobs {granted}; name it in the `permissions:` of the job that needs it" \
+        if granted and jobs > 1 else None
+
+
 def script_problems(text: str) -> list[str]:
     found = []
     for match in EXPRESSION.finditer(text):
@@ -261,6 +273,8 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
     if isinstance(default_shell(workflow), str):
         problems.extend(f"{name}: defaults.run.shell: {problem}" for problem in script_problems(default_shell(workflow)))
     problems.extend(f"{name}: {problem}" for problem in container_problems(workflow, without="jobs"))
+    if token_problem(workflow):
+        problems.append(f"{name}: {token_problem(workflow)}")
     if pull_requests:
         problems.extend(f"{name}: {problem}" for problem in secret_problems(workflow, without="jobs"))
     for job_id, job in (workflow.get("jobs") or {}).items():
@@ -339,7 +353,7 @@ def main(argv: list[str]) -> int:
     print(f"Workflow security check passed: {len(paths) - actions} workflow(s) and {actions} composite action(s); "
           "third-party actions pinned, no input or event field substituted into a script, Java set up before every "
           "Gradle step, no Gradle cache saved on a pull request, cosign at its pinned version, no container with the "
-          "Docker socket, Trivy from its pin, no secret read on a pull request.")
+          "Docker socket, Trivy from its pin, no secret read on a pull request, write rights by job only.")
     return 0
 
 
