@@ -1,3 +1,4 @@
+import { ScrollView, StyleSheet } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { NotFoundError } from '@parkio/api-client';
 import type { PublicSpot } from '@parkio/types';
@@ -102,6 +103,18 @@ describe('reporting a spot that ends', () => {
     expect(screen.getByText(tr['spot.report.ended'])).toBeOnTheScreen();
     fireEvent.press(screen.getByText(tr['spot.report']));
     expect(screen.getByText(tr['spot.report.title'])).toBeOnTheScreen();
+  });
+
+  it('leaves the end of the page free above the bar of an ended spot, as above the actions', () => {
+    const room = (data: PublicSpot) => {
+      mockAnswer.mockReturnValue(loaded(data));
+      const view = renderWithProviders(page());
+      const style = StyleSheet.flatten(view.UNSAFE_getByType(ScrollView).props.contentContainerStyle);
+      view.unmount();
+      return style.paddingBottom;
+    };
+    const ended = spot({ expiresAt: new Date(Date.now() - 1_000).toISOString() });
+    expect(room(ended)).toBe(room(spot()));
   });
 
   it.each([

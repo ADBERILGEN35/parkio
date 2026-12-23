@@ -203,6 +203,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
   const warning = spotCommunityWarning(spot);
   // The driver whose parking record claimed the spot: it stays open for them, with that record.
   const claimerRecordId = !isOwner ? (spot.parkingSessionId ?? null) : null;
+  const showEndedReport = dimmed && ownership === 'notOwn' && claimerRecordId === null;
   // A failed read of the record says nothing about whether it ended (review N5).
   const claimRecordUnknown =
     claimerRecordId !== null && activeSession.isError && activeSession.data === undefined;
@@ -275,7 +276,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingBottom: insets.bottom + (showActions ? 132 : 40) },
+          { paddingBottom: insets.bottom + (showActions || showEndedReport ? 132 : 40) },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -524,7 +525,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
           </Glass>
         </View>
       )}
-      {dimmed && ownership === 'notOwn' && claimerRecordId === null ? (
+      {showEndedReport ? (
         <View style={[styles.actionBarWrap, { paddingBottom: insets.bottom + 10 }]}>
           <Glass radius={radiusTokens.sheet} contentStyle={styles.actionBarInner}>
             <EndedSpotReport report={report} />
