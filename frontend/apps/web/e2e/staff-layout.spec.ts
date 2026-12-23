@@ -236,4 +236,14 @@ test.describe('Staff pages on phones and tablets', () => {
       }
     });
   }
+
+  test('the time of a decision is never broken inside a word', async ({ page }) => {
+    await openStaffPage(page, '/admin/moderation', 1366, 'en');
+    await page.getByRole('button', { name: /Fake photo/ }).click();
+    const time = page.getByTestId('decision-metadata').locator('dd').filter({ hasText: /AM|PM/ });
+    await expect(time).toBeVisible();
+    // As narrow as its words allow, whatever the time zone and the card make of the line.
+    await time.evaluate((el) => (el.style.width = 'min-content'));
+    expect(await brokenWords(time)).toEqual([]);
+  });
 });
