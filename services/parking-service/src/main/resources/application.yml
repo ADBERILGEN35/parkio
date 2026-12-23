@@ -509,7 +509,10 @@ parkio:
       run-on-startup: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_RUN_ON_STARTUP:false}
       retention: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION:P7D}
       batch-size: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_BATCH_SIZE:1000}
-      max-batches-per-run: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_BATCHES:500}
+      # A run deletes batch after batch until nothing is left, for at most this long. A run that this limit
+      # ends is no success (gauge parkio_municipal_occupancy_retention_stopped_with_rows_left), and the next
+      # one starts behind the source it stopped in.
+      max-run: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN:PT30M}
       # PostgreSQL statement_timeout of each retention statement, set per batch transaction. A batch
       # cut off by it rolls back and ends the run as a failure (batch_timeouts and failures counters).
       statement-timeout: ${PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_STATEMENT_TIMEOUT:PT30S}
