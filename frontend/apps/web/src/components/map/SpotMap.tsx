@@ -3,6 +3,7 @@ import { Icon, cn } from '@parkio/ui';
 import { useState } from 'react';
 import Map, { Marker } from 'react-map-gl/maplibre';
 import { DETAIL_ZOOM, getMapStyle } from './mapConfig';
+import { SpotPin } from './SpotPin';
 import { useMapLibreLocale } from './useMapLibreLocale';
 
 export interface SpotMapProps {
@@ -13,7 +14,7 @@ export interface SpotMapProps {
   ariaLabel?: string;
   /**
    * Marker presentation. `municipal` reuses inventory visual language (garage pin)
-   * without forking the map stack; default keeps the community SpotMap pin.
+   * without forking the map stack; default is the pin of a community spot.
    */
   markerPresentation?: 'default' | 'municipal';
 }
@@ -77,7 +78,9 @@ export function SpotMap({
             </div>
           </Marker>
         ) : (
-          <Marker longitude={longitude} latitude={latitude} anchor="bottom" />
+          <Marker longitude={longitude} latitude={latitude} anchor="center">
+            <SpotPin />
+          </Marker>
         )}
       </Map>
     </div>
