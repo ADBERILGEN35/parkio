@@ -186,7 +186,7 @@
     "resultFailure": "Failure",
     "resultUnknown": "Unknown result ({{value}})",
     "correlationLabel": "Correlation id",
-    "correlationPlaceholder": "Enter the full correlation id (X-Correlation-Id)",
+    "correlationPlaceholder": "Enter the full id",
     "events": "Events",
     "emptyTitle": "No audit events",
     "emptyDescription": "Administrative actions will appear here.",

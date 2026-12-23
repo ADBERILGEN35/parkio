@@ -223,4 +223,17 @@ test.describe('Staff pages on phones and tablets', () => {
     await expect(search).toBeVisible();
     expect(await hintOverflow(search)).toBeLessThanOrEqual(0);
   });
+
+  for (const [path, width, field] of [
+    ['/admin/moderation', 360, 'main select'],
+    ['/admin/audit', 768, 'main input'],
+  ] as const) {
+    test(`the filter hints of ${path} are not cut at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, path, width, 'tr');
+      await expect(page.locator(field).first()).toBeVisible();
+      for (const each of await page.locator(field).all()) {
+        expect(await hintOverflow(each)).toBeLessThanOrEqual(0);
+      }
+    });
+  }
 });
