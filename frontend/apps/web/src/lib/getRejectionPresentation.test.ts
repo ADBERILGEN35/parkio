@@ -55,6 +55,21 @@ describe('getRejectionPresentation', () => {
     expect(result.message).toMatch(/rejected by a moderator/i);
   });
 
+  // CT-2: without a note the server's `message` is its Turkish catalogue sentence, in every language.
+  it('names no moderator note when the server says that nobody wrote one', () => {
+    const result = getRejectionPresentation({
+      status: 'REJECTED',
+      code: 'MANUAL_MODERATOR_REJECTION',
+      source: 'MODERATOR',
+      serverMessage: 'Kayıt bir moderatör tarafından reddedildi.',
+      moderatorNote: null,
+      t,
+    });
+
+    expect(result.moderatorNote).toBeNull();
+    expect(result.message).toMatch(/rejected by a moderator/i);
+  });
+
   it('falls back to server message then generic copy for unknown codes', () => {
     const withServer = getRejectionPresentation({
       code: 'BRAND_NEW_CODE',
