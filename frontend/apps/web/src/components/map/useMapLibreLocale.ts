@@ -15,6 +15,9 @@ export function useMapLibreLocale(): Record<string, string> {
       'AttributionControl.ToggleAttribution': t('maplibre.toggleAttribution'),
       'AttributionControl.MapFeedback': t('maplibre.mapFeedback'),
       'CooperativeGesturesHandler.MobileHelpText': t('maplibre.twoFingers'),
+      // A laptop with a touch screen gets one of these; only a touch shows the hint on our maps.
+      'CooperativeGesturesHandler.WindowsHelpText': t('maplibre.twoFingers'),
+      'CooperativeGesturesHandler.MacHelpText': t('maplibre.twoFingers'),
     }),
     [t],
   );
