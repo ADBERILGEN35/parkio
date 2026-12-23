@@ -123,6 +123,18 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
     });
   }
 
+  for (const width of [360, 390]) {
+    test(`every filter of the notifications is in sight at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockApi(page, 'ACTIVE', 'en');
+      await page.goto('/notifications');
+      const filters = page.getByRole('group', { name: 'Filter notifications' }).getByRole('button');
+      await expect(filters).toHaveCount(4);
+      const rightEdges = await filters.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right));
+      expect(Math.max(...rightEdges)).toBeLessThanOrEqual(width);
+    });
+  }
+
   test('the address on the suspended page is not broken in the middle', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await mockApi(page, 'SUSPENDED', 'tr');

@@ -213,9 +213,9 @@ function NotificationsBoard({
 
   return (
     <div ref={boardRef} className="flex flex-col gap-md">
-      {/* Filter chips — contained horizontal scroller (no document overflow) */}
+      {/* Filter chips wrap: in a row that scrolls sideways the last one would be out of sight on a phone. */}
       <div
-        className="flex w-full min-w-0 gap-sm overflow-x-auto overscroll-x-contain hide-scrollbar [-webkit-overflow-scrolling:touch]"
+        className="flex w-full min-w-0 flex-wrap gap-sm"
         role="group"
         aria-label={t('notifications.filterAria')}
       >
