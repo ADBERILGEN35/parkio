@@ -1,6 +1,7 @@
 import type { NearbySearchParams, ParkingStatus, PublicSpot, VehicleType } from '@parkio/types';
 import { EmptyState, Icon, SpotCardSkeleton, cn, getSpotStatusVisual } from '@parkio/ui';
 import { spotStatusLabel } from '@/lib/localized-status';
+import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -97,7 +98,7 @@ export function DiscoveryResults({
     );
   }
 
-  if (search.isPending) {
+  if (awaitsFirstRows(search, totalCount)) {
     return (
       <>
         <div>

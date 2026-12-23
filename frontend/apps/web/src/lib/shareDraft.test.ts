@@ -197,6 +197,16 @@ describe('the share details kept over an ended session (D-P19)', () => {
         expect(keptShareDraft(OWNER)).toEqual({ description: 'Near the gate' });
       });
 
+      it('is not written again in the tab that signs out, until the account signs in', () => {
+        tellSignedOutEverywhere(OWNER);
+        auth().clearSession({ endedElsewhere: true });
+        expect(window.sessionStorage).toHaveLength(0);
+
+        auth().setSession('test-access-token', user(OWNER));
+        auth().clearSession({ endedElsewhere: true });
+        expect(keptShareDraft(OWNER)).toEqual({ description: 'Near the gate' });
+      });
+
       it('leaves nothing in the storage, and never fails where the browser blocks it', () => {
         keepShareDraft(OWNER, { description: 'Near the gate' });
         tellSignedOutEverywhere(OWNER);

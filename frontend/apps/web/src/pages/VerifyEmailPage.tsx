@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useAppRuntime } from '@/app/AppRuntimeContext';
+import { focusPageContent } from '@/components/routeFocus';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { forgetRegisterDraft } from '@/pages/auth/registerDraft';
 import { showError, showSuccess } from '@/lib/toast';
@@ -21,6 +22,9 @@ export function VerifyEmailPage() {
   const [state, setState] = useState<VerifyState>('verifying');
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
+  // The failure says nothing about the link: a broken connection, a busy server.
+  const [canRetry, setCanRetry] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // The server spends a verification token on first use, so it is sent once per token even
   // when this effect runs again (StrictMode, or `t` changing after the link's lang applies).
   const sentToken = useRef<string | null>(null);
@@ -45,6 +49,7 @@ export function VerifyEmailPage() {
       return;
     }
     sentToken.current = token;
+    setCanRetry(false);
     const current = () => mounted.current && sentToken.current === token;
     authApi
       .verifyEmail({ token })
@@ -72,10 +77,19 @@ export function VerifyEmailPage() {
         const friendly = describeAuthError(error, t('errors:auth.verifyFailed'), t);
         setApiError(friendly.message);
         setTraceId(friendly.traceId);
+        setCanRetry(true);
         setState('error');
         showError(friendly.message);
       });
-  }, [authApi, authStore, searchParams, t]);
+  }, [attempt, authApi, authStore, searchParams, t]);
+
+  const retry = () => {
+    sentToken.current = null;
+    setState('verifying');
+    setAttempt((count) => count + 1);
+    // The button goes away while the link is checked again.
+    focusPageContent();
+  };
 
   return (
     <AuthSplitLayout
@@ -114,7 +128,17 @@ export function VerifyEmailPage() {
               message={apiError ?? t('auth:verifyEmail.invalidLink')}
               traceId={traceId}
             />
-            <Button type="button" onClick={() => navigate('/login')} className="w-full">
+            {canRetry ? (
+              <Button type="button" onClick={retry} className="w-full">
+                {t('common:actions.retry')}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant={canRetry ? 'secondary' : 'primary'}
+              onClick={() => navigate('/login')}
+              className="w-full"
+            >
               {t('auth:verifyEmail.signIn')}
             </Button>
             <Button

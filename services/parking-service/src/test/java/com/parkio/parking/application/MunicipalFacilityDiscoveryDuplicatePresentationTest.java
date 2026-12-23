@@ -3,6 +3,7 @@ package com.parkio.parking.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -50,7 +51,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         var osm = facility(
                 osmId, "Konak Otoparki", "IZELMAN", MunicipalSourceIdentity.OSM,
                 38.42005, 27.14005, 100);
-        when(facilities.nearby(38.42, 27.14, 1000, 10)).thenReturn(List.of(izum, osm));
+        when(facilities.nearby(eq(38.42), eq(27.14), eq(1000), eq(10), anySet())).thenReturn(List.of(izum, osm));
         when(snapshots.latestForFacility(izumId)).thenReturn(Optional.of(liveSnapshot()));
         when(snapshots.latestForFacility(osmId)).thenReturn(Optional.empty());
 
@@ -63,7 +64,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
 
         assertThat(result).extracting(MunicipalFacilityQueryService.FacilityView::id)
                 .containsExactly(izumId, osmId);
-        verify(facilities).nearby(38.42, 27.14, 1000, 10);
+        verify(facilities).nearby(eq(38.42), eq(27.14), eq(1000), eq(10), anySet());
     }
 
     @Test
@@ -79,7 +80,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         var osm = facility(
                 osmId, "Konak Otoparki", "IZELMAN", MunicipalSourceIdentity.OSM,
                 38.42005, 27.14005, 100);
-        when(facilities.nearby(eq(38.42), eq(27.14), eq(1000), eq(20))).thenReturn(List.of(izum, osm));
+        when(facilities.nearby(eq(38.42), eq(27.14), eq(1000), eq(20), anySet())).thenReturn(List.of(izum, osm));
         when(facilities.findById(osmId)).thenReturn(Optional.of(osm));
         when(snapshots.latestForFacility(izumId)).thenReturn(Optional.of(liveSnapshot()));
         when(snapshots.latestForFacility(osmId)).thenReturn(Optional.empty());
@@ -114,7 +115,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         var osm = facility(
                 osmId, "Konak Otoparki", "IZELMAN", MunicipalSourceIdentity.OSM,
                 38.42005, 27.14005, 100);
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt()))
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet()))
                 .thenReturn(List.of(izum, osm));
         when(snapshots.latestForFacility(izumId)).thenReturn(Optional.of(
                 new MunicipalOccupancySnapshotRepository.Snapshot(
@@ -141,7 +142,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         var osm = facility(
                 osmId, "OSM Only", null, MunicipalSourceIdentity.OSM,
                 38.42000, 27.14000, 40);
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(osm));
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet())).thenReturn(List.of(osm));
         when(snapshots.latestForFacility(osmId)).thenReturn(Optional.empty());
 
         MunicipalSourceProperties props = props(true);
@@ -160,7 +161,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         wireBatchDelegation(snapshots);
-        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of());
+        when(facilities.nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet())).thenReturn(List.of());
 
         MunicipalSourceProperties props = props(true);
         props.getDiscovery().setOverfetchFactor(2);
@@ -169,7 +170,7 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         service.nearby(38.42, 27.14, 1000, 50);
 
         ArgumentCaptor<Integer> limitCaptor = ArgumentCaptor.forClass(Integer.class);
-        verify(facilities, times(1)).nearby(eq(38.42), eq(27.14), eq(1000), limitCaptor.capture());
+        verify(facilities, times(1)).nearby(eq(38.42), eq(27.14), eq(1000), limitCaptor.capture(), anySet());
         assertThat(limitCaptor.getValue()).isEqualTo(100);
     }
 

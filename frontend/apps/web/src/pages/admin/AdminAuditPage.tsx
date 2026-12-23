@@ -6,9 +6,10 @@ import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { adminKeys } from '@/data/keys';
-import { formatInstant } from '@/lib/format';
+import { formatInstantWithSeconds } from '@/lib/format';
 import { AuditEventDetails } from './AuditEventDetails';
-import { auditActionLabel, auditResultLabel, auditRoleLabel, auditTargetLabel } from './adminPageHelpers';
+import { RefreshFailed } from './RefreshFailed';
+import { auditActionLabel, auditResultLabel, auditRoleLabel, auditTargetLabel, isReadRefused } from './adminPageHelpers';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 
 /** Typing pause after which the correlation id goes to the URL, and so to the server. */
@@ -27,7 +28,7 @@ function AccountLink({ id, email }: { id: string; email: string | null | undefin
     <Link
       to={`/admin/users/${id}`}
       title={id}
-      className={cn('text-primary no-underline hover:underline', !email && 'font-mono')}
+      className={cn('text-primary underline', !email && 'font-mono')}
     >
       {email ?? id}
     </Link>
@@ -130,9 +131,10 @@ export function AdminAuditPage() {
       </Card>
 
       <Card title={t('audit.events')} className="mt-lg">
+        <RefreshFailed query={query} className="mb-md" />
         {query.isPending ? (
           <LoadingState label={t('common:actions.loading')} />
-        ) : query.isError ? (
+        ) : query.data === undefined || isReadRefused(query.error) ? (
           <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
         ) : query.data.content.length === 0 && page > 0 && query.data.totalElements > 0 ? (
           // A page past the last one (an old link or `?page=`): offer the last page instead.
@@ -175,7 +177,7 @@ export function AdminAuditPage() {
                       </SoftBadge>
                     </div>
                     <div className="mt-xs text-on-surface-variant">
-                      {formatInstant(event.occurredAt)} · {t('audit.actorLabel')}{' '}
+                      {formatInstantWithSeconds(event.occurredAt)} · {t('audit.actorLabel')}{' '}
                       <AccountLink id={event.actorUserId} email={event.actorEmail} />{' '}
                       ({roleList(t, event.actorRoles)})
                     </div>

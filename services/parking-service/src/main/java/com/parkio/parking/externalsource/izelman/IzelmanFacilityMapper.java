@@ -3,7 +3,6 @@ package com.parkio.parking.externalsource.izelman;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -29,7 +28,7 @@ public class IzelmanFacilityMapper {
         metadata.put("availability", "UNKNOWN");
         metadata.put("attribution", "İzmir Metropolitan Municipality / İZELMAN A.Ş.");
         String externalId = IzelmanExternalId.of(sourceKey, name, lat, lng, district);
-        String rawHash = IzelmanCsvReader.sha256(row.toString().getBytes(StandardCharsets.UTF_8));
+        String rawHash = IzelmanCsvReader.recordHash(row);
         MunicipalAccessClassification access = IzelmanSourceKeys.BARRIER.equals(sourceKey)
                 ? MunicipalAccessClassification.RESTRICTED : MunicipalAccessClassification.PUBLIC;
         return new NormalizedMunicipalFacility(externalId, "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET,

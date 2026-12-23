@@ -57,6 +57,7 @@ import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazyMapPicker as MapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
+import { moveLostFocus } from '@/components/routeFocus';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { enumLabel, formatFileSize, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
@@ -340,9 +341,12 @@ export function UploadPage() {
   // Human-readable label for the current pin source (place name or map point).
   const [locationLabel, setLocationLabel] = useState(restored?.locationLabel ?? null);
 
+  const leftRef = useRef(false);
   // Cancel an in-flight media upload if the wizard unmounts mid-transfer.
   useEffect(() => {
+    leftRef.current = false;
     return () => {
+      leftRef.current = true;
       uploadAbortRef.current?.abort();
       uploadAbortRef.current = null;
     };
@@ -732,7 +736,6 @@ export function UploadPage() {
       uploadAbortRef.current = null;
       setUploadPercent(null);
       setUploadedMedia(media);
-      showSuccess(t('upload.photoUploaded'));
       return media;
     };
     const createSpot = async ({ mediaId }: UploadMediaResponse) => {
@@ -771,7 +774,8 @@ export function UploadPage() {
       });
       createKey.reset();
       setCreatedSpot(spot);
-      if (isStillSignedIn()) showSuccess(t('upload.spotCreated'));
+      // The page says it itself: the toast is for a user who has left it by now.
+      if (leftRef.current && isStillSignedIn()) showSuccess(t('upload.spotCreated'));
     } catch (error) {
       uploadAbortRef.current = null;
       // Unmount / navigation abort is not a user-facing failure; the user's own cancel is said in a
@@ -891,7 +895,7 @@ export function UploadPage() {
                     <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
                       {formatFileSize(preparedPhoto?.file.size ?? file.size)}
                     </p>
-                    <div className="mt-sm flex flex-wrap items-center gap-sm">
+                    <div className="mt-sm empty:hidden">
                       {uploadedMedia ? (
                         <SoftBadge tone="success" icon="cloud_done">
                           {t('upload.uploadedReuse')}
@@ -905,15 +909,18 @@ export function UploadPage() {
                           {t('upload.readyToUpload')}
                         </SoftBadge>
                       ) : null}
+                    </div>
+                    <div className="mt-sm flex flex-wrap gap-sm">
                       <Button
                         type="button"
                         variant="ghost"
+                        className="px-sm"
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <Icon name="autorenew" className="text-[16px] leading-none" />
                         {t('upload.replace')}
                       </Button>
-                      <Button type="button" variant="ghost" onClick={clearFile}>
+                      <Button type="button" variant="ghost" className="px-sm" onClick={clearFile}>
                         <Icon name="delete" className="text-[16px] leading-none" />
                         {t('upload.remove')}
                       </Button>
@@ -1599,13 +1606,25 @@ function ReviewRow({
 
 function SuccessPanel({ spot }: { spot: Spot }) {
   const { t } = useTranslation('media');
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // The button that shared the spot, which had the focus, is gone. Safari does not focus a pressed
+  // button but the page around it.
+  useEffect(() => {
+    const heading = headingRef.current;
+    if (!heading) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.contains(heading)) focused.blur();
+    moveLostFocus(heading);
+  }, []);
   return (
     <Surface level="raised" className="rounded-3xl p-lg">
       <div className="flex flex-col items-center gap-md py-lg text-center">
         <span className="flex h-20 w-20 items-center justify-center rounded-full bg-secondary-container text-on-secondary-container">
           <Icon name="check" className="text-[40px] leading-none" />
         </span>
-        <h2 className="m-0 text-headline-md text-on-surface">{t('upload.successTitle')}</h2>
+        <h2 ref={headingRef} className="m-0 text-headline-md text-on-surface">
+          {t('upload.successTitle')}
+        </h2>
         <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} />
         <p className="m-0 max-w-sm text-body-md text-on-surface-variant">
           {t('upload.successRedirect')}

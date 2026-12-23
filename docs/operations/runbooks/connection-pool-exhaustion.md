@@ -1,10 +1,10 @@
-#  connection pool exhaustion.Groups[1].Value + connection pool exhaustion.Groups[2].Value.ToUpper() onnection connection pool exhaustion.Groups[1].Value + connection pool exhaustion.Groups[2].Value.ToUpper() ool connection pool exhaustion.Groups[1].Value + connection pool exhaustion.Groups[2].Value.ToUpper() xhaustion
+# Connection pool exhaustion
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-2 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | `DatabaseConnectionPoolExhausted` |
 
 ## Symptom
 
@@ -20,9 +20,9 @@ Reduce load; kill long queries
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment

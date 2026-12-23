@@ -1,6 +1,7 @@
 export * from './analytics';
 export * from './admin';
 export * from './auth';
+export * from './account-deletion';
 export * from './gamification';
 export * from './geocoding';
 export * from './destination';

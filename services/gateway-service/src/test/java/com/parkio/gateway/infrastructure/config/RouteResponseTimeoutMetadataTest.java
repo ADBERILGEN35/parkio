@@ -76,22 +76,25 @@ class RouteResponseTimeoutMetadataTest {
         assertThat(gateway.getRoutes().get(0).getMetadata()).containsExactly(Map.entry("response-timeout", 90000L));
     }
 
-    /** The shipped configuration, bound with the variable set but empty: the media route keeps 120 s. */
-    @Test
-    void emptyVariableGivesTheShippedMediaRouteItsDefault() throws IOException {
+    /** The shipped configuration, bound with the variable set but empty: the route keeps its own default. */
+    @ParameterizedTest
+    @CsvSource({"media-service, PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT, 120000",
+            "ai-validation-service, PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT, 90000"})
+    void emptyVariableGivesTheShippedRouteItsDefault(String routeId, String variable, long milliseconds)
+            throws IOException {
         StandardEnvironment environment = new StandardEnvironment();
         new YamlPropertySourceLoader().load("application.yml", new ClassPathResource("application.yml"))
                 .forEach(environment.getPropertySources()::addLast);
         environment.getPropertySources().addFirst(
-                new MapPropertySource("empty-variable", Map.of("PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT", "")));
+                new MapPropertySource("empty-variable", Map.of(variable, "")));
         GatewayProperties gateway = Binder.get(environment)
                 .bind("spring.cloud.gateway.server.webflux", GatewayProperties.class).get();
 
         metadata.postProcessAfterInitialization(gateway, "gatewayProperties");
 
-        RouteDefinition media = gateway.getRoutes().stream()
-                .filter(route -> route.getId().equals("media-service")).findFirst().orElseThrow();
-        assertThat(media.getMetadata()).containsEntry("response-timeout", 120000L);
+        RouteDefinition shipped = gateway.getRoutes().stream()
+                .filter(route -> route.getId().equals(routeId)).findFirst().orElseThrow();
+        assertThat(shipped.getMetadata()).containsEntry("response-timeout", milliseconds);
     }
 
     @Test

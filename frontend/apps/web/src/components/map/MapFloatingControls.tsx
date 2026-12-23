@@ -79,7 +79,10 @@ export function MapFloatingControls({
           onClick={onLocate}
           className={railButtonClass}
         >
-          <Icon name="my_location" className="text-[20px] leading-none text-primary" />
+          <Icon
+            name={locating ? 'progress_activity' : 'my_location'}
+            className="text-[20px] leading-none text-primary"
+          />
         </button>
         {zoom ? (
           <>

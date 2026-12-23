@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { useMyStatsQuery } from '@/data/hooks/useMeQueries';
-import { enumLabel } from '@/lib/format';
+import { enumLabel, formatNumber } from '@/lib/format';
 import { trustBandTone } from './accountVisuals';
 
 export function TrustProgressCard() {
@@ -24,7 +24,7 @@ export function TrustProgressCard() {
       ) : (
         <div className="flex flex-col gap-md">
           <div className="grid grid-cols-2 gap-md">
-            <MetricCard label={t('trust.totalPoints')} value={stats.data.totalPoints} icon="stars" />
+            <MetricCard label={t('trust.totalPoints')} value={formatNumber(stats.data.totalPoints)} icon="stars" />
             <MetricCard
               label={t('trust.currentLevel')}
               value={stats.data.currentLevel}

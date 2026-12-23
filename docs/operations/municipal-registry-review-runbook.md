@@ -135,9 +135,18 @@ Run `powershell -File scripts/registry-candidate-dry-run.ps1`. It uses determini
 
 ## Monitoring and rollback
 
-Inspect `/actuator/health` component `municipalRegistry`, including active,
-latest-completed, and stale generation-run details, and bounded
-`parkio.municipal.registry.*` metrics. Health findings do not fail liveness.
+Inspect the bounded `parkio.municipal.registry.*` metrics and the last generation
+runs (`/actuator/health` answers only `UP` and shows no registry details):
+
+```bash
+docker exec -i parkio-postgres-parking sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT source_family_pair, status, dry_run, started_at, completed_at, failure_category
+FROM municipal_link_candidate_generation_runs
+ORDER BY started_at DESC
+LIMIT 20;
+SQL
+```
+
 On rollback, disable all flags. V32 and V33 are forward-only; do not drop
 tables. Reopen any incorrect accepted decisions through the API and retain the
 audit trail.

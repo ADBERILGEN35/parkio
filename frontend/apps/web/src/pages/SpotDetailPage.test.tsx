@@ -1,12 +1,14 @@
 import type { PublicSpot, Spot } from '@parkio/types';
 import { delay, http, HttpResponse } from 'msw';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
 import i18n from '@/i18n';
+import { formatInstant } from '@/lib/format';
 import {
   createTestAppRuntime,
   createTestQueryClient,
@@ -431,6 +433,114 @@ describe('SpotDetailPage', () => {
     expect(claimCalls).toBe(0);
   });
 
+  it('keeps the keyboard with the claim question, before, after and when it fails (WM-19)', async () => {
+    useSpotHandlers();
+    let claims = 0;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, async () => {
+        claims += 1;
+        if (claims > 1) return HttpResponse.json({ ...spot, status: 'FILLED' });
+        await held;
+        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 });
+      }),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderSpotDetail();
+    const user = userEvent.setup();
+    const claim = () => screen.getByRole('button', { name: 'I parked here' });
+    await screen.findByRole('button', { name: 'I parked here' });
+
+    const ask = async () => {
+      claim().focus();
+      await user.keyboard('{Enter}');
+      const question = screen.getByRole('dialog', {
+        name: 'This saves your parked location and marks the spot filled for everyone. Continue?',
+      });
+      // On the answer that changes nothing: the press that opened it must not answer it.
+      await waitFor(() => expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    };
+
+    await ask();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(claim()).toHaveFocus());
+
+    await ask();
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    // Too late to take it back: the question stays until the answer is there.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(claim()).toHaveFocus());
+
+    await ask();
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Actions' })).toHaveFocus());
+  });
+
+  it.each([
+    ['fails', 500],
+    ['succeeds', 200],
+  ])('does not take the focus from a report that is being typed when the claim %s', async (_, status) => {
+    useSpotHandlers();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, async () => {
+        await held;
+        return HttpResponse.json(
+          status === 200 ? { ...spot, status: 'FILLED' } : apiErrorBody('INTERNAL_ERROR', 'Internal error'),
+          { status },
+        );
+      }),
+      http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+    );
+    renderSpotDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    const details = screen.getByRole('textbox', { name: 'Details (optional)' });
+    await user.type(details, 'the sign');
+
+    answer();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.keyboard(' says no');
+    expect(details).toHaveValue('the sign says no');
+  });
+
+  // With the record's id the card changes before the claim reports its success; an older server sends none.
+  it.each([
+    ['with', { parkingSessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }],
+    ['without', {}],
+  ])('ends on the heading after a claim %s a record id, also where a press does not focus', async (_, record) => {
+    useSpotHandlers();
+    const none = {};
+    let claimed: object = none;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, ...claimed })),
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, () => {
+        claimed = { status: 'FILLED', ...record };
+        return HttpResponse.json({ ...spot, ...claimed });
+      }),
+      // The claim reports its success only after this read.
+      http.get(`${API_BASE}/parking/sessions/active`, async () => {
+        await delay(claimed === none ? 0 : 100);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderSpotDetail();
+    const claim = await screen.findByRole('button', { name: 'I parked here' });
+    // Safari: the focus stays where it was before the press.
+    screen.getByRole('textbox', { name: 'Details (optional)' }).focus();
+    fireEvent.click(claim);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Actions' })).toHaveFocus();
+  });
+
   it('preserves an existing ACTIVE session when claim returns ACTIVE_PARKING_SESSION_EXISTS', async () => {
     useSpotHandlers();
     let activeFetches = 0;
@@ -522,6 +632,7 @@ describe('SpotDetailPage', () => {
       vi.advanceTimersByTime(30_000);
     });
     expect(await screen.findByRole('heading', { name: 'Spot not found' })).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
     expect(reads).toBe(3);
 
     // A spot that is gone is not polled again.
@@ -529,6 +640,34 @@ describe('SpotDetailPage', () => {
       vi.advanceTimersByTime(65_000);
     });
     expect(reads).toBe(3);
+  });
+
+  it('says that the page is out of date while its refresh fails, and offers another try (WM-6)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useSpotHandlers();
+    let failing = false;
+    server.use(
+      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () =>
+        failing
+          ? HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Internal error'), { status: 500 })
+          : HttpResponse.json(spot),
+      ),
+    );
+    renderSpotDetail();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument();
+
+    failing = true;
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(await screen.findByText("Couldn't refresh this page. It may be out of date.")).toBeInTheDocument();
+    const notice = screen.getByTestId('refresh-failed');
+    expect(screen.getByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+
+    failing = false;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByTestId('refresh-failed')).not.toBeInTheDocument());
   });
 
   it('keeps the actions open when a fast device clock is past the server expiry', async () => {
@@ -684,6 +823,62 @@ describe('SpotDetailPage', () => {
     fireEvent.error(screen.getByRole('img', { name: 'Parking spot' }));
     expect(await screen.findByText('The photo is temporarily unavailable.')).toBeInTheDocument();
     expect(linkCalls).toBe(2);
+  });
+
+  describe('with a photo host that fails (WM-4)', () => {
+    const photo = () => screen.getByRole('img', { name: 'Parking spot' });
+    const link = {
+      spotId: SPOT_ID,
+      mediaId: spot.mediaId,
+      // Links are signed for a window: every answer within it carries the same address.
+      accessUrl: 'https://signed.example/photo.jpg?sig=1',
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    };
+
+    it('loads the photo again under the same address, by itself once and then with every press', async () => {
+      useSpotHandlers();
+      server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => HttpResponse.json(link)));
+      renderSpotDetail();
+      const user = userEvent.setup();
+
+      const first = await screen.findByRole('img', { name: 'Parking spot' });
+      fireEvent.error(first);
+      await waitFor(() => expect(photo()).not.toBe(first));
+
+      for (let press = 0; press < 2; press += 1) {
+        const failed = photo();
+        fireEvent.error(failed);
+        await user.click(await screen.findByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(photo()).not.toBe(failed));
+        expect(photo()).toHaveAttribute('src', link.accessUrl);
+      }
+    });
+
+    it('keeps a photo on screen when only its link could not be renewed', async () => {
+      const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+      useSpotHandlers();
+      let linkCalls = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => {
+          linkCalls += 1;
+          return linkCalls === 1
+            ? HttpResponse.json(link)
+            : HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 });
+        }),
+      );
+      renderSpotDetail();
+      const shown = await screen.findByRole('img', { name: 'Parking spot' });
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh photo link' }));
+
+      await waitFor(() => expect(linkCalls).toBe(2));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh photo link' })).toBeEnabled());
+      expect(photo()).toBe(shown);
+      expect(screen.queryByText('The photo is temporarily unavailable.')).not.toBeInTheDocument();
+      // The photo says nothing about the press that failed.
+      expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't refresh the photo link.");
+      showError.mockRestore();
+    });
   });
 
   it('asks for a reason in the app language and reloads a spot that is gone when reported', async () => {
@@ -923,7 +1118,7 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
     expect(screen.getByRole('button', { name: 'Report this spot' })).toBeEnabled();
     expect(screen.getAllByText(/^Ended/)).not.toHaveLength(0);
     // The stored expiry stays in the answer; the page must not print it as an end still to come.
-    expect(document.body).not.toHaveTextContent(new Date(spot.expiresAt!).toLocaleString('en-US'));
+    expect(document.body).not.toHaveTextContent(formatInstant(spot.expiresAt!, 'en'));
   });
 
   it('links to the history once the record is over', async () => {

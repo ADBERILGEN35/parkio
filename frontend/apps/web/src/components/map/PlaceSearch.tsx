@@ -44,6 +44,11 @@ export interface PlaceSearchProps {
    */
   near?: LatLng | null;
   /**
+   * The page's number of the last thing the user asked for (a search, a tap on the map, their own
+   * position). The single match of a submitted search is taken only while that number stands.
+   */
+  questionRef?: { readonly current: number };
+  /**
    * Fired when the query is cleared (empty input / clear control). Consumers use
    * this to drop selectedDestination without requiring a separate control.
    */
@@ -78,6 +83,7 @@ export function PlaceSearch({
   debounceMs,
   retry,
   near,
+  questionRef,
   onClear,
   showClear = false,
   clearLabel,
@@ -151,9 +157,11 @@ export function PlaceSearch({
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
     inputRef.current?.focus();
     setDropdownOpen(true);
+    const question = questionRef?.current;
     const results = await autocomplete.flush(trimmed);
-    // A single unambiguous match is selected immediately on submit.
-    if (results.length === 1) {
+    // A single unambiguous match is selected immediately on submit, unless the user has asked the
+    // page for something else before it came.
+    if (results.length === 1 && questionRef?.current === question) {
       choose(results[0]);
     }
   };
@@ -178,6 +186,8 @@ export function PlaceSearch({
       if (showDropdown) {
         event.preventDefault();
         closeDropdown();
+        // An answer still on its way is no longer wanted; one that is there stays for the arrow keys.
+        if (autocomplete.status !== 'success') autocomplete.clear();
       }
     }
   };

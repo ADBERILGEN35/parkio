@@ -210,7 +210,7 @@ class PushDeliverySchedulerIsolationTest {
         assertThat(PUSH_SEND.threads()).as("push delivery threads")
                 .allMatch(name -> name.startsWith("push-delivery-"));
         assertThat(RELAY_POLL.threads()).as("outbox relay threads").allMatch(name -> name.startsWith("scheduling-"));
-        assertThat(RETENTION.threads()).as("retention threads").allMatch(name -> name.startsWith("scheduling-"));
+        assertThat(RETENTION.threads()).as("retention threads").allMatch("retention-cleanup"::equals);
         assertThat(RETURN_CHECK.threads()).as("Smart Return return-check threads")
                 .allMatch(name -> name.startsWith("smart-return-"));
         assertThat(MORNING_PROMPT.threads()).as("Smart Return morning-prompt threads")

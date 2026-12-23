@@ -85,6 +85,46 @@ describe('AnalyticsPage', () => {
     expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 
+  it('lets the keyboard reach every table that scrolls sideways', async () => {
+    const metric = { metricType: 'PARKING_CREATED', totalCount: 1, totalValue: 1 };
+    useAnalyticsHandlers();
+    server.use(
+      http.get(`${API_BASE}/analytics/daily`, () =>
+        HttpResponse.json([{ date: '2026-12-01', metricType: 'PARKING_CREATED', eventCount: 1, sumValue: 1 }]),
+      ),
+      http.get(`${API_BASE}/analytics/points-refunds`, () =>
+        HttpResponse.json([
+          {
+            date: '2026-12-01',
+            penaltyRefunds: 1,
+            penaltyRefundPoints: 20,
+            rewardReversals: 0,
+            rewardReversalPoints: 0,
+          },
+        ]),
+      ),
+      http.get(`${API_BASE}/analytics/parking`, () => HttpResponse.json([metric])),
+      http.get(`${API_BASE}/analytics/metrics`, () => HttpResponse.json([metric])),
+      http.get(`${API_BASE}/analytics/users/:userId`, () => HttpResponse.json([metric])),
+    );
+    renderWithProviders(<AnalyticsPage />, { authRoles: ['ADMIN'], initialEntries: ['/analytics'] });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('User id'), '11111111-1111-1111-1111-111111111111');
+    await user.click(screen.getByRole('button', { name: 'Fetch analytics' }));
+
+    for (const name of [
+      'Daily snapshots',
+      'Penalties given back and rewards taken back',
+      'Parking funnel',
+      'All metrics',
+      'User analytics lookup',
+    ]) {
+      const box = await screen.findByRole('region', { name });
+      expect(box).toHaveAttribute('tabindex', '0');
+      expect(within(box).getByRole('table')).toBeInTheDocument();
+    }
+  });
+
   it('shows the friendly 403 message when looking up another user', async () => {
     useAnalyticsHandlers();
     server.use(

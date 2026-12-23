@@ -22,7 +22,7 @@ export function LateRejectionNote({ spot }: { spot: Pick<PublicSpot, 'id' | 'sta
       </p>
       <Link
         to={`/reports?caseId=${encodeURIComponent(rejection.id)}`}
-        className="mt-xs inline-block text-label-md font-semibold text-primary"
+        className="inline-block py-1.5 text-label-md font-semibold text-primary"
       >
         {t(rejection.appealable ? 'reports.appealThisDecision' : 'mySpots.seeDecision')}
       </Link>

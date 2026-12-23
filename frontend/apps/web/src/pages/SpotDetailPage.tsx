@@ -6,7 +6,6 @@ import {
   isPendingModeration,
   type LegalStatus,
   type PublicSpot,
-  type Spot,
 } from '@parkio/types';
 import {
   Button,
@@ -27,12 +26,14 @@ import {
   type ReportSpotFormValues,
   type VerifySpotFormValues,
 } from '@parkio/validation';
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
+import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
+import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
 import { LateRejectionNote } from '@/components/product/LateRejectionNote';
@@ -53,31 +54,14 @@ import { mapParkingActionError, mapParkingReportError } from '@/data/parking/err
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
-import { isListedSpot } from '@/lib/communityWarning';
-import { enumLabel, formatInstant, formatNumber, formatRelativeAgo, formatRemaining } from '@/lib/format';
+import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
+import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { showError, showInfo, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
-
-/** Owner-only metrics that may appear on SpotResponse but not PublicSpotResponse. */
-type OptionalSpotMetrics = Partial<
-  Pick<Spot, 'confidenceScore' | 'verificationCount' | 'filledReportCount'>
->;
-
-function readOptionalMetrics(spot: PublicSpot): OptionalSpotMetrics {
-  const raw = spot as PublicSpot & OptionalSpotMetrics;
-  return {
-    confidenceScore:
-      typeof raw.confidenceScore === 'number' ? raw.confidenceScore : undefined,
-    verificationCount:
-      typeof raw.verificationCount === 'number' ? raw.verificationCount : undefined,
-    filledReportCount:
-      typeof raw.filledReportCount === 'number' ? raw.filledReportCount : undefined,
-  };
-}
 
 /**
  * Spot Detail Premium (`/spots/:spotId`): immersive split layout inside AppShell —
@@ -118,6 +102,16 @@ function SpotDetail({ spotId }: { spotId: string }) {
           {t('spotDetail.backToMap')}
         </Link>
       </nav>
+
+      {spotQuery.isError && spotQuery.data && !gone ? (
+        <RefreshFailedNotice
+          testId="refresh-failed"
+          message={t('spotDetail.refreshFailed')}
+          retryLabel={t('map:discovery.refreshRetry')}
+          onRetry={() => void spotQuery.refetch()}
+          className="mb-md"
+        />
+      ) : null}
 
       {spotQuery.isPending ? (
         <SpotDetailSkeleton />
@@ -245,8 +239,7 @@ function TrustStatusPanel({
   distanceMeters: number | null;
 }) {
   const { t } = useTranslation('parking');
-  const freshness = getTrustFreshnessVisual(spot.updatedAt);
-  const metrics = readOptionalMetrics(spot);
+  const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
   // A pending spot has not started its visibility window, so `expiresAt` is null —
   // showing it as a countdown would be a lie. A spot whose review failed never will.
   const awaitingReview = isPendingModeration(spot.status);
@@ -263,7 +256,7 @@ function TrustStatusPanel({
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <div className="flex flex-wrap items-center gap-sm">
         <StatusBadge status={spot.status} label={spotDisplayStatusLabel(spot.status, spot.rejection, t)} />
-        {showsSubmissionAge ? null : (
+        {freshness ? (
           <span
             className={cn(
               'inline-flex items-center gap-xs text-label-sm font-semibold',
@@ -273,7 +266,7 @@ function TrustStatusPanel({
             <Icon name={freshness.icon} className="text-[14px] leading-none" />
             {freshnessLabel(freshness.freshness, t)}
           </span>
-        )}
+        ) : null}
         <SoftBadge tone={LEGAL_STATUS_TONES[spot.legalStatus]}>
           {enumLabel(spot.legalStatus, t, ['legalStatus'])}
         </SoftBadge>
@@ -323,7 +316,6 @@ function TrustStatusPanel({
             // The owner sees the decision, never which staff account made it.
             rejection={{ ...spot.rejection, rejectedBy: null }}
             status={spot.status}
-            confidenceScore={metrics.confidenceScore}
           />
         </div>
       ) : null}
@@ -334,28 +326,6 @@ function TrustStatusPanel({
           label={t('spotDetail.parkingContext')}
           value={enumLabel(spot.parkingContext, t, ['parkingContext'])}
         />
-        {metrics.confidenceScore !== undefined ? (
-          <TrustTile
-            label={t('spotDetail.confidence')}
-            value={
-              metrics.confidenceScore <= 1
-                ? formatNumber(metrics.confidenceScore, { style: 'percent' })
-                : String(metrics.confidenceScore)
-            }
-          />
-        ) : null}
-        {metrics.verificationCount !== undefined ? (
-          <TrustTile
-            label={t('spotDetail.verificationsLabel')}
-            value={String(metrics.verificationCount)}
-          />
-        ) : null}
-        {metrics.filledReportCount !== undefined ? (
-          <TrustTile
-            label={t('spotDetail.filledReportsLabel')}
-            value={String(metrics.filledReportCount)}
-          />
-        ) : null}
       </div>
 
       {spot.suitableVehicleTypes.length > 0 ? (
@@ -396,16 +366,24 @@ function TrustTile({ label, value }: { label: string; value: string }) {
 function SpotPhotoHero({ spotId }: { spotId: string }) {
   const { t } = useTranslation('parking');
   const mediaQuery = useSpotMediaAccessUrlQuery(spotId);
-  // The image host refused the link (expired or missing): show the placeholder, not a broken image.
+  // The photo did not load: show the placeholder, not a broken image.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = mediaQuery.data !== undefined && failedUrl === mediaQuery.data.accessUrl;
+  // The answer may carry the same address (links are signed for a window): forget that it failed, so
+  // the photo is asked for again.
+  const retry = () => void mediaQuery.refetch().then(() => setFailedUrl(null));
+  // The photo on screen stays as it is, so a press that failed says so.
+  const refreshLink = () =>
+    void mediaQuery.refetch().then(({ isError }) => {
+      if (isError) showError(t('spotDetail.photoRefreshFailed'));
+    });
   // The first failure is usually an expired link: ask for a fresh one once, then show the retry.
   const autoRefreshedRef = useRef(false);
   const onImageError = (url: string) => {
     setFailedUrl(url);
     if (autoRefreshedRef.current) return;
     autoRefreshedRef.current = true;
-    void mediaQuery.refetch();
+    retry();
   };
 
   return (
@@ -414,7 +392,8 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
         <div className="aspect-[4/3] bg-surface-container-low md:aspect-[16/9]" role="status" aria-label={t("spotDetail.loadingPhoto")}>
           <SkeletonBlock className="h-full w-full" rounded="sm" />
         </div>
-      ) : mediaQuery.isError || imageFailed ? (
+      ) : mediaQuery.data === undefined || imageFailed ? (
+        // A link that could not be renewed takes nothing from a photo that is on screen.
         <div className="flex aspect-[4/3] flex-col items-center justify-center gap-md bg-surface-container-low p-lg md:aspect-[16/9]">
           <EmptyState
             icon="no_photography"
@@ -423,7 +402,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
             action={
               <Button
                 variant="secondary"
-                onClick={() => mediaQuery.refetch()}
+                onClick={retry}
                 disabled={mediaQuery.isFetching}
               >
                 {mediaQuery.isFetching ? t('spotDetail.retrying') : t('spotDetail.retry')}
@@ -445,7 +424,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
             </p>
             <Button
               variant="secondary"
-              onClick={() => mediaQuery.refetch()}
+              onClick={refreshLink}
               disabled={mediaQuery.isFetching}
             >
               {mediaQuery.isFetching ? t('spotDetail.refreshing') : t('spotDetail.refreshPhoto')}
@@ -528,11 +507,10 @@ function SpotAttributesSection({ spot }: { spot: PublicSpot }) {
 
 /**
  * Compact community signal — not a verification timeline (no history endpoint).
- * Uses only timestamps and optional counts from the spot record.
+ * Uses only the timestamps of the spot record.
  */
 function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation('parking');
-  const metrics = readOptionalMetrics(spot);
 
   return (
     <PremiumSection
@@ -552,20 +530,6 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
               : lifetimeText(spot, Date.now(), t)
           }
         />
-        {metrics.verificationCount !== undefined ? (
-          <SignalRow
-            icon="verified"
-            label={t("spotDetail.verificationCount")}
-            value={String(metrics.verificationCount)}
-          />
-        ) : null}
-        {metrics.filledReportCount !== undefined ? (
-          <SignalRow
-            icon="report"
-            label={t("spotDetail.filledReportCount")}
-            value={String(metrics.filledReportCount)}
-          />
-        ) : null}
       </div>
       <p className="m-0 mt-md text-label-sm text-on-surface-variant">
         {t('spotDetail.freshnessNote')}
@@ -754,6 +718,10 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
   // Claiming flips the spot to FILLED for *every* user and can't be undone, so we
   // gate it behind an explicit in-place confirmation rather than a single tap.
   const [confirmingClaim, setConfirmingClaim] = useState(false);
+  const claimPromptId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const afterQuestionRef = useRef<HTMLElement>(null);
+  const cancelClaimRef = useRef<HTMLButtonElement>(null);
   // A double click must not send the irreversible claim twice before the pending state renders.
   const claimInFlight = useRef(false);
   const refreshAfterRefusal = useRefreshAfterRefusal(spot.id);
@@ -814,7 +782,11 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
 
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
-      <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="m-0 flex items-center gap-sm text-title-lg text-on-surface focus:outline-none"
+      >
         <Icon name="bolt" className="text-primary" />
         {t('spotDetail.actions')}
       </h2>
@@ -911,8 +883,18 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               </p>
             ) : confirmingClaim ? (
               // Explicit confirmation for an irreversible, everyone-visible change.
-              <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md">
-                <p className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface">
+              <InlineConfirmPanel
+                className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md"
+                labelledBy={claimPromptId}
+                onDismiss={() => setConfirmingClaim(false)}
+                dismissDisabled={claimMutation.isPending}
+                initialFocusRef={cancelClaimRef}
+                returnFocusRef={afterQuestionRef}
+              >
+                <p
+                  id={claimPromptId}
+                  className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface"
+                >
                   <Icon name="warning" className="text-[16px] leading-none text-tertiary" />
                   {t('spotDetail.claimConfirmPrompt')}
                 </p>
@@ -926,6 +908,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
     {claimMutation.isPending ? t('spotDetail.claiming') : t('spotDetail.claimConfirmYes')}
                   </Button>
                   <Button
+                    ref={cancelClaimRef}
                     variant="ghost"
                     onClick={() => setConfirmingClaim(false)}
                     disabled={claimMutation.isPending}
@@ -934,9 +917,13 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                     {t('actions.cancel', { ns: 'common' })}
                   </Button>
                 </div>
-              </div>
+              </InlineConfirmPanel>
             ) : (
               <Button
+                ref={(button) => {
+                  // After a claim the button does not come back: the keyboard then stays on this card.
+                  afterQuestionRef.current = button ?? headingRef.current;
+                }}
                 variant="secondary"
                 onClick={() => setConfirmingClaim(true)}
                 disabled={disabled}
@@ -949,7 +936,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
             ) : null}
             {isActiveParkingSessionConflict(claimMutation.error) ? (
-              <Link to="/map" className="text-label-md font-semibold text-primary">
+              <Link to="/map" className="py-1.5 text-label-md font-semibold text-primary">
                 {t('spotDetail.openActiveSession')}
               </Link>
             ) : null}
