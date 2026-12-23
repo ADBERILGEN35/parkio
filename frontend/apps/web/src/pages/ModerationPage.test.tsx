@@ -2641,6 +2641,38 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     expect(within(detail).getByRole('button', { name: 'Resolve case' })).toBeInTheDocument();
   });
 
+  it('does not read the case again, and keeps the form, when too many requests is the refusal', async () => {
+    useModerationHandlers();
+    const tooMany = () => HttpResponse.json(apiErrorBody('RATE_LIMITED', 'Slow down.'), { status: 429 });
+    let readsAfter = 0;
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/resolve`, () => {
+        server.use(
+          http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => {
+            readsAfter += 1;
+            return tooMany();
+          }),
+        );
+        return tooMany();
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'REJECT');
+    await user.type(within(detail).getByLabelText(/Note \(optional\)/), 'Seen it before');
+    await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
+
+    expect(await within(detail).findByText(/Too many attempts/)).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(within(detail).getByLabelText(/Note \(optional\)/)).toHaveValue('Seen it before');
+    expect(readsAfter).toBe(0);
+  });
+
   async function answerAppeal(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByLabelText('Accept'));
     await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));

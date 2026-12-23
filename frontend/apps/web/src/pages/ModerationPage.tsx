@@ -1757,9 +1757,12 @@ function ResolveAppealForm({
   );
 }
 
-/** Whether the server refused a decision, rather than failing to take it. */
+/**
+ * Whether the server refused a decision, rather than failing to take it. A 429 did not look at the
+ * decision: reading again would only add to the requests that were too many.
+ */
 function isRefusal(error: unknown): error is ParkioApiError {
-  return isParkioApiError(error) && error.status >= 400 && error.status < 500;
+  return isParkioApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 429;
 }
 
 /** How much of a decision note's limit is used. */
