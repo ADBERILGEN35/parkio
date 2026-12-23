@@ -20,4 +20,9 @@ describe('municipal occupancy badge colours', () => {
     const { fg, bg } = occupancyBadgeColors('stale_live', colors, mode);
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
+
+  it('give a full car park another colour than one with places', () => {
+    const of = (state: 'live' | 'full') => occupancyBadgeColors(state, lightColors, 'light').bg;
+    expect(of('full')).not.toBe(of('live'));
+  });
 });

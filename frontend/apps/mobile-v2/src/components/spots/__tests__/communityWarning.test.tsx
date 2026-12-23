@@ -62,7 +62,9 @@ describe('community warning on a listed spot', () => {
     const { getByLabelText } = renderWithProviders(
       <SpotCard spot={makeSpot({ communityWarning: 'REPORTED_RISKY' })} photoUri={null} onPress={jest.fn()} />,
     );
-    expect(getByLabelText(`Örnek sokak, ${tr['spot.warning.REPORTED_RISKY']}`)).toBeTruthy();
+    expect(
+      getByLabelText(tr['spot.warning.REPORTED_RISKY'], { exact: false }).props.accessibilityLabel,
+    ).toMatch(/^Örnek sokak, /);
   });
 
   it('keeps the card without a warning when the server sends none', () => {

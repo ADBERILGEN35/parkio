@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   ClaimedRegion,
+  CreateSpotRequest,
   LegalStatus,
   ParkingContext,
   SpotVehicleType,
@@ -11,6 +12,7 @@ import {
   deleteDraftPhoto,
   draftPhotoExists,
 } from '@/features/share/prepareImage';
+import { createIdempotencyKey } from '@parkio/api-client';
 import { haversineMeters } from '@parkio/geo';
 import { readJson, removeJson, writeJson } from '@/services/jsonStore';
 
@@ -110,6 +112,13 @@ interface PersistedDraft {
   parkingContext: ParkingContext;
   legalStatus: LegalStatus | null;
   violationReasons: ViolationReason[];
+  /**
+   * The idempotency key of each request body this draft has sent (#719): the server replays a
+   * create whose answer was lost, on a plain retry, after an edit that was taken back, and after a
+   * restart of the app. An edited body has its own key, so it is never refused as a conflict.
+   * Absent in drafts saved before it existed.
+   */
+  publishKeys?: Record<string, string>;
   savedAt: string;
 }
 
@@ -161,6 +170,8 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setParkingContext: (parkingContext: ParkingContext) => void;
   setLegalStatus: (legalStatus: LegalStatus) => void;
   toggleViolationReason: (reason: ViolationReason) => void;
+  /** The key under which this draft sends this request body. */
+  publishKeyFor: (request: CreateSpotRequest) => string;
   dismissResume: () => void;
   /** Clears in-memory + persisted draft and deletes the local draft photo file. */
   reset: () => void;
@@ -195,6 +206,7 @@ const EMPTY: Omit<
   parkingContext: 'STREET_PARKING',
   legalStatus: null,
   violationReasons: [],
+  publishKeys: {},
 };
 
 /** A pin this close to a picked place is still described by its address (an entrance, a corner). */
@@ -241,6 +253,7 @@ function persist(state: ShareDraftState): void {
     parkingContext: state.parkingContext,
     legalStatus: state.legalStatus,
     violationReasons: state.violationReasons,
+    publishKeys: state.publishKeys,
     savedAt: new Date().toISOString(),
   };
   void (async () => {
@@ -494,6 +507,16 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
           ? current.filter((r) => r !== reason)
           : [...current, reason],
       });
+    },
+
+    publishKeyFor: (request) => {
+      const keys = get().publishKeys ?? {};
+      const body = JSON.stringify(request);
+      const known = keys[body];
+      if (known !== undefined) return known;
+      const key = createIdempotencyKey();
+      update({ publishKeys: { ...keys, [body]: key } });
+      return key;
     },
 
     dismissResume: () => set({ resumableDraft: false }),

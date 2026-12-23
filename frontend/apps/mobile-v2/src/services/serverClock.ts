@@ -52,6 +52,12 @@ export function serverNowMs(): number | null {
   return anchor ? awakeServerMs(anchor) + sleptMs : null;
 }
 
+/** A reading of the phone's clock in the server's time; the reading itself before any answer. */
+export function serverTimeAt(phoneMs: number): number {
+  const server = serverNowMs();
+  return server === null ? phoneMs : phoneMs + (server - Date.now());
+}
+
 /** Forget the server's time (tests, sign-out is not needed: the time is not the user's). */
 export function resetServerClock(): void {
   anchor = null;

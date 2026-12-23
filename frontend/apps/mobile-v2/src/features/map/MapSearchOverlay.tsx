@@ -13,6 +13,7 @@ import { fonts } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { discoveryFailureCopyKey, discoveryLoadState } from './discoveryQueryState';
 import { usePlaceSearch, useRecentSearches } from './hooks';
+import { SearchAreaChip } from './SearchAreaChip';
 import { useCloseOnBack } from './useCloseOnBack';
 
 export interface MapSearchOverlayProps {
@@ -140,14 +141,7 @@ export function MapSearchOverlay({
             </View>
           ) : null}
           {showSearchArea ? (
-            <Pressable onPress={onSearchArea} accessibilityRole="button" accessibilityLabel={t('map.searchThisArea')}>
-              <Glass radius={999} contentStyle={styles.chipContent}>
-                <MaterialCommunityIcons name="refresh" size={14} color={colors.primaryInk} />
-                <AppText variant="labelSm" color={theme.mode === 'dark' ? colors.primaryFixedDim : colors.primary}>
-                  {t('map.searchThisArea')}
-                </AppText>
-              </Glass>
-            </Pressable>
+            <SearchAreaChip onPress={onSearchArea} />
           ) : null}
         </View>
       )}

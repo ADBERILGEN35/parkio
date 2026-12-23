@@ -25,13 +25,17 @@ export function SmartReturnBanner({ settings, onPress, onDismiss }: SmartReturnB
 
   const checking = settings.todayStatus === 'RETURN_CHECK_IN_PROGRESS';
   const time = settings.todayExpectedReturnAt ? formatClock(settings.todayExpectedReturnAt) : '';
+  const title = t('smartReturn.today.title', { time });
+  const state = checking
+    ? t('smartReturn.today.checking')
+    : t('smartReturn.today.lead', { m: settings.reminderLeadMinutes });
 
   return (
-    <Glass radius={16}>
+    <Glass radius={16} contentStyle={styles.banner}>
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={t('smartReturn.title')}
+        accessibilityLabel={`${title}, ${state}`}
         style={styles.row}
       >
         <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
@@ -39,22 +43,20 @@ export function SmartReturnBanner({ settings, onPress, onDismiss }: SmartReturnB
         </View>
         <View style={styles.labels}>
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
-            {t('smartReturn.today.title', { time })}
+            {title}
           </AppText>
           <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-            {checking
-              ? t('smartReturn.today.checking')
-              : t('smartReturn.today.lead', { m: settings.reminderLeadMinutes })}
+            {state}
           </AppText>
         </View>
-        <IconButton
-          icon="close"
-          size={30}
-          variant="glassless"
-          accessibilityLabel={t('common.close')}
-          onPress={onDismiss}
-        />
       </Pressable>
+      <IconButton
+        icon="close"
+        size={30}
+        variant="glassless"
+        accessibilityLabel={t('common.close')}
+        onPress={onDismiss}
+      />
     </Glass>
   );
 }
@@ -74,25 +76,26 @@ export function SmartReturnOutcomeBanner({ onPress, onDismiss }: SmartReturnOutc
   const { colors } = theme;
 
   return (
-    <Glass radius={16}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={t('smartReturn.title')}
-        style={styles.row}
-        testID="smart-return-outcome"
-      >
-        <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="home-map-marker" size={18} color={colors.primaryInk} />
-        </View>
-        <View style={styles.labels}>
-          <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
-            {t('smartReturn.title')}
-          </AppText>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
-            {t('smartReturn.outcome.nearHome')}
-          </AppText>
-        </View>
+    <View testID="smart-return-outcome">
+      <Glass radius={16} contentStyle={styles.banner}>
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('smartReturn.title')}, ${t('smartReturn.outcome.nearHome')}`}
+          style={styles.row}
+        >
+          <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
+            <MaterialCommunityIcons name="home-map-marker" size={18} color={colors.primaryInk} />
+          </View>
+          <View style={styles.labels}>
+            <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
+              {t('smartReturn.title')}
+            </AppText>
+            <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
+              {t('smartReturn.outcome.nearHome')}
+            </AppText>
+          </View>
+        </Pressable>
         <IconButton
           icon="close"
           size={30}
@@ -100,17 +103,20 @@ export function SmartReturnOutcomeBanner({ onPress, onDismiss }: SmartReturnOutc
           accessibilityLabel={t('common.close')}
           onPress={onDismiss}
         />
-      </Pressable>
-    </Glass>
+      </Glass>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // The close button stands beside the row: a screen reader cannot reach a button in a button.
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingRight: 12 },
   row: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 12,
+    paddingLeft: 12,
     paddingVertical: 9,
   },
   iconBubble: {

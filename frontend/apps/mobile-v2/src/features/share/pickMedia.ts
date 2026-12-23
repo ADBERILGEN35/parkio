@@ -37,6 +37,23 @@ export async function pickImageFromGallery(): Promise<MediaPickResult> {
   }
 }
 
+/**
+ * The photo chosen in the gallery while Android had ended the app under it; null when there is
+ * none. The system hands it over once.
+ */
+export async function takeLostGalleryPick(): Promise<MediaPickResult | null> {
+  try {
+    const result = await ImagePicker.getPendingResultAsync();
+    if (!result || !('assets' in result) || result.canceled || !result.assets?.[0]) {
+      return null;
+    }
+    return { status: 'picked', asset: result.assets[0] };
+  } catch (error) {
+    console.warn('[share] reading the lost gallery pick failed', error);
+    return null;
+  }
+}
+
 /** Optional camera picker path for diagnostics (share flow prefers CameraView). */
 export async function pickImageFromCamera(): Promise<MediaPickResult> {
   try {

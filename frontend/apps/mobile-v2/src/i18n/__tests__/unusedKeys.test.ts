@@ -10,7 +10,11 @@ it('has no text key that nothing uses', () => {
     'status.MADE_UP', // built: `status.${status}`
     'assistant.titleFallback.community', // named by @parkio/geo
     'common.nobodyUsesThis',
+    'common.nobodyUsesThisOne',
   ];
   const listed = execFileSync(process.execPath, [script, ...extra], { encoding: 'utf8' });
-  expect(listed.split('\n').filter(Boolean)).toEqual(['common.nobodyUsesThis']);
+  expect(listed.split('\n').filter(Boolean)).toEqual([
+    'common.nobodyUsesThis',
+    'common.nobodyUsesThisOne',
+  ]);
 });

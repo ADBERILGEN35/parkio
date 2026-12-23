@@ -113,3 +113,10 @@ describe('buildMapHtml dark municipal glyph contrast', () => {
     expect(darkHtml).toContain('"municipalGlyph":"#0B1626"');
   });
 });
+
+/** MM-10: a car park without a free place does not look like one with places. */
+it('draws a full car park in the colour of a refusal', () => {
+  const html = buildMapHtml({ center: { lat: 38.42, lng: 27.14 }, zoom: 12, mode: 'light', colors });
+  expect(html).toMatch(/\.pk-muni-kind-full \{ background: #BA1A1A/);
+  expect(html).toMatch(/full: 1/);
+});

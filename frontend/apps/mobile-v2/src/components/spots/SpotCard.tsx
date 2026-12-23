@@ -7,13 +7,14 @@ import { Chip } from '@/components/ui/Chip';
 import { Glass } from '@/components/ui/Glass';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
+import { formatDistance, formatSharedAgo, formatShortDuration, remainingFraction, remainingMs } from '@/lib/time';
+import { serverTimeAt } from '@/services/serverClock';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { CountdownText } from './CountdownText';
 import { FreshnessRing, useNowTick } from './FreshnessRing';
 import { SpotPhoto } from './SpotPhoto';
-import { isOpenSpot, spotCommunityWarning, statusVisual } from './statusVisuals';
+import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from './statusVisuals';
 import { spotChips, spotTitle } from './spotChips';
 
 export interface SpotCardProps {
@@ -24,6 +25,8 @@ export interface SpotCardProps {
   onPress?: () => void;
   /** Owner-view extra line (verification counts etc.). */
   footer?: ReactNode;
+  /** What the footer says, for the label of a pressable card. */
+  footerLabel?: string;
   /** Preview mode (share review): hides the live countdown machinery. */
   preview?: boolean;
   /** Stops the card's clock, for a list that is not on screen. */
@@ -36,21 +39,23 @@ export interface SpotCardProps {
  * countdown (top-right); title, freshness line, chips.
  */
 export function SpotCard({
-  spot,
+  spot: listedSpot,
   photoUri,
   distanceMeters,
   onPress,
   footer,
+  footerLabel,
   preview,
   clockPaused,
 }: SpotCardProps) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
+  // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
+  const now = serverTimeAt(useNowTick(preview || !isOpenSpot(listedSpot) ? 60_000 : 1000, !clockPaused));
+  const spot = preview ? listedSpot : spotAt(listedSpot, now);
   const live = isOpenSpot(spot);
   const warning = spotCommunityWarning(spot);
-  // Only a live spot has a seconds countdown; the "shared ago" line needs minutes.
-  const now = useNowTick(preview || !live ? 60_000 : 1000, !clockPaused);
   const { colors } = theme;
 
   const fraction =
@@ -58,6 +63,8 @@ export function SpotCard({
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
   const visual = statusVisual(spot.status, theme);
   const chips = spotChips(spot, t);
+  const sharedAgo = preview ? t('spot.justShared') : formatSharedAgo(spot.createdAt, now, locale, t);
+  const distance = typeof distanceMeters === 'number' ? formatDistance(distanceMeters, locale) : null;
 
   const body = (
     <View
@@ -96,10 +103,8 @@ export function SpotCard({
         </AppText>
         <View style={styles.metaRow}>
           <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1} style={styles.metaText}>
-            {preview ? t('spot.justShared') : formatSharedAgo(spot.createdAt, now, locale, t)}
-            {typeof distanceMeters === 'number'
-              ? ` · ${formatDistance(distanceMeters, locale)}`
-              : ''}
+            {sharedAgo}
+            {distance ? ` · ${distance}` : ''}
           </AppText>
         </View>
         {warning ? (
@@ -128,10 +133,21 @@ export function SpotCard({
       scaleTo={0.98}
       onPress={onPress}
       accessibilityRole="button"
-      // The pressable hides the rows from a screen reader, so the warning goes into its label.
-      accessibilityLabel={
-        warning ? `${spotTitle(spot, t)}, ${t(`spot.warning.${warning}`)}` : spotTitle(spot, t)
-      }
+      // The pressable hides the rows from a screen reader, so its label says what they say.
+      accessibilityLabel={[
+        spotTitle(spot, t),
+        t(`status.${spot.status}`),
+        warning ? t(`spot.warning.${warning}`) : null,
+        live && spot.expiresAt
+          ? t('spot.remaining', { time: formatShortDuration(remaining, locale) })
+          : null,
+        sharedAgo,
+        distance,
+        ...chips.map((chip) => chip.accessibilityLabel ?? chip.label),
+        footerLabel,
+      ]
+        .filter(Boolean)
+        .join(', ')}
     >
       {body}
     </PressableScale>

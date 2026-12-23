@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,12 +27,15 @@ import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
 import { promptLocationSettings } from '@/features/map/locationSettingsPrompt';
 import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
+import { SearchAreaChip } from '@/features/map/SearchAreaChip';
+import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
 import {
   municipalAccessLabels,
   toMapMunicipalMarkers,
   type MunicipalMarkerBuildOptions,
 } from '@/features/municipal/municipalMapMarker';
+import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
 import {
   PUBLIC_EXPLORE_LIMIT,
   PUBLIC_EXPLORE_RADIUS_METERS,
@@ -70,8 +73,12 @@ export function PublicExploreScreen() {
   const nowMs = useNowTick(30_000);
   const mapRef = useRef<MapSurfaceHandle>(null);
   const framedRevisionRef = useRef<string | null>(null);
+  // The visitor searched the view they had moved to themselves: the answer leaves the camera there.
+  const keepCameraRef = useRef(false);
+  const { width: windowWidth } = useWindowDimensions();
 
   const [mapCenter, setMapCenter] = useState<LatLng>(DEFAULT_MAP_CENTER);
+  const [mapZoom, setMapZoom] = useState<number | null>(null);
   const [discoveryOrigin, setDiscoveryOrigin] = useState<LatLng>(DEFAULT_MAP_CENTER);
   const [selectedDestination, setSelectedDestination] = useState<GeocodeResult | null>(null);
   const [gpsAdopted, setGpsAdopted] = useState(false);
@@ -169,13 +176,7 @@ export function PublicExploreScreen() {
   const markerOptions = useMemo<MunicipalMarkerBuildOptions>(
     () => ({
       unnamedLabel: t('map.municipal.unnamed'),
-      occupancyLabels: {
-        live: t('map.municipal.occupancy.live'),
-        aging: t('map.municipal.occupancy.aging'),
-        stale_live: t('map.municipal.occupancy.staleLive'),
-        static: t('map.municipal.occupancy.static'),
-        invalid: t('map.municipal.occupancy.invalid'),
-      },
+      occupancyLabels: municipalOccupancyLabels(t),
       accessLabels: municipalAccessLabels(t),
       clock: freshnessClock,
     }),
@@ -237,7 +238,7 @@ export function PublicExploreScreen() {
       discoveryOrigin,
       markers.map((m) => m.id),
     );
-    if (framedRevisionRef.current === revision) return;
+    if (keepCameraRef.current || framedRevisionRef.current === revision) return;
     if (markers.length === 0) {
       if (!answerSettled) return;
       framedRevisionRef.current = revision;
@@ -263,7 +264,17 @@ export function PublicExploreScreen() {
     setDiscoveryOrigin(origin);
     setMapCenter(origin);
     framedRevisionRef.current = null;
+    keepCameraRef.current = false;
   }, []);
+
+  const searchThisArea = useCallback(() => {
+    setLocateFailed(false);
+    setSelectedDestination(null);
+    // A first fix that arrives now no longer moves the search away from the chosen area.
+    setGpsAdopted(true);
+    applyDiscoveryOrigin(mapCenter);
+    keepCameraRef.current = true;
+  }, [applyDiscoveryOrigin, mapCenter]);
 
   const onPickPlace = useCallback(
     (place: GeocodeResult) => {
@@ -347,6 +358,9 @@ export function PublicExploreScreen() {
 
   const sheetOpen = selectedFacility != null;
   const showDiscoveryChrome = !sheetOpen && !searchActive;
+  const movedAway =
+    haversineMeters(mapCenter, discoveryOrigin) >
+    searchAreaThresholdMeters(mapCenter.lat, mapZoom, windowWidth);
   // With a destination chosen the map shows that place, so the hint appears only to explain a
   // locate that did not work.
   let locationHint: 'prompt' | 'denied' | 'off' | 'unavailable' | null = null;
@@ -393,15 +407,22 @@ export function PublicExploreScreen() {
       <MapSurface
         ref={mapRef}
         initialCenter={mapCenter}
-        initialZoom={DEFAULT_MAP_ZOOM}
+        initialZoom={mapZoom ?? DEFAULT_MAP_ZOOM}
         interactiveSpots
         onReady={() => {
           framedRevisionRef.current = null;
+          // Dragged away before the reload: the new document opens there and is not framed.
+          keepCameraRef.current = movedAway;
+          // A first fix must then not move the search away from what the map shows.
+          if (movedAway) setGpsAdopted(true);
           setMapRevision((revision) => revision + 1);
         }}
         onMunicipalTap={onMunicipalTap}
         onMapTap={clearSelection}
-        onMoveEnd={(event) => setMapCenter({ lat: event.lat, lng: event.lng })}
+        onMoveEnd={(event) => {
+          setMapCenter({ lat: event.lat, lng: event.lng });
+          setMapZoom(event.zoom);
+        }}
         style={styles.map}
       />
 
@@ -451,6 +472,12 @@ export function PublicExploreScreen() {
           onCommunityPress={() => openAuthGate('community-teaser')}
           onRetry={() => void exploreQuery.refetch()}
         />
+
+        {showDiscoveryChrome && movedAway ? (
+          <View style={styles.searchArea}>
+            <SearchAreaChip onPress={searchThisArea} />
+          </View>
+        ) : null}
 
         <PublicExploreContributeCta
           visible={showDiscoveryChrome}
@@ -543,6 +570,7 @@ const styles = StyleSheet.create({
     gap: 8,
     zIndex: 2,
   },
+  searchArea: { alignSelf: 'center' },
   headerGlass: { alignSelf: 'stretch' },
   headerContent: {
     flexDirection: 'row',

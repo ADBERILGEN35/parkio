@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Glass } from '@/components/ui/Glass';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -33,7 +34,7 @@ export function PublicExploreTeasers({
   const showCommunity = communitySpotCountInScope != null;
   if (!showCommunity) return null;
 
-  const communityLabel = t('publicExplore.teaser.community', { count: communitySpotCountInScope });
+  const communityLabel = countLabel(t, 'publicExplore.teaser.community', communitySpotCountInScope);
 
   return (
     <View style={styles.stack} accessibilityRole="summary">

@@ -83,3 +83,15 @@ export function isOpenSpot(spot: Pick<PublicSpot, 'status' | 'communityWarning'>
     (spot.status === 'SUSPICIOUS' && spotCommunityWarning(spot) !== null)
   );
 }
+
+/**
+ * The spot as it stands at `serverMs`: its time can run out between two answers of the server, and
+ * without a network no answer comes. From then on it is an ended one, not an open one with 00:00.
+ */
+export function spotAt<T extends PublicSpot>(spot: T, serverMs: number): T {
+  if (!isOpenSpot(spot) || !spot.expiresAt) return spot;
+  const expires = Date.parse(spot.expiresAt);
+  return Number.isFinite(expires) && expires <= serverMs
+    ? { ...spot, status: 'EXPIRED', communityWarning: null }
+    : spot;
+}

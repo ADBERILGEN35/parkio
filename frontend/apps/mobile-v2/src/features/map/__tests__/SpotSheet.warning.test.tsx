@@ -77,6 +77,12 @@ describe('SpotSheet community warning', () => {
     });
   });
 
+  // MM-12: without the place, a claim whose answer was lost cannot be recognised as made.
+  it('gives the actions the place of the spot', () => {
+    renderSheet(makeSpot({ status: 'ACTIVE' }));
+    expect(mockActionProps.at(-1)).toMatchObject({ position: { latitude: 38.424, longitude: 27.143 } });
+  });
+
   it('keeps the plain suspicious sheet without a countdown when the server sends no warning', () => {
     renderSheet(makeSpot());
     expect(screen.queryByTestId('spot-sheet-warning')).toBeNull();

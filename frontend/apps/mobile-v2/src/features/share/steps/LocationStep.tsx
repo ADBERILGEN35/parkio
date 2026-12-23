@@ -10,6 +10,7 @@ import { Chip } from '@/components/ui/Chip';
 import { TextField } from '@/components/ui/TextField';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation, usePlaceSearch } from '@/features/map/hooks';
+import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import { useT } from '@/i18n/LocaleProvider';
 import { placeFullText, placeSecondaryLine } from '@/lib/placeText';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -51,6 +52,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const mapRef = useRef<MapSurfaceHandle>(null);
   // Read again on return to the app: a permission granted in Settings then places the pin.
   const device = useLocation({ refreshOnResume: true });
+  const { failed: locateFailed, clear: clearLocateFailed, locate } = useGoToMyLocation(device);
 
   const location = useShareDraftStore((s) => s.location);
   const manualEdited = useShareDraftStore((s) => s.manualLocationEdited);
@@ -66,6 +68,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const seededRef = useRef(false);
   // The step asks for the permission by itself once; a denial changes the status and must not ask again.
   const askedRef = useRef(false);
+  const seekingRef = useRef(false);
   // What placed the pin, for the card. The server's manual flag stays set once the pin was moved
   // by hand. A draft saved before the source was stored falls back to that flag.
   const pinSource = storedPinSource ?? (manualEdited ? 'manual' : 'gps');
@@ -86,8 +89,13 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       if (askedRef.current) return;
       askedRef.current = true;
     }
+    // The permission just given changes the status while its position is still on the way.
+    if (seekingRef.current) return;
+    seekingRef.current = true;
     void (async () => {
-      const position = device.status === 'granted' ? await device.refresh() : await device.request();
+      const position = await locate({ pressed: false }).finally(() => {
+        seekingRef.current = false;
+      });
       // The user may have dragged the map or picked an address while the fix was on its way.
       if (seededRef.current || useShareDraftStore.getState().location) {
         return;
@@ -103,7 +111,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   }, [device.status]);
 
   const goToMyLocation = async () => {
-    const position = device.status === 'granted' ? await device.refresh() : await device.request();
+    const position = await locate({ pressed: true });
     if (position) {
       setLocation(
         { latitude: position.lat, longitude: position.lng },
@@ -116,6 +124,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const pickPlace = (place: GeocodeResult) => {
     setSearchQuery('');
     seededRef.current = true;
+    clearLocateFailed();
     pickAddress(placeFullText(place), { latitude: place.lat, longitude: place.lng });
     Keyboard.dismiss();
     mapRef.current?.flyTo({ lat: place.lat, lng: place.lng, zoom: LOCATED_ZOOM, silent: true });
@@ -123,7 +132,24 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
 
   const accuracyState = (() => {
     if (!location) {
-      return { tone: colors.onSurfaceVariant, icon: 'crosshairs-question' as const, label: t('share.gps.searching') };
+      const tone = colors.onSurfaceVariant;
+      if (device.status === 'denied') {
+        return {
+          tone,
+          icon: 'crosshairs-off' as const,
+          label: t('map.permission.blockedTitle'),
+          hint: t('share.gps.byHand'),
+        };
+      }
+      if (locateFailed) {
+        return {
+          tone,
+          icon: 'crosshairs-off' as const,
+          label: t('share.gps.unavailable'),
+          hint: t('share.gps.byHand'),
+        };
+      }
+      return { tone, icon: 'crosshairs-question' as const, label: t('share.gps.searching') };
     }
     if (pinSource === 'gps' && gpsAccuracy !== null && gpsAccuracy > LOW_ACCURACY_M) {
       return {
@@ -179,12 +205,17 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
         <View style={styles.gpsRow}>
           <MaterialCommunityIcons name={accuracyState.icon} size={20} color={accuracyState.tone} />
           <View style={styles.gpsLabels}>
-            <AppText variant="bodySm" color={accuracyState.tone}>
+            <AppText variant="bodySm" color={accuracyState.tone} accessibilityLiveRegion="polite">
               {accuracyState.label}
             </AppText>
             {'hint' in accuracyState && accuracyState.hint ? (
               <AppText variant="labelSm" color={colors.onSurfaceVariant}>
                 {accuracyState.hint}
+              </AppText>
+            ) : null}
+            {location && locateFailed ? (
+              <AppText variant="labelSm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+                {t('share.gps.unavailable')}
               </AppText>
             ) : null}
           </View>
@@ -201,15 +232,20 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
           onMoveEnd={(event) => {
             if (event.byGesture) {
               seededRef.current = true;
+              clearLocateFailed();
               setLocation({ latitude: event.lat, longitude: event.lng }, { manual: true });
             }
           }}
           style={styles.map}
         />
-        {/* Fixed center teardrop pin (bottom tip = the exact point). */}
-        <View pointerEvents="none" style={styles.pinWrap}>
-          <MaterialCommunityIcons name="map-marker" size={40} color={colors.primary} style={styles.pin} />
-          <View style={[styles.pinDot, { backgroundColor: colors.primary }]} />
+        {/* Fixed teardrop pin: its tip stands on the centre of the map, the point that is stored. */}
+        <View pointerEvents="none" style={styles.pinWrap} testID="share-center-pin">
+          <MaterialCommunityIcons
+            name="map-marker"
+            size={40}
+            color={colors.primary}
+            testID="share-center-pin-icon"
+          />
         </View>
         <View style={styles.mapActions} pointerEvents="box-none">
           <Chip
@@ -298,12 +334,11 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    bottom: 0,
+    // The tip is at 22/24 of the 40 dp icon, 16.7 dp under its middle (MM-4).
+    bottom: 33,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pin: { marginBottom: 32 },
-  pinDot: { width: 5, height: 5, borderRadius: 2.5, marginTop: -34, opacity: 0.5 },
   mapActions: { position: 'absolute', bottom: 10, left: 10 },
   placeRow: {
     flexDirection: 'row',

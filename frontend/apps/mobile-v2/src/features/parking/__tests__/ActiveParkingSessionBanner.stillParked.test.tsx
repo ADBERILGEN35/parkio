@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -93,6 +93,20 @@ describe('ActiveParkingSessionBanner still parked', () => {
     expect(await screen.findByText(CONFIRM_ERROR)).toBeTruthy();
     expect(screen.getByTestId('active-parking-stale-confirm')).toBeTruthy();
     expect(screen.getByText('Hâlâ parkta')).toBeTruthy();
+  });
+
+  // MM-3 (D-P17): the way to the car stays open next to the question.
+  it('leads to the car while the question is open; only ending and cancelling wait', async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(staleSession());
+    renderBanner();
+    await screen.findByTestId('active-parking-stale-confirm');
+
+    const actions = within(screen.getByTestId('active-parking-location-actions')).getAllByRole('button');
+    expect(actions).toHaveLength(2);
+    actions.forEach((action) => expect(action).toBeEnabled());
+    expect(screen.queryByTestId('active-parking-leave')).toBeNull();
+    expect(screen.queryByText('İptal')).toBeNull();
+    expect(screen.getByText('Aracınız hâlâ burada park halinde mi?')).toBeTruthy();
   });
 
   it('clears a session that already ended without an error', async () => {

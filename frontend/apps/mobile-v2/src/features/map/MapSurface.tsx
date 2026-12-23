@@ -14,6 +14,7 @@ import type { LatLng } from '@parkio/geo';
 import { AppText } from '@/components/ui/AppText';
 import { useT } from '@/i18n/LocaleProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 import { decodeMapBridgeMessage } from './mapBridgeDecode';
 import {
@@ -104,6 +105,8 @@ export interface MapSurfaceProps {
   initialZoom: number;
   /** Interactive spot markers (main map); pickers pass false. */
   interactiveSpots?: boolean;
+  /** False for a map that only shows a place: a drag would move it away from the pin drawn over it. */
+  interactive?: boolean;
   /**
    * The map document can take markers and camera commands (it booted). `cameraCommandsFlushed`:
    * a camera move queued for this document ran at boot.
@@ -134,6 +137,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     initialCenter,
     initialZoom,
     interactiveSpots = true,
+    interactive = true,
     onReady,
     onLoad,
     onError,
@@ -178,6 +182,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       zoom: initialZoom,
       mode: theme.mode,
       interactiveSpots,
+      interactive,
       forceInitFailure,
       emitMove,
       colors: {
@@ -269,7 +274,11 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   useImperativeHandle(
     ref,
     () => ({
-      setSpots: (spots) => dispatch({ op: 'setSpots', spots }),
+      setSpots: (spots) => {
+        // The page has only the phone's clock, and the times of the spots are the server's.
+        const phoneNow = Date.now();
+        dispatch({ op: 'setSpots', spots, clockOffsetMs: Math.round(serverTimeAt(phoneNow) - phoneNow) });
+      },
       setSelected: (id) => dispatch({ op: 'setSelected', id }),
       setMunicipalFacilities: (facilities) =>
         dispatch({ op: 'setMunicipalFacilities', facilities }),

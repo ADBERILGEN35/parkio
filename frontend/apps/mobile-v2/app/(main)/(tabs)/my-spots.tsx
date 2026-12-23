@@ -15,6 +15,7 @@ import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { casesAboutMeQueryOptions } from '@/data/query-options/reports';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { confidencePercent } from '@/lib/confidencePercent';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -174,6 +175,8 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
     refetchOnWindowFocus: false,
     variant: 'small',
   });
+  const verifications = countLabel(t, 'spot.verifications', spot.verificationCount);
+  const confidence = t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) });
 
   return (
     <View style={styles.row}>
@@ -182,16 +185,17 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
         photoUri={photo.data ?? null}
         clockPaused={paused}
         onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: spot.id } })}
+        footerLabel={`${verifications}, ${confidence}`}
         footer={
           <View style={styles.ownerFooter}>
             <Chip
               icon="check-circle-outline"
-              label={t('spot.verifications', { count: spot.verificationCount })}
+              label={verifications}
               size="sm"
             />
             <Chip
               icon="chart-arc"
-              label={t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) })}
+              label={confidence}
               size="sm"
             />
           </View>

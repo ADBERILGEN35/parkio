@@ -57,6 +57,25 @@ function makeFacility(overrides: Partial<MunicipalFacility> = {}): MunicipalFaci
 }
 
 describe('MunicipalFacilitySheet', () => {
+  // MM-10
+  it('calls a car park without a free place full, not live', () => {
+    const { getByText, queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({
+          availableSpaces: 0,
+          occupiedSpaces: 20,
+          capacityTotal: 20,
+          freshness: 'LIVE',
+          availabilityFreshness: 'LIVE',
+        })}
+        distanceMeters={250}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Dolu')).toBeTruthy();
+    expect(queryByText('Canlı')).toBeNull();
+  });
+
   it('renders live İZUM available capacity without raw source keys', () => {
     const { getByText, queryByText } = renderWithProviders(
       <MunicipalFacilitySheet

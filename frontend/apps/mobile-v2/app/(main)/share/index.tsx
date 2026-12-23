@@ -19,7 +19,12 @@ import { PhotoStep } from '@/features/share/steps/PhotoStep';
 import { ReviewStep } from '@/features/share/steps/ReviewStep';
 import { SuccessStep } from '@/features/share/steps/SuccessStep';
 import { beginMediaSelection, isLatestMediaSelection } from '@/features/share/mediaSelectionGuard';
-import { openAppSettings, pickImageFromGallery } from '@/features/share/pickMedia';
+import {
+  openAppSettings,
+  pickImageFromGallery,
+  takeLostGalleryPick,
+  type MediaPickResult,
+} from '@/features/share/pickMedia';
 import { prepareFailureMessage } from '@/features/share/photoTooSmall';
 import { deleteAppOwnedDraftPhoto, draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { publishErrorMessage } from '@/features/share/publishErrorMessage';
@@ -42,6 +47,7 @@ export default function ShareWizardScreen() {
   const { colors } = theme;
 
   const step = useShareDraftStore((s) => s.step);
+  const generation = useShareDraftStore((s) => s.generation);
   const photo = useShareDraftStore((s) => s.photo);
   const location = useShareDraftStore((s) => s.location);
   const legalStatus = useShareDraftStore((s) => s.legalStatus);
@@ -66,13 +72,15 @@ export default function ShareWizardScreen() {
     dismissCancelConfirm,
     confirmCancelShare,
     markExitAllowed,
-  } = useShareWizardBack({ allowSystemExit: Boolean(published) });
+  } = useShareWizardBack({ allowSystemExit: Boolean(published), locked: publishPhase !== 'idle' });
 
-  const pickFromGallery = async () => {
+  const pickFromGallery = async (
+    pick: () => Promise<MediaPickResult> = pickImageFromGallery,
+  ) => {
     console.info('[ShareSheet] share wizard gallery bootstrap');
     const generation = useShareDraftStore.getState().generation;
     const selection = beginMediaSelection();
-    const result = await pickImageFromGallery();
+    const result = await pick();
     if (!useShareDraftStore.getState().isGenerationCurrent(generation)) {
       return;
     }
@@ -116,6 +124,8 @@ export default function ShareWizardScreen() {
       return;
     }
     bootstrapped.current = true;
+    const lostPickOrGallery = async () => (await takeLostGalleryPick()) ?? pickImageFromGallery();
+    const lostPickOnly = async () => (await takeLostGalleryPick()) ?? { status: 'cancelled' as const };
     const state = useShareDraftStore.getState();
     if (state.photo) {
       if (!draftPhotoExists(state.photo.uri)) {
@@ -123,18 +133,24 @@ export default function ShareWizardScreen() {
         state.setStep('photo');
         toast.show(t('share.draft.photoMissing'), 'error');
         if (params.source === 'gallery') {
-          void pickFromGallery();
+          void pickFromGallery(lostPickOrGallery);
         } else if (params.source === 'camera') {
           router.push('/(main)/share/camera');
         }
+      } else if (state.step === 'photo') {
+        void pickFromGallery(lostPickOnly);
       }
       return; // resuming a draft with a valid photo
     }
     state.setStep('photo');
     if (params.source === 'gallery') {
-      void pickFromGallery();
+      void pickFromGallery(lostPickOrGallery);
     } else if (params.source === 'camera') {
+      // An older pick must not turn up at the next visit of the gallery.
+      void takeLostGalleryPick();
       router.push('/(main)/share/camera');
+    } else {
+      void pickFromGallery(lostPickOnly);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -164,7 +180,7 @@ export default function ShareWizardScreen() {
     if (step === 'review') {
       try {
         const spot = await publish();
-        setPublished(spot);
+        if (spot) setPublished(spot);
       } catch (error) {
         toast.show(publishErrorMessage(error, t), 'error');
       }
@@ -210,6 +226,7 @@ export default function ShareWizardScreen() {
           size={40}
           variant="glassless"
           accessibilityLabel={stepIndex === 0 ? t('common.close') : t('common.back')}
+          disabled={publishPhase !== 'idle'}
           onPress={handleShareBack}
         />
         <AppText variant="titleLg" style={styles.headerTitle}>
@@ -220,7 +237,8 @@ export default function ShareWizardScreen() {
         </AppText>
       </View>
       <View style={styles.progress}>
-        <WizardProgress steps={stepLabels} activeIndex={stepIndex} />
+        {/* A new draft is a new wizard: the emptied one after publishing is no step to read out. */}
+        <WizardProgress key={generation} steps={stepLabels} activeIndex={stepIndex} />
       </View>
 
       <KeyboardSpace ios>

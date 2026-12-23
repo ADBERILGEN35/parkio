@@ -18,7 +18,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
-import { isOpenSpot, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
+import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
 import { DecisionCard } from '@/features/moderation/decision';
@@ -30,6 +30,12 @@ import {
 import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
+import {
+  EndedSpotReport,
+  SpotReportSheets,
+  useSpotReport,
+  type SpotReport,
+} from '@/features/spots/SpotReport';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
@@ -38,6 +44,7 @@ import {
   activeParkingSessionQueryOptions,
   spotDetailQueryOptions,
 } from '@/data/query-options/parking';
+import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import {
   getRejectionPresentation,
@@ -45,20 +52,32 @@ import {
 } from '@/lib/getRejectionPresentation';
 import { confidencePercent } from '@/lib/confidencePercent';
 import { formatClock, formatCountdown, remainingFraction, remainingMs } from '@/lib/time';
+import { serverTimeAt } from '@/services/serverClock';
 import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** Full-screen spot detail (pen `Z7mqs4`, brief §12.4) with status variants. */
+/** The report is held here: its form stays when the spot ends while a note is being written. */
 export default function SpotDetailScreen() {
+  const params = useLocalSearchParams<{ id: string }>();
+  const spotId = typeof params.id === 'string' ? params.id : '';
+  const report = useSpotReport(spotId);
+  return (
+    <>
+      <SpotDetail spotId={spotId} report={report} />
+      <SpotReportSheets report={report} />
+    </>
+  );
+}
+
+/** Full-screen spot detail (pen `Z7mqs4`, brief §12.4) with status variants. */
+function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();
   // A spot link that opened the app has no screen to go back to; Back then opens the map (#723).
   const backToMap = () => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'));
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id: string }>();
-  const spotId = typeof params.id === 'string' ? params.id : '';
-  const now = useNowTick(1000);
+  const now = serverTimeAt(useNowTick(1000));
   const { colors } = theme;
   // An older server hides a claimed spot from its claimer (the next GET is a 404), so the
   // screen remembers a claim whose answer named no parking record instead of reading that 404 as
@@ -104,7 +123,8 @@ export default function SpotDetailScreen() {
 
   // Owner view falls back to /my-spots data when the public endpoint hides
   // non-discoverable states (pending/rejected are 404 for the public view).
-  const spot: PublicSpot | null = (gone ? null : spotQuery.data) ?? ownSpot;
+  const answered: PublicSpot | null = (gone ? null : spotQuery.data) ?? ownSpot;
+  const spot = answered && spotAt(answered, now);
   const photo = useSpotPhoto(spot ? spotId : null);
 
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as
@@ -151,6 +171,7 @@ export default function SpotDetailScreen() {
             ctaLabel={t('common.back')}
             onCtaPress={backToMap}
           />
+          {gone && spotQuery.data && ownership === 'notOwn' ? <EndedSpotReport report={report} /> : null}
         </SafeAreaView>
       );
     }
@@ -182,6 +203,7 @@ export default function SpotDetailScreen() {
   const warning = spotCommunityWarning(spot);
   // The driver whose parking record claimed the spot: it stays open for them, with that record.
   const claimerRecordId = !isOwner ? (spot.parkingSessionId ?? null) : null;
+  const showEndedReport = dimmed && ownership === 'notOwn' && claimerRecordId === null;
   // A failed read of the record says nothing about whether it ended (review N5).
   const claimRecordUnknown =
     claimerRecordId !== null && activeSession.isError && activeSession.data === undefined;
@@ -254,7 +276,7 @@ export default function SpotDetailScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingBottom: insets.bottom + (showActions ? 132 : 40) },
+          { paddingBottom: insets.bottom + (showActions || showEndedReport ? 132 : 40) },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -440,7 +462,7 @@ export default function SpotDetailScreen() {
               <View style={styles.ownerCounters}>
                 <Chip
                   icon="check-circle-outline"
-                  label={t('spot.verifications', { count: ownSpot.verificationCount })}
+                  label={countLabel(t, 'spot.verifications', ownSpot.verificationCount)}
                   size="sm"
                 />
                 <Chip
@@ -465,6 +487,7 @@ export default function SpotDetailScreen() {
               initialCenter={{ lat: spot.latitude, lng: spot.longitude }}
               initialZoom={DETAIL_ZOOM}
               interactiveSpots={false}
+              interactive={false}
               onReady={undefined}
               style={styles.miniMap}
             />
@@ -490,6 +513,7 @@ export default function SpotDetailScreen() {
               position={{ latitude: spot.latitude, longitude: spot.longitude }}
               viewerOwnsSpot={spot.viewerOwnsSpot}
               communityWarning={spot.communityWarning}
+              report={report}
               onClaimed={(claimed) => {
                 if (claimed?.parkingSessionId) {
                   queryClient.setQueryData(parkingKeys.spot(spotId), claimed);
@@ -501,6 +525,13 @@ export default function SpotDetailScreen() {
           </Glass>
         </View>
       )}
+      {showEndedReport ? (
+        <View style={[styles.actionBarWrap, { paddingBottom: insets.bottom + 10 }]}>
+          <Glass radius={radiusTokens.sheet} contentStyle={styles.actionBarInner}>
+            <EndedSpotReport report={report} />
+          </Glass>
+        </View>
+      ) : null}
     </View>
   );
 }

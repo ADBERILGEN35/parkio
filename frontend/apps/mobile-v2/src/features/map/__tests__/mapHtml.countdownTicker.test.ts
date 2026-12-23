@@ -3,6 +3,7 @@ import { buildMapHtml } from '../mapHtml';
 interface FakeElement {
   writes: number;
   arc: FakeElement | null;
+  warn: { style: Record<string, string> } | null;
   [member: string]: unknown;
 }
 
@@ -15,8 +16,11 @@ function fakeElement(): FakeElement {
     style: {} as Record<string, string>,
     classList: { toggle: () => undefined },
     arc: null,
-    set innerHTML(_html: string) {
+    warn: null,
+    set innerHTML(html: string) {
       element.arc = fakeElement();
+      const sign = /class="pk-warn"( style="display:none")?/.exec(html);
+      element.warn = sign && { style: sign[1] ? { display: 'none' } : {} };
     },
     setAttribute(name: string, value: string) {
       element.writes += 1;
@@ -26,7 +30,13 @@ function fakeElement(): FakeElement {
     addEventListener: () => undefined,
     getContext: () => ({}),
     querySelector: (selector: string) =>
-      selector === '.pk-arc' ? element.arc : selector === '.pk-pulse' ? { style: {} } : null,
+      selector === '.pk-arc'
+        ? element.arc
+        : selector === '.pk-warn'
+          ? element.warn
+          : selector === '.pk-pulse'
+            ? { style: {} }
+            : null,
   };
   return element;
 }
@@ -118,7 +128,9 @@ function loadPage() {
     (window.__parkio_dispatch as (json: string) => void)(JSON.stringify(message));
   const tick = () => [...timers.values()].forEach((callback) => callback());
   const arcWrites = () => elements.reduce((sum, element) => sum + (element.arc?.writes ?? 0), 0);
-  return { dispatch, tick, timers, arcWrites, document };
+  const warned = () => elements.some(({ warn }) => warn !== null && warn.style.display !== 'none');
+  const hidden = () => elements.some((element) => (element.style as Record<string, string>).display === 'none');
+  return { dispatch, tick, timers, arcWrites, warned, hidden, document };
 }
 
 const NOW = Date.parse('2026-12-10T10:00:00Z');
@@ -185,6 +197,21 @@ describe('map countdown rings', () => {
     expect(page.arcWrites()).toBeGreaterThan(afterFirstDraw);
   });
 
+  // MM-14: the times are the server's, and the clock of a phone can be wrong.
+  it('count on the time of the server when the phone is ahead of it', () => {
+    const page = loadPage();
+    now = NOW + 15 * 60_000;
+    page.dispatch({ op: 'setSpots', spots: [spot('a', true, 10)], clockOffsetMs: -15 * 60_000 });
+    expect(page.hidden()).toBe(false);
+    now += 9 * 60_000;
+    page.tick();
+    expect(page.hidden()).toBe(false);
+    now += 2 * 60_000;
+    page.tick();
+    expect(page.hidden()).toBe(true);
+    expect(page.timers.size).toBe(0);
+  });
+
   it('stop the timer once the last countdown has ended', () => {
     const page = loadPage();
     page.dispatch({ op: 'setSpots', spots: [spot('a', true, 1)] });
@@ -195,4 +222,18 @@ describe('map countdown rings', () => {
 
     expect(page.timers.size).toBe(0);
   });
+});
+
+/** MM-5: a pin that is already drawn follows the reports of the community. */
+it('shows and hides the warning sign of a pin as its spot changes', () => {
+  const page = loadPage();
+  const send = (warning: boolean) =>
+    page.dispatch({ op: 'setSpots', spots: [{ ...spot('a', false), warning }] });
+
+  send(false);
+  expect(page.warned()).toBe(false);
+  send(true);
+  expect(page.warned()).toBe(true);
+  send(false);
+  expect(page.warned()).toBe(false);
 });

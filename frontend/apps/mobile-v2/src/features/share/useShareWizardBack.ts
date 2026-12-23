@@ -9,6 +9,8 @@ import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 interface Options {
   /** When true (success screen), system back may leave without cancel confirm. */
   allowSystemExit?: boolean;
+  /** While the spot is being published: Back is taken and does nothing, so the draft stays as sent. */
+  locked?: boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ interface Options {
  * dismiss (`beforeRemove`). Header back should call `handleShareBack` too.
  * Camera sub-route keeps default back (pop to photo step).
  */
-export function useShareWizardBack({ allowSystemExit = false }: Options = {}) {
+export function useShareWizardBack({ allowSystemExit = false, locked = false }: Options = {}) {
   const router = useRouter();
   const navigation = useNavigation();
   const step = useShareDraftStore((s) => s.step);
@@ -44,7 +46,7 @@ export function useShareWizardBack({ allowSystemExit = false }: Options = {}) {
   }, []);
 
   const handleShareBack = useCallback(() => {
-    if (allowSystemExit || cancellingRef.current) {
+    if (allowSystemExit || locked || cancellingRef.current) {
       return;
     }
     if (backLockRef.current) {
@@ -67,7 +69,7 @@ export function useShareWizardBack({ allowSystemExit = false }: Options = {}) {
     } finally {
       backLockRef.current = false;
     }
-  }, [allowSystemExit, setStep]);
+  }, [allowSystemExit, locked, setStep]);
 
   const confirmCancelShare = useCallback(async () => {
     if (cancellingRef.current) {

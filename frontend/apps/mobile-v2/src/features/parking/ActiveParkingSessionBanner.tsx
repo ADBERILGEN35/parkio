@@ -149,7 +149,8 @@ export function ActiveParkingSessionBanner() {
     );
   }
 
-  if (query.isError) {
+  // A failed refresh keeps the record on screen, with its actions (MM-2); see the line in the card.
+  if (query.isError && !query.data) {
     return (
       <Glass radius={16}>
         <View
@@ -190,9 +191,13 @@ export function ActiveParkingSessionBanner() {
   const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
   const busy = terminal.busy || confirmingActive;
   const status = terminalStatusCopy(terminal.phase, t);
-  const completeBlocked = busy || terminal.operation === 'cancel';
-  const cancelBlocked = busy || terminal.operation === 'complete';
-  const locationBlocked = busy || requiresActiveConfirmation;
+  // Only an unclear outcome blocks the other button: a refusal, or a press without a network, ended nothing.
+  // A key kept while offline belongs to an earlier request whose outcome is still unclear.
+  const offline = terminal.phase === 'offline';
+  const completeBlocked =
+    busy || terminal.phase === 'ambiguousCancel' || (offline && terminal.cancelKey !== null);
+  const cancelBlocked =
+    busy || terminal.phase === 'ambiguousComplete' || (offline && terminal.completeKey !== null);
   // A record that claimed a community spot: cancelling it inside its window reopens the spot.
   const claimUndoUntil = session.spotId ? (session.claimUndoableUntil ?? null) : null;
   // The window is the server's: counted on its time, so a wrong phone clock neither hides the
@@ -247,6 +252,27 @@ export function ActiveParkingSessionBanner() {
           </AppText>
         ) : null}
 
+        {query.isError ? (
+          <View style={styles.statusRow} testID="active-parking-refresh-error">
+            <AppText
+              variant="labelSm"
+              color={colors.onSurfaceVariant}
+              numberOfLines={2}
+              style={styles.flexGrow}
+            >
+              {t('parkingSession.error')}
+            </AppText>
+            <Button
+              label={t('common.retry')}
+              size="sm"
+              variant="tonal"
+              block={false}
+              loading={query.isFetching}
+              onPress={() => void query.refetch()}
+            />
+          </View>
+        ) : null}
+
         {status ? (
           <View style={styles.statusRow} testID="active-parking-terminal-status">
             <AppText
@@ -276,6 +302,26 @@ export function ActiveParkingSessionBanner() {
             )}
           </View>
         ) : null}
+
+        {/* The way to the car stays open next to the question (D-P17); only ending waits for it. */}
+        <View style={styles.utilityRow} testID="active-parking-location-actions">
+          <IconButton
+            icon="navigation-variant-outline"
+            size={40}
+            variant="surface"
+            disabled={locationActions.navigateDisabled || busy}
+            accessibilityLabel={t('parkingSession.navigate.a11y')}
+            onPress={() => void locationActions.navigate()}
+          />
+          <IconButton
+            icon="share-variant-outline"
+            size={40}
+            variant="surface"
+            disabled={locationActions.shareDisabled || busy}
+            accessibilityLabel={t('parkingSession.share.a11y')}
+            onPress={() => void locationActions.share()}
+          />
+        </View>
 
         {requiresActiveConfirmation ? (
           <View style={styles.staleBox} testID="active-parking-stale-confirm">
@@ -308,57 +354,36 @@ export function ActiveParkingSessionBanner() {
             </View>
           </View>
         ) : (
-          <>
-            <View style={styles.utilityRow} testID="active-parking-location-actions">
-              <IconButton
-                icon="navigation-variant-outline"
-                size={40}
-                variant="surface"
-                disabled={locationActions.navigateDisabled || locationBlocked}
-                accessibilityLabel={t('parkingSession.navigate.a11y')}
-                onPress={() => void locationActions.navigate()}
-              />
-              <IconButton
-                icon="share-variant-outline"
-                size={40}
-                variant="surface"
-                disabled={locationActions.shareDisabled || locationBlocked}
-                accessibilityLabel={t('parkingSession.share.a11y')}
-                onPress={() => void locationActions.share()}
-              />
-            </View>
-
-            <View style={styles.actions}>
-              <Button
-                label={
-                  terminal.phase === 'completing' || terminal.phase === 'reconciling'
-                    ? t('parkingSession.complete.busy')
-                    : t('parkingSession.complete.cta')
-                }
-                size="sm"
-                loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
-                disabled={completeBlocked || locationActions.busy}
-                onPress={() => setCompleteConfirmOpen(true)}
-                accessibilityHint={t('parkingSession.complete.a11y')}
-                style={styles.flexGrow}
-                testID="active-parking-leave"
-              />
-              <Button
-                label={
-                  terminal.phase === 'cancelling'
-                    ? t('parkingSession.cancel.busy')
-                    : t('parkingSession.cancel.cta')
-                }
-                size="sm"
-                variant="ghost"
-                loading={terminal.phase === 'cancelling'}
-                disabled={cancelBlocked || locationActions.busy}
-                onPress={() => setCancelConfirmOpen(true)}
-                accessibilityHint={t('parkingSession.cancel.a11y')}
-                style={styles.flexGrow}
-              />
-            </View>
-          </>
+          <View style={styles.actions}>
+            <Button
+              label={
+                terminal.phase === 'completing' || terminal.phase === 'reconciling'
+                  ? t('parkingSession.complete.busy')
+                  : t('parkingSession.complete.cta')
+              }
+              size="sm"
+              loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
+              disabled={completeBlocked || locationActions.busy}
+              onPress={() => setCompleteConfirmOpen(true)}
+              accessibilityHint={t('parkingSession.complete.a11y')}
+              style={styles.flexGrow}
+              testID="active-parking-leave"
+            />
+            <Button
+              label={
+                terminal.phase === 'cancelling'
+                  ? t('parkingSession.cancel.busy')
+                  : t('parkingSession.cancel.cta')
+              }
+              size="sm"
+              variant="ghost"
+              loading={terminal.phase === 'cancelling'}
+              disabled={cancelBlocked || locationActions.busy}
+              onPress={() => setCancelConfirmOpen(true)}
+              accessibilityHint={t('parkingSession.cancel.a11y')}
+              style={styles.flexGrow}
+            />
+          </View>
         )}
       </View>
 
@@ -399,7 +424,7 @@ export function ActiveParkingSessionBanner() {
         title={t('parkingSession.cancel.confirmTitle')}
         body={cancelConfirmBody}
         confirmLabel={t('parkingSession.cancel.confirmCta')}
-        cancelLabel={t('common.cancel')}
+        cancelLabel={t('parkingSession.cancel.keep')}
         confirmVariant="destructive"
         loading={terminal.phase === 'cancelling'}
         onConfirm={() => {

@@ -18,6 +18,7 @@ import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
+import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import { SmartReturnDistanceCard } from '@/features/smart-return/SmartReturnDistanceCard';
 import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
@@ -333,6 +334,7 @@ function HomePicker({
   // arrives later moves neither.
   const [start] = useState<LatLng>(initial ?? device.position ?? DEFAULT_MAP_CENTER);
   const [center, setCenter] = useState<LatLng>(start);
+  const { failed: locateFailed, clear: clearLocateFailed, locate } = useGoToMyLocation(device);
   const { colors } = theme;
 
   return (
@@ -346,7 +348,11 @@ function HomePicker({
             initialCenter={start}
             initialZoom={initial ? LOCATED_ZOOM : DEFAULT_PICKER_ZOOM}
             interactiveSpots={false}
-            onMoveEnd={(event) => setCenter({ lat: event.lat, lng: event.lng })}
+            onMoveEnd={(event) => {
+              // Not for the move that a resized map reports, by this text or the keyboard.
+              if (event.byGesture) clearLocateFailed();
+              setCenter({ lat: event.lat, lng: event.lng });
+            }}
             style={styles.pickerMap}
           />
           <View pointerEvents="none" style={styles.pickerPin}>
@@ -360,19 +366,28 @@ function HomePicker({
               elevated
               accessibilityLabel={t('share.location.useMyLocation')}
               onPress={() => {
-                void (device.status === 'granted' ? device.refresh() : device.request()).then(
-                  (position) => {
-                    if (position) {
-                      mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM });
-                      setCenter(position);
-                    }
-                  },
-                );
+                void locate({ pressed: true }).then((position) => {
+                  if (position) {
+                    mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM });
+                    setCenter(position);
+                  }
+                });
               }}
             />
           </View>
         </View>
         <View style={styles.pickerFooter}>
+          {locateFailed ? (
+            // A toast would stay behind this modal window.
+            <View accessibilityLiveRegion="polite">
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('share.gps.unavailable')}
+              </AppText>
+              <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                {t('share.gps.byHand')}
+              </AppText>
+            </View>
+          ) : null}
           <TextField
             label={t('smartReturn.home')}
             placeholder={t('smartReturn.homeLabelPlaceholder')}
