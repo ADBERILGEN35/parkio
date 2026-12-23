@@ -90,9 +90,9 @@ Successful İZUM sync and OSM import select allow-listed field provenance via
 
 ## Review notes
 
-Use only ADMIN or SUPER_ADMIN credentials. Inspect bounded evidence and hard conflicts. Accept only when multiple independent signals identify the same facility and choose one of the two canonical facility IDs. Reject insufficient evidence; use distinct when evidence establishes separate facilities. Reopen reverses an accepted link without deleting source identities, aliases history, audit, or occupancy history. Concurrent reviewers must supply the current optimistic `expectedVersion`; a stale version returns HTTP 409 and leaves exactly one applied final state.
+Use only ADMIN or SUPER_ADMIN credentials. Inspect bounded evidence and hard conflicts. Accept only when multiple independent signals identify the same facility and choose one of the two canonical facility IDs. Reject insufficient evidence; use distinct when evidence establishes separate facilities. Reopen reverses an accepted link without deleting source identities, aliases history, audit, or occupancy history. To take back a wrong accept, reopen the candidate first and then reject it, mark it distinct or accept it with the other facility: any of these on an accepted candidate returns HTTP 409 ("reopen it first") and changes nothing. An accept also returns HTTP 409 while one of the two facilities is merged by another candidate. Concurrent reviewers must supply the current optimistic `expectedVersion`; a stale version returns HTTP 409 and leaves exactly one applied final state.
 
-Rejections suppress candidate regeneration only for the same pair of source versions and algorithm version. A changed source version can legitimately create a new candidate.
+Rejections suppress candidate regeneration only for the same pair of source versions and algorithm version. A source version covers what the matcher reads of a record: name, operator, address, district, type, access, position, and whether the two capacities diverge. A change of İZUM's free and occupied counts is no new version unless it changes whether the capacities diverge; a changed name or position can legitimately create a new candidate. Candidates stored by releases before this change carry the raw record hash instead, so the first generation after the update proposes such a pair once more. After reopening a pair that had kept the OSM facility, import OSM before the next generation: until then that facility still shows the municipal values, and the pair would be proposed again.
 
 ## Bounded candidate generation (DATA-WP-05)
 
@@ -111,6 +111,9 @@ return HTTP 400. `dryRun=true` and `persistCandidates=false` evaluate only.
 `persistCandidates=true` requires `dryRun=false`; it inserts PENDING review
 candidates but never links aliases or mutates occupancy, tariffs, or publication.
 Only one RUNNING audit exists per source-family pair; overlap returns HTTP 409.
+A run that a restart of parking-service cut off is ended at the next start (`FAILED`,
+`failureCategory=process_restarted`), so its pair can be generated again. If a pair answers
+409 "already running" while nothing is running, restart parking-service.
 
 Inspect runs with:
 

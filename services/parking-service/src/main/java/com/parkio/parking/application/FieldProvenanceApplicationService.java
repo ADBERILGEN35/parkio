@@ -169,6 +169,17 @@ public class FieldProvenanceApplicationService {
                 IngestFieldProvenancePolicy.forOsmFacility(facility, osmNameTagPresent));
     }
 
+    /** For a car park that shows the values of a source going before OSM: OSM selects nothing and keeps nothing. */
+    public void withdrawOsmIngest(UUID facilityId, NormalizedMunicipalFacility facility, Instant fetchTimestamp) {
+        applyIngestSelections(
+                facilityId,
+                MunicipalSourceIdentity.OSM,
+                facility.externalId(),
+                fetchTimestamp,
+                IngestFieldProvenancePolicy.REASON_OSM_IMPORT,
+                List.of());
+    }
+
     private IngestOutcome applyOne(
             UUID facilityId,
             RegistryField field,
