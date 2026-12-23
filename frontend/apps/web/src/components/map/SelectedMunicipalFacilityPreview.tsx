@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
+import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { municipalSpacesText } from '@/lib/municipalOccupancyText';
@@ -171,7 +172,7 @@ export function SelectedMunicipalFacilityPreview({
                   ? municipalSpacesText(facility, t)
                   : occupancyKind === 'stale_live' && facility.capacityTotal != null
                     ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                        capacity: facility.capacityTotal,
+                        capacity: formatNumber(facility.capacityTotal),
                       })}`
                     : t(`municipal.${availabilityCopyKey}`)}
               </dd>

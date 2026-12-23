@@ -113,6 +113,21 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('42 open / 100 spaces');
   });
 
+  it('groups the capacity it still knows when the reading is out of date (LK-17)', () => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({
+          availableSpaces: 1018,
+          capacityTotal: 1240,
+          freshness: 'STALE',
+          availabilityFreshness: 'STALE',
+        })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Capacity: 1,240');
+  });
+
   it('calls a full car park full, and only while the reading holds (E2E-WB-29)', () => {
     const full = makeMunicipalFacility({
       availableSpaces: 0,

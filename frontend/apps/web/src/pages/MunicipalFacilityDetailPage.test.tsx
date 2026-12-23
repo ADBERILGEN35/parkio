@@ -189,6 +189,28 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['LIVE', { available: '1,018', occupied: '222', capacity: '1,240' }],
+    ['STALE', null],
+  ] as const)('groups the numbers of a large car park, %s (LK-17)', async (freshness, tiles) => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      availableSpaces: 1018,
+      occupiedSpaces: 222,
+      capacityTotal: 1240,
+      freshness,
+      availabilityFreshness: freshness,
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent('1,240');
+    for (const [name, value] of Object.entries(tiles ?? {})) {
+      expect(screen.getByTestId(`municipal-occupancy-${name}`)).toHaveTextContent(value);
+    }
+  });
+
   it('calls a full car park full (E2E-WB-29)', async () => {
     const observedAt = new Date(Date.now() - 60_000).toISOString();
     stubFacility({

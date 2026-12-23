@@ -20,6 +20,7 @@ import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQuer
 import { useMunicipalFacilityDetailQuery } from '@/data/hooks/useParkingQueries';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { FavouriteParkingToggle } from '@/features/smart-parking-assistant/FavouriteParkingToggle';
+import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { formatDistance } from '@/lib/spotDiscovery';
@@ -90,7 +91,7 @@ function OccupancyMetric({
       className="flex min-w-0 flex-col gap-xs rounded-2xl bg-surface-container/70 px-md py-sm"
       data-testid={testId}
     >
-      <span className="text-headline-sm font-semibold tabular-nums text-on-surface">{value}</span>
+      <span className="text-headline-sm font-semibold tabular-nums text-on-surface">{formatNumber(value)}</span>
       <span className="text-label-sm text-on-surface-variant">{label}</span>
     </div>
   );
@@ -190,7 +191,7 @@ function FacilityOccupancySection({
           >
             {occupancyKind === 'stale_live' && facility.capacityTotal != null
               ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                  capacity: facility.capacityTotal,
+                  capacity: formatNumber(facility.capacityTotal),
                 })}`
               : t(`municipal.${availabilityCopyKey}`)}
           </p>
