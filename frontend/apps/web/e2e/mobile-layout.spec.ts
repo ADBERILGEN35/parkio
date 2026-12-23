@@ -744,7 +744,8 @@ test.describe('text at twice its size on a 320 px phone', () => {
         for (const path of routes) {
           await page.goto(path);
           await expect(page.locator('main h1').first()).toBeVisible();
-          await page.waitForLoadState('networkidle');
+          // The data has replaced the placeholders.
+          await expect(page.locator('main [aria-busy="true"], main .animate-pulse')).toHaveCount(0);
           await assertNoDocumentOverflow(page);
           expect(await outsideTheWindow(page), path).toEqual([]);
         }
@@ -793,7 +794,7 @@ test.describe('text at twice its size on a 320 px phone', () => {
         const overlay = page.getByTestId('map-phone-top-overlay');
         await expect(overlay).toBeVisible();
         // The button for the own position joins the row once the map knows how much room its rail has.
-        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(500);
         const field = (await overlay.getByRole('combobox').boundingBox())!;
         expect(field.width).toBeGreaterThan(150);
         for (const button of await overlay.getByRole('button').all()) {
@@ -801,9 +802,29 @@ test.describe('text at twice its size on a 320 px phone', () => {
           expect(box.width).toBeGreaterThanOrEqual(43.5);
           expect(box.x + box.width).toBeLessThanOrEqual(320);
         }
+        // The closed sheet is tall enough for its line of text, above the tab bar.
+        const summary = (await page.getByTestId('map-sheet-summary').boundingBox())!;
+        const bar = (await page.getByRole('navigation').locator('visible=true').last().boundingBox())!;
+        expect(summary.height).toBeGreaterThan(20);
+        expect(summary.y + summary.height).toBeLessThanOrEqual(bar.y);
       });
     });
   }
+});
+
+test('the button of a password field stays on the line of the field with text at 200 %', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await setBrowserTextSize(page, 32);
+  await page.goto('/login');
+  const field = page.locator('input[autocomplete="current-password"]');
+  const middle = async (part: typeof field) => {
+    const box = (await part.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  await expect(field).toBeVisible();
+  const button = page.getByRole('button', { name: /^(Şifreyi göster|Göster|Show)/ });
+  expect(Math.abs((await middle(button)) - (await middle(field)))).toBeLessThanOrEqual(3);
 });
 
 test('a wide window with text at 200 % gets the layout of one half as wide', async ({ page }) => {

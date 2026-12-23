@@ -57,7 +57,8 @@ export function MetricCard({ label, value, icon, trend, dense, className }: Metr
         {/* A tablet leaves the tile the least room (two to a row beside a side menu). */}
         <p
           className={cn(
-            'm-0 text-on-surface',
+            // Never a number broken in two.
+            'm-0 text-on-surface [overflow-wrap:normal]',
             dense ? 'text-title-lg' : 'text-headline-md md:text-title-lg lg:text-headline-md',
           )}
         >

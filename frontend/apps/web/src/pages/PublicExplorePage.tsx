@@ -474,11 +474,12 @@ export function PublicExplorePage() {
               ref={topOverlayRef}
               className={cn(
                 'pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[27.5rem] md:items-start',
-                // Scrolls where the window is too short for the list and the share button. Not while the
+                // Scrolls where the list or enlarged text leaves the share button no room. Not while the
                 // reader searches: the suggestions hang below the field and would be cut off.
-                !searchInteractionActive && 'max-h-full overflow-y-auto',
-                // Only with the list: the map's frame keeps clear of this element's height.
-                showListFallback && 'pb-md',
+                !searchInteractionActive &&
+                  (showListFallback
+                    ? 'max-h-full overflow-y-auto pb-md'
+                    : 'tight:max-h-full tight:overflow-y-auto [@media(max-height:19.99rem)]:max-h-full [@media(max-height:19.99rem)]:overflow-y-auto'),
               )}
             >
               <div
