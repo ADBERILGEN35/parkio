@@ -713,6 +713,7 @@ export const tr = {
     'Yayını sona erdikten sonra bir moderatör bu yeri reddetti. Gerekçe: {reason}.',
   'mySpots.appealDecision': 'Bu karara itiraz et',
   'mySpots.seeDecision': 'Kararı gör',
+  'mySpots.seeReason': 'Gerekçeyi gör',
 
   // ── Leaderboard ──────────────────────────────────────────────────────────
   'leaderboard.title': 'Sıralama',
@@ -2012,6 +2013,7 @@ export const en: Record<TranslationKey, string> = {
     'A moderator rejected this spot after its listing ended. Reason: {reason}.',
   'mySpots.appealDecision': 'Appeal this decision',
   'mySpots.seeDecision': 'See the decision',
+  'mySpots.seeReason': 'See the reason',
 
   'leaderboard.title': 'Leaderboard',
   'leaderboard.period': 'All time',
