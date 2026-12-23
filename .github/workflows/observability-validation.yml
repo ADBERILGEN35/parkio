@@ -64,6 +64,17 @@ on:
       - "scripts/preflight-hosted-beta.sh"
       - "scripts/test-preflight-cosign-pin.sh"
       - "scripts/test-preflight-hosted-beta.sh"
+      - "scripts/test_preflight_jwt_placeholder.py"
+      - "docker/.env.invite-production.example"
+      - "scripts/test-azure-deployment-profile.sh"
+      - "docker/.env.azure-hosted-beta.example"
+      - "docker/docker-compose.azure-hosted-beta.yml"
+      - "scripts/test-deploy-common-source-without-root.sh"
+      - "scripts/lib/prod-nonroot-volume-gate.sh"
+      - "scripts/test-deploy-disk-preflight.sh"
+      - "scripts/lib/disk-space.sh"
+      - "scripts/test-parking-session-smoke.sh"
+      - "scripts/lib/parking-session-smoke-*.cjs"
       - "scripts/probe-ispark-access-windows.sh"
       - "scripts/test-probe-ispark-access-windows.sh"
       - "scripts/ops/**"
@@ -135,6 +146,17 @@ on:
       - "scripts/preflight-hosted-beta.sh"
       - "scripts/test-preflight-cosign-pin.sh"
       - "scripts/test-preflight-hosted-beta.sh"
+      - "scripts/test_preflight_jwt_placeholder.py"
+      - "docker/.env.invite-production.example"
+      - "scripts/test-azure-deployment-profile.sh"
+      - "docker/.env.azure-hosted-beta.example"
+      - "docker/docker-compose.azure-hosted-beta.yml"
+      - "scripts/test-deploy-common-source-without-root.sh"
+      - "scripts/lib/prod-nonroot-volume-gate.sh"
+      - "scripts/test-deploy-disk-preflight.sh"
+      - "scripts/lib/disk-space.sh"
+      - "scripts/test-parking-session-smoke.sh"
+      - "scripts/lib/parking-session-smoke-*.cjs"
       - "scripts/probe-ispark-access-windows.sh"
       - "scripts/test-probe-ispark-access-windows.sh"
       - "scripts/ops/**"
@@ -341,6 +363,11 @@ jobs:
           ./scripts/test-production-recovery-evidence.sh
           bash scripts/test-preflight-cosign-pin.sh
           bash scripts/test-preflight-hosted-beta.sh
+          python3 scripts/test_preflight_jwt_placeholder.py
+          bash scripts/test-azure-deployment-profile.sh
+          bash scripts/test-deploy-common-source-without-root.sh
+          bash scripts/test-deploy-disk-preflight.sh
+          bash scripts/test-parking-session-smoke.sh
           bash scripts/test-caddy-gateway-snippet.sh
           bash scripts/test-probe-ispark-access-windows.sh
           bash scripts/ops/test-r01-target-override.sh
