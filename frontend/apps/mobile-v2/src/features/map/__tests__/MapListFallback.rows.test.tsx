@@ -98,6 +98,15 @@ describe('MapListFallback rows', () => {
     expect(screen.getByText(new RegExp(expected))).toBeTruthy();
   });
 
+  // MM-10
+  it('calls a car park without a free place full, not live', () => {
+    renderList({
+      facilities: [facility({ availableSpaces: 0, occupiedSpaces: 120, freshness: 'LIVE', availabilityFreshness: 'LIVE' })],
+    });
+    expect(screen.getByText(/· Dolu ·/)).toBeTruthy();
+    expect(screen.queryByText(/Canlı/)).toBeNull();
+  });
+
   it('gives no count for a facility without a current reading', () => {
     renderList({ facilities: [facility({ availableSpaces: 4, freshness: 'STALE', availabilityFreshness: 'STALE' })] });
     expect(screen.queryByText(/4 boş/)).toBeNull();

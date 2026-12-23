@@ -98,7 +98,7 @@ export interface MapMunicipalMarkerPayload {
   id: string;
   lat: number;
   lng: number;
-  /** live | aging | stale_live | static | invalid */
+  /** live | aging | full | full_aging | stale_live | static | invalid */
   occupancyKind: string;
   accessibilityLabel?: string;
 }
@@ -276,6 +276,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       border-top: 6px solid var(--muni-accent);
       filter: drop-shadow(0 2px 2px rgba(0,0,0,0.08));
     }
+    .pk-muni-kind-full { background: ${colors.expiring}; }
+    .pk-muni-kind-full + .pk-muni-caret { border-top-color: ${colors.expiring}; }
     .pk-muni-kind-stale_live { opacity: 0.88; }
     .pk-muni-kind-static, .pk-muni-kind-invalid { opacity: 0.72; }
     .pk-muni-selected .pk-muni-pin {
@@ -629,7 +631,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
 
       function muniKindClass(kind) {
         var allowed = {
-          live: 1, aging: 1, stale_live: 1, static: 1, invalid: 1
+          live: 1, aging: 1, full: 1, full_aging: 1, stale_live: 1, static: 1, invalid: 1
         };
         return allowed[kind] ? kind : 'static';
       }

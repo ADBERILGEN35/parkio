@@ -33,6 +33,7 @@ import {
   toMapMunicipalMarkers,
   type MunicipalMarkerBuildOptions,
 } from '@/features/municipal/municipalMapMarker';
+import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
 import {
   PUBLIC_EXPLORE_LIMIT,
   PUBLIC_EXPLORE_RADIUS_METERS,
@@ -169,13 +170,7 @@ export function PublicExploreScreen() {
   const markerOptions = useMemo<MunicipalMarkerBuildOptions>(
     () => ({
       unnamedLabel: t('map.municipal.unnamed'),
-      occupancyLabels: {
-        live: t('map.municipal.occupancy.live'),
-        aging: t('map.municipal.occupancy.aging'),
-        stale_live: t('map.municipal.occupancy.staleLive'),
-        static: t('map.municipal.occupancy.static'),
-        invalid: t('map.municipal.occupancy.invalid'),
-      },
+      occupancyLabels: municipalOccupancyLabels(t),
       accessLabels: municipalAccessLabels(t),
       clock: freshnessClock,
     }),

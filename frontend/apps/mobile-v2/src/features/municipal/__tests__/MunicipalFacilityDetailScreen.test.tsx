@@ -169,6 +169,21 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(queryByText('Unknown')).toBeNull();
   });
 
+  // MM-10
+  it('calls a car park without a free place full, not live', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ availableSpaces: 0, freshness: 'LIVE', availabilityFreshness: 'LIVE' }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    // The badge, and the name of the count of taken places.
+    expect(getAllByText('Dolu')).toHaveLength(2);
+    expect(queryByText('Canlı')).toBeNull();
+  });
+
   it.each(['izmir-izum-otoparklar', 'istanbul-ispark-parks'])('renders stale %s without numeric occupancy as current', (source) => {
     mockUseQuery.mockReturnValue({
       data: makeFacility({

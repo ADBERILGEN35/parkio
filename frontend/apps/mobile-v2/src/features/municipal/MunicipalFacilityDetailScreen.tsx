@@ -35,6 +35,11 @@ import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
+import {
+  municipalOccupancyState,
+  OCCUPANCY_STATE_ICONS,
+  OCCUPANCY_STATE_KEYS,
+} from '@/features/municipal/occupancyState';
 
 /**
  * Municipal facility detail — Pencil / Living Signal.
@@ -158,9 +163,8 @@ export function MunicipalFacilityDetailScreen() {
       ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
       : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
 
-  const occupancyLabel = fields
-    ? occupancyStatusLabel(fields.occupancyKind, t)
-    : t('map.municipal.occupancy.static');
+  const occupancy = fields ? municipalOccupancyState(fields) : 'static';
+  const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
 
   const readingAgeMs = detailQuery.data
     ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
@@ -244,9 +248,9 @@ export function MunicipalFacilityDetailScreen() {
             <View style={styles.badgeRow}>
               <Badge
                 label={occupancyLabel}
-                icon={occupancyBadgeIcon(fields.occupancyKind)}
-                fg={occupancyBadgeColors(fields.occupancyKind, colors, theme.mode).fg}
-                bg={occupancyBadgeColors(fields.occupancyKind, colors, theme.mode).bg}
+                icon={OCCUPANCY_STATE_ICONS[occupancy]}
+                fg={occupancyBadgeColors(occupancy, colors, theme.mode).fg}
+                bg={occupancyBadgeColors(occupancy, colors, theme.mode).bg}
                 size="sm"
               />
               <MunicipalAccessBadge access={detailQuery.data?.accessClassification ?? null} />
@@ -405,43 +409,6 @@ export function MunicipalFacilityDetailScreen() {
     </SafeAreaView>
   );
 }
-
-function occupancyStatusLabel(
-  kind: ReturnType<typeof buildMunicipalFacilityDetailFields>['occupancyKind'],
-  t: ReturnType<typeof useT>,
-): string {
-  switch (kind) {
-    case 'aging':
-      return t('map.municipal.occupancy.aging');
-    case 'stale_live':
-      return t('map.municipal.occupancy.staleLive');
-    case 'invalid':
-      return t('map.municipal.occupancy.invalid');
-    case 'static':
-      return t('map.municipal.occupancy.static');
-    case 'live':
-    default:
-      return t('map.municipal.occupancy.live');
-  }
-}
-
-function occupancyBadgeIcon(
-  kind: ReturnType<typeof buildMunicipalFacilityDetailFields>['occupancyKind'],
-): keyof typeof MaterialCommunityIcons.glyphMap {
-  switch (kind) {
-    case 'live':
-    case 'aging':
-      return 'broadcast';
-    case 'stale_live':
-      return 'timer-sand';
-    case 'invalid':
-      return 'alert-circle-outline';
-    case 'static':
-    default:
-      return 'information-outline';
-  }
-}
-
 
 function Metric({
   label,

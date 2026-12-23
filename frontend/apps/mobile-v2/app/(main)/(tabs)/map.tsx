@@ -66,6 +66,7 @@ import {
   municipalAccessLabels,
   toMapMunicipalMarkers,
 } from '@/features/municipal/municipalMapMarker';
+import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
 import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
@@ -454,13 +455,7 @@ export default function MapScreen() {
     }
     const markers = toMapMunicipalMarkers(municipalFacilities, {
       unnamedLabel: t('map.municipal.unnamed'),
-      occupancyLabels: {
-        live: t('map.municipal.occupancy.live'),
-        aging: t('map.municipal.occupancy.aging'),
-        stale_live: t('map.municipal.occupancy.staleLive'),
-        static: t('map.municipal.occupancy.static'),
-        invalid: t('map.municipal.occupancy.invalid'),
-      },
+      occupancyLabels: municipalOccupancyLabels(t),
       accessLabels: municipalAccessLabels(t),
       clock: municipalFreshnessClock,
     });
