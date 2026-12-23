@@ -24,6 +24,8 @@ import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -226,6 +228,39 @@ class AccountDeletionPostgresIT {
         assertRefused(AuthErrorCode.CONFLICT, () -> erasure.requestDeletion(user.id(), PASSWORD));
 
         assertUntouched(user);
+    }
+
+    /** A password change that has the account when the deletion gets there is waited for, and wins. */
+    @Test
+    void aPasswordChangeThatIsNotCommittedYetIsWaitedFor() throws Exception {
+        AuthUser user = seed(RoleName.USER, AuthUserStatus.ACTIVE);
+        Future<?> deletion;
+        try (Connection change = dataSource.getConnection()) {
+            change.setAutoCommit(false);
+            try (PreparedStatement update = change.prepareStatement(
+                    "UPDATE auth_users SET password_hash = 'changed-meanwhile' WHERE id = ?")) {
+                update.setObject(1, user.id());
+                update.executeUpdate();
+            }
+            deletion = threads.submit(() -> erasure.requestDeletion(user.id(), PASSWORD));
+            awaitAWaitingLock();
+            change.commit();
+        }
+
+        assertThat(outcome(deletion)).isInstanceOfSatisfying(AuthException.class,
+                refused -> assertThat(refused.errorCode()).isEqualTo(AuthErrorCode.CONFLICT));
+        assertUntouched(user);
+    }
+
+    private void awaitAWaitingLock() throws InterruptedException {
+        for (int i = 0; i < 400; i++) {
+            if (jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                    + " AND datname = current_database()", Integer.class) > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("nothing waited for the account within 20 s");
     }
 
     /** AU-2: apart from the password check, an operator's deletion is the owner's own one. */
