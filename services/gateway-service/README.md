@@ -53,7 +53,7 @@ The gateway is the **only public ingress** for backend APIs. It:
   header, so the web app can read and show the id it did not send), and includes
   it as `traceId` in error bodies.
 - keeps answers to signed-in requests out of every cache (`SignedInResponseCacheWebFilter`): an answer
-  to a request with a bearer token gets `Cache-Control: private, no-store`, errors included, unless the
+  to an `/api/v1` request with a bearer token gets `Cache-Control: private, no-store`, errors included, unless the
   service or the gateway has already set a `Cache-Control`;
 - passes the client `Idempotency-Key` header through unchanged. Parking
   create/claim/verify and media upload validate and persist idempotency in their

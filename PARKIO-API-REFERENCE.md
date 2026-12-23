@@ -111,7 +111,7 @@ Headers:
 
 - `x-correlation-id` — echoed on every response; clients may send their own for tracing (1–64 characters of `A-Z a-z 0-9 . _ : -`, such as a UUID; the gateway replaces anything else with a generated id); **always show/log it on errors** (the UI surfaces it as "trace id"). Every error body the gateway writes, its own 400/404/405/5xx included, carries it as `traceId`.
 - `Idempotency-Key` — required convention on high-risk writes (spot create, verify, claim, media upload): send a UUID per logical attempt; retries reuse the same key so the server deduplicates.
-- `Cache-Control: private, no-store` — on every answer to a request with a bearer token, errors included, unless the answer has a `Cache-Control` of its own.
+- `Cache-Control: private, no-store` — on every answer the gateway gives to an `/api/v1` request with a bearer token, errors included, unless the answer has a `Cache-Control` of its own.
 
 ## 6. Endpoint catalog
 
