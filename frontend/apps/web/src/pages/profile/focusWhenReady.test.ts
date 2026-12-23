@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { focusWhenReady } from './focusWhenReady';
+
+let waiting: FrameRequestCallback[];
+
+/** Runs the callbacks asked for up to now, as one animation frame does. */
+function frame() {
+  for (const callback of waiting.splice(0)) callback(0);
+}
+
+function addButton(id: string, { disabled = false } = {}) {
+  const button = document.body.appendChild(document.createElement('button'));
+  button.id = id;
+  button.disabled = disabled;
+  return button;
+}
+
+const target = () => document.getElementById('target');
+
+beforeEach(() => {
+  waiting = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => waiting.push(callback));
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('focusWhenReady', () => {
+  it('waits for an element that is not on the page yet, and for one that is disabled', () => {
+    focusWhenReady(target);
+    frame();
+    const button = addButton('target', { disabled: true });
+    frame();
+    expect(document.body).toHaveFocus();
+
+    button.disabled = false;
+    frame();
+    expect(button).toHaveFocus();
+  });
+
+  it('goes on to the element of the view that replaces the first one', () => {
+    const before = addButton('target');
+    focusWhenReady(target, { onlyIfLost: true });
+    frame();
+    expect(before).toHaveFocus();
+
+    before.remove();
+    const after = addButton('target');
+    frame();
+    expect(after).toHaveFocus();
+  });
+
+  it('stops once the element has kept the focus for a frame', () => {
+    const button = addButton('target');
+    focusWhenReady(target);
+    frame();
+    frame();
+    expect(button).toHaveFocus();
+    expect(waiting).toHaveLength(0);
+  });
+
+  it('leaves the focus where the user has moved it', () => {
+    const elsewhere = addButton('elsewhere');
+    const button = addButton('target', { disabled: true });
+    focusWhenReady(target, { onlyIfLost: true });
+    frame();
+    elsewhere.focus();
+    button.disabled = false;
+    frame();
+    expect(elsewhere).toHaveFocus();
+    expect(waiting).toHaveLength(0);
+  });
+
+  it('takes the focus from another element once at most', () => {
+    const elsewhere = addButton('elsewhere');
+    const button = addButton('target');
+    elsewhere.focus();
+    focusWhenReady(target);
+    frame();
+    expect(button).toHaveFocus();
+
+    elsewhere.focus();
+    frame();
+    expect(elsewhere).toHaveFocus();
+    expect(waiting).toHaveLength(0);
+  });
+
+  it('gives up when the element does not come', () => {
+    focusWhenReady(target);
+    let frames = 0;
+    while (waiting.length > 0 && frames < 100) {
+      frame();
+      frames += 1;
+    }
+    expect(frames).toBe(30);
+  });
+});
