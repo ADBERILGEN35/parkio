@@ -17,22 +17,29 @@ const CACHE_NAME = `parkio-app-shell-${CACHE_VERSION}`;
 const OFFLINE_PAGE = '/offline.html';
 const API_PATH = /^\/api(\/|$)/;
 
+/** The offline page of this release while it waits for room. */
+let offlinePage;
+
 async function keepOfflinePage() {
+  if (!offlinePage) return;
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(OFFLINE_PAGE, offlinePage.clone());
+  offlinePage = undefined;
+}
+
+async function install() {
   // Past the browser's HTTP cache: the page this release keeps is the server's current one.
   const page = await fetch(new Request(OFFLINE_PAGE, { cache: 'reload' }));
   // Without the page the install fails, and the browser tries again later. Without room for it the
   // install goes on: only a new worker can replace one that does not work on this device.
   if (!page.ok) throw new Error(`${OFFLINE_PAGE}: ${page.status}`);
-  const copy = page.clone();
+  offlinePage = page.clone();
   await page.arrayBuffer();
-  await caches
-    .open(CACHE_NAME)
-    .then((cache) => cache.put(OFFLINE_PAGE, copy))
-    .catch(() => undefined);
+  await keepOfflinePage().catch(() => undefined);
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(keepOfflinePage());
+  event.waitUntil(install());
   self.skipWaiting();
 });
 
@@ -40,7 +47,10 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))),
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      // The files of the old release may have made room.
+      .then(keepOfflinePage)
+      .catch(() => undefined),
   );
   self.clients.claim();
 });

@@ -27,6 +27,8 @@ class FakeCacheStorage {
   failDeletes = false;
   /** Makes every write fail, like a device that has run out of room. */
   full = false;
+  /** How often a file was kept. */
+  writes = 0;
   /** Makes these calls fail, like a browser profile with a damaged cache. */
   readonly broken = new Set<'has' | 'open' | 'match'>();
 
@@ -51,6 +53,7 @@ class FakeCacheStorage {
       },
       put: async (request: Request | string, response: Response) => {
         if (this.full) throw new DOMException('no room left', 'QuotaExceededError');
+        this.writes += 1;
         store.set(absolute(request), response);
       },
     };
@@ -328,6 +331,24 @@ describe('a device that refuses the worker its storage (RVW-1)', () => {
     expect(await caches.keys()).not.toContain('parkio-app-shell-build-a');
   });
 
+  it('keeps the offline page after all once the files of the old release have made room', async () => {
+    online = true;
+    const caches = new FakeCacheStorage();
+    await installBuild(caches, 'build-a');
+    caches.full = true;
+    const remove = caches.delete.bind(caches);
+    caches.delete = async (name: string) => {
+      caches.full = false;
+      return remove(name);
+    };
+    requested.length = 0;
+
+    await installBuild(caches, 'build-b');
+
+    expect(caches.cachedUrls()).toEqual([`${ORIGIN}/offline.html`]);
+    expect(requested).toHaveLength(1);
+  });
+
   it('installs where the cache cannot even be opened', async () => {
     online = true;
     const caches = new FakeCacheStorage();
@@ -419,6 +440,7 @@ describe('the offline page a worker keeps (D-F2)', () => {
     await installBuild(caches, 'build-a');
 
     expect(requested).toEqual([{ url: `${ORIGIN}/offline.html`, cache: 'reload' }]);
+    expect(caches.writes).toBe(1);
     expect(caches.cachedUrls()).toEqual([`${ORIGIN}/offline.html`]);
   });
 

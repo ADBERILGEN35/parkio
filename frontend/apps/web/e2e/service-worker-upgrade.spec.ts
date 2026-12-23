@@ -207,6 +207,11 @@ test('a device without room gets every file, and the next release all the same (
 
   expect(await deploy(page, releaseB)).toMatch(/activated|unchanged/);
   await expect.poll(async () => (await cacheState(page)).names).toEqual([expect.stringContaining('b2b2b2b2b2b2b2b2')]);
+
+  // The old release's files made room for the offline page.
+  server.down = true;
+  await page.goto(`${origin}/explore`);
+  await expect(page).toHaveTitle(offlineTitle);
 });
 
 test('an unregister release removes the worker and its caches at the next update (D-F2 kill switch)', async ({
