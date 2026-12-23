@@ -33,7 +33,7 @@ Do this once before inviting testers, on a clean checkout:
 
 ## 2. Tester setup
 
-- [ ] Install Docker Desktop and Node.js ≥ 20 (+ `corepack enable`).
+- [ ] Install Docker Desktop and Node.js ≥ 22.13 (+ `corepack enable`).
 - [ ] Clone the repo (or receive the shared bundle).
 - [ ] Follow `docker/BETA_RUNBOOK.md` §2–§3 (env + start the stack).
 - [ ] Start the frontend (`pnpm dev`) and open <http://localhost:5173>.

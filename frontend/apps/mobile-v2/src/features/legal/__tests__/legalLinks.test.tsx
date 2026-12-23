@@ -32,7 +32,6 @@ jest.mock('@/providers/ToastProvider', () => ({
 }));
 
 jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }));
-jest.mock('@/features/auth/pendingProfile', () => ({ stashPendingProfile: jest.fn(async () => undefined) }));
 
 // The canonical documents, as web links them at sign-up (RegisterPage) and the marketing site serves.
 const TERMS_URL = 'https://parkio.dev/terms/';

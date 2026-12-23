@@ -43,7 +43,7 @@ Parkio uses defense in depth across the application and operator surface:
   and session epoch invalidation.
 - **Services:** Defense-in-depth authorization checks inside controllers and
   application services.
-- **Media:** Presigned upload flow, ClamAV scanning, file type/size limits, and
+- **Media:** Uploads go through the gateway as multipart requests; ClamAV scanning, file type/size limits, and
   signed access URLs.
 - **Frontend:** HttpOnly refresh cookies for web, SecureStore for mobile,
   security headers, and no access tokens in localStorage.

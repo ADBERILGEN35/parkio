@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { NetworkError, UnauthorizedError, ValidationError } from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
@@ -22,6 +22,18 @@ const mockRegisterForPushNotifications = jest.fn(async () => {
 });
 const mockToast = jest.fn((message: string) => mockCalls.push(`toast ${message}`));
 const mockHasPushRegistration = jest.fn(() => true);
+
+const mockFocused = jest.fn();
+jest.mock('@/components/ui/TextField', () => {
+  const ReactLocal = jest.requireActual<typeof import('react')>('react');
+  const { TextField } = jest.requireActual<typeof import('@/components/ui/TextField')>('@/components/ui/TextField');
+  return {
+    TextField: ReactLocal.forwardRef((props: import('@/components/ui/TextField').TextFieldProps, ref) => {
+      ReactLocal.useImperativeHandle(ref, () => ({ focus: () => mockFocused(props.label) }));
+      return <TextField {...props} />;
+    }),
+  };
+});
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: mockReplace, push: jest.fn(), back: mockBack, canGoBack: () => true }),
@@ -137,6 +149,33 @@ describe('change password', () => {
     expect(mockCalls).toEqual(['unregisterPushToken', 'changePassword']);
     expect(mockRegisterForPushNotifications).not.toHaveBeenCalled();
     expect(mockSignOut).not.toHaveBeenCalled();
+  });
+});
+
+/** MC-06: auth-service's own codes (#921) belong to a field; an older server still sends the first. */
+describe('change password refusals', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([
+    ['INVALID_CREDENTIALS', 'profile.password.current', 'profile.password.currentIncorrect'],
+    ['CURRENT_PASSWORD_INCORRECT', 'profile.password.current', 'profile.password.currentIncorrect'],
+    ['PASSWORD_UNCHANGED', 'profile.password.new', 'apiError.PASSWORD_UNCHANGED'],
+  ] as const)('%s stands at its field, which gets the focus', async (code, label, message) => {
+    mockChangePassword.mockRejectedValue(
+      new ValidationError(400, {
+        code,
+        message: 'English server text',
+        traceId: 'trace-1',
+        timestamp: '2026-12-23T00:00:00Z',
+      }),
+    );
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await screen.findByText(tr[message]);
+    let field = screen.getByLabelText(tr[label]).parent;
+    while (field && !within(field).queryByText(tr[label])) field = field.parent;
+    expect(within(field!).getByText(tr[message])).toBeOnTheScreen();
+    expect(mockFocused).toHaveBeenLastCalledWith(tr[label]);
   });
 });
 

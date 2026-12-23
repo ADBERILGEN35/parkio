@@ -275,13 +275,15 @@ describe('MapScreen discovery (#683)', () => {
   });
 
   describe('MAP-04: municipal results are not capped by gamification level', () => {
-    it('asks for up to 100 facilities while community spots keep the level limit', async () => {
-      const { getByTestId } = renderWithProviders(<MapScreen />);
+    it('asks for up to 100 facilities, and for community spots as the web does at every level', async () => {
+      const { getByTestId, getByLabelText } = renderWithProviders(<MapScreen />);
       await waitFor(() => expect(getByTestId('map-surface')).toBeTruthy());
       const municipalCalls = mockNearbyMunicipal.mock.calls.filter((call) => call[0] != null);
       expect(municipalCalls[municipalCalls.length - 1]?.[2]).toBe(100);
       const spotCalls = mockNearbySpots.mock.calls.filter((call) => call[0] != null);
-      expect(spotCalls[spotCalls.length - 1]?.[2]).toBe(3);
+      // MM-8: level 1 here gives 800 m and three results, and no service enforces a level.
+      expect(spotCalls[spotCalls.length - 1]?.slice(1, 3)).toEqual([1000, 10]);
+      expect(getByLabelText('1 km içinde aranıyor')).toBeTruthy();
     });
   });
 

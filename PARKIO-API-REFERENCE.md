@@ -105,7 +105,7 @@ Every gateway/domain error returns:
   "fieldErrors": [ { "field": "email", "message": "..." } ] }
 ```
 
-`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself, such as a downstream it cannot reach), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), `OWN_SPOT_DECISION` (403 — a moderator deciding on a spot they submitted), `PARKING_UNAVAILABLE` (503 — moderation-service could not check who submitted a spot), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
+`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself: 503 when it cannot reach the service, 504 when the service does not answer in time, 500 for anything unexpected), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), `OWN_SPOT_DECISION` (403 — a moderator deciding on a spot they submitted), `PARKING_UNAVAILABLE` (503 — moderation-service could not check who submitted a spot), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
 
 Headers:
 
@@ -201,7 +201,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 A moderator cannot decide on a spot they submitted: a queue decision or a resolution of a case about the spot answers 403 `OWN_SPOT_DECISION`, and 503 `PARKING_UNAVAILABLE` when moderation-service cannot check who submitted it (#808).
 
 ### Analytics (own stats: any user · platform: ADMIN)
-`GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/metrics`
+`GET /analytics/users/{userId}` (self only) · `GET /analytics/overview` · `/daily` · `/parking` · `/points-refunds` · `/metrics`
 
 ### Admin (ADMIN/SUPER_ADMIN, Spring-style pagination `page`/`size`/`sort`, responses `{content, page, size, totalElements, totalPages}`)
 `GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` (reason required) · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
@@ -513,7 +513,7 @@ export class ParkioClient {
 ## 10. Practical integration notes
 
 1. **No public demo account exists.** To get data flowing you must register a real account and complete email verification — which depends on the deployed email provider actually sending. If verification mail doesn't arrive in the hosted env, that's an operator/provider configuration issue (admins can resend or verify via the admin API).
-2. **A fresh account starts at Level 1:** that limits nothing on the server. No service applies the radius, result and daily view limits of a level; nearby search answers every level the same way. Only `mobile-v2` sends the radius and limit of the caller's level with its search.
+2. **A fresh account starts at Level 1:** that limits nothing on the server. No service applies the radius, result and daily view limits of a level; nearby search answers every level the same way. Both apps search the same distance at every level.
 3. **The İzmir default center** (`lat 38.4192, lng 27.1287`) is where beta spots will cluster; searching elsewhere will legitimately return empty.
 4. **Spot creation is asynchronous:** `POST /parking/spots` returns `PENDING_VALIDATION`; the Gemini gate flips it to `ACTIVE` / `PENDING_REVIEW` / `REJECTED` seconds later. Poll `GET /parking/my-spots/{id}` and design for every outcome, including the terminal `REVIEW_FAILED` (moderation never reached a verdict within its deadline, retries were exhausted, or the approval arrived after `maxPublishableAge` — show a retry/failure message, never an indefinite "pending").
    **`expiresAt` is null while pending and is only a countdown once the spot is published.** Do not render a remaining-time value for `PENDING_VALIDATION` / `PENDING_REVIEW` or a null `expiresAt`. On a still-fresh approval the spot receives its full advertised window measured from the approval instant. Approvals past `max-publishable-age` (default 30m from creation) become `REVIEW_FAILED` rather than publishing a stale availability report.

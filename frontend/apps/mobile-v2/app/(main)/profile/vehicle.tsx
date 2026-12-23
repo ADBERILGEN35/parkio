@@ -8,6 +8,7 @@ import { QueryFailureState, queryScreenState } from '@/components/feedback/Query
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
@@ -105,73 +106,75 @@ export default function VehicleScreen() {
           <Skeleton height={110} radius={16} />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
-        >
-          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-            {t('profile.vehicle.hint')}
-          </AppText>
-          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-            {t('profile.vehicle.type')}
-          </AppText>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            {VEHICLE_TYPES.map((candidate) => (
-              <Chip
-                key={candidate}
-                icon={VEHICLE_ICONS[candidate]}
-                label={t(`profile.vehicle.${candidate}`)}
-                selected={type === candidate}
-                onPress={() => {
-                  const next = type === candidate ? null : candidate;
-                  setType(next);
-                  if (next === 'TRUCK' && Platform.OS === 'ios') {
-                    // #811: iOS has no live regions, so say the note out loud when Truck is picked.
-                    // Android reads it through the note's live region; announcing too would read it twice.
-                    AccessibilityInfo.announceForAccessibility(t('profile.vehicle.truckNote'));
-                  }
-                }}
-              />
-            ))}
-          </ScrollView>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-            {t('profile.vehicle.matchHint')}
-          </AppText>
-          {type === 'TRUCK' ? (
-            // #811: a truck has no size of its own in the share form, only "Tüm araçlar" fits it.
-            <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
-              {t('profile.vehicle.truckNote')}
+        <KeyboardSpace>
+          <ScrollView
+            contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+          >
+            <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+              {t('profile.vehicle.hint')}
             </AppText>
-          ) : null}
-          <TextField
-            label={t('profile.vehicle.plate')}
-            placeholder={t('profile.vehicle.platePlaceholder')}
-            autoCapitalize="characters"
-            value={plate}
-            onChangeText={(text) => {
-              setPlate(text);
-              setPlateError(null);
-            }}
-            maxLength={PLATE_MAX_LENGTH}
-            helper={t('profile.vehicle.plateRule')}
-            error={plateError}
-          />
-          <Button
-            label={t('common.save')}
-            onPress={() => {
-              // Only a plate the user changed is checked: one stored before the rule is sent back as stored.
-              // The check is on the upper-cased form, which can be longer than the typed one ("ß").
-              const before = loaded.current;
-              if ((before === null || plateChanged(plate, before.plate)) && !isValidPlate(plate)) {
-                setPlateError(t('profile.vehicle.plateInvalid'));
-                return;
-              }
-              save.mutate(plate);
-            }}
-            loading={save.isPending}
-          />
-        </ScrollView>
+            <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+              {t('profile.vehicle.type')}
+            </AppText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+              {VEHICLE_TYPES.map((candidate) => (
+                <Chip
+                  key={candidate}
+                  icon={VEHICLE_ICONS[candidate]}
+                  label={t(`profile.vehicle.${candidate}`)}
+                  selected={type === candidate}
+                  onPress={() => {
+                    const next = type === candidate ? null : candidate;
+                    setType(next);
+                    if (next === 'TRUCK' && Platform.OS === 'ios') {
+                      // #811: iOS has no live regions, so say the note out loud when Truck is picked.
+                      // Android reads it through the note's live region; announcing too would read it twice.
+                      AccessibilityInfo.announceForAccessibility(t('profile.vehicle.truckNote'));
+                    }
+                  }}
+                />
+              ))}
+            </ScrollView>
+            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+              {t('profile.vehicle.matchHint')}
+            </AppText>
+            {type === 'TRUCK' ? (
+              // #811: a truck has no size of its own in the share form, only "Tüm araçlar" fits it.
+              <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+                {t('profile.vehicle.truckNote')}
+              </AppText>
+            ) : null}
+            <TextField
+              label={t('profile.vehicle.plate')}
+              placeholder={t('profile.vehicle.platePlaceholder')}
+              autoCapitalize="characters"
+              value={plate}
+              onChangeText={(text) => {
+                setPlate(text);
+                setPlateError(null);
+              }}
+              maxLength={PLATE_MAX_LENGTH}
+              helper={t('profile.vehicle.plateRule')}
+              error={plateError}
+            />
+            <Button
+              label={t('common.save')}
+              onPress={() => {
+                // Only a plate the user changed is checked: one stored before the rule is sent back as stored.
+                // The check is on the upper-cased form, which can be longer than the typed one ("ß").
+                const before = loaded.current;
+                if ((before === null || plateChanged(plate, before.plate)) && !isValidPlate(plate)) {
+                  setPlateError(t('profile.vehicle.plateInvalid'));
+                  return;
+                }
+                save.mutate(plate);
+              }}
+              loading={save.isPending}
+            />
+          </ScrollView>
+        </KeyboardSpace>
       )}
     </SafeAreaView>
   );

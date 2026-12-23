@@ -293,7 +293,10 @@ describe('RegisterPage', () => {
 
     await fillAndSubmit({ acceptTerms: false });
 
-    expect(await screen.findByText('You must accept the terms to continue')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('You must accept the terms to continue');
+    const terms = screen.getByRole('checkbox');
+    expect(terms).toHaveAccessibleDescription('You must accept the terms to continue');
+    expect(terms).toHaveAttribute('aria-invalid', 'true');
     expect(registerCalls).toBe(0);
   });
 

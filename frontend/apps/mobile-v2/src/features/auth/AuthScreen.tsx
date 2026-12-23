@@ -2,8 +2,6 @@ import type { ReactNode } from 'react';
 import {
   Image,
   Keyboard,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
+import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -27,10 +26,7 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
       <ScreenHeader title="" showBack={showBack} />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardSpace ios>
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
@@ -43,7 +39,9 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
                 style={styles.logo}
                 accessibilityLabel="Parkio"
               />
-              <AppText variant="headlineLg">{title}</AppText>
+              <AppText variant="headlineLg" accessibilityRole="header">
+                {title}
+              </AppText>
               {subtitle ? (
                 <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
                   {subtitle}
@@ -53,14 +51,13 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
             <View style={styles.form}>{children}</View>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardSpace>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  flex: { flex: 1 },
   scroll: { padding: 24, paddingTop: 8 },
   header: { gap: 6, marginBottom: 24 },
   logo: { width: 52, height: 52, borderRadius: 14, marginBottom: 10 },

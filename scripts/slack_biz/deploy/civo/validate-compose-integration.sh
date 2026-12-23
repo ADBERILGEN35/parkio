@@ -243,7 +243,14 @@ PARKING_ALLOWED |= set(PARKING_MODERATION_DEFAULTS)
 MEDIA_DEFAULTS = {
     "PARKIO_PARKING_SERVICE_URI": "http://parking-service:8083",
 }
-MEDIA_ALLOWED = set(MEDIA_DEFAULTS)
+# Heap share of media-service: 50% instead of the 65% of the other services, so that two uploads fit beside
+# the heap (docs/operations/runtime-sizing.md). Pinned below to the hosted-beta overlay's value, whose other
+# flags are those of the apps overlay.
+MEDIA_HEAP_DEFAULTS = {
+    "JAVA_TOOL_OPTIONS": "-XX:MaxRAMPercentage=50.0 -XX:InitialRAMPercentage=40.0 -XX:MaxMetaspaceSize=192m "
+                         "-XX:+UseG1GC -XX:+ExitOnOutOfMemoryError",
+}
+MEDIA_ALLOWED = set(MEDIA_DEFAULTS) | set(MEDIA_HEAP_DEFAULTS)
 AUTH_ALLOWED = {
     "PARKIO_CORS_ALLOWED_ORIGINS",
     "PARKIO_REGISTRATION_MODE",
@@ -518,7 +525,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("gamification-service", "analytics-service"):
+for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
+                 "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
@@ -548,6 +556,7 @@ MINIO_IMAGE_SERVICES = ("minio", "minio-setup")
 # never the other way round, so a head that goes back to the socket check fails (#243 review N3).
 POSTGRES_SOCKET_HEALTHCHECK = ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
 POSTGRES_TCP_HEALTHCHECK = ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+
 
 
 def strip_allowlisted_env(model, from_base=False):
@@ -806,6 +815,10 @@ media_drift = {k: mdenv.get(k) for k, v in MEDIA_DEFAULTS.items() if mdenv.get(k
 check("media-service reaches parking-service at http://parking-service:8083 by example/default",
       not media_drift,
       ", ".join(f"{k}={v}" for k, v in sorted(media_drift.items())) or f"{len(MEDIA_DEFAULTS)} keys")
+heap_drift = {k: mdenv.get(k) for k, v in MEDIA_HEAP_DEFAULTS.items() if mdenv.get(k) != v}
+check("media-service gets 50% of its memory as heap by default",
+      not heap_drift,
+      ", ".join(f"{k}={v}" for k, v in sorted(heap_drift.items())) or f"{len(MEDIA_HEAP_DEFAULTS)} keys")
 caddy_env = dis["services"].get("caddy", {}).get("environment", {})
 caddyfile = open(f"{root}/docker/caddy/Caddyfile", encoding="utf-8").read()
 caddy_drift = sorted(k for k, v in CADDY_DEFAULTS.items()

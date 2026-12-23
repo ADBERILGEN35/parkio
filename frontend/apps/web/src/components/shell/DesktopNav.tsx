@@ -1,7 +1,7 @@
 import { Icon, cn } from '@parkio/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, matchPath, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { ROUTE_IDS, type RouteId } from '@/routing/route-manifest';
@@ -31,6 +31,12 @@ export function DesktopNav() {
   const primaryNav = getPrimaryNav(t);
   const secondaryNav = getSecondaryNav(t);
   const staffNav = getStaffNavItems(roles, t);
+  const { pathname } = useLocation();
+  // The staff link that stands for the page: "/admin/moderation" lies under "/admin" too.
+  const currentStaffPath = staffNav
+    .map((item) => item.to)
+    .filter((to) => matchPath({ path: to, end: false }, pathname))
+    .sort((left, right) => right.length - left.length)[0];
   const mapItem = requiredNavigationItem(primaryNav, ROUTE_IDS.MAP);
   const uploadItem = requiredNavigationItem(primaryNav, ROUTE_IDS.UPLOAD);
   const profileItem = requiredNavigationItem(primaryNav, ROUTE_IDS.PROFILE);
@@ -65,7 +71,7 @@ export function DesktopNav() {
             </DesktopNavLink>
           ))}
           {staffNav.map((item) => (
-            <DesktopNavLink key={item.to} to={item.to}>
+            <DesktopNavLink key={item.to} to={item.to} current={item.to === currentStaffPath}>
               {item.label}
             </DesktopNavLink>
           ))}
@@ -88,14 +94,16 @@ export function DesktopNav() {
   );
 }
 
-function DesktopNavLink({ to, children }: { to: string; children: ReactNode }) {
+/** `current={false}`: another link of the menu stands for the page, although it lies under `to`. */
+function DesktopNavLink({ to, current = true, children }: { to: string; current?: boolean; children: ReactNode }) {
   return (
     <NavLink
       to={to}
+      aria-current={current ? 'page' : 'false'}
       className={({ isActive }) =>
         cn(
           'inline-flex items-center whitespace-nowrap px-sm py-sm text-label-md no-underline transition-colors duration-std',
-          isActive
+          isActive && current
             ? 'border-b-2 border-primary font-bold text-primary'
             : 'border-b-2 border-transparent text-on-surface-variant hover:text-on-surface',
         )

@@ -19,7 +19,6 @@ import { AuthScreen } from '@/features/auth/AuthScreen';
 import { rememberAuthEmail } from '@/features/auth/knownEmail';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { registrationErrorField } from '@/features/auth/registrationErrors';
-import { stashPendingProfile } from '@/features/auth/pendingProfile';
 import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
 import { LegalDocumentLink } from '@/features/legal/LegalDocumentLink';
 import {
@@ -118,11 +117,9 @@ export default function RegisterScreen() {
     setSubmitting(true);
     trackProductEvent('auth_signup_attempted');
     try {
-      await authApi.register({ ...parsed.data, locale });
-      // Display name is applied via PATCH /users/me after the first login
-      // (registration alone cannot authenticate — email must be verified).
+      // D-D5: the profile starts with this name, on whichever device the account first signs in.
+      await authApi.register({ ...parsed.data, displayName: strippedName, locale });
       rememberAuthEmail(parsed.data.email);
-      await stashPendingProfile({ email: parsed.data.email, displayName: strippedName });
       trackProductEvent('auth_signup_api_succeeded');
       router.replace({ pathname: '/(auth)/check-email', params: { email: parsed.data.email } });
     } catch (raw) {

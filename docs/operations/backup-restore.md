@@ -101,5 +101,5 @@ apply (see "Production restore safety" above and
 | Item | Status |
 |------|--------|
 | Backup schedule on VPS | OPERATOR |
-| Offsite `BACKUP_MC_DEST` / Azure Blob | Azure Blob in `rg-parkio-backups` (westeurope); CI uses ephemeral MinIO |
+| Offsite | Google Cloud Storage in europe-west1 ([backup-runbook.md](backup-runbook.md#google-cloud-storage-offsite-gcs)); CI uses ephemeral MinIO |
 | Production RPO/RTO approval | NOT APPROVED |

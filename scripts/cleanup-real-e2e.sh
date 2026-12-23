@@ -9,7 +9,8 @@
 #
 # What it removes (per service DB, database-per-service):
 #   parking      : spots owned by the seed accounts OR matching the test address prefix,
-#                  plus their verification / status-history / view-log child rows
+#                  plus their verification / status-history / view-log rows and what the
+#                  outcome, trust, fraud, reward and decision records hold about them
 #   media        : media files owned by the seed accounts, plus their validation results
 #                  (NOTE: the MinIO object bytes are not deleted here — see docs)
 #   moderation   : reports filed by the seed accounts
@@ -131,6 +132,22 @@ BEGIN;
 CREATE TEMP TABLE _t ON COMMIT DROP AS
   SELECT id FROM parking_spots
   WHERE owner_user_id = ANY(:'ids'::uuid[]) OR address_text LIKE :'prefix';
+CREATE TEMP TABLE _o ON COMMIT DROP AS
+  SELECT id FROM outcome_history WHERE parking_spot_id IN (SELECT id FROM _t);
+-- No foreign key: the copies that the calibration keeps of a trust or fraud evaluation.
+DELETE FROM calibration_observation c USING trust_ledger l
+  WHERE c.engine_type = 'TRUST' AND c.source_evaluation_id = l.evaluation_id
+    AND l.source_outcome_record_id IN (SELECT id FROM _o);
+DELETE FROM calibration_observation c USING fraud_evaluation_ledger l
+  WHERE c.engine_type = 'FRAUD' AND c.source_evaluation_id = l.evaluation_id
+    AND l.source_outcome_record_id IN (SELECT id FROM _o);
+DELETE FROM trust_ledger            WHERE source_outcome_record_id IN (SELECT id FROM _o);
+DELETE FROM fraud_evaluation_ledger WHERE source_outcome_record_id IN (SELECT id FROM _o);
+DELETE FROM pending_reward_ledger   WHERE source_outcome_record_id IN (SELECT id FROM _o)
+                                       OR source_parking_spot_id IN (SELECT id FROM _t);
+DELETE FROM outcome_history             WHERE id IN (SELECT id FROM _o);
+DELETE FROM outcome_evaluation_triggers WHERE parking_spot_id IN (SELECT id FROM _t);
+DELETE FROM decision_audit              WHERE parking_spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_verifications  WHERE spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_status_history WHERE spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_view_logs      WHERE spot_id IN (SELECT id FROM _t);
@@ -164,7 +181,20 @@ run_step "notification" "$NOTIFICATION_CONTAINER" "$NOTIFICATION_DB_USER" "$NOTI
 
 # --- optionally drop the seed accounts (auth cascades roles/tokens; user cascades trust/prefs) ---
 if [ "$DELETE_ACCOUNTS" = "1" ]; then
-  USER_DELETE="WITH d AS (DELETE FROM user_profiles WHERE auth_user_id = ANY(:'ids'::uuid[]) RETURNING 1) SELECT 'profiles deleted=' || count(*) FROM d"
+  # These five refer to the profile without a cascade.
+  USER_DELETE="$(cat <<'SQL'
+BEGIN;
+CREATE TEMP TABLE _p ON COMMIT DROP AS SELECT id FROM user_profiles WHERE auth_user_id = ANY(:'ids'::uuid[]);
+DELETE FROM saved_places           WHERE user_profile_id IN (SELECT id FROM _p);
+DELETE FROM favourite_parking      WHERE user_profile_id IN (SELECT id FROM _p);
+DELETE FROM favourite_destinations WHERE user_profile_id IN (SELECT id FROM _p);
+DELETE FROM recent_destinations    WHERE user_profile_id IN (SELECT id FROM _p);
+DELETE FROM recent_parking         WHERE user_profile_id IN (SELECT id FROM _p);
+WITH d AS (DELETE FROM user_profiles WHERE id IN (SELECT id FROM _p) RETURNING 1)
+SELECT 'profiles deleted=' || count(*) FROM d;
+COMMIT;
+SQL
+)"
   USER_COUNT="SELECT count(*) FROM user_profiles WHERE auth_user_id = ANY(:'ids'::uuid[])"
   run_step "user-profiles" "$USER_CONTAINER" "$USER_DB_USER" "$USER_DB" "$USER_COUNT" "$USER_DELETE"
 

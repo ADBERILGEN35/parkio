@@ -798,6 +798,9 @@ trace propagation, full structured JSON logs) are tracked in `production-readine
 3. Verify Caddy and gateway health, then check recent deploys or configuration changes.
 4. If the error is isolated to one route, roll back or disable the failing integration path.
 
+`Gateway error 503 for <method> <path>` at WARN in the gateway log means that the gateway could not reach
+the service; the line names the cause, and a few while a service restarts are normal.
+
 The rate also counts the gateway's own `503 ACCOUNT_SETUP_PENDING` (with `Retry-After: 2`): a signed-in
 account whose user-service profile does not exist yet (or no longer exists, after an erasure). The
 metric carries no error code, so these cannot be left out of the rule; a share of them that keeps
@@ -928,6 +931,9 @@ you act.
 
    The tool preserves original headers and adds `parkio-redrive-*` audit headers. Otherwise leave
    the DLT retained and escalate; do not blindly replay poison records.
+
+5. The alert stays on until the record's retention ends, also after a redrive. Silence it for this one topic:
+   [A handled dead letter keeps the alert on](../operations/dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on).
 
 ### Runbook — `KafkaConsumerLagHigh`
 

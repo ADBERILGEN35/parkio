@@ -15,6 +15,8 @@ export interface GatewayRequest {
 export interface GatewayReply {
   readonly status: number;
   readonly data?: unknown;
+  /** Lower-case names, as axios gives them. */
+  readonly headers?: Record<string, string>;
 }
 
 /** Answers a request, at once or later: a test can hold a reply until something else happens. */
@@ -49,7 +51,7 @@ export function installFakeGateway(
       status: reply.status,
       statusText: String(reply.status),
       data: reply.data ?? '',
-      headers: {},
+      headers: reply.headers ?? {},
       config,
       request: {},
     };

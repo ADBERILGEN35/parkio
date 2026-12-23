@@ -48,7 +48,7 @@ Evidence must be verifiable **without** trusting restored application data or ca
 | Preferred evidence platform to investigate | **Google Cloud** (see compatibility doc; Route B) |
 | Evidence vs backup secrets | Remain separate |
 | Production recovery capability | Stays **BLOCKED** / isolated-only until legal + real-provider + enablement |
-| Retention duration (production) | **Unset**; no 400-day placeholder; engineering floor guidance only (≥45d from 14d backup+30; recommend ≥90d before counsel) |
+| Retention duration (production) | **Unset**; no 400-day placeholder; engineering floor guidance only (≥72d from 42d backup+30; recommend ≥90d before counsel) |
 | Lawful basis / D-DP1 export | **Not** decided here — remains open under #365 |
 
 ## 4. Child issue split (preserve)

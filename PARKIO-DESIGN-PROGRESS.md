@@ -1,6 +1,6 @@
 # Parkio design build — progress & Pencil ID map
 
-File: `untitled.pen` (project root). Brief: `PARKIO-DESIGN-BRIEF.md`.
+File: `docs/design/parkio-app-design.pen`. Brief: `PARKIO-DESIGN-BRIEF.md`.
 Theme axis `mode: light | dark` is registered on all core color variables (dark = mobile only).
 
 ## Done (2026-07-18, session 1)

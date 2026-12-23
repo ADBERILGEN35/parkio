@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { z, ZodTypeAny } from 'zod';
 import type {
+  AccountDeletionState,
   AdminAuditEvent,
   AdminAuditListParams,
   AdminDashboard,
@@ -28,6 +29,7 @@ import type {
   CreateSpotRequest,
   DailyAnalytics,
   DailyPointsRefunds,
+  DeleteAccountRequest,
   Destination,
   DeviceToken,
   FieldError,
@@ -137,6 +139,7 @@ import {
   parkingAnalyticsResponseSchema,
   userAnalyticsResponseSchema,
 } from './analytics';
+import { accountDeletionStateResponseSchema, deleteAccountRequestSchema } from './account-deletion';
 import {
   authResponseSchema,
   changePasswordRequestSchema,
@@ -278,6 +281,8 @@ type ContractSchemaAssertions = [
   Assert<SchemaMatches<typeof forgotPasswordRequestSchema, ForgotPasswordRequest>>,
   Assert<SchemaMatches<typeof resetPasswordRequestSchema, ResetPasswordRequest>>,
   Assert<SchemaMatches<typeof changePasswordRequestSchema, ChangePasswordRequest>>,
+  Assert<SchemaMatches<typeof deleteAccountRequestSchema, DeleteAccountRequest>>,
+  Assert<SchemaMatches<typeof accountDeletionStateResponseSchema, AccountDeletionState>>,
   Assert<SchemaMatches<typeof mobileTokenRequestSchema, MobileTokenRequest>>,
   Assert<SchemaMatches<typeof refreshTokenRequestSchema, RefreshTokenRequest>>,
   Assert<SchemaMatches<typeof logoutRequestSchema, LogoutRequest>>,

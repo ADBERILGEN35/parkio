@@ -46,6 +46,28 @@ Coordinator: **auth-service**. It does not write other service databases.
 - Internal: `POST /internal/erasure/acks`, `POST /internal/erasure/replay`
   (`X-Gateway-Auth`)
 
+## Mobile app
+
+The profile asks `GET /account/deletion-status` and shows "Delete account" as the last row of the account section only
+after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row and no
+message; the next visit asks again. So the feature needs no app release to be turned on or off.
+
+The screen (`app/(main)/profile/delete-account.tsx`) says what goes and what stays, then asks for the password. Its texts
+are `account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+`features/account/deleteAccount.ts` sends the request:
+
+| Answer | App |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs this device out by the normal sign-out, then a signed-out page says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | the message and wait of the password change |
+| 409 `LAST_SUPER_ADMIN` | the message of the error catalogue; still signed in |
+| 5xx, 409 `CONFLICT`, no answer | says that it is not known whether the request arrived; the person can send it again |
+| after that, any request of the app finds the session refused | cleans up as after a 202; signed-out page: the deletion has probably started |
+| 401 without an earlier unanswered request | an ordinary end of the session |
+
+An answer that arrives after another account has signed in on the device changes nothing.
+
 ## Durable command
 
 Outbox event `UserErasureRequested` → Kafka `parkio.privacy.erasure` (14d).
@@ -66,6 +88,41 @@ Participants: `user`, `parking`, `media`, `moderation`, `gamification`,
 
 Idempotency: repeat `DELETE` returns existing status; handlers tombstone-first;
 acks upsert by `(erasure_request_id, service_name)`.
+
+## Web app
+
+The address for an app store's "delete your account" link is `https://<app host>/delete-account`. Signed out, it leads
+through sign-in and back. It is useful only while the switch is on: with the switch off it leads to the profile, so give
+it to a store after `PARKIO_ACCOUNT_ERASURE_ENABLED=true`, not before.
+
+The profile page asks `GET /account/deletion-status` on a visit and shows "Delete account" as the last row of the account
+card only after a 200. With the switch off (403 `ACCOUNT_ERASURE_DISABLED`), or when the request fails, there is no row
+and no message, and the next visit asks again. So one expected 403 per profile visit is normal while the switch is off,
+and no web release is needed to turn the feature on or off.
+
+`DeleteAccountPage.tsx` says what goes and what stays, then asks for the password. Its texts are
+`account-deletion-copy.json` in `@parkio/types`; they follow the policy matrix below, so change them together.
+
+| Answer | Page |
+|---|---|
+| 202, or 403 `ACCOUNT_ERASURE_IN_PROGRESS` | signs out as "Sign out of all devices" does; `/deletion-requested` says that the deletion has started |
+| 400 `CURRENT_PASSWORD_INCORRECT` (older: 401 `INVALID_CREDENTIALS`) | message at the password field, which is emptied; still signed in |
+| 429 | how long to wait, as at a password change |
+| 5xx, no answer, 409 `CONFLICT` (another request at that moment) | says that it is not known whether the request arrived; it can be sent again |
+| 401 to the first request | an ordinary end of the session: sign-in, then back to the page |
+
+A request without an answer is remembered for as long as the session lasts, on every page. When the server then ends the
+session (401 to any request of the app), `/deletion-requested` says that the deletion has probably started, and that a
+sign-in which works shows that the account was not deleted. It is forgotten when the session is renewed, because a deletion
+revokes the refresh tokens in its own transaction, and when the visitor signs out. A page load forgets it too.
+
+`/deletion-requested` opens over a filled-in share form without asking, and the form's details are not kept in the tab. The
+sign-in page after it does not name other reasons for the end of the session.
+
+An answer that arrives after another account has signed in in the browser changes nothing in the page. The refresh cookie
+is the server's part: while the 202 clears it, a late one signs the next account out of the browser. The request is sent
+without credentials, which prevents that only while the API is on another origin than the app. The release image has the
+API on the app's own origin, so the 202 must have stopped clearing the cookie before the switch is turned on.
 
 ## Policy matrix (summary)
 

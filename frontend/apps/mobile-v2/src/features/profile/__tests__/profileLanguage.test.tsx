@@ -1,12 +1,14 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { removeJson } from '@/services/jsonStore';
+import { useAuthStore } from '@/state/authStore';
 import { gatewayErrorBody, installFakeGateway, type GatewayReply } from '@/test/fakeGateway';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import ProfileScreen from '../../../../app/(main)/(tabs)/profile';
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: () => false }),
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@/services/pushNotifications', () => ({
@@ -19,6 +21,8 @@ describe('profile language', () => {
   afterEach(async () => {
     uninstall();
     await removeJson('locale');
+    await removeJson('locale-unsent');
+    useAuthStore.setState({ status: 'anonymous', user: null });
   });
 
   it.each<[string, GatewayReply]>([
@@ -31,6 +35,10 @@ describe('profile language', () => {
       'PATCH /users/me/preferences': () => reply,
     });
     uninstall = gateway.uninstall;
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: { id: 'user-a', email: 'driver@parkio.test', roles: ['USER'] } as never,
+    });
     renderWithProviders(
       <ToastProvider>
         <ProfileScreen />

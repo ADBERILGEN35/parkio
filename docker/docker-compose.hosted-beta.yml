@@ -24,7 +24,7 @@
 # for the OS and filesystem cache. Every value and the target VPS spec are derived in
 # docs/operations/runtime-sizing.md. mem_limit is a hard cgroup cap: a JVM that exceeds it
 # is OOM-killed by the kernel, which is why JAVA_TOOL_OPTIONS (apps overlay) keeps the heap
-# at 65% of the limit and fails fast on heap OOM.
+# at 65% of the limit (media-service: 50%, set below) and fails fast on heap OOM.
 #
 # Recommended host: 8 vCPU / 24 GB RAM (all-in-one). Minimum: 8 vCPU / 16 GB with the
 # observability plane moved off-box (see runtime-sizing.md). Total mem ceilings ≈ 15.8 GB.
@@ -208,6 +208,11 @@ services:
     ports: !reset []
     mem_limit: 768m
     cpus: "1.5"
+    environment:
+      # Heap 50% instead of 65%: decoding a progressive JPEG takes up to 44 MiB outside the heap, and at 65%
+      # only 12 MiB are left there. Room for two uploads; the other flags are those of the apps overlay.
+      # JAVA_TOOL_OPTIONS in the env file replaces this value too, for all services alike.
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:InitialRAMPercentage=40.0 -XX:MaxMetaspaceSize=192m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError}
   gamification-service:
     ports: !reset []
     mem_limit: 640m

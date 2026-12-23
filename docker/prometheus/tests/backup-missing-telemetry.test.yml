@@ -80,7 +80,7 @@ tests:
               scope: azure-hosted-beta
             exp_annotations:
               summary: "Production-mode offsite backup failed"
-              description: "BACKUP_PRODUCTION_MODE is on for scope azure-hosted-beta but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check Azure/S3 credentials and backup-offsite logs."
+              description: "BACKUP_PRODUCTION_MODE is on for scope azure-hosted-beta but parkio_backup_offsite_last_success is 0. Local stamp existence is not offsite protection. Check the offsite destination, the access to it (production: the VM's service account on the bucket) and the backup log."
               runbook_url: "https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/backup-runbook.md#failed-backups"
       - eval_time: 65m
         alertname: BackupTelemetryAbsent

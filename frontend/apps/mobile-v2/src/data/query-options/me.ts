@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { appConfig } from '@/config/env';
-import { usersApi } from '@/services/api';
+import { accountApi, usersApi } from '@/services/api';
 import { meKeys } from '../keys';
 
 export function myProfileQueryOptions() {
@@ -14,6 +14,19 @@ export function myStatsQueryOptions() {
   return queryOptions({
     queryKey: meKeys.stats(),
     queryFn: ({ signal }) => usersApi.getMyStats({ signal }),
+  });
+}
+
+/**
+ * Whether the server offers account deletion: it answers only while the feature is on. A refusal or
+ * a failure is not repeated; the next visit of the profile asks again.
+ */
+export function accountDeletionStatusQueryOptions() {
+  return queryOptions({
+    queryKey: meKeys.accountDeletion(),
+    queryFn: ({ signal }) => accountApi.deletionStatus(signal),
+    retry: false,
+    staleTime: 5 * 60_000,
   });
 }
 
