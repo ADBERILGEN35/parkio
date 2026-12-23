@@ -216,6 +216,14 @@ class ScheduledStagingDispatchTest(unittest.TestCase):
         self.assertEqual(self.receiver["jobs"]["restore-evidence"]["env"]["PARKIO_ENVIRONMENT_TYPE"], "CI_EPHEMERAL")
 
 
+    def test_the_weekly_vulnerability_report_has_a_schedule_of_its_own(self):
+        cron = "29 7 * * 1"
+        self.assertIn({"cron": cron}, self.dispatcher["on"]["schedule"])
+        result, calls = self.dispatch(event="schedule", cron=cron)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([call["argv"] for call in calls],
+                         [["workflow", "run", "dependency-vulnerability-report.yml", "--ref", "api"]])
+
     @staticmethod
     def children_output(outputs):
         """The `children` job output as (workflow, run id, url) rows."""
