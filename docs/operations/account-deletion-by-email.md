@@ -47,7 +47,7 @@ The command takes the id and the address and refuses when they are not the same 
 correspondence, not from the page the id came from: only then does the comparison notice a wrong id.
 
 On the host, in the deployment directory, with the production file set. First the address, so that it is on no command
-line:
+line. `PARKIO_AUTH_ACCOUNT_DELETION_EMAIL` is not mapped in Compose; `-e` without a value takes it from this shell:
 
 ```bash
 read -rp "Address: " PARKIO_AUTH_ACCOUNT_DELETION_EMAIL; export PARKIO_AUTH_ACCOUNT_DELETION_EMAIL
