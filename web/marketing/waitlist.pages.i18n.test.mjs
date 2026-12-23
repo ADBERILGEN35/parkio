@@ -54,9 +54,9 @@ test('confirm and withdraw pages wire all visible copy through i18n keys', () =>
   for (const html of [confirmHtml, withdrawHtml]) {
     assert.match(html, /data-i18n="brand\.tagline"/);
     assert.match(html, /data-i18n="waitlist\.page\.kicker"/);
-    assert.match(html, /i18n\.js\?v=w01n2/);
-    assert.match(html, /waitlist\.js\?v=w01n2/);
-    assert.match(html, /styles\.css\?v=w01n2/);
+    assert.match(html, /i18n\.js\?v=w01n3/);
+    assert.match(html, /waitlist\.js\?v=w01n3/);
+    assert.match(html, /styles\.css\?v=w01n3/);
     assert.doesNotMatch(html, /GET istekleri/);
     assert.doesNotMatch(html, /Alternatif silme talepleri/);
   }
@@ -129,6 +129,39 @@ test('link lang seeds initial locale; switcher can change afterward', () => {
   i18n.applyLocale('tr');
   assert.equal(i18n.resolveLocale(), 'tr');
   assert.equal(i18n.linkLocale(), 'en');
+});
+
+test('every key a page uses has a text in both languages', () => {
+  const { DICT } = loadI18n();
+  for (const page of ['index.html', 'waitlist/confirm/index.html', 'waitlist/unsubscribe/index.html']) {
+    const html = readFileSync(resolve(root, page), 'utf8');
+    for (const [, key] of html.matchAll(/data-i18n="([^"]+)"/g)) {
+      assert.ok(DICT.tr[key] && DICT.en[key], `${page} uses ${key}`);
+    }
+  }
+});
+
+test('the landing page names the live address once and its contact line in the page language', () => {
+  const { DICT } = loadI18n();
+  const html = readFileSync(resolve(root, 'index.html'), 'utf8');
+  for (const locale of ['tr', 'en']) assert.doesNotMatch(DICT[locale]['status.note'], /parkio\.dev/, locale);
+  const contact = html.slice(html.indexOf('id="contact"'), html.indexOf('</aside>', html.indexOf('id="contact"')));
+  const words = { domain: ['Alan adı', 'Domain'], product: ['Ürün', 'Product'], company: ['Şirket', 'Company'],
+    linkedin: ['LinkedIn’de Parkio', 'Parkio on LinkedIn'] };
+  for (const [name, [tr, en]] of Object.entries(words)) {
+    assert.ok(contact.includes(`data-i18n="about.contact.${name}">${tr}</`), name);
+    assert.deepEqual([DICT.tr[`about.contact.${name}`], DICT.en[`about.contact.${name}`]], [tr, en]);
+  }
+});
+
+test('the 404 page is Turkish first, with one English line, and needs no script', () => {
+  const html = readFileSync(resolve(root, '404.html'), 'utf8');
+  assert.match(html, /<html lang="tr">/);
+  assert.match(html, /<title>Sayfa bulunamadı \| Parkio<\/title>/);
+  assert.match(html, /<h1>Bu sayfa bulunamadı\.<\/h1>/);
+  assert.equal([...html.matchAll(/ lang="en"/g)].length, 1);
+  assert.ok(html.indexOf('Park alanı keşfet') < html.indexOf('<p lang="en">'));
+  assert.doesNotMatch(html, /<script/);
 });
 
 test('every page loads the shared assets with one cache-buster, so a changed asset is never served stale', () => {
