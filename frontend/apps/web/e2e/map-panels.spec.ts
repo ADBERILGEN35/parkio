@@ -230,6 +230,42 @@ test.describe('/map panels', () => {
     await page.mouse.up();
   });
 
+  test('bring the chosen place out from under a sheet that covers it below a resting finger', async ({ page }) => {
+    await openMap(page, { width: 360, height: 740 });
+    await marker(page, 1).click();
+    await expect(page.getByRole('group', { name: /1 Harbour Road/ })).toBeVisible();
+    await restOf(page, FIRST_MARKER);
+    const placeY = async () => (await page.locator(FIRST_MARKER).boundingBox())!.y;
+    const start = await placeY();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 60, y }] });
+
+    // A flick beside the marker, and a second touch that stops the map while it still glides.
+    await touch('touchStart', start);
+    for (const by of [30, 60, 90, 120, 150]) await touch('touchMove', start + by);
+    await touch('touchEnd');
+    await touch('touchStart', start + 60);
+    const stopped = await placeY();
+    expect(stopped).toBeGreaterThan(start + 100);
+
+    await page.getByRole('button', { name: /Search results, collapsed/ }).evaluate((element) => {
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible();
+    await expect.poll(() => coveredBy(page, FIRST_MARKER)).not.toBe('');
+    // Nothing moves the map under the finger: that would cut off a drag which the finger may begin.
+    await page.waitForTimeout(400);
+    expect(Math.abs((await placeY()) - stopped)).toBeLessThan(2);
+
+    // A phone gives no click after a touch this long; the browser of the test does.
+    await page.evaluate(() =>
+      window.addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true, once: true }),
+    );
+    await touch('touchEnd');
+    await expect.poll(() => coveredBy(page, FIRST_MARKER)).toBe('');
+  });
+
   test('take the keyboard through search and results to a marker, its card and back', async ({ page }) => {
     await openMap(page, { width: 360, height: 740 });
     await page.getByRole('combobox', { name: 'Search location' }).focus();
