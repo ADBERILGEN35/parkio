@@ -2572,15 +2572,38 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     expect(within(screen.getByRole('button', { name: /Fake photo/ })).getByText('Resolved')).toBeInTheDocument();
   });
 
-  it('shows the same when assigning the case is what was refused', async () => {
+  it.each([
+    ['INVALID_CASE_STATE', closedCase, 'This case is already closed.'],
+    ['CASE_EXPIRED', { ...closedCase, status: 'EXPIRED', resolutionAction: null } as const, /review ended before a decision/],
+  ])('shows the same when assigning the case is what was refused with %s', async (code, now, closed) => {
     useModerationHandlers();
-    refuse('assign', 'INVALID_CASE_STATE');
+    refuse('assign', code, 409, now);
     const detail = await openFirstCase(['MODERATOR']);
 
     await userEvent.setup().click(await within(detail).findByRole('button', { name: /Assign to me/ }));
 
     expect(await within(detail).findByText(/it can no longer be assigned or resolved/)).toBeInTheDocument();
-    expect(within(detail).getByText('This case is already closed.')).toBeInTheDocument();
+    expect(within(detail).getByText(closed)).toBeInTheDocument();
+  });
+
+  it('drops an old refusal to assign once a colleague has closed the case', async () => {
+    useModerationHandlers();
+    refuse('assign', 'CASE_ASSIGNED', 409, { ...openCase, status: 'IN_REVIEW', assignedModeratorId: REPORTER_ID });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    await user.click(await within(detail).findByRole('button', { name: /Assign to me/ }));
+    expect(await within(detail).findByText(/just assigned to another moderator/)).toBeInTheDocument();
+
+    server.use(http.get(`${API_BASE}/moderation/cases/${CASE_ID}`, () => HttpResponse.json(closedCase)));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await within(detail).findByText(/it can no longer be assigned or resolved/)).toBeInTheDocument();
+    expect(within(detail).queryByText(/just assigned to another moderator/)).not.toBeInTheDocument();
   });
 
   it('drops an old refusal to assign once the case is decided from here', async () => {

@@ -1120,6 +1120,10 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const assignError = assignMutation.isError ? (
     <FriendlyApiErrorMessage error={assignMutation.error} mapper={(error) => mapCaseError(error)} />
   ) : null;
+  // The case was already closed when the caller tried to assign it, rather than closed later on.
+  const assignCameTooLate =
+    isParkioApiError(assignMutation.error) &&
+    ['INVALID_CASE_STATE', 'CASE_EXPIRED'].includes(assignMutation.error.code);
 
   return (
     <Card>
@@ -1368,7 +1372,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
           </>
         )}
         {/* Outside the form: a refusal stays readable when the case turns out to be closed. */}
-        {terminal && resolveMutation.isIdle ? assignError : null}
+        {terminal && resolveMutation.isIdle && assignCameTooLate ? assignError : null}
         {resolveMutation.isError ? (
           <FriendlyApiErrorMessage
             error={resolveMutation.error}
