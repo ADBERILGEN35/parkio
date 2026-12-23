@@ -1,0 +1,145 @@
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+const USER_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
+const DRIVER_ID = '0b8f6c3a-0000-4000-8000-0000000000a2';
+const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000c1';
+const SPOT_ID = '0b8f6c3a-0000-4000-8000-0000000000c2';
+const DAY = '2026-06-11';
+const LONG_EMAIL = 'firstsecondlastname@example.test';
+
+const CASE = {
+  id: CASE_ID,
+  targetType: 'PARKING_SPOT',
+  targetId: SPOT_ID,
+  reason: 'FAKE_PHOTO',
+  severity: 'HIGH',
+  status: 'OPEN',
+  assignedModeratorId: null,
+  reportCount: 0,
+  resolutionAction: null,
+  resolutionNote: null,
+  openedAt: `${DAY}T09:00:00Z`,
+  updatedAt: `${DAY}T09:00:00Z`,
+  resolvedAt: null,
+};
+
+const ANSWERS: Record<string, unknown> = {
+  '/admin/dashboard': {
+    totalUsers: 1_284_500,
+    usersByStatus: { ACTIVE: 1_266_155 },
+    verifiedUsers: 1_266_155,
+    unverifiedUsers: 18_345,
+    registrationsToday: 1_245,
+    registrationsLast7Days: 12_845,
+    registrationsLast30Days: 84_500,
+    verificationConversionRate: 0.98,
+    activeSessionCount: 284_500,
+  },
+  '/admin/security/summary': {
+    suspendedUsers: 1_245,
+    pendingVerificationUsers: 18_345,
+    activeSessionCount: 284_500,
+    reuseDetectedSessionCount: 12,
+  },
+  [`/admin/users/${DRIVER_ID}`]: {
+    user: {
+      id: DRIVER_ID,
+      email: LONG_EMAIL,
+      status: 'ACTIVE',
+      emailVerified: true,
+      roles: ['USER'],
+      createdAt: `${DAY}T09:00:00Z`,
+      activeSessionCount: 0,
+    },
+    sessions: [],
+    recentAuditEvents: [],
+  },
+  '/admin/users': { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 },
+  '/admin/audit-events': { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 },
+  '/analytics/overview': {
+    totalParkingCreated: 1_284_500,
+    totalParkingVerified: 1_184_500,
+    totalParkingClaimed: 984_500,
+    totalParkingRejected: 84_500,
+    totalPointsEarned: 12_284_500,
+    totalLevelUps: 84_500,
+    totalNotificationsCreated: 2_284_500,
+  },
+  '/analytics/daily': [{ date: DAY, metricType: 'PARKING_CREATED', eventCount: 12_845, sumValue: 12_845 }],
+  '/analytics/points-refunds': [],
+  '/analytics/parking': [],
+  '/analytics/metrics': [],
+  '/moderation/cases': [CASE],
+  [`/moderation/cases/${CASE_ID}`]: CASE,
+  [`/moderation/cases/${CASE_ID}/reports`]: [],
+  [`/parking/spots/${SPOT_ID}`]: {
+    id: SPOT_ID,
+    ownerId: DRIVER_ID,
+    latitude: 38.42,
+    longitude: 27.14,
+    addressText: 'Synthetic Street 1',
+    status: 'REJECTED',
+    suitableVehicleTypes: ['SEDAN'],
+    parkingContext: 'STREET_PARKING',
+    legalStatus: 'UNCERTAIN',
+    violationReasons: [],
+    createdAt: `${DAY}T09:00:00Z`,
+    rejection: {
+      code: 'LEGACY_POLICY_RESET',
+      message: 'Synthetic message.',
+      source: 'SYSTEM_MIGRATION',
+      rejectedAt: `${DAY}T09:23:42Z`,
+      rejectedBy: null,
+      policyVersion: 'synthetic-policy',
+    },
+  },
+  '/moderation/appeals': [],
+  '/moderation/reports': [],
+  '/moderation/spot-reviews': [],
+  '/parking/spots/review-queue': [],
+  '/notifications/me': [],
+  '/notifications/me/unread-count': { count: 0 },
+};
+
+/** An administrator's session in front of made-up answers; what is not listed answers 404. */
+async function openStaffPage(page: Page, path: string, width: number, locale: 'tr' | 'en') {
+  const me = { id: USER_ID, email: 'admin@parkio.dev', status: 'ACTIVE', roles: ['ADMIN'] };
+  await page.setViewportSize({ width, height: 900 });
+  await page.addInitScript((value) => localStorage.setItem('parkio.locale', value), locale);
+  await page.route((url) => url.hostname !== 'localhost', (route) => route.abort());
+  await page.route('**/api/v1/**', async (route: Route) => {
+    const asked = new URL(route.request().url()).pathname.replace(/^\/api\/v1/, '');
+    const json = (data: unknown, status = 200) =>
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (asked === '/auth/refresh-token') {
+      return json({
+        accessToken: 'access-admin',
+        tokenType: 'Bearer',
+        accessTokenExpiresAt: '2999-01-01T00:00:00Z',
+        refreshTokenExpiresAt: '2999-01-01T00:00:00Z',
+        user: me,
+      });
+    }
+    if (asked === '/auth/me') return json(me);
+    if (asked === '/users/me/preferences') {
+      return json({ preferredRadiusMeters: 1500, notificationsEnabled: true, preferredLocale: locale });
+    }
+    if (asked in ANSWERS) return json(ANSWERS[asked]);
+    return json({ code: 'NOT_MOCKED', message: asked }, 404);
+  });
+  await page.goto(path);
+}
+
+/** By how many pixels the page is wider than the window. */
+const pageOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe('Staff pages on phones and tablets', () => {
+  test('the address of an account wraps in the title', async ({ page }) => {
+    await openStaffPage(page, `/admin/users/${DRIVER_ID}`, 360, 'tr');
+    const title = page.getByRole('heading', { level: 1, name: LONG_EMAIL });
+    await expect(title).toBeVisible();
+    expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+  });
+});
