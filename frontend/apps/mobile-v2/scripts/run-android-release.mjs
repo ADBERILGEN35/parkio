@@ -134,6 +134,7 @@ if (analytics.problem) {
   console.error(`[run-android-release] ${analytics.problem}`);
   process.exit(1);
 }
+Object.assign(process.env, analytics.handOn);
 
 writeGitignoredEnvFile();
 if (/assembleRelease|bundleRelease|createBundleRelease/i.test(gradleTask)) {

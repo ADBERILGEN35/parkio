@@ -92,11 +92,13 @@ Both addresses are the same API: Caddy proxies them to the same gateway with the
 
 The invite-production column is web only; no mobile profile mirrors it yet.
 
-- **Product analytics in a mobile build.** Off in every profile. A build collects only with
-  `EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED=true`, `EXPO_PUBLIC_POSTHOG_KEY` and
-  `EXPO_PUBLIC_POSTHOG_HOST` in the shell or in the gitignored `.env.<profile>`.
-  `run-android-release.mjs` hands all three to the bundler, stops when the switch is on and one of
-  the others is missing, and says at the end whether analytics is on. It never prints the key.
+- **Product analytics in a mobile build.** Off in every profile. A build made with
+  `run-android-release.mjs` collects only with `EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED=true`,
+  a project key in `EXPO_PUBLIC_POSTHOG_KEY` and an https address in `EXPO_PUBLIC_POSTHOG_HOST`, in
+  the shell or in the gitignored `.env.<profile>` of that build. The script stops when the switch is
+  on and one of the others is missing or wrong, and a successful build ends with a line that says
+  whether analytics is on. It never prints the key. An EAS build or a direct `gradlew` call has
+  neither check, and there Expo also reads `.env.local` and `.env.production`.
 
 - **Build precondition: invite-production.** When invite-production replaces hosted-beta behind
   `api.parkio.dev`, switch the mobile `production` profile to the invite-production column

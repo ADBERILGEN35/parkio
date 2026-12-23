@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const appRoot = path.join(__dirname, '../../..');
-const read = (file: string) => fs.readFileSync(path.join(appRoot, file), 'utf8');
+const read = (file: string) => fs.readFileSync(path.join(appRoot, file), 'utf8').replace(/\r\n/g, '\n');
 
 /** Runs an expression with the helper of the release scripts; they are ES modules. */
 function run(expression: string): unknown {
@@ -23,7 +23,7 @@ const handedOver = () =>
 
 const ON = {
   EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED: 'true',
-  EXPO_PUBLIC_POSTHOG_KEY: 'synthetic-key',
+  EXPO_PUBLIC_POSTHOG_KEY: 'phc_test',
   EXPO_PUBLIC_POSTHOG_HOST: 'https://analytics.example.test',
 };
 
@@ -42,22 +42,40 @@ describe('analytics values of a release build', () => {
   });
 
   it.each([
-    ['on with switch, key and host', ON, 'on (analytics.example.test)'],
-    ['off without the switch', {}, 'off'],
-    ['off with the switch turned off', { ...ON, EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED: 'false' }, 'off'],
-  ])('says %s', (_what, env, text) => {
-    expect(run(`m.analyticsState(${JSON.stringify(env)})`)).toEqual({ text });
+    ['on with switch, key and host', ON, 'on (analytics.example.test)', 'true'],
+    ['off without the switch', {}, 'off', 'false'],
+    ['off with the switch turned off', { ...ON, EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED: 'false' }, 'off', 'false'],
+  ])('says %s', (_what, env, text, vendorEnabled) => {
+    // Handed on in words: Expo fills a name that is not set from .env.local or .env.production.
+    expect(run(`m.analyticsState(${JSON.stringify(env)})`)).toEqual({
+      text,
+      handOn: {
+        EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED: vendorEnabled,
+        EXPO_PUBLIC_PRODUCT_ANALYTICS_ALLOW_TEST_SINK: 'false',
+      },
+    });
   });
 
   it.each([
     ['the key is missing', { ...ON, EXPO_PUBLIC_POSTHOG_KEY: '' }, 'EXPO_PUBLIC_POSTHOG_KEY'],
     ['the host is missing', { ...ON, EXPO_PUBLIC_POSTHOG_HOST: '' }, 'EXPO_PUBLIC_POSTHOG_HOST'],
+    ['the key is a personal one', { ...ON, EXPO_PUBLIC_POSTHOG_KEY: 'phx_test' }, 'EXPO_PUBLIC_POSTHOG_KEY'],
+    ['the host has no https', { ...ON, EXPO_PUBLIC_POSTHOG_HOST: 'http://a.example.test' }, 'EXPO_PUBLIC_POSTHOG_HOST'],
+    ['the test sink is on', { EXPO_PUBLIC_PRODUCT_ANALYTICS_ALLOW_TEST_SINK: 'true' }, 'ALLOW_TEST_SINK'],
     ['the host is no address', { ...ON, EXPO_PUBLIC_POSTHOG_HOST: 'x' }, 'EXPO_PUBLIC_POSTHOG_HOST'],
     ['the switch is misspelt', { ...ON, EXPO_PUBLIC_PRODUCT_ANALYTICS_VENDOR_ENABLED: 'True' }, 'VENDOR_ENABLED'],
   ])('stops the build when %s, without printing a value', (_what, env, name) => {
     const { problem } = run(`m.analyticsState(${JSON.stringify(env)})`) as { problem: string };
     expect(problem).toContain(name);
-    expect(problem).not.toContain('synthetic-key');
+    expect(problem).not.toContain('_test');
+  });
+
+  it('hands the state on before the bundler starts, and knows the keys the app accepts', () => {
+    const script = read('scripts/run-android-release.mjs');
+    expect(script).toMatch(/Object\.assign\(process\.env, analytics\.handOn\);[\s\S]*writeGitignoredEnvFile\(\);\nif/);
+    const pattern = '/^phc_[A-Za-z0-9]+$/';
+    expect(read('../../packages/product-analytics/src/posthogHttp.ts')).toContain(pattern);
+    expect(read('scripts/release-analytics.mjs')).toContain(pattern);
   });
 
   it('transforms the code again when any public value changes', () => {
