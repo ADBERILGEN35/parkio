@@ -22,24 +22,7 @@ const goneFile = new TypeError(
 let reload: ReturnType<typeof vi.fn>;
 let fileCheck: MockInstance<typeof fetch>;
 
-/**
- * jsdom has no pointer capture, and sonner's toast captures the pointer on every pointerdown, a press
- * on one of its own buttons included. Without these a press on "Reload" throws inside the page.
- */
-const POINTER_CAPTURE = {
-  setPointerCapture: () => undefined,
-  releasePointerCapture: () => undefined,
-  hasPointerCapture: () => false,
-} as const;
-let addedPointerCapture: (keyof typeof POINTER_CAPTURE)[] = [];
-
 beforeEach(() => {
-  addedPointerCapture = [];
-  for (const [name, method] of Object.entries(POINTER_CAPTURE) as [keyof typeof POINTER_CAPTURE, () => unknown][]) {
-    if (name in Element.prototype) continue;
-    Object.defineProperty(Element.prototype, name, { configurable: true, writable: true, value: method });
-    addedPointerCapture.push(name);
-  }
   reload = vi.fn();
   vi.stubGlobal('location', { ...window.location, reload });
   fileCheck = vi.spyOn(globalThis, 'fetch');
@@ -53,9 +36,6 @@ afterEach(() => {
   vi.mocked(reportFrontendError).mockClear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  for (const name of addedPointerCapture) {
-    delete (Element.prototype as Partial<Record<keyof typeof POINTER_CAPTURE, unknown>>)[name];
-  }
 });
 
 /**

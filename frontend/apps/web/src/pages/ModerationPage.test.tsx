@@ -3015,16 +3015,17 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
     ]);
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     server.use(
-      http.post(SPOT_DECISION_URL, () =>
-        HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Decided.'), { status: 409 }),
-      ),
+      http.post(SPOT_DECISION_URL, async () => {
+        // The disabled button loses the focus a moment after the press, before a real answer comes.
+        await delay(50);
+        return HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Decided.'), { status: 409 });
+      }),
     );
     const user = userEvent.setup();
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
     const [older, newer] = await reviewQueueItems();
-    // Without a focus: a browser takes it from a button that becomes disabled, jsdom leaves it there.
-    fireEvent.click(within(older!).getByRole('button', { name: 'Reject' }));
+    await user.click(within(older!).getByRole('button', { name: 'Reject' }));
     const remove = await within(older!).findByRole('button', { name: 'Remove from list' });
     await waitFor(() => expect(remove).toHaveFocus());
 

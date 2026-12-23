@@ -170,6 +170,7 @@ const clickBack = (user: User) => user.click(screen.getByRole('button', { name: 
 /** Step 1 → Step 2: choose a valid photo and advance to Location. */
 async function completePhotoStep(user: User, file = imageFile()) {
   await user.upload(screen.getByLabelText('Spot photo'), file);
+  expect(screen.getByAltText('Selected spot preview')).toBeInTheDocument();
   await clickNext(user);
 }
 
@@ -1263,8 +1264,8 @@ describe('UploadPage', () => {
   });
 
   it('explains a photo the account already uploaded and leads back to the photo step', async () => {
-    // Stubbed like the other upload tests: on Node 22 a jsdom XHR whose FormData carries a File
-    // never completes through MSW, so a real multipart request hangs on the CI runner.
+    // Stubbed like the other upload tests: with a File in its FormData a request fails before MSW sees
+    // it, for the reason given in src/test/setup.ts.
     vi.mocked(mediaApi.uploadMedia).mockRejectedValue(
       new ParkioApiError(409, apiErrorBody('DUPLICATE_MEDIA', 'Duplicate media')),
     );
