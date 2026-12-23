@@ -74,38 +74,21 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: frontend/package.json
-
+      # For the readiness and result checks under benchmarks/scripts/, which use no package.
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      # Unit tests run in backend-ci.yml ("Build & unit tests") on every PR, and
-      # integration tests run in backend-integration.yml, whose path filter
-      # contains this workflow's product paths (docker/**, services/**). The CI
-      # gate takes test evidence from those jobs. Repeating both here added
-      # about 15.6 min (median, 22 runs) to the slowest PR check without new
-      # coverage. The images below build the jars from source inside Docker.
-      - name: Frontend dependency install
-        working-directory: frontend
-        run: pnpm install --frozen-lockfile
-
-      - name: Frontend build smoke
-        working-directory: frontend
-        run: |
-          pnpm -r --filter='!@parkio/mobile' --filter='!@parkio/mobile-v2' typecheck
-          pnpm -r --filter='!@parkio/mobile' --filter='!@parkio/mobile-v2' lint
-          pnpm -r --filter='!@parkio/mobile' --filter='!@parkio/mobile-v2' test
-          pnpm -r --filter='!@parkio/mobile' --filter='!@parkio/mobile-v2' build
+      # This job repeats no test and no build of the source code. The unit tests run in backend-ci.yml on
+      # every PR; the integration tests (backend-integration.yml) and the web's typecheck, lint, tests and
+      # build (frontend-ci.yml) run when a file they read changes, under docker/ as well
+      # (scripts/ci/test_workflow_path_filters.py). The CI gate takes test evidence from all three.
+      # Repeating them here added about 20 min to the slowest PR check without new coverage. The images
+      # below build the jars and the web bundle from source inside Docker.
 
       - name: Prepare CI-only hosted-beta env
         run: |

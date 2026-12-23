@@ -32,6 +32,9 @@ on:
       - "docker/web-hosted-beta.release-bake.env"
       - "docker/.env.invite-production.example"
       - "docs/operations/mobile-release-policy.md"
+      # The web's unit tests compare these with the web image.
+      - "docker/caddy/Caddyfile"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -65,7 +68,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          PATH_REGEX: '^(frontend/|web/marketing/|scripts/serve-marketing-site\.mjs|scripts/validate-marketing-site\.mjs|\.github/workflows/frontend-ci\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh|docker/web-hosted-beta\.release-bake\.env$|docker/\.env\.invite-production\.example$|docs/operations/mobile-release-policy\.md$)'
+          PATH_REGEX: '^(frontend/|web/marketing/|scripts/serve-marketing-site\.mjs|scripts/validate-marketing-site\.mjs|\.github/workflows/frontend-ci\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh|docker/web-hosted-beta\.release-bake\.env$|docker/\.env\.invite-production\.example$|docs/operations/mobile-release-policy\.md$|docker/caddy/Caddyfile$|\.github/workflows/release\.yml$)'
         run: bash scripts/ci/detect_path_scope.sh
 
   frontend-build:
