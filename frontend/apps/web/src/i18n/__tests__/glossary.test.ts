@@ -99,6 +99,8 @@ describe('Turkish voice and glossary (#680)', () => {
     ['settings:trust.trustScore', 'Güven puanı'],
     ['common:spotStatus.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['common:spotStatus.FILLED', 'Dolu'],
+    ['common:freshness.recent', 'Az önce'],
+    ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Ceza: reddedilen paylaşım'],
     ['common:legalStatus.LEGAL', 'Yasal görünüyor'],
     ['common:legalStatus.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
     ['auth:login.forgotPassword', 'Şifremi unuttum'],
@@ -116,6 +118,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['auth:login.registerLink', 'Create account'],
     ['auth:authGate.register', 'Create account'],
     ['common:enums.SUPER_ADMIN', 'Super admin'],
+    ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
     ['admin:roles.SUPER_ADMIN', 'Super admin'],
   ])('names %s "%s" in English', (id, expected) => {
     expect(term(id, 'en')).toBe(expected);

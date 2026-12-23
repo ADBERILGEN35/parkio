@@ -105,6 +105,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | You (badge) | Siz | You | Not "Sen". |
 | Locked | Kilitli | Locked | |
 | Fresh (trust) | Yeni | Fresh | |
+| Recent (trust, 10 to 30 minutes) | Az önce | Recent | Not "Yakın": beside a distance it reads as "near". |
 
 ### Spot status
 
@@ -222,4 +223,4 @@ These labels are neutral. The gamification service records the owner's reward an
 | `PARKING_FILLED_BY_USER` | Park yeri dolu işaretlendi | Spot marked filled |
 | `PENALTY_FAKE` | Ceza: sahte içerik | Penalty: fake content |
 | `PENALTY_SPAM` | Ceza: spam | Penalty: spam |
-| `PENALTY_ILLEGAL_RISK` | Ceza: riskli paylaşım | Penalty: risky share |
+| `PENALTY_ILLEGAL_RISK` | Ceza: reddedilen paylaşım | Penalty: rejected share |
