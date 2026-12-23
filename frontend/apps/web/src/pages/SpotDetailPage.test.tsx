@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
 import i18n from '@/i18n';
+import { formatInstant } from '@/lib/format';
 import {
   createTestAppRuntime,
   createTestQueryClient,
@@ -923,7 +924,7 @@ describe('SpotDetailPage for the driver who parked there (D-H2)', () => {
     expect(screen.getByRole('button', { name: 'Report this spot' })).toBeEnabled();
     expect(screen.getAllByText(/^Ended/)).not.toHaveLength(0);
     // The stored expiry stays in the answer; the page must not print it as an end still to come.
-    expect(document.body).not.toHaveTextContent(new Date(spot.expiresAt!).toLocaleString('en-US'));
+    expect(document.body).not.toHaveTextContent(formatInstant(spot.expiresAt!, 'en'));
   });
 
   it('links to the history once the record is over', async () => {
