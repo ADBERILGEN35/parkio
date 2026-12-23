@@ -36,7 +36,7 @@
       "title": "Scheduler duration",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "targets": [
-        { "refId": "A", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "rate(parking_sessions_scheduler_duration_seconds_sum{service=\"parking-service\"}[5m]) / clamp_min(rate(parking_sessions_scheduler_duration_seconds_count{service=\"parking-service\"}[5m]), 1)", "legendFormat": "avg tick" }
+        { "refId": "A", "datasource": { "type": "prometheus", "uid": "parkio-prometheus" }, "expr": "rate(parking_sessions_scheduler_duration_seconds_sum{service=\"parking-service\"}[5m]) / (rate(parking_sessions_scheduler_duration_seconds_count{service=\"parking-service\"}[5m]) > 0)", "legendFormat": "avg tick" }
       ]
     },
     {

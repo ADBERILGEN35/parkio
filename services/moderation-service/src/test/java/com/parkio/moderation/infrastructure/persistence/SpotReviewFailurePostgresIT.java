@@ -6,8 +6,10 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.ModerationApplicationService;
+import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.application.event.AiValidationCompletedEvent;
+import com.parkio.moderation.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.port.ModerationCaseRepository;
 import com.parkio.moderation.application.port.ModerationDecisionRepository;
@@ -245,6 +247,47 @@ class SpotReviewFailurePostgresIT {
 
         assertThat(aiResultWaited).isTrue();
         assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, spot)).isEmpty();
+    }
+
+    /**
+     * The automatic refusal of a spot, against its AI result on another listener thread, in both orders: the
+     * spot's case and its photo's case (found through the stored link) close, or the case never opens.
+     */
+    @Test
+    void anAppliedAutomaticRefusalAndItsAiResultLeaveNoOpenCaseInEitherOrder() throws Exception {
+        UUID media = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.MEDIA, media,
+                ModerationReason.FAKE_PHOTO, null));
+        service.createReport(new CreateReportCommand(UUID.randomUUID(), ModerationTargetType.PARKING_SPOT, spot,
+                ModerationReason.ILLEGAL_OR_RISKY, null));
+
+        boolean rejectionWaited = raceAgainstAnOpenTransaction(
+                () -> service.handleAiValidationCompleted(refusal(media, spot)),
+                () -> service.handleParkingSpotRejectionApplied(aiRejection(spot)));
+
+        assertThat(rejectionWaited).isTrue();
+        assertThat(cases.findByStatus(ModerationStatus.EXPIRED))
+                .filteredOn(c -> c.targetId().equals(spot) || c.targetId().equals(media))
+                .hasSize(2)
+                .allSatisfy(expired -> assertThat(expired.expiryReason()).isEqualTo("AI_REJECTED"));
+
+        UUID otherSpot = UUID.randomUUID();
+        boolean resultWaited = raceAgainstAnOpenTransaction(
+                () -> service.handleParkingSpotRejectionApplied(aiRejection(otherSpot)),
+                () -> service.handleAiValidationCompleted(refusal(UUID.randomUUID(), otherSpot)));
+
+        assertThat(resultWaited).isTrue();
+        assertThat(cases.findActiveByTarget(ModerationTargetType.PARKING_SPOT, otherSpot)).isEmpty();
+    }
+
+    private static AiValidationCompletedEvent refusal(UUID media, UUID spot) {
+        return new AiValidationCompletedEvent(UUID.randomUUID(), media, spot,
+                "FAILED", 60, 29, 10, 65, List.of("NOT_A_PARKING_SPOT"), NOW);
+    }
+
+    private static ParkingSpotRejectionAppliedEvent aiRejection(UUID spot) {
+        return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot, "AI", NOW);
     }
 
     /** A failure is recorded but its case was left open (a gap): the job closes the case. */

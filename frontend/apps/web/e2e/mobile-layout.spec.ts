@@ -422,6 +422,41 @@ test.describe('Mobile layout integrity', () => {
     expect(box!.y + box!.height).toBeLessThanOrEqual(navBox!.y + 2);
   });
 
+  for (const locale of ['tr', 'en']) {
+    test(`every tab of the bar stands on one line inside a narrow screen, ${locale} (LK-7)`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await login(page);
+      await page.evaluate((next) => localStorage.setItem('parkio.locale', next), locale);
+      await page.goto('/my-spots');
+      const bar = page.getByRole('navigation', { name: /Ana menü|Primary/i });
+      await expect(bar.locator('[aria-current="page"]')).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 740 });
+        const { barTop, tabs } = await bar.evaluate((nav) => ({
+          barTop: nav.getBoundingClientRect().top,
+          tabs: [...nav.querySelectorAll(':scope > a, :scope > button')].map((tab) => {
+            const box = tab.getBoundingClientRect();
+            const label = tab.querySelector(':scope > span:not(.relative):not(.sr-only):not(.material-symbols-outlined)')!;
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const lines = new Set([...text.getClientRects()].map((line) => Math.round(line.top)));
+            return { name: label.textContent, left: box.left, right: box.right, top: box.top, lines: lines.size };
+          }),
+        }));
+        expect(tabs).toHaveLength(6);
+        for (const [index, tab] of tabs.entries()) {
+          const place = `${tab.name} at ${width} px`;
+          expect(tab.lines, `${place}: lines`).toBe(1);
+          expect(tab.top, `${place}: top`).toBeGreaterThanOrEqual(barTop);
+          expect(tab.left, `${place}: left`).toBeGreaterThanOrEqual(index === 0 ? 0 : tabs[index - 1].right - 0.5);
+          expect(tab.right, `${place}: right`).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+  }
+
   test('English locale preserves compact mobile shell on profile', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await login(page);

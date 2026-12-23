@@ -185,8 +185,9 @@ public final class DiscoveryDuplicatePresentationPolicy {
                 continue;
             }
             boolean dropped = false;
-            for (int i = 0; i < kept.size(); i++) {
-                Candidate existing = kept.get(i);
+            // Entries never compared with each other (two OSM pins) can all be duplicates of this candidate.
+            List<Candidate> replaced = new ArrayList<>();
+            for (Candidate existing : kept) {
                 PairDecision decision = classify(existing, candidate);
                 switch (decision.outcome()) {
                     case HARD_CONFLICT -> hardConflictVetoes++;
@@ -200,10 +201,7 @@ public final class DiscoveryDuplicatePresentationPolicy {
                             suppressedCount++;
                             dropped = true;
                         } else {
-                            suppressed.add(existing.id());
-                            suppressedCount++;
-                            kept.set(i, candidate);
-                            dropped = true;
+                            replaced.add(existing);
                         }
                     }
                     default -> {
@@ -214,9 +212,18 @@ public final class DiscoveryDuplicatePresentationPolicy {
                     break;
                 }
             }
-            if (!dropped && !suppressed.contains(candidate.id())) {
-                kept.add(candidate);
+            if (dropped) {
+                continue;
             }
+            if (replaced.isEmpty()) {
+                kept.add(candidate);
+                continue;
+            }
+            // The winner takes the place of the nearest entry it replaces.
+            kept.set(kept.indexOf(replaced.getFirst()), candidate);
+            kept.removeAll(replaced);
+            replaced.forEach(loser -> suppressed.add(loser.id()));
+            suppressedCount += replaced.size();
         }
 
         List<T> page = new ArrayList<>(Math.min(requestedLimit, kept.size()));

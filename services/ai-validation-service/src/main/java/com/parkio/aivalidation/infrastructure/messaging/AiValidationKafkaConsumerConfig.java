@@ -1,5 +1,6 @@
 package com.parkio.aivalidation.infrastructure.messaging;
 
+import com.parkio.platform.messaging.ConsumerErrorHandling;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -14,8 +15,6 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
-import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.util.backoff.FixedBackOff;
 
 /**
  * Kafka consumer wiring for media / parking events. Manual ack after successful handling.
@@ -28,8 +27,9 @@ import org.springframework.util.backoff.FixedBackOff;
  * arbitrarily huge value) — over 3× the modeled worst case with records=1. Concurrency
  * is fixed at 1 to respect provider quotas; raise only with explicit quota math.
  *
- * <p>Error handling: transient failures retry briefly; poison records go to
- * {@code parkio.dlt.aivalidation}.
+ * <p>Error handling (kafka-transport.md): failures are retried as {@link ConsumerErrorHandling}
+ * describes; exhausted/poison records go to {@code parkio.dlt.aivalidation}. The consumer sleeps through a
+ * pause between two polls, so the interval must hold the batch and the longest pause: 50 s + 30 s of 180 s.
  */
 @Configuration
 public class AiValidationKafkaConsumerConfig {
@@ -55,11 +55,13 @@ public class AiValidationKafkaConsumerConfig {
         this.autoStartup = autoStartup;
         this.maxPollRecords = Math.max(1, maxPollRecords);
         this.maxPollIntervalMs = maxPollIntervalMs;
-        if (!isPollBatchSafe(this.maxPollRecords, MODELED_WORST_CASE_RECORD_MS, this.maxPollIntervalMs)) {
+        if (!isPollBatchSafe(this.maxPollRecords, MODELED_WORST_CASE_RECORD_MS,
+                this.maxPollIntervalMs - ConsumerErrorHandling.TRANSIENT_MAX_INTERVAL_MS)) {
             throw new IllegalStateException(
                     "Unsafe Kafka poll config: max.poll.records=" + this.maxPollRecords
                             + " × modeledWorstCaseMs=" + MODELED_WORST_CASE_RECORD_MS
-                            + " exceeds max.poll.interval.ms=" + this.maxPollIntervalMs);
+                            + " + longest retry pause " + ConsumerErrorHandling.TRANSIENT_MAX_INTERVAL_MS
+                            + " ms does not stay below max.poll.interval.ms=" + this.maxPollIntervalMs);
         }
     }
 
@@ -113,7 +115,7 @@ public class AiValidationKafkaConsumerConfig {
 
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate, (record, ex) -> new TopicPartition(DLT_AIVALIDATION, -1));
-        factory.setCommonErrorHandler(new DefaultErrorHandler(recoverer, new FixedBackOff(500L, 2L)));
+        factory.setCommonErrorHandler(ConsumerErrorHandling.errorHandler(recoverer));
         return factory;
     }
 }

@@ -28,14 +28,14 @@ public class VisionMetrics {
      */
     static final Set<String> API_ERROR_TYPES = Set.of(
             "invalid_request_error", "authentication_error", "billing_error", "permission_error",
-            "not_found_error", "request_too_large", "rate_limit_error", "timeout_error", "api_error",
-            "overloaded_error");
+            "not_found_error", "conflict_error", "request_too_large", "rate_limit_error", "timeout_error",
+            "api_error", "overloaded_error");
     static final String OTHER_ERROR_TYPE = "other";
 
     /** The error types a non-retryable 4xx can carry (a spend-limit 429 is one of them). */
     private static final Set<String> HTTP_4XX_ERROR_TYPES = Set.of(
             "invalid_request_error", "authentication_error", "billing_error", "permission_error",
-            "not_found_error", "request_too_large", "rate_limit_error");
+            "not_found_error", "conflict_error", "request_too_large", "rate_limit_error");
 
     private final MeterRegistry registry;
     private final String provider;

@@ -114,6 +114,18 @@ class AiValidationControllerTest {
     }
 
     @Test
+    void aBodyThatIsNotJsonReturns415NotAServerError() throws Exception {
+        mockMvc.perform(post("/api/v1/ai-validations/manual")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "MODERATOR")
+                        .contentType("text/plain")
+                        .content("mediaId"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void wrongMethodReturns405NotAServerError() throws Exception {
         mockMvc.perform(delete("/api/v1/ai-validations/manual")
                         .header("X-User-Id", UUID.randomUUID().toString())

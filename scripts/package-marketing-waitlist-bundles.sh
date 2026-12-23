@@ -6,55 +6,48 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:?usage: $0 <staged|launch> [outdir]}"
 OUTDIR="${2:-$ROOT/dist/marketing-bundles}"
-SRC="$ROOT/web/marketing"
-SHA="$(git -C "$ROOT" rev-parse HEAD)"
-mkdir -p "$OUTDIR"
-STAGE="$OUTDIR/work-$MODE-$$"
-rm -rf "$STAGE"
-mkdir -p "$STAGE"
-cp -a "$SRC/." "$STAGE/"
-
-# Never ship unit tests or local-only notes as required runtime.
-find "$STAGE" -maxdepth 1 -type f -name '*.test.mjs' -delete
-
 case "$MODE" in
-  staged)
-    python3 - <<'PY' "$STAGE/index.html"
-import re, sys
-path = sys.argv[1]
-html = open(path, encoding="utf-8").read()
-html, n = re.subn(
-    r'(<meta name="parkio-waitlist-mode" content=")[^"]*(")',
-    r'\1unavailable\2',
-    html,
-    count=1,
-)
-if n != 1:
-    raise SystemExit("failed to set staged waitlist mode=unavailable")
-open(path, "w", encoding="utf-8").write(html)
-PY
-    ;;
-  launch)
-    python3 - <<'PY' "$STAGE/index.html"
-import re, sys
-path = sys.argv[1]
-html = open(path, encoding="utf-8").read()
-html, n = re.subn(
-    r'(<meta name="parkio-waitlist-mode" content=")[^"]*(")',
-    r'\1api\2',
-    html,
-    count=1,
-)
-if n != 1:
-    raise SystemExit("failed to set launch waitlist mode=api")
-open(path, "w", encoding="utf-8").write(html)
-PY
-    ;;
+  staged) LANDING_META=unavailable ;;
+  launch) LANDING_META=api ;;
   *)
     echo "unknown mode: $MODE" >&2
     exit 2
     ;;
 esac
+if [[ -n "$(git -C "$ROOT" status --porcelain -- web/marketing)" ]]; then
+  echo "web/marketing has changes that are not committed; the package holds the last commit only." >&2
+  exit 1
+fi
+SHA="$(git -C "$ROOT" rev-parse HEAD)"
+mkdir -p "$OUTDIR"
+STAGE="$OUTDIR/work-$MODE-$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+# The committed files, with the line ends git recorded: a Windows checkout has CRLF in the working tree, and
+# the manifest names the commit.
+git -C "$ROOT" -c core.autocrlf=false -c core.eol=lf archive "$SHA" web/marketing \
+  | (cd "$STAGE" && tar -x --strip-components=2)
+
+# Never ship unit tests or local-only notes as required runtime.
+find "$STAGE" -maxdepth 1 -type f -name '*.test.mjs' -delete
+
+python3 - "$STAGE/index.html" "$LANDING_META" <<'PY'
+import re, sys
+path, mode = sys.argv[1:]
+# Bytes, so that nothing but the value changes (text mode writes CRLF on Windows).
+with open(path, "rb") as page:
+    html = page.read()
+html, n = re.subn(
+    rb'(<meta name="parkio-waitlist-mode" content=")[^"]*(")',
+    rb"\g<1>" + mode.encode() + rb"\g<2>",
+    html,
+    count=1,
+)
+if n != 1:
+    raise SystemExit(f"failed to set waitlist mode={mode}")
+with open(path, "wb") as page:
+    page.write(html)
+PY
 
 # Confirm/unsubscribe must remain api in both bundles.
 for page in "$STAGE/waitlist/confirm/index.html" "$STAGE/waitlist/unsubscribe/index.html"; do
@@ -66,14 +59,19 @@ grep -q 'Production/api bundles must never honor' "$STAGE/waitlist.js"
 
 ZIP="$OUTDIR/parkio-marketing-${MODE}-${SHA:0:12}.zip"
 rm -f "$ZIP"
-(
-  cd "$STAGE"
-  if command -v zip >/dev/null 2>&1; then
-    zip -qr "$ZIP" .
-  else
-    tar -a -c -f "$ZIP" .
-  fi
-)
+# python3 and not zip or tar: zip is missing on some machines, and GNU tar cannot write a zip. Sorted names and
+# the commit's time: the same commit gives the same file.
+python3 - "$STAGE" "$ZIP" "$(git -C "$ROOT" log -1 --format=%ct "$SHA")" <<'PY'
+import sys, time, zipfile
+from pathlib import Path
+stage, target, committed = Path(sys.argv[1]), sys.argv[2], time.gmtime(int(sys.argv[3]))[:6]
+with zipfile.ZipFile(target, "w") as archive:
+    for path in sorted(p for p in stage.rglob("*") if p.is_file()):
+        entry = zipfile.ZipInfo(path.relative_to(stage).as_posix(), committed)
+        entry.create_system = 3  # Unix, so that the mode below counts
+        entry.external_attr = 0o100644 << 16
+        archive.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
+PY
 
 HASH=""
 if command -v sha256sum >/dev/null 2>&1; then

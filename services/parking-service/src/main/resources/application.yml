@@ -21,7 +21,8 @@ spring:
     producer:
       acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # Envelopes as JSON, text as it is: a dead letter is the text its listener received.
+      value-serializer: com.parkio.platform.messaging.EventValueSerializer
       properties:
         enable.idempotence: true
         delivery.timeout.ms: ${SPRING_KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:30000}
@@ -220,6 +221,10 @@ parkio:
       # this long. 0 disables the alert, a negative value refuses startup; public freshness and
       # counts never depend on it.
       unchanged-feed-alert-after: ${PARKIO_MUNICIPAL_IZUM_UNCHANGED_FEED_ALERT_AFTER:4h}
+      # Car parks known to be missing from the feed, comma separated: externalId:lastSeen:acknowledged (ISO
+      # dates, UTC). They do not count toward the incomplete-snapshot alert until they return or 45 days
+      # after the acknowledgement (municipal-parking-source-runbook.md, Known İZUM absences).
+      known-absences: ${PARKIO_MUNICIPAL_IZUM_KNOWN_ABSENCES:NEDAP-TR-IZM-024:2026-11-10:2026-12-22}
       user-agent: ParkioParkingService/1.0 (+https://parkio.dev)
     ispark:
       # PROVIDER-ISTANBUL-01: İstanbul / İSPARK. Default dark; enable independently of İZUM.
@@ -402,7 +407,8 @@ parkio:
       enabled: ${PARKIO_PARKING_SESSION_STALE_ENABLED:true}
       # This is the live @Scheduled delay. Keep aligned with parkio.parking.session.scheduler-rate (PT1H).
       fixed-delay-ms: ${PARKIO_PARKING_SESSION_STALE_FIXED_DELAY_MS:3600000}
-      batch-size: ${PARKIO_PARKING_SESSION_STALE_BATCH_SIZE:100}
+      # Legacy override of parkio.parking.session.scheduler-batch-size; 0 leaves that one in force.
+      batch-size: ${PARKIO_PARKING_SESSION_STALE_BATCH_SIZE:0}
     moderation-timeout:
       # Resolves spots the moderation pipeline never answered for, one batch of at most
       # batch-size pending spots per run, oldest first, every fixed-delay-ms (60000 = 60 s):

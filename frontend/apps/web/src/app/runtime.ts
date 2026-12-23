@@ -17,6 +17,9 @@ import {
   configureRankingEvaluationApi,
 } from '@/services/rankingEvaluationCorrelation';
 
+/** What the start-up (main.tsx) does about page files before and after its first render. */
+export { firstPageLoaded, loadAuthPagesLater } from '@/routing/create-app-router';
+
 export interface WebAppRuntime {
   readonly sdk: ParkioSdk;
   readonly queryClient: QueryClient;

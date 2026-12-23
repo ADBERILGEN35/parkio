@@ -9,6 +9,7 @@ import com.parkio.moderation.application.event.MediaRejectedEvent;
 import com.parkio.moderation.application.event.ParkingSpotClaimUndoneEvent;
 import com.parkio.moderation.application.event.ParkingSpotEndedEvent;
 import com.parkio.moderation.application.event.ParkingSpotRejectedEvent;
+import com.parkio.moderation.application.event.ParkingSpotRejectionAppliedEvent;
 import com.parkio.moderation.application.event.ParkingSpotReviewFailedEvent;
 import com.parkio.moderation.application.event.ParkingSpotVerifiedEvent;
 import com.parkio.moderation.application.port.AppealRepository;
@@ -105,6 +106,8 @@ public class ModerationApplicationService {
     private static final int REVIEW_FAILURE_REASON_MAX_LENGTH = 64;
     /** parking-service's review failure reason for a spot whose publishable deadline passed before it was published. */
     static final String STALE_BEFORE_PUBLICATION = "STALE_BEFORE_PUBLICATION";
+    /** Why the review of a spot ended whose photo the automatic check refused. */
+    static final String AI_REJECTED = "AI_REJECTED";
 
     private final ModerationCaseRepository cases;
     private final UserReportRepository reports;
@@ -964,10 +967,15 @@ public class ModerationApplicationService {
     }
 
     /**
-     * Advisory AI result (ai-context/02: AI never decides). A case is opened only when
-     * the advisory signal is <em>meaningful</em>: a FAILED / not-a-parking-spot verdict,
+     * An AI result, on which parking-service decides about the spot. A case is opened only when
+     * the signal is <em>meaningful</em>: a FAILED / not-a-parking-spot verdict,
      * or a WARNING carrying legal-placement risk. PASSED results — and WARNINGs that are
      * only image-quality concerns — open no case.
+     *
+     * <p>The refusal of a photo no spot uses opens no case: there is nothing to decide, and a spot that
+     * uses the photo later gets a result of its own. The case a refusal opens on a spot closes again
+     * when parking-service applies it ({@link #handleParkingSpotRejectionApplied}); it stays open when
+     * the spot was published already, because then nothing else ends that spot.
      *
      * <p>One photo gets one case (#821). ai-validation reports a spot photo twice: for the upload,
      * with no spot id, and for the spot. A result that names both links the media to its spot,
@@ -994,11 +1002,43 @@ public class ModerationApplicationService {
             if (spotId != null) {
                 openCaseIfAbsent(ModerationTargetType.PARKING_SPOT, spotId,
                         null, decision.reason(), decision.severity());
-            } else {
+            } else if (decision.reason() != ModerationReason.NOT_A_PARKING_SPOT) {
                 openCaseIfAbsent(ModerationTargetType.MEDIA, event.mediaId(),
                         null, decision.reason(), decision.severity());
             }
         });
+    }
+
+    /**
+     * The automatic photo check refused a spot that was still waiting for it: parking-service rejected
+     * it for good and ignores any later decision about it. The spot closes the way a failed review does
+     * ({@link #handleParkingSpotReviewFailed}): its open case and the open cases of its photos expire,
+     * later decisions are refused and no new case opens, so the order in which this event and the AI
+     * result arrive does not matter. Nobody decided, so nothing is recorded as a decision, the owner has
+     * nothing to appeal, and no event is sent.
+     *
+     * <p>A moderator's rejection is ignored: it is a decision made here, and a case that a report fed stays open on purpose.
+     */
+    public void handleParkingSpotRejectionApplied(ParkingSpotRejectionAppliedEvent event) {
+        if (!event.fromAi()) {
+            return;
+        }
+        if (!claimEvent(event.eventId(), "ParkingSpotRejectionApplied")) {
+            return;
+        }
+        UUID spotId = event.parkingSpotId();
+        if (spotId == null) {
+            log.warn("ParkingSpotRejectionApplied without a spot id is ignored eventId={}", event.eventId());
+            return;
+        }
+        spotLock.lock(spotId);
+        Instant now = clock.instant();
+        spotReviewFailures.record(spotId, AI_REJECTED, event.occurredAt() != null ? event.occurredAt() : now, now);
+        expireActiveCase(ModerationTargetType.PARKING_SPOT, spotId, AI_REJECTED, now);
+        // The event names no photo: the links do. A photo linked later closes its case as it is linked.
+        for (UUID mediaId : mediaSpots.findMediaOf(spotId)) {
+            expireActiveCase(ModerationTargetType.MEDIA, mediaId, AI_REJECTED, now);
+        }
     }
 
     /**

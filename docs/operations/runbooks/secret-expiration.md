@@ -1,10 +1,10 @@
-#  secret expiration.Groups[1].Value + secret expiration.Groups[2].Value.ToUpper() ecret secret expiration.Groups[1].Value + secret expiration.Groups[2].Value.ToUpper() xpiration
+# Secret expiration
 
 | Field | Detail |
 |-------|--------|
 | Severity | SEV-1 |
 | Owner | Platform |
-| Alert | See docker/prometheus/alerts.yml or operational-readiness-alert-rules.yml |
+| Alert | None: found on a dashboard, in the logs or by a report |
 
 ## Symptom
 
@@ -20,14 +20,14 @@ Rotate secrets per security runbook
 
 ## Diagnostics
 
-- Grafana: parkio-operational-readiness, parkio-api-health
-- Prometheus: http://localhost:9090
-- Logs: Loki via Grafana
+- Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
+- Prometheus: http://localhost:9090 (SSH tunnel)
+- Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
 - Compose: docker compose ps (from docker/)
 
 ## Containment
 
-Rolling restart
+Put the new value into the env file, then recreate the containers that read it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>`; a restart keeps the old environment.
 
 ## Rollback
 

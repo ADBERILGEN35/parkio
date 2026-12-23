@@ -2,7 +2,11 @@
 # Appended only by scripts/parkio-prod-compose.sh after compose.production.files.
 # Alertmanager starts with the default project and refuses to boot without a
 # Slack or generic webhook. Loki, Promtail and Tempo stay profile-disabled.
+# Prometheus gets the public addresses to probe here, because they are this host's own.
 services:
+  prometheus:
+    volumes:
+      - ./prometheus/targets:/etc/prometheus/targets:ro
   alertmanager:
     profiles: !reset []
     environment:

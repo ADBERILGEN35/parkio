@@ -8,4 +8,7 @@ package com.parkio.auth.application;
 public interface RegistrationMailLimiter {
 
     boolean tryAcquire(String normalizedEmail);
+
+    /** Gives the cooldown back: the mail provider refused the mail it was taken for, so nothing went out. */
+    void release(String normalizedEmail);
 }
