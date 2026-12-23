@@ -189,7 +189,7 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
     >
       <Icon
         name={busy ? 'progress_activity' : 'local_parking'}
-        className={cn('text-[18px] leading-none', busy && 'animate-spin')}
+        className={cn('text-[1.125rem] leading-none', busy && 'animate-spin')}
       />
       {label}
     </Button>
@@ -214,11 +214,11 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
         <span
           aria-hidden
           className={cn(
-            'relative flex shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary shadow-sm',
+            'relative flex shrink-0 items-center justify-center tight:hidden rounded-2xl bg-primary/10 text-primary shadow-sm',
             compact ? 'h-10 w-10' : 'h-14 w-14',
           )}
         >
-          <Icon name="directions_car" className={cn('leading-none', compact ? 'text-[20px]' : 'text-[28px]')} />
+          <Icon name="directions_car" className={cn('leading-none', compact ? 'text-[1.25rem]' : 'text-[1.75rem]')} />
         </span>
         <div className="min-w-0 flex-1">
           {compact ? null : (

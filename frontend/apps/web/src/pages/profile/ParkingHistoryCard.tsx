@@ -219,7 +219,7 @@ export function ParkingHistoryCard() {
             id={deleteAllQuestionId}
             className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface"
           >
-            <Icon name="warning" className="mt-px shrink-0 text-[16px] leading-none text-tertiary" />
+            <Icon name="warning" className="mt-px shrink-0 text-[1rem] leading-none text-tertiary" />
             {t('parkingHistory.deleteAllConfirmBody')}
           </p>
           <div className="flex flex-wrap gap-sm">
@@ -285,7 +285,7 @@ export function ParkingHistoryCard() {
                 data-testid="parking-history-go-map"
                 className="inline-flex items-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
-                <Icon name="map" className="text-[16px] leading-none" />
+                <Icon name="map" className="text-[1rem] leading-none" />
                 {t('parkingHistory.goToMap')}
               </Link>
             }
@@ -325,7 +325,7 @@ export function ParkingHistoryCard() {
                 data-testid="parking-history-load-more"
                 onClick={() => void loadMore()}
               >
-                <Icon name="expand_more" className="text-[18px] leading-none" />
+                <Icon name="expand_more" className="text-[1.125rem] leading-none" />
                 {historyQuery.isFetchingNextPage
                   ? t('parkingHistory.loadingMore')
                   : t('parkingHistory.loadMore')}
@@ -539,7 +539,7 @@ function ParkingHistoryRow({
             data-testid="parking-history-open-maps"
             onClick={openMaps}
           >
-            <Icon name="map" className="text-[16px] leading-none" />
+            <Icon name="map" className="text-[1rem] leading-none" />
             {t('parkingHistory.openMaps')}
           </Button>
           <Button
@@ -551,7 +551,7 @@ function ParkingHistoryRow({
             data-testid="parking-history-share"
             onClick={() => void share()}
           >
-            <Icon name="share" className="text-[16px] leading-none" />
+            <Icon name="share" className="text-[1rem] leading-none" />
             {t('parkingHistory.share')}
           </Button>
           {terminal ? (

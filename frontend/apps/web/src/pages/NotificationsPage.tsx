@@ -106,7 +106,7 @@ export function NotificationsPage() {
             }}
             disabled={markAllRead.isPending}
           >
-            <Icon name="done_all" className="text-[18px] leading-none" />
+            <Icon name="done_all" className="text-[1.125rem] leading-none" />
             {markAllRead.isPending ? t('notifications.marking') : t('notifications.markAllRead')}
           </Button>
         ) : null}
@@ -419,7 +419,7 @@ function decisionNotificationAction(
         navigate(`${buildRoutePath(ROUTE_IDS.REPORTS)}?caseId=${encodeURIComponent(caseId)}`)
       }
     >
-      <Icon name="balance" className="text-[18px] leading-none" />
+      <Icon name="balance" className="text-[1.125rem] leading-none" />
       {t('notifications.viewDecision')}
     </Button>
   );
@@ -479,7 +479,7 @@ function followUpNotificationAction(
   );
   return (
     <Button variant="outline" onClick={() => navigate(target)}>
-      <Icon name={followUp.icon} className="text-[18px] leading-none" />
+      <Icon name={followUp.icon} className="text-[1.125rem] leading-none" />
       {t(followUp.labelKey)}
     </Button>
   );
@@ -498,7 +498,7 @@ function smartReturnNotificationAction(
         onClick={() => navigate(resolveNotificationNavigation(notification.metadata?.deeplink, notification.type, roles))}
         className="inline-flex min-h-11 w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md font-semibold text-on-primary transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
       >
-        <Icon name="directions_car" className="text-[18px] leading-none" />
+        <Icon name="directions_car" className="text-[1.125rem] leading-none" />
         {t('notifications.setTodaysReturn')}
       </button>
     );
@@ -510,7 +510,7 @@ function smartReturnNotificationAction(
         onClick={() => navigate(resolveNotificationNavigation(notification.metadata?.deeplink, notification.type, roles))}
         className="inline-flex min-h-11 w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md font-semibold text-on-primary transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
       >
-        <Icon name="map" className="text-[18px] leading-none" />
+        <Icon name="map" className="text-[1.125rem] leading-none" />
         {t('notifications.openMap')}
       </button>
     );

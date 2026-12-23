@@ -74,8 +74,11 @@ export function FitDiscoveryFrame({
   }, [map]);
 
   const fit = useCallback((target: MapRef, bounds: LngLatBounds, top: number, duration: number) => {
-    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom, duration });
     frameRef.current = { bounds, top };
+    // No room between the paddings, as on a phone on its side: the map stays where it is. MapLibre refuses
+    // a frame with less than no room, and throws when exactly none is left and all points are one.
+    if (target.getContainer().clientHeight <= top + FIT_PADDING.bottom) return;
+    target.fitBounds(bounds, { padding: { ...FIT_PADDING, top }, maxZoom, duration });
     // The camera reports the start of this move before fitBounds returns.
     movedRef.current = false;
   }, [maxZoom]);

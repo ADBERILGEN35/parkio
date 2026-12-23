@@ -9,6 +9,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { remInPx } from '@/lib/remInPx';
 
 /** Snap positions, ordered from least to most content revealed. */
 export type SheetState = 'collapsed' | 'half' | 'expanded';
@@ -19,8 +20,9 @@ const ORDER: SheetState[] = ['collapsed', 'half', 'expanded'];
  * Always-visible peek (drag handle + summary), in px. Exported so map overlays
  * (e.g. the selected-spot preview) can anchor just above the peek instead of
  * hardcoding a magic offset that drifts when the peek height changes.
+ * It holds text, so it is as many rem at every text size: 88 px at the normal one.
  */
-export const COLLAPSED_PEEK = 88;
+export const COLLAPSED_PEEK = 5.5 * remInPx();
 /** Viewport-based revealed height for the half state. */
 const HALF_VIEWPORT_FRACTION = 0.48;
 /** Room in px the half state leaves above it on a short screen: the map's controls, or a few markers. */

@@ -80,6 +80,7 @@ import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { focusIsLost } from '@/lib/focusIsLost';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
+import { remInPx } from '@/lib/remInPx';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
@@ -151,16 +152,16 @@ const MapAssistant = lazy(() =>
  * From this width on the results have a sidebar. Below it they are a sheet over the map: on a tablet
  * held upright the search panel and the sidebar would cover each other and most of the map.
  */
-export const MAP_SIDEBAR_QUERY = '(min-width: 1024px)';
+export const MAP_SIDEBAR_QUERY = '(min-width: 64rem)';
 /** How long the municipal list waits for the drivers' spots, which may come above it. */
 const LIST_ORDER_WAIT_MS = 1_500;
 /** A phone held sideways, or a page zoomed in on a laptop: the map goes beside the sheet, not above it. */
-const SHEET_BESIDE_MAP_QUERY = '(min-width: 640px) and (max-height: 480px)';
-const SHORT_SCREEN_QUERY = '(max-height: 480px)';
+const SHEET_BESIDE_MAP_QUERY = '(min-width: 40rem) and (max-height: 30rem)';
+const SHORT_SCREEN_QUERY = '(max-height: 30rem)';
 /** Width of the sheet, the search row and the cards when the map is beside them. */
 const BESIDE_MAP_COLUMN = 'w-[min(26rem,55%)]';
-/** The sidebar's width in px (`w-[400px]`). */
-const SIDEBAR_WIDTH = 400;
+/** The sidebar's width in rem (`w-[25rem]`). */
+const SIDEBAR_WIDTH = 25;
 
 type GeoStatus = 'idle' | 'locating' | 'error';
 type DiscoverySelectionOrigin = 'map' | 'list' | 'control' | 'system';
@@ -903,7 +904,7 @@ function MapView({
   const overlayMaxHeight =
     mapHeight === null ? undefined : { maxHeight: `calc(${mapHeight - 16}px - ${offlineRoom})` };
   const nextInsets = useMemo((): MapViewInsets => {
-    if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH, bottom: 0, left: 0 };
+    if (isDesktop) return { top: 0, right: SIDEBAR_WIDTH * remInPx(), bottom: 0, left: 0 };
     if (sheetBesideMap) return { top: 0, right: 0, bottom: 0, left: overlayWidth };
     const cards = cardsHeight > 0 ? cardsHeight - 2 * CARD_SHADOW_ROOM + PHONE_CARD_GAP : 0;
     return { top: sheetTopInset, right: 0, bottom: sheetSize.height + cards, left: 0 };
@@ -1960,7 +1961,7 @@ function MapView({
         onClick={searchThisArea}
         className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
       >
-        <Icon name="travel_explore" className="text-[18px] leading-none text-primary" />
+        <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
         {t('searchThisArea')}
       </button>
     ) : null;
@@ -1996,9 +1997,9 @@ function MapView({
     <form onSubmit={onSubmit}>
       <fieldset
         disabled={searchLoading}
-        className="m-0 flex flex-col gap-sm border-0 p-0"
+        className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0"
       >
-        <div className="grid grid-cols-2 gap-sm">
+        <div className="grid grid-cols-2 gap-sm tight:grid-cols-1">
           <Input
             label={t('latitude')}
             inputMode="decimal"
@@ -2012,7 +2013,7 @@ function MapView({
             {...register('lng', decimalComma)}
           />
         </div>
-        <div className="grid grid-cols-2 gap-sm">
+        <div className="grid grid-cols-2 gap-sm tight:grid-cols-1">
           <Input
             label={t('radius')}
             // The schema and parking-service take any number above 0 up to the maximum, 0.5 too.
@@ -2046,7 +2047,7 @@ function MapView({
           />
         </div>
         <Button type="submit" disabled={searchLoading} className="w-full">
-          <Icon name="travel_explore" className="text-[16px] leading-none" />
+          <Icon name="travel_explore" className="text-[1rem] leading-none" />
           {searchLoading ? t('searching') : t('searchNearby')}
         </Button>
       </fieldset>
@@ -2079,7 +2080,7 @@ function MapView({
 
             {centerLabel ? (
               <p className="mt-sm flex items-center gap-xs text-label-sm font-medium text-on-surface">
-                <Icon name="location_on" className="text-[16px] leading-none text-primary" />
+                <Icon name="location_on" className="text-[1rem] leading-none text-primary" />
                 {centerLine('searchingNear')}
               </p>
             ) : null}
@@ -2090,7 +2091,7 @@ function MapView({
                 tabIndex={-1}
                 className="m-0 mt-sm flex items-center gap-xs rounded-2xl bg-primary/10 px-md py-sm text-label-sm font-medium text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <Icon name="home_pin" className="text-[16px] leading-none" />
+                <Icon name="home_pin" className="text-[1rem] leading-none" />
                 <span className="flex-1">{t('smartReturnReady')}</span>
                 <button
                   type="button"
@@ -2098,7 +2099,7 @@ function MapView({
                   onClick={() => setSmartReturnBannerOpen(false)}
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <Icon name="close" className="text-[16px] leading-none" />
+                  <Icon name="close" className="text-[1rem] leading-none" />
                 </button>
               </div>
             ) : null}
@@ -2186,7 +2187,7 @@ function MapView({
               disabled={geoStatus === 'locating'}
               className="mt-sm inline-flex items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
             >
-              <Icon name="my_location" className="text-[16px] leading-none" />
+              <Icon name="my_location" className="text-[1rem] leading-none" />
               {geoStatus === 'locating' ? t('locating') : t('useMyLocation')}
             </button>
 
@@ -2196,7 +2197,7 @@ function MapView({
             <details className="mt-sm border-t border-outline-variant/30 pt-sm">
               <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
                 <span className="inline-flex min-h-6 items-center gap-xs">
-                  <Icon name="tune" className="text-[16px] leading-none" />
+                  <Icon name="tune" className="text-[1rem] leading-none" />
                   {t('advanced')}
                 </span>
               </summary>
@@ -2204,8 +2205,8 @@ function MapView({
             </details>
           </div>
           {searchAreaControl ? (
-            // Centred over the map, between this panel and the 400px results sidebar.
-            <div className="flex min-w-0 flex-1 justify-center self-start pr-[400px]">
+            // Centred over the map, between this panel and the results sidebar.
+            <div className="flex min-w-0 flex-1 justify-center self-start pr-[25rem]">
               {searchAreaControl}
             </div>
           ) : null}
@@ -2224,7 +2225,7 @@ function MapView({
           {/* Only the parts take the pointer: beside the "Search this area" pill the map does. No higher
               than the page: on a short screen the search options below scroll. */}
           <div
-            className="mx-auto flex max-w-[430px] flex-col gap-xs [&>*]:pointer-events-auto"
+            className="mx-auto flex max-w-[26.875rem] flex-col gap-xs [&>*]:pointer-events-auto"
             style={overlayMaxHeight}
           >
             {/* Its blur makes the row a stacking context, so the search's answers rise over the line and the
@@ -2255,9 +2256,9 @@ function MapView({
                   aria-label={t('locateAria')}
                   onClick={locate}
                   disabled={geoStatus === 'locating'}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                  className="flex h-touch w-touch shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
                 >
-                  <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[20px] leading-none" />
+                  <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[min(1.25rem,28px)] leading-none" />
                 </button>
               ) : null}
               <button
@@ -2268,9 +2269,9 @@ function MapView({
                   setAdvancedOpen((open) => !open);
                   if (params) setSheetState('half');
                 }}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="flex h-touch w-touch shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <Icon name="tune" className="text-[20px] leading-none" />
+                <Icon name="tune" className="text-[min(1.25rem,28px)] leading-none" />
               </button>
             </div>
 
@@ -2299,7 +2300,7 @@ function MapView({
 
             {centerLabel ? (
               <p className="flex items-center gap-xs rounded-full bg-surface/85 px-md py-xs text-label-sm font-medium text-on-surface shadow-soft backdrop-blur-xl">
-                <Icon name="location_on" className="text-[14px] leading-none text-primary" />
+                <Icon name="location_on" className="text-[0.875rem] leading-none text-primary" />
                 <span className="truncate">{centerLine('near')}</span>
               </p>
             ) : null}
@@ -2318,9 +2319,9 @@ function MapView({
                 <div
                   ref={smartReturnNoticeRef}
                   tabIndex={-1}
-                  className="mx-auto mt-xs flex max-w-[430px] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="mx-auto mt-xs flex max-w-[26.875rem] items-center gap-xs rounded-full bg-primary/10 px-md py-xs text-label-sm font-medium text-primary shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <Icon name="home_pin" className="text-[14px] leading-none" />
+                  <Icon name="home_pin" className="text-[0.875rem] leading-none" />
                   <span className="flex-1 truncate">{t('smartReturnReady')}</span>
                   <button
                     type="button"
@@ -2328,7 +2329,7 @@ function MapView({
                     onClick={() => setSmartReturnBannerOpen(false)}
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    <Icon name="close" className="text-[14px] leading-none" />
+                    <Icon name="close" className="text-[0.875rem] leading-none" />
                   </button>
                 </div>
               ) : null}
@@ -2337,7 +2338,7 @@ function MapView({
                 <div
                   ref={smartReturnNoticeRef}
                   tabIndex={-1}
-                  className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="mx-auto mt-xs max-w-[26.875rem] rounded-2xl bg-surface/90 px-md py-sm text-label-sm text-on-surface shadow-soft backdrop-blur-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <p className="m-0">{t('smartReturnSetup')}</p>
                   <Link to="/profile?section=smart-return" className="mt-xs inline-block font-semibold text-primary">
@@ -2350,7 +2351,7 @@ function MapView({
                 <div ref={attachSmartReturnFailure} className="contents">
                   <RefreshFailedNotice
                     testId="map-smart-return-failed"
-                    className="mx-auto mt-xs w-full max-w-[430px] bg-surface/90 shadow-soft backdrop-blur-xl"
+                    className="mx-auto mt-xs w-full max-w-[26.875rem] bg-surface/90 shadow-soft backdrop-blur-xl"
                     message={t('smartReturnFailed')}
                     retryLabel={t('discovery.refreshRetry')}
                     onRetry={retrySmartReturn}
@@ -2359,18 +2360,20 @@ function MapView({
               ) : null}
 
               {geoStatus !== 'idle' && geoError ? (
-                <div className="mx-auto mt-xs max-w-[430px]">
+                // With enlarged text the sentence alone is higher than the room above the sheet: it scrolls,
+                // so the cards and the sheet stay in reach.
+                <div className="mx-auto mt-xs max-w-[26.875rem] tight:max-h-[25dvh] tight:overflow-y-auto tight:rounded-xl tight:bg-surface">
                   <ErrorMessage message={geoError} />
                 </div>
               ) : null}
 
-              <div ref={setTileNoticeTarget} className="mx-auto mt-xs max-w-[430px] empty:hidden" />
+              <div ref={setTileNoticeTarget} className="mx-auto mt-xs max-w-[26.875rem] empty:hidden" />
 
               {mapUnavailable ? (
                 <div
                   role="alert"
                   data-testid="map-page-map-unavailable"
-                  className="mx-auto mt-xs max-w-[430px] rounded-2xl bg-surface/90 px-md py-sm shadow-soft backdrop-blur-xl"
+                  className="mx-auto mt-xs max-w-[26.875rem] rounded-2xl bg-surface/90 px-md py-sm shadow-soft backdrop-blur-xl"
                 >
                   <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
                     {t('mapUnavailableTitle')}
@@ -2383,7 +2386,7 @@ function MapView({
 
               {communityRefreshFailed || municipalRefreshFailed ? (
                 <div
-                  className="mx-auto mt-xs w-full max-w-[430px]"
+                  className="mx-auto mt-xs w-full max-w-[26.875rem]"
                   data-testid="map-refresh-failed-overlay"
                 >
                   <RefreshFailedNotice
@@ -2399,10 +2402,10 @@ function MapView({
               ) : null}
 
               {advancedOpen ? (
-                <div className="mx-auto mt-xs max-w-[430px] animate-fade-in-up overflow-y-auto rounded-2xl glass-panel p-md shadow-deep">
+                <div className="mx-auto mt-xs max-w-[26.875rem] animate-fade-in-up overflow-y-auto rounded-2xl glass-panel p-md tight:p-sm shadow-deep">
                   <div className="mb-sm flex items-start justify-between gap-sm">
-                    <div>
-                      <h2 className="m-0 text-title-lg text-on-surface">{t('advanced')}</h2>
+                    <div className="min-w-0">
+                      <h2 className="m-0 break-words text-title-lg text-on-surface">{t('advanced')}</h2>
                       <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
                         {t('subtitle')}
                       </p>
@@ -2411,15 +2414,15 @@ function MapView({
                       type="button"
                       aria-label={t('actions.close', { ns: 'common' })}
                       onClick={() => setAdvancedOpen(false)}
-                      className="-mr-xs -mt-xs flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      className="-mr-xs -mt-xs flex h-11 w-11 shrink-0 tight:h-touch tight:w-touch items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Icon name="close" className="text-[18px] leading-none" />
+                      <Icon name="close" className="text-[1.125rem] leading-none" />
                     </button>
                   </div>
                   <details open>
                     <summary className="cursor-pointer list-none text-label-sm font-semibold text-on-surface-variant marker:content-none">
                       <span className="inline-flex items-center gap-xs">
-                        <Icon name="travel_explore" className="text-[16px] leading-none" />
+                        <Icon name="travel_explore" className="text-[1rem] leading-none" />
                         {t('advanced')}
                       </span>
                     </summary>
@@ -2435,7 +2438,7 @@ function MapView({
                       }}
                       className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-surface-container px-md py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <Icon name="filter_alt" className="text-[16px] leading-none" />
+                      <Icon name="filter_alt" className="text-[1rem] leading-none" />
                       {formatDiscoveryChromeCtaLabel(t, discoveryChrome)}
                     </button>
                   ) : (
@@ -2445,7 +2448,7 @@ function MapView({
                     >
                       <Icon
                         name={discoveryChrome.ctaMode === 'both_hidden' ? 'layers' : 'search'}
-                        className="text-[16px] leading-none text-primary"
+                        className="text-[1rem] leading-none text-primary"
                       />
                       {discoveryChrome.ctaMode === 'both_hidden'
                         ? t('sheet.bothHiddenHint')
@@ -2498,7 +2501,7 @@ function MapView({
         }
 
         const stack = (
-          <div className={cn('flex flex-col gap-sm', isDesktop && 'w-[360px]')}>
+          <div className={cn('flex flex-col gap-sm', isDesktop && 'w-[22.5rem]')}>
             {showActiveError ? (
               <ActiveParkingSessionErrorCard onRetry={() => void activeSessionQuery.refetch()} />
             ) : null}
@@ -2559,8 +2562,8 @@ function MapView({
               className={cn(
                 'shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain',
                 // The mouse gets a scrollbar beside the cards, which keep their width. On a phone the cards
-                // are 430 px wide at most, 8 px from the edges, in a scroller as wide as the page.
-                isDesktop ? 'thin-scrollbar pointer-events-auto px-md' : 'px-[max(0.5rem,calc(50%-215px))]',
+                // are 26.875rem wide at most, 8 px from the edges, in a scroller as wide as the page.
+                isDesktop ? 'thin-scrollbar pointer-events-auto px-md' : 'px-[max(0.5rem,calc(50%-13.4375rem))]',
                 selectedCardKey !== null && 'flex flex-col-reverse',
               )}
               style={{
@@ -2581,11 +2584,11 @@ function MapView({
         <section
           aria-label={t('sheet.searchResultsAria')}
           data-map-results
-          className="pointer-events-none absolute bottom-0 right-0 top-0 z-[1050] flex w-[400px] flex-col"
+          className="pointer-events-none absolute bottom-0 right-0 top-0 z-[1050] flex w-[25rem] flex-col"
         >
           <div className="pointer-events-auto flex h-full min-h-0 flex-col glass-panel shadow-sheet-left animate-slide-in-right rounded-l-[2rem]">
             <div className="flex min-h-0 flex-1 flex-col gap-sm overflow-y-auto p-md hide-scrollbar">{discovery}</div>
-            <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm text-[11px]" />
+            <div ref={setAttributionTarget} data-testid="map-attribution" className="shrink-0 px-md pb-sm text-[0.6875rem]" />
           </div>
         </section>
       ) : (
@@ -2594,7 +2597,7 @@ function MapView({
           onStateChange={handleSheetStateChange}
           ariaLabel={t('sheet.searchResultsAria')}
           handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
-          peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" className="text-[11px]" />}
+          peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" className="text-[0.6875rem]" />}
           topInset={sheetTopInset}
           contentBeside={sheetBesideMap}
           onRevealedHeightChange={handleSheetHeightChange}

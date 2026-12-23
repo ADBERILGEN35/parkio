@@ -109,7 +109,7 @@ export function VerifyEmailPage() {
             role="status"
             aria-live="polite"
           >
-            <Icon name="progress_activity" className="animate-spin text-[18px] leading-none text-primary" />
+            <Icon name="progress_activity" className="animate-spin text-[1.125rem] leading-none text-primary" />
             {t('auth:verifyEmail.verifying')}
           </p>
         ) : null}
@@ -118,7 +118,7 @@ export function VerifyEmailPage() {
             <p className="m-0 text-body-md text-on-surface-variant">{t('auth:verifyEmail.successBody')}</p>
             <Button type="button" onClick={() => navigate('/login')} className="w-full">
               {t('auth:verifyEmail.signIn')}
-              <Icon name="arrow_forward" className="text-[18px] leading-none" />
+              <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             </Button>
           </>
         ) : null}

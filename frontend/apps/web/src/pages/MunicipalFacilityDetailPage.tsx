@@ -313,7 +313,7 @@ function FacilityDetailBody({
                 className="inline-flex items-center gap-xs rounded-full bg-secondary/10 px-sm py-xs font-semibold text-secondary"
                 data-testid="municipal-facility-distance"
               >
-                <Icon name="near_me" className="text-[14px] leading-none" />
+                <Icon name="near_me" className="text-[0.875rem] leading-none" />
                 <span className="sr-only">{t('municipal.detail.distanceLabel')}: </span>
                 {formatDistance(distanceMeters)}
               </span>
@@ -393,7 +393,7 @@ export function MunicipalFacilityDetailPage({
             'hover:bg-surface-container hover:text-primary',
           )}
         >
-          <Icon name="arrow_back" className="text-[16px] leading-none" />
+          <Icon name="arrow_back" className="text-[1rem] leading-none" />
           {t('municipal.detail.backToMap')}
         </Link>
       </nav>

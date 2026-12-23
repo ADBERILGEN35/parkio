@@ -35,7 +35,7 @@ export function MetricCard({ label, value, icon, trend, dense, className }: Metr
                 dense ? 'p-1.5' : 'p-sm',
               )}
             >
-              <Icon name={icon} className={dense ? 'text-[18px] leading-none' : undefined} />
+              <Icon name={icon} className={dense ? 'text-[1.125rem] leading-none' : undefined} />
             </span>
           ) : (
             <span />
@@ -46,10 +46,10 @@ export function MetricCard({ label, value, icon, trend, dense, className }: Metr
       <div className="min-w-0">
         <p
           className={cn(
-            'm-0 mb-xs uppercase tracking-wider text-on-surface-variant',
+            'm-0 mb-xs break-words uppercase tracking-wider text-on-surface-variant',
             // A wide card wraps a long label between words; a narrow one, as two to a row on a
             // phone, also within one, so a long Turkish word is never cut at the card's edge.
-            dense ? 'truncate text-label-sm' : 'break-words text-label-md',
+            dense ? 'text-label-sm' : 'text-label-md',
           )}
         >
           {label}

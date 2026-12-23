@@ -112,7 +112,7 @@ export function AdminUsersPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('users.statusLabel')}</span>
             <select
-              className="h-11 rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >
@@ -154,7 +154,7 @@ export function AdminUsersPage() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-body-md">
+              <table className="w-full min-w-[40rem] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">
                     <th className="px-sm py-xs font-semibold">{t('users.table.email')}</th>
@@ -193,7 +193,7 @@ export function AdminUsersPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-md flex items-center justify-between gap-sm">
+            <div className="mt-md flex items-center justify-between gap-sm tight:flex-wrap">
               <p className="m-0 text-body-md text-on-surface-variant">
                 {t('users.pagination.summary', {
                   page: query.data.page + 1,
@@ -201,7 +201,7 @@ export function AdminUsersPage() {
                   total: query.data.totalElements,
                 })}
               </p>
-              <div className="flex gap-xs">
+              <div className="flex gap-xs tight:flex-wrap">
                 <Button
                   type="button"
                   variant="ghost"

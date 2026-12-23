@@ -422,7 +422,7 @@ export function PublicExplorePage() {
     >
       {/* Product-family top chrome (AppShell DesktopNav visual language). */}
       {/* On a phone the header and the map start below the offline banner's room (OfflineBanner). */}
-      <header className="absolute inset-x-0 top-[var(--parkio-offline-inset,0px)] z-50 h-16 md:top-0 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
+      <header className="absolute inset-x-0 top-[var(--parkio-offline-inset,0px)] z-50 h-[var(--parkio-desktop-nav-height)] md:top-0 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-sm px-md">
           <Link
             to="/explore"
@@ -452,7 +452,7 @@ export function PublicExplorePage() {
         </div>
       </header>
 
-      <main className="absolute inset-x-0 bottom-0 top-[calc(4rem+var(--parkio-offline-inset,0px))] z-0 overflow-hidden md:top-16">
+      <main className="absolute inset-x-0 bottom-0 top-[calc(var(--parkio-desktop-nav-height)+var(--parkio-offline-inset,0px))] z-0 overflow-hidden md:top-[var(--parkio-desktop-nav-height)]">
         <h1 className="sr-only">{t('explore:title')}</h1>
         {hardUnavailable ? (
           <div className="flex h-full items-center justify-center p-lg">
@@ -472,14 +472,21 @@ export function PublicExplorePage() {
           <>
             <div
               ref={topOverlayRef}
-              className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[440px] md:items-start"
+              className={cn(
+                'pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-stretch gap-sm px-md pt-md md:max-w-[27.5rem] md:items-start',
+                // Scrolls where the window is too short for the list and the share button. Not while the
+                // reader searches: the suggestions hang below the field and would be cut off.
+                !searchInteractionActive && 'max-h-full overflow-y-auto',
+                // Only with the list: the map's frame keeps clear of this element's height.
+                showListFallback && 'pb-md',
+              )}
             >
               <div
                 onFocus={noteFieldUse}
                 onInput={noteFieldUse}
                 onSubmit={noteFieldUse}
                 data-testid="public-explore-destination-search"
-                className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-sm shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[400px]"
+                className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-sm shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[25rem]"
               >
                 <PlaceSearch
                   key={searchResetKey}
@@ -503,7 +510,7 @@ export function PublicExplorePage() {
                 <div
                   role="alert"
                   data-testid="public-explore-query-error"
-                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[400px]"
+                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm md:w-[25rem]"
                 >
                   {query.data === undefined ? (
                     <>
@@ -529,7 +536,7 @@ export function PublicExplorePage() {
                   >
                     <Icon
                       name="refresh"
-                      className={`text-[18px] leading-none${query.isFetching ? ' motion-safe:animate-spin' : ''}`}
+                      className={`text-[1.125rem] leading-none${query.isFetching ? ' motion-safe:animate-spin' : ''}`}
                     />
                     {t('explore:retry')}
                   </button>
@@ -542,7 +549,7 @@ export function PublicExplorePage() {
               <div
                 ref={setMapNoticeTarget}
                 className={cn(
-                  'pointer-events-auto w-full empty:hidden md:w-[400px]',
+                  'pointer-events-auto w-full empty:hidden md:w-[25rem]',
                   searchInteractionActive && 'hidden',
                 )}
               />
@@ -558,12 +565,12 @@ export function PublicExplorePage() {
                   data-testid="public-explore-discovery-summary"
                   className="pointer-events-auto inline-flex max-w-full flex-col gap-1.5 rounded-2xl focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
                 >
-                  <div className="inline-flex max-w-full items-center gap-1.5 rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md text-on-surface shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm">
+                  <div className="inline-flex max-w-full items-center gap-1.5 tight:flex-wrap rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md text-on-surface shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm">
                     <Icon
                       name="garage"
-                      className="shrink-0 text-[18px] leading-none text-secondary"
+                      className="shrink-0 text-[1.125rem] leading-none text-secondary"
                     />
-                    <span className="min-w-0 truncate font-medium">
+                    <span className="min-w-0 truncate font-medium tight:whitespace-normal">
                       {t('explore:municipalVisible', { count: municipalFacilities.length })}
                     </span>
                     {municipalHiddenCount > 0 ? (
@@ -596,8 +603,8 @@ export function PublicExplorePage() {
                       }}
                       className="inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md font-medium text-tertiary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-tertiary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-tertiary/30"
                     >
-                      <Icon name="groups" className="shrink-0 text-[18px] leading-none" />
-                      <span className="min-w-0 truncate">
+                      <Icon name="groups" className="shrink-0 text-[1.125rem] leading-none" />
+                      <span className="min-w-0 truncate tight:whitespace-normal">
                         {t('explore:communityCount', { count: communitySpotCountInScope })}
                       </span>
                     </button>
@@ -612,7 +619,7 @@ export function PublicExplorePage() {
                 >
                   <Icon
                     name="progress_activity"
-                    className="shrink-0 text-[18px] leading-none text-secondary motion-safe:animate-spin"
+                    className="shrink-0 text-[1.125rem] leading-none text-secondary motion-safe:animate-spin"
                   />
                   {t('explore:loading')}
                 </p>
@@ -624,7 +631,7 @@ export function PublicExplorePage() {
                   onClick={searchThisArea}
                   className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
                 >
-                  <Icon name="travel_explore" className="text-[18px] leading-none text-primary" />
+                  <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
                   {t('map:searchThisArea')}
                 </button>
               ) : null}
@@ -654,7 +661,7 @@ export function PublicExplorePage() {
                   tabIndex={-1}
                   aria-labelledby={listFallbackEmpty ? mapUnavailableTitleId : listHeadingId}
                   data-testid="public-explore-list-fallback"
-                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 md:w-[400px]"
+                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 md:w-[25rem]"
                 >
                   <div role="alert" data-testid="public-explore-map-unavailable">
                     <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
@@ -679,9 +686,9 @@ export function PublicExplorePage() {
                               onClick={() => setSelectedId(facility.id)}
                               className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                             >
-                              <Icon name="garage" className="shrink-0 text-[18px] leading-none text-secondary" />
+                              <Icon name="garage" className="shrink-0 text-[1.125rem] leading-none text-secondary" />
                               <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="truncate">
+                                <span className="truncate tight:whitespace-normal">
                                   {facility.displayName?.trim() ||
                                     facility.addressText?.trim() ||
                                     t(
@@ -710,14 +717,14 @@ export function PublicExplorePage() {
                 onClick={openContributeGate}
                 className="pointer-events-auto inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-left text-primary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
               >
-                <Icon name="add_location_alt" className="shrink-0 text-[18px] leading-none" />
+                <Icon name="add_location_alt" className="shrink-0 text-[1.125rem] leading-none" />
                 <span className="min-w-0">
-                  <span className="block truncate text-label-md font-semibold">
+                  <span className="block truncate text-label-md font-semibold tight:whitespace-normal">
                     {t('explore:contributeCta')}
                   </span>
                   <span
                     data-testid="public-explore-contribute-support"
-                    className="mt-0.5 block truncate text-label-sm font-medium text-on-surface-variant"
+                    className="mt-0.5 block truncate text-label-sm font-medium text-on-surface-variant tight:hidden"
                   >
                     {t('explore:contributeSupport')}
                   </span>
@@ -772,7 +779,7 @@ export function PublicExplorePage() {
             </Suspense>
 
             {selected ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[380px] md:p-0">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 tight:max-h-[70%] tight:overflow-y-auto p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[23.75rem] md:p-0">
                 <SelectedMunicipalFacilityPreview
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}

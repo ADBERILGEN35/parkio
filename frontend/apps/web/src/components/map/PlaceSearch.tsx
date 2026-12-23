@@ -210,8 +210,8 @@ export function PlaceSearch({
 
   return (
     <form onSubmit={onSubmit} role="search" aria-label={t('placeSearchAria')}>
-      <div className={cn('flex gap-sm', compact ? 'items-center' : 'items-end')}>
-        <div className="relative min-w-0 flex-1">
+      <div className={cn('flex gap-sm', compact ? 'items-center' : 'items-end tight:flex-wrap')}>
+        <div className={cn('relative min-w-0 flex-1', compact ? null : 'tight:basis-full')}>
           <Input
             ref={inputRef}
             label={compact ? undefined : resolvedLabel}
@@ -250,7 +250,7 @@ export function PlaceSearch({
               onMouseDown={(event) => event.preventDefault()}
               onClick={clearQuery}
             >
-              <Icon name="close" className="text-[18px] leading-none" />
+              <Icon name="close" className="text-[1.125rem] leading-none" />
             </button>
           ) : null}
           {showDropdown ? (
@@ -271,7 +271,7 @@ export function PlaceSearch({
             showed nothing (E2E-WC-27). A press now asks at once, or waits for the lookup on its way. */}
         {compact ? null : (
           <Button type="submit" className="shrink-0">
-            <Icon name="search" className="text-[16px] leading-none" />
+            <Icon name="search" className="text-[1rem] leading-none" />
             {t('placeSearchSubmit')}
           </Button>
         )}

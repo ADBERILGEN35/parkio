@@ -95,7 +95,7 @@ export function MunicipalFacilityLocationSection({
             {t('municipal.detail.locationUnavailable')}
           </p>
         ) : (
-          <div className="max-h-[320px] min-h-[200px] w-full max-w-full overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
+          <div className="max-h-[20rem] min-h-[12.5rem] w-full max-w-full overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
             <SpotMap
               latitude={facility.latitude}
               longitude={facility.longitude}

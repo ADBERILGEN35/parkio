@@ -164,7 +164,7 @@ export function AdminWaitlistPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('waitlist.statusLabel')}</span>
             <select
-              className="h-11 rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >
@@ -286,7 +286,7 @@ export function AdminWaitlistPage() {
               tabIndex={0}
               className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             >
-              <table className="w-full min-w-[720px] border-collapse text-left text-body-md">
+              <table className="w-full min-w-[45rem] border-collapse text-left text-body-md">
                 <thead>
                   <tr className="border-b border-outline-variant/50 text-label-md uppercase tracking-wide text-on-surface-variant">
                     <th className="px-sm py-xs font-semibold">{t('waitlist.table.fullName')}</th>
@@ -323,7 +323,7 @@ export function AdminWaitlistPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-md flex items-center justify-between gap-sm">
+            <div className="mt-md flex items-center justify-between gap-sm tight:flex-wrap">
               <Button
                 type="button"
                 variant="ghost"

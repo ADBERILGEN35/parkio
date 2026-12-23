@@ -42,7 +42,7 @@ export function DesktopNav() {
   const profileItem = requiredNavigationItem(primaryNav, ROUTE_IDS.PROFILE);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 hidden h-16 border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl md:block">
+    <header className="fixed inset-x-0 top-0 z-50 hidden h-[var(--parkio-desktop-nav-height)] border-b border-outline-variant/20 bg-surface/70 shadow-sm backdrop-blur-xl md:block">
       <div className="mx-auto flex h-full max-w-7xl items-center gap-sm px-md">
         <Link
           to={mapItem.to}
@@ -80,9 +80,9 @@ export function DesktopNav() {
         <div className="ml-auto flex shrink-0 items-center gap-sm">
           <Link
             to={uploadItem.to}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95 lg:min-h-0"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md text-on-primary no-underline shadow-sm transition-all duration-std hover:bg-primary/90 motion-safe:active:scale-95 lg:min-h-0"
           >
-            <Icon name={uploadItem.icon} className="text-[16px] leading-none" />
+            <Icon name={uploadItem.icon} className="text-[1rem] leading-none" />
             <span className="sr-only lg:not-sr-only">{t('shareSpot')}</span>
           </Link>
           <DesktopNavLink to={profileItem.to}>

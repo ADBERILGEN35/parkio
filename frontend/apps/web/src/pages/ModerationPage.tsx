@@ -120,7 +120,7 @@ const SPOT_REVIEW_FINAL_STRETCH_MS = 2 * 60_000;
 const MINUTE_MS = 60_000;
 
 const SELECT_CLASS =
-  'rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary';
+  'max-w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary';
 const TEXTAREA_CLASS =
   'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary';
 
@@ -327,7 +327,7 @@ function SpotReviewQueueCard() {
           {/* A failed background refresh keeps the last list, and the notes typed into it. */}
           {query.isError ? (
             <p role="status" className="m-0 mb-sm flex items-center gap-xs text-label-sm text-warning">
-              <Icon name="sync_problem" className="text-[14px] leading-none" />
+              <Icon name="sync_problem" className="text-[0.875rem] leading-none" />
               {t('spotReviews.refreshFailed')}
             </p>
           ) : null}
@@ -499,7 +499,7 @@ function SpotReviewItem({
               aria-expanded={fullPhotoOpen}
               onClick={() => setFullPhotoOpen((open) => !open)}
             >
-              <Icon name={fullPhotoOpen ? 'close' : 'zoom_out_map'} className="text-[16px] leading-none" />
+              <Icon name={fullPhotoOpen ? 'close' : 'zoom_out_map'} className="text-[1rem] leading-none" />
               {fullPhotoOpen ? t('spotReviews.photoFullClose') : t('spotReviews.photoFullOpen')}
             </Button>
           ) : null}
@@ -509,7 +509,7 @@ function SpotReviewItem({
             {item.addressText ?? `${item.latitude}, ${item.longitude}`}
           </p>
           <p className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
-            <Icon name="schedule" className="text-[14px] leading-none" />
+            <Icon name="schedule" className="text-[0.875rem] leading-none" />
             {t('spotReviews.submitted', {
               when: formatRelativeAgo(item.createdAt, undefined, now),
               time: formatInstant(item.createdAt),
@@ -521,7 +521,7 @@ function SpotReviewItem({
               windowOpen ? 'text-tertiary' : 'text-error',
             )}
           >
-            <Icon name={windowOpen ? 'timer' : 'timer_off'} className="text-[14px] leading-none" />
+            <Icon name={windowOpen ? 'timer' : 'timer_off'} className="text-[0.875rem] leading-none" />
             {windowOpen
               ? t('spotReviews.windowOpen', {
                   time: formatInstant(item.publishableUntil),
@@ -569,7 +569,7 @@ function SpotReviewItem({
             id={ownSpotId}
             className="m-0 flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface"
           >
-            <Icon name="person" className="text-[16px] leading-none" />
+            <Icon name="person" className="text-[1rem] leading-none" />
             <span>{t('spotReviews.ownSpot')}</span>
           </p>
         ) : null}
@@ -602,7 +602,7 @@ function SpotReviewItem({
             disabled={disabled || !photoShown}
             aria-describedby={publishBlockedByPhoto ? photoRequiredId : describedBy}
           >
-            <Icon name="check_circle" className="text-[16px] leading-none" />
+            <Icon name="check_circle" className="text-[1rem] leading-none" />
             {t('spotReviews.approve')}
           </Button>
           <Button
@@ -611,7 +611,7 @@ function SpotReviewItem({
             disabled={disabled}
             aria-describedby={describedBy}
           >
-            <Icon name="cancel" className="text-[16px] leading-none" />
+            <Icon name="cancel" className="text-[1rem] leading-none" />
             {t('spotReviews.reject')}
           </Button>
         </div>
@@ -718,7 +718,7 @@ function FullSpotPhoto({
               aria-disabled={retrying}
               aria-busy={retrying}
             >
-              <Icon name="refresh" className="text-[16px] leading-none" />
+              <Icon name="refresh" className="text-[1rem] leading-none" />
               {t('spotReviews.photoRetry')}
             </Button>
           ) : null}
@@ -762,7 +762,7 @@ function SpotReviewPhoto({
           </p>
           {failed ? (
             <Button variant="ghost" onClick={onRetry} disabled={query.isFetching}>
-              <Icon name="refresh" className="text-[16px] leading-none" />
+              <Icon name="refresh" className="text-[1rem] leading-none" />
               {t('spotReviews.photoRetry')}
             </Button>
           ) : null}
@@ -1194,7 +1194,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
         {spotEndedWhileOpen(moderationCase) ? (
           <p className="m-0 flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface">
-            <Icon name="schedule" className="text-[16px] leading-none" />
+            <Icon name="schedule" className="text-[1rem] leading-none" />
             <span>
               {spotEndReason
                 ? t('detail.spotEnded', { when: formatInstant(moderationCase.spotEndedAt), reason: spotEndReason })
@@ -1240,12 +1240,12 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
             ) : null}
             {moderationCase.approvalTooLate ? (
               <p className="m-0 mt-xs flex items-start gap-xs text-body-md text-on-surface">
-                <Icon name="timer_off" className="text-[16px] leading-none" />
+                <Icon name="timer_off" className="text-[1rem] leading-none" />
                 <span>{t('detail.approvalTooLate')}</span>
               </p>
             ) : null}
             <p className="m-0 mt-sm flex items-center gap-xs text-label-sm text-on-surface-variant">
-              <Icon name="lock" className="text-[14px] leading-none" />
+              <Icon name="lock" className="text-[0.875rem] leading-none" />
               {t('detail.closedNote')}
             </p>
           </div>
@@ -1265,7 +1265,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   disabled={pending || ownSpot}
                   aria-describedby={resolveDescribedBy}
                 >
-                  <Icon name="assignment_ind" className="text-[16px] leading-none" />
+                  <Icon name="assignment_ind" className="text-[1rem] leading-none" />
                   {assignMutation.isPending ? t('detail.assigning') : t('detail.assignToMe')}
                 </Button>
               )}
@@ -1293,11 +1293,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   id={ownSpotReasonId}
                   className="m-0 mb-sm flex items-start gap-xs rounded-lg bg-surface-container px-sm py-xs text-label-md text-on-surface"
                 >
-                  <Icon name="person" className="text-[16px] leading-none" />
+                  <Icon name="person" className="text-[1rem] leading-none" />
                   <span>{ownCase === 'account' ? t('detail.ownAccount') : t('detail.ownSpot')}</span>
                 </p>
               ) : null}
-              <fieldset disabled={pending || ownSpot} className="m-0 flex flex-col gap-sm border-0 p-0">
+              <fieldset disabled={pending || ownSpot} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.resolveWithAction')}
                   <span className="text-label-sm font-normal text-on-surface-variant">
@@ -1395,7 +1395,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
         ) : null}
         {resolveMutation.isSuccess ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
-            <Icon name="check_circle" className="text-[14px] leading-none" />
+            <Icon name="check_circle" className="text-[0.875rem] leading-none" />
             {t('detail.resolveSuccess')}
           </p>
         ) : null}
@@ -1604,7 +1604,7 @@ function AppealItem({
           />
         ) : (
           <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
-            <Icon name="lock" className="text-[14px] leading-none" />
+            <Icon name="lock" className="text-[0.875rem] leading-none" />
             {t('appeals.adminOnly')}
           </p>
         )
@@ -1690,7 +1690,7 @@ function ResolveAppealForm({
       <p className="m-0 mb-sm text-label-md text-on-surface-variant">
         <span className="font-semibold text-on-surface">{t('appeals.ifAccepted')}</span> {givesBack}
       </p>
-      <fieldset disabled={resolveMutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
+      <fieldset disabled={resolveMutation.isPending} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
         <div
           role="radiogroup"
           aria-label={t('appeals.decisionFieldLabel')}

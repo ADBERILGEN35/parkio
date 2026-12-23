@@ -246,7 +246,7 @@ function SessionDecisions({
       ) : null}
       {submitted ? (
         <div ref={submittedNote} tabIndex={-1} className="flex items-center gap-xs focus:outline-none">
-          <Icon name="check_circle" className="text-[16px] leading-none text-secondary" />
+          <Icon name="check_circle" className="text-[1rem] leading-none text-secondary" />
           <span className="text-label-sm text-on-surface-variant">{t('parking:reports.appealSubmittedPrefix')}</span>
           <SoftBadge tone={APPEAL_STATUS_TONE[submitted.status]}>
             {enumLabel(submitted.status, t, ['appealStatus', 'enums'])}

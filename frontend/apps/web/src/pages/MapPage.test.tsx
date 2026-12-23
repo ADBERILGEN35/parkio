@@ -282,12 +282,14 @@ const UNANSWERED_GEOLOCATION: Partial<Geolocation> = { getCurrentPosition: () =>
 function stubWindowSize(width: number, height: number) {
   let size = { width, height };
   const matches = (query: string) => {
-    const conditions = [...query.matchAll(/\((min|max)-(width|height): (\d+)px\)/g)];
+    const conditions = [...query.matchAll(/\((min|max)-(width|height): ([\d.]+)rem\)/g)];
     return (
       conditions.length > 0 &&
-      conditions.every(([, bound, side, px]) => {
+      conditions.every(([, bound, side, rem]) => {
         const actual = size[side as 'width' | 'height'];
-        return bound === 'min' ? actual >= Number(px) : actual <= Number(px);
+        // The page's queries count in rem, 16 px each at the browser's normal text size.
+        const limit = Number(rem) * 16;
+        return bound === 'min' ? actual >= limit : actual <= limit;
       })
     );
   };

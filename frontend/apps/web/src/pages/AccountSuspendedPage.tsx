@@ -62,7 +62,7 @@ export function AccountSuspendedPage() {
       <Surface level="card" className="w-full max-w-lg p-lg">
         <div className="text-center">
           <span className="mx-auto mb-md flex h-16 w-16 items-center justify-center rounded-full bg-error-container/50 text-error">
-            <Icon name="block" className="text-[32px] leading-none" />
+            <Icon name="block" className="text-[2rem] leading-none" />
           </span>
           <h1 className="m-0 text-headline-md text-on-surface">{t('auth:suspended.title')}</h1>
           <p className="m-0 mt-sm text-body-md text-on-surface-variant">{t('auth:suspended.body')}</p>
@@ -75,7 +75,7 @@ export function AccountSuspendedPage() {
                   {t('auth:suspended.appeal.fileFailed')}
                 </p>
                 <Button variant="secondary" onClick={() => window.location.reload()}>
-                  <Icon name="refresh" className="text-[16px] leading-none" />
+                  <Icon name="refresh" className="text-[1rem] leading-none" />
                   {t('common:appUpdate.reload')}
                 </Button>
               </div>
@@ -97,7 +97,7 @@ export function AccountSuspendedPage() {
         </p>
         <div className="mt-lg flex justify-center">
           <Button onClick={onSignOut} disabled={signingOut}>
-            <Icon name="logout" className="text-[16px] leading-none" />
+            <Icon name="logout" className="text-[1rem] leading-none" />
             {signingOut ? t('auth:suspended.signingOut') : t('auth:suspended.signOut')}
           </Button>
         </div>

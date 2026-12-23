@@ -26,7 +26,7 @@ export function SettingsSectionCard({
       <div className="mb-md flex flex-wrap items-start justify-between gap-sm border-b border-outline-variant/20 pb-md">
         <div className="min-w-0">
           <h2 id={headingId} className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
-            {icon ? <Icon name={icon} className="text-[20px] leading-none text-primary" /> : null}
+            {icon ? <Icon name={icon} className="text-[1.25rem] leading-none text-primary" /> : null}
             {title}
           </h2>
           {description ? (

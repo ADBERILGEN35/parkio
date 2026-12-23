@@ -93,7 +93,7 @@ export function CheckEmailPage() {
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
         <Button type="submit" disabled={isSubmitting || !email.trim()} className="w-full">
           {isSubmitting ? t('auth:checkEmail.sending') : t('auth:checkEmail.resend')}
-          {isSubmitting ? null : <Icon name="send" className="text-[18px] leading-none" />}
+          {isSubmitting ? null : <Icon name="send" className="text-[1.125rem] leading-none" />}
         </Button>
         <p className="m-0 text-center text-body-md text-on-surface-variant">
           {t('auth:checkEmail.alreadyVerified')}{' '}

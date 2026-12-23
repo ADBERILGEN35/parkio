@@ -117,10 +117,10 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
+      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
         {!hasVehicle ? (
           <div className="flex items-start gap-sm rounded-xl bg-surface-container-low p-md">
-            <Icon name="directions_car" className="text-[20px] leading-none text-primary" />
+            <Icon name="directions_car" className="text-[1.25rem] leading-none text-primary" />
             <p className="m-0 text-body-md text-on-surface-variant">{t('vehicle.empty')}</p>
           </div>
         ) : (
@@ -148,7 +148,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
             aria-labelledby={typeLabelId}
             aria-describedby={errors.vehicleType ? typeErrorId : undefined}
             aria-invalid={errors.vehicleType ? true : undefined}
-            className="grid grid-cols-2 gap-sm sm:grid-cols-3">
+            className="grid grid-cols-2 gap-sm tight:grid-cols-1 sm:grid-cols-3">
             {VEHICLE_TYPES.map((type) => (
               <VehicleOption
                 key={type}
@@ -174,7 +174,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
           <div id={truckNoteId} aria-live="polite">
             {selectedType === 'TRUCK' ? (
               <p className="m-0 flex items-start gap-xs text-label-sm text-on-surface-variant">
-                <Icon name="info" className="text-[16px] leading-none" />
+                <Icon name="info" className="text-[1rem] leading-none" />
                 {t('vehicle.truckNote')}
               </p>
             ) : null}
@@ -203,7 +203,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
         {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
-            <Icon name="check_circle" className="text-[14px] leading-none" />
+            <Icon name="check_circle" className="text-[0.875rem] leading-none" />
             {t('vehicle.savedInline')}
           </p>
         ) : null}
@@ -250,7 +250,7 @@ function VehicleOption({
             : 'border-outline-variant text-on-surface-variant',
         )}
       >
-        <Icon name={icon} className="text-[18px] leading-none" />
+        <Icon name={icon} className="text-[1.125rem] leading-none" />
         {description ? (
           <span className="flex min-w-0 flex-col">
             {label}

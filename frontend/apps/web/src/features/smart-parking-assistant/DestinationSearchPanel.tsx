@@ -208,7 +208,7 @@ export function DestinationSearchPanel({
           onClick={onClose}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          <Icon name="close" className="text-[18px] leading-none" />
+          <Icon name="close" className="text-[1.125rem] leading-none" />
         </button>
       </div>
 
@@ -264,7 +264,7 @@ export function DestinationSearchPanel({
                                         ? 'star'
                                         : 'place'
                               }
-                              className="text-[18px] leading-none text-primary"
+                              className="text-[1.125rem] leading-none text-primary"
                             />
                             <span className="min-w-0 flex-1 truncate text-body-md font-medium">
                               {item.title}

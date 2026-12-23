@@ -99,6 +99,8 @@ export function AppToaster() {
       toastOptions={{
         duration: 4500,
         className: 'font-sans',
+        // Sonner's own 13 px, in rem: a toast grows with the reader's text size too.
+        style: { fontSize: '0.8125rem' },
         closeButtonAriaLabel: t('toasts.close'),
       }}
     />

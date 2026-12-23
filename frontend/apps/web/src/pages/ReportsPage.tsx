@@ -160,7 +160,7 @@ function MyReportsCard() {
         </ul>
       )}
       <p className="m-0 mt-md flex items-start gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="info" className="text-[14px] leading-none" />
+        <Icon name="info" className="text-[0.875rem] leading-none" />
         {t('reports.footnote')}
       </p>
     </Card>
@@ -255,7 +255,7 @@ function AppealCard({
       description={t('reports.appealDescription')}
     >
       <p className="m-0 mb-sm flex items-start gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="info" className="text-[14px] leading-none" />
+        <Icon name="info" className="text-[0.875rem] leading-none" />
         {caseId ? t('reports.appealHelp') : t('reports.appealPickCase')}
       </p>
       {caseId ? (
@@ -272,7 +272,7 @@ function AppealCard({
       ) : null}
       {submittedAppeal ? (
         <div className="mt-sm flex items-center gap-xs">
-          <Icon name="check_circle" className="text-[16px] leading-none text-secondary" />
+          <Icon name="check_circle" className="text-[1rem] leading-none text-secondary" />
           <span className="text-label-sm text-on-surface-variant">
             {t('reports.appealSubmittedPrefix')}
           </span>

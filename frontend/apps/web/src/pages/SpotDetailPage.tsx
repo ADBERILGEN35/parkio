@@ -98,7 +98,7 @@ function SpotDetail({ spotId }: { spotId: string }) {
           to={backToMap}
           className="inline-flex items-center gap-xs rounded-full px-sm py-xs text-label-md text-on-surface-variant no-underline transition-colors duration-std hover:bg-surface-container hover:text-primary"
         >
-          <Icon name="arrow_back" className="text-[16px] leading-none" />
+          <Icon name="arrow_back" className="text-[1rem] leading-none" />
           {t('spotDetail.backToMap')}
         </Link>
       </nav>
@@ -155,7 +155,7 @@ function SpotDetail({ spotId }: { spotId: string }) {
           </div>
 
           {/* Mobile order-2: summary + actions between hero and details; desktop sticky right rail */}
-          <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[400px]">
+          <aside className="order-2 flex w-full shrink-0 flex-col gap-lg lg:order-none lg:w-[25rem]">
             <div className="flex flex-col gap-lg lg:sticky lg:top-20">
               <TrustStatusPanel spot={spotQuery.data} now={now} distanceMeters={distanceMeters} />
               <PremiumActionCard spot={spotQuery.data} report={report} />
@@ -263,7 +263,7 @@ function TrustStatusPanel({
               freshness.className,
             )}
           >
-            <Icon name={freshness.icon} className="text-[14px] leading-none" />
+            <Icon name={freshness.icon} className="text-[0.875rem] leading-none" />
             {freshnessLabel(freshness.freshness, t)}
           </span>
         ) : null}
@@ -275,7 +275,7 @@ function TrustStatusPanel({
             className="inline-flex items-center gap-xs rounded-full bg-secondary/10 px-sm py-xs text-label-sm font-semibold text-secondary"
             data-testid="spot-distance"
           >
-            <Icon name="near_me" className="text-[14px] leading-none" />
+            <Icon name="near_me" className="text-[0.875rem] leading-none" />
             <span className="sr-only">{`${t('spotDetail.distance')} `}</span>
             {formatDistance(distanceMeters)}
           </span>
@@ -288,7 +288,7 @@ function TrustStatusPanel({
       </h1>
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
-        <Icon name="schedule" className="text-[14px] leading-none" />
+        <Icon name="schedule" className="text-[0.875rem] leading-none" />
         {lifetime} · {age}
       </p>
 
@@ -320,7 +320,7 @@ function TrustStatusPanel({
         </div>
       ) : null}
 
-      <div className="mt-lg grid grid-cols-2 gap-sm">
+      <div className="mt-lg grid grid-cols-2 gap-sm tight:grid-cols-1">
         <TrustTile label={t('spotDetail.expires')} value={lifetime} />
         <TrustTile
           label={t('spotDetail.parkingContext')}
@@ -339,7 +339,7 @@ function TrustStatusPanel({
                 key={type}
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs text-label-sm text-on-surface-variant"
               >
-                <Icon name="directions_car" className="text-[14px] leading-none" />
+                <Icon name="directions_car" className="text-[0.875rem] leading-none" />
                 {enumLabel(type, t)}
               </span>
             ))}
@@ -495,7 +495,7 @@ function SpotAttributesSection({ spot }: { spot: PublicSpot }) {
               key={type}
               className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs text-label-sm text-on-surface-variant"
             >
-              <Icon name="directions_car" className="text-[14px] leading-none" />
+              <Icon name="directions_car" className="text-[0.875rem] leading-none" />
               {enumLabel(type, t)}
             </span>
           ))
@@ -542,7 +542,7 @@ function SignalRow({ icon, label, value }: { icon: string; label: string; value:
   return (
     <div className="flex items-center gap-md rounded-2xl bg-surface-container-low px-md py-sm">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-high">
-        <Icon name={icon} className="text-[18px] leading-none text-primary" />
+        <Icon name={icon} className="text-[1.125rem] leading-none text-primary" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 text-label-sm text-on-surface-variant">{label}</p>
@@ -663,7 +663,7 @@ function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
   return (
     <div className="mt-lg flex flex-col items-start gap-sm rounded-2xl bg-surface-container-low p-md">
       <p className="m-0 flex items-center gap-xs text-body-md font-semibold text-on-surface">
-        <Icon name="local_parking" className="text-[18px] leading-none text-primary" />
+        <Icon name="local_parking" className="text-[1.125rem] leading-none text-primary" />
         {t('spotDetail.claimedTitle')}
       </p>
       {running ? (
@@ -826,7 +826,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         <>
           {/* Verify availability */}
           <form onSubmit={onVerify} className="mt-lg">
-            <fieldset disabled={disabled} className="m-0 flex flex-col gap-sm border-0 p-0">
+            <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
               <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.verify')}</h3>
               <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
                 {t('spotDetail.verifyObserve')}
@@ -865,7 +865,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
           ) : null}
           {verifyMutation.isSuccess ? (
             <p className="m-0 mt-sm flex items-center gap-xs text-body-md font-medium text-secondary">
-              <Icon name="check_circle" className="text-[16px] leading-none" />
+              <Icon name="check_circle" className="text-[1rem] leading-none" />
               {t('spotDetail.verifyThanks')}
             </p>
           ) : null}
@@ -878,7 +878,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
             </p>
             {claimed ? (
               <p className="m-0 flex items-center gap-xs text-body-md font-medium text-secondary">
-                <Icon name="check_circle" className="text-[16px] leading-none" />
+                <Icon name="check_circle" className="text-[1rem] leading-none" />
                 {t('spotDetail.claimConfirmed')}
               </p>
             ) : confirmingClaim ? (
@@ -895,7 +895,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                   id={claimPromptId}
                   className="m-0 flex items-start gap-xs text-label-sm font-medium text-on-surface"
                 >
-                  <Icon name="warning" className="text-[16px] leading-none text-tertiary" />
+                  <Icon name="warning" className="text-[1rem] leading-none text-tertiary" />
                   {t('spotDetail.claimConfirmPrompt')}
                 </p>
                 <div className="flex gap-sm">
@@ -972,7 +972,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
   return (
     <>
       <form onSubmit={onSubmit} className="mt-lg border-t border-outline-variant/30 pt-lg">
-        <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-sm border-0 p-0">
+        <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.report')}</h3>
           <p className="m-0 text-label-sm text-on-surface-variant">
             {t(ended ? 'spotDetail.reportEndedHint' : 'spotDetail.reportHint')}

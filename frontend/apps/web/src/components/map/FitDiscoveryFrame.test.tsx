@@ -11,9 +11,10 @@ const fakeMap = vi.hoisted(() => {
     fitBounds: vi.fn<(...args: unknown[]) => void>(() => listeners.forEach((listener) => listener())),
     moveByUser: () => listeners.forEach((listener) => listener()),
     isStyleLoaded: () => false,
-    getContainer: () => {
+    height: 736,
+    getContainer() {
       const container = document.createElement('div');
-      Object.defineProperty(container, 'clientHeight', { value: 736 });
+      Object.defineProperty(container, 'clientHeight', { value: this.height });
       return container;
     },
     once: () => undefined,
@@ -53,6 +54,23 @@ describe('FitDiscoveryFrame', () => {
     rerender(frame({ revision: 'r2', maxZoom: 12 }));
     act(() => void vi.advanceTimersByTime(100));
     expect(fakeMap.fitBounds.mock.calls[1]![1]).toMatchObject({ maxZoom: 12 });
+  });
+
+  // MapLibre throws when the paddings leave exactly no room and all points are one.
+  it('leaves the map where it is when it is too short for a frame', () => {
+    fakeMap.height = 140 + 96;
+    try {
+      const { rerender } = render(frame());
+      act(() => void vi.advanceTimersByTime(100));
+      expect(fakeMap.fitBounds).not.toHaveBeenCalled();
+
+      fakeMap.height += 1;
+      rerender(frame({ revision: 'r2' }));
+      act(() => void vi.advanceTimersByTime(100));
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    } finally {
+      fakeMap.height = 736;
+    }
   });
 
   it('frames once per discovery response', () => {

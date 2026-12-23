@@ -390,7 +390,7 @@ export function ReportsWithoutCaseCard() {
               setPage((current) => Math.max(0, current - 1));
             }}
           >
-            <Icon name="chevron_left" className="text-[16px] leading-none" />
+            <Icon name="chevron_left" className="text-[1rem] leading-none" />
             {t('reports.newer')}
           </Button>
           <Button
@@ -405,7 +405,7 @@ export function ReportsWithoutCaseCard() {
             }}
           >
             {t('reports.older')}
-            <Icon name="chevron_right" className="text-[16px] leading-none" />
+            <Icon name="chevron_right" className="text-[1rem] leading-none" />
           </Button>
         </div>
       ) : null}

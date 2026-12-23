@@ -39,7 +39,7 @@ export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
   return (
     <li
       className={cn(
-        'flex items-center gap-sm border-b border-outline-variant/20 px-md py-sm last:border-b-0 transition-colors duration-std',
+        'flex items-center gap-sm tight:flex-wrap border-b border-outline-variant/20 px-md py-sm last:border-b-0 transition-colors duration-std',
         isMe ? 'border-l-4 border-l-primary bg-primary/5' : 'hover:bg-surface-container-low',
       )}
     >
@@ -60,7 +60,7 @@ export function LeaderboardRow({ entry, isMe }: LeaderboardRowProps) {
         {isMe ? <span className="ml-sm text-label-sm text-primary">{t('leaderboard.you')}</span> : null}
       </span>
 
-      <span className="flex shrink-0 flex-col items-end gap-xs sm:flex-row sm:items-center sm:gap-md">
+      <span className="flex shrink-0 flex-col items-end gap-xs tight:w-full tight:shrink tight:items-start sm:flex-row sm:items-center sm:gap-md">
         <SoftBadge tone="neutral">{t('leaderboard.levelLabel', { level: entry.currentLevel })}</SoftBadge>
         <span className="text-body-md font-semibold text-on-surface">
           {t('leaderboard.pointsValue', { points: formatNumber(entry.totalPoints) })}

@@ -147,7 +147,7 @@ export function RecommendationCard({
 
         <div className="flex flex-wrap items-center gap-xs text-label-sm text-on-surface-variant">
           <span className="inline-flex items-center gap-0.5">
-            <Icon name="near_me" className="text-[14px] leading-none" />
+            <Icon name="near_me" className="text-[0.875rem] leading-none" />
             {formatDistance(candidate.distanceMeters)}
           </span>
           {candidate.sourceLabel ? (
