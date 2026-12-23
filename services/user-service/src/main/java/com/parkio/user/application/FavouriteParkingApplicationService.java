@@ -46,7 +46,7 @@ public class FavouriteParkingApplicationService {
         if (facilityId == null) {
             throw new UserException(UserErrorCode.UNSUPPORTED_FAVOURITE_TARGET);
         }
-        UUID profileId = requireProfile(authUserId).id();
+        UUID profileId = profiles.requireProfileForListChange(authUserId).id();
         var existing = favourites.findByUserProfileIdAndTarget(
                 profileId, FavouriteParkingTargetKind.MUNICIPAL_FACILITY, facilityId);
         if (existing.isPresent()) {
@@ -55,7 +55,7 @@ public class FavouriteParkingApplicationService {
         if (favourites.countByUserProfileId(profileId) >= FavouriteParking.MAX_PER_USER) {
             throw new UserException(UserErrorCode.FAVOURITE_LIMIT_EXCEEDED);
         }
-        // A concurrent identical request may insert it first: then this one returns that favourite.
+        // During a release an older instance, without the list lock, may insert the same one: then this returns it.
         favourites.insertIfAbsent(FavouriteParking.create(
                 profileId,
                 FavouriteParkingTargetKind.MUNICIPAL_FACILITY,

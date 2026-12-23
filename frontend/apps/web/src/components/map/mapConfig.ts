@@ -26,6 +26,9 @@ export {
   DETAIL_ZOOM,
 } from '@parkio/geo';
 
+/** A position the browser knows no better than this, in metres, opens the map at city level, not at a street. */
+export const APPROXIMATE_POSITION_METERS = 1_000;
+
 /** MapTiler key, injected at build time. Empty/undefined ⇒ raster OSM fallback. */
 const MAPTILER_KEY = frontendConfig.map.maptilerKey;
 

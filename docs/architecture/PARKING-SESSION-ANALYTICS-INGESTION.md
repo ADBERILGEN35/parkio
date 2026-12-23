@@ -67,8 +67,8 @@ idempotency keys, tokens, HTTP bodies/headers, email, display name, device IDs,
 raw Kafka payload JSON columns.
 
 `userId` retention follows existing analytics policy (authUserId on projections).
-Account-erasure / anonymization of historical analytics rows is **not** implemented
-(see S1-P0-05 open items / PRIV-001). This task does not claim legal compliance.
+An account erasure deletes the person's analytics rows (`UserErasureKafkaConsumer`, PRIV-001). This
+task does not claim legal compliance.
 
 ## Inbox / transactions
 
@@ -131,7 +131,6 @@ Duplicate Kafka delivery of an already-claimed supported `eventId` is a no-op (i
 
 ## Not in scope (remain deferred)
 
-- Account erasure
 - Frontend click/share analytics
 - Rewards / trust consumers
 

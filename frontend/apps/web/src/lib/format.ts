@@ -7,11 +7,20 @@ function resolveLocale(locale?: ParkioLocale): ParkioLocale {
   return locale ?? (i18n.language as ParkioLocale) ?? DEFAULT_LOCALE;
 }
 
-/** Formats a backend ISO instant for display; falls back to the raw value. */
-export function formatInstant(value: string, locale?: ParkioLocale): string {
+function formatDateAndTime(value: string, timeStyle: 'short' | 'medium', locale?: ParkioLocale): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(INTL_LOCALE[resolveLocale(locale)]);
+  return date.toLocaleString(INTL_LOCALE[resolveLocale(locale)], { dateStyle: 'medium', timeStyle });
+}
+
+/** A backend ISO instant for display, to the minute; falls back to the raw value. */
+export function formatInstant(value: string, locale?: ParkioLocale): string {
+  return formatDateAndTime(value, 'short', locale);
+}
+
+/** The same with seconds, for the staff audit list: there the order within a minute matters. */
+export function formatInstantWithSeconds(value: string, locale?: ParkioLocale): string {
+  return formatDateAndTime(value, 'medium', locale);
 }
 
 /**

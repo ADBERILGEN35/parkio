@@ -263,7 +263,10 @@ public class WaitlistApplicationService {
                             }
                             return true;
                         }
-                        if (withdrawn) {
+                        // Pressed again, a reopened mail or a repeat after a lost answer: the row left the
+                        // list before (or just now, in a request at the same time). The notice went out then.
+                        if (repository.findByWithdrawTokenHash(tokenHash)
+                                .filter(row -> row.status() == WaitlistStatus.WITHDRAWN).isPresent()) {
                             return true;
                         }
                     }

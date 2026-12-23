@@ -248,10 +248,10 @@ Enabling durable recording means turning on these flags, all off by default unde
 
 | Property | Environment variable |
 |---|---|
-| `durable-recording-enabled` | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED` |
-| `durable-recording-retry-worker-enabled` (required with the first: auth-service does not start without it) | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_RETRY_WORKER_ENABLED` |
-| `durable-store.gcs.enabled` | `PARKIO_ERASURE_STORE_GCS_ENABLED` |
-| `durable-store.checkpoint.enabled` | `PARKIO_ERASURE_CHECKPOINT_ENABLED` |
+| `durable-recording-enabled` | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_ENABLED` (not mapped in Compose) |
+| `durable-recording-retry-worker-enabled` (required with the first: auth-service does not start without it) | `PARKIO_ACCOUNT_ERASURE_DURABLE_RECORDING_RETRY_WORKER_ENABLED` (not mapped in Compose) |
+| `durable-store.gcs.enabled` | `PARKIO_ERASURE_STORE_GCS_ENABLED` (not mapped in Compose) |
+| `durable-store.checkpoint.enabled` | `PARKIO_ERASURE_CHECKPOINT_ENABLED` (not mapped in Compose) |
 
 **Today none of them reaches the auth-service container:**
 - Of the erasure settings, the production compose files pass only `PARKIO_ACCOUNT_ERASURE_ENABLED`, and unlisted

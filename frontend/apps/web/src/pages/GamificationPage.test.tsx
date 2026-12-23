@@ -6,7 +6,7 @@ import type {
   PointsSummary,
 } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -106,13 +106,56 @@ describe('GamificationPage', () => {
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
   });
 
+  it.each([
+    ['tr', '.', ['Toplam 110.100 puan', 'Sonraki seviyeye 18.300 puan (10)', 'Sonraki seviyeye 110.100 / 128.400 puan.', '+1.200', '10.000 m']],
+    ['en', ',', ['110,100 total points', '18,300 pts to level 10', '110,100 / 128,400 points toward the next level.', '+1,200', '10,000 m']],
+  ] as const)('groups the digits of long numbers (%s)', async (locale, mark, texts) => {
+    await withLocale(locale);
+    useGamificationHandlers();
+    const limits = { searchRadiusMeters: 10_000, resultLimit: 1500, dailyViewLimit: 2500 };
+    server.use(
+      http.get(`${API_BASE}/gamification/me/level`, () =>
+        HttpResponse.json({
+          ...level,
+          currentLevel: 9,
+          totalPoints: 110_100,
+          currentLevelMinPoints: 100_000,
+          nextLevelMinPoints: 128_400,
+          pointsToNextLevel: 18_300,
+        }),
+      ),
+      http.get(`${API_BASE}/gamification/me/points`, () =>
+        HttpResponse.json({ ...points, recentTransactions: [{ ...points.recentTransactions[0]!, points: 1200 }] }),
+      ),
+      http.get(`${API_BASE}/gamification/me/access-policy`, () => HttpResponse.json({ ...accessPolicy, ...limits })),
+      http.get(`${API_BASE}/gamification/levels`, () =>
+        HttpResponse.json([{ ...levels[0]!, ...limits, level: 9, minPoints: 100_000, maxPoints: 128_399 }]),
+      ),
+    );
+    const { container } = renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    for (const text of texts) expect(await screen.findByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(container).toHaveTextContent(`100${mark}000–128${mark}399`));
+    // Nothing on the page, the limits and the summary of a level included, is left in one run.
+    expect(container.innerHTML.replace(/<[^>]*>/g, ' ')).not.toMatch(/\d{4}/);
+  });
+
+  it('keeps the singular of one point', async () => {
+    useGamificationHandlers();
+    server.use(
+      http.get(`${API_BASE}/gamification/me/level`, () => HttpResponse.json({ ...level, totalPoints: 1 })),
+    );
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+    expect(await screen.findByText('1 total point')).toBeInTheDocument();
+  });
+
   it('renders recent activity and current benefits', async () => {
     useGamificationHandlers();
     renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
 
     expect(await screen.findByText('Spot verified')).toBeInTheDocument();
     expect(screen.getByText('Your current benefits')).toBeInTheDocument();
-    expect(screen.getByText('2000 m')).toBeInTheDocument();
+    expect(screen.getByText('2,000 m')).toBeInTheDocument();
     expect(screen.getByText('Results per search')).toBeInTheDocument();
   });
 
@@ -204,7 +247,7 @@ describe('GamificationPage', () => {
 
     // No service reads the access policy: parking-service caps nearby and municipal searches the
     // same way at every level. The benefits card and the roadmap both list the limits.
-    await screen.findByText('2000 m');
+    await screen.findByText('2,000 m');
     await screen.findByText('You');
     expect(
       screen.getAllByText(
@@ -246,7 +289,7 @@ describe('GamificationPage after a failed read (E2E-WE-41)', () => {
   it.each([
     ['/gamification/me/level', () => screen.findByRole('heading', { name: 'Level 3' })],
     ['/gamification/me/points', () => screen.findByText('Spot verified')],
-    ['/gamification/me/access-policy', () => screen.findByText('2000 m')],
+    ['/gamification/me/access-policy', () => screen.findByText('2,000 m')],
     ['/gamification/levels', () => screen.findByText('Results per search')],
   ] as const)('offers a retry for %s that refetches it', async (path, shown) => {
     useGamificationHandlers();

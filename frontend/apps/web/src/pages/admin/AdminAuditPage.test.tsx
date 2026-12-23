@@ -81,6 +81,13 @@ describe('AdminAuditPage correlation search', () => {
     );
   });
 
+  it('shows the time of an event to the second (LK-16)', async () => {
+    renderPage('/admin/audit');
+
+    const event = (await screen.findByText('Account reactivated')).closest('li');
+    expect(event).toHaveTextContent(/\d{1,2}:\d{2}:00\b/);
+  });
+
   it('starts the search from the first page', async () => {
     const user = userEvent.setup();
     renderPage('/admin/audit?page=2');

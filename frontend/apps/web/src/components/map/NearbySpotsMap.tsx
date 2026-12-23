@@ -1,5 +1,5 @@
 import { mapUnsupportedReason } from './maplibreSetup';
-import { haversineMeters, type MunicipalFreshnessClock } from '@parkio/geo';
+import { haversineMeters, wrapLongitude, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { Icon, cn, getSpotStatusVisual, getTrustFreshnessVisual } from '@parkio/ui';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -22,7 +22,7 @@ import { isUsableParkedCoordinate, type ParkedCarFocusRequest } from './parkedCa
 import { useMapLibreLocale } from './useMapLibreLocale';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { DEFAULT_MAP_ZOOM, getMapStyle, type LatLng } from './mapConfig';
-import { Recenter } from './Recenter';
+import { Recenter, type RecenterTarget } from './Recenter';
 
 export interface ParkedCarMapState {
   latitude: number;
@@ -406,19 +406,44 @@ export function NearbySpotsMap({
     tileErrorTimestampsRef.current = [];
     setTileDegraded(false);
   }, []);
-  const handleRetryTiles = useCallback(() => {
+  /** Where the map came to rest; null while it moves. */
+  const restingViewRef = useRef<{ longitude: number; latitude: number; zoom: number } | null>(null);
+  /** The user's view for the next map, and what the page had asked the camera for until then. */
+  const [kept, setKept] = useState<{
+    view: { longitude: number; latitude: number; zoom: number };
+    target: RecenterTarget;
+    frame: string | null;
+    parkedCar: ParkedCarFocusRequest | null;
+    result: ParkedCarFocusRequest | null;
+  } | null>(null);
+  const reloadMap = useCallback(() => {
     clearTileDegradation();
     styleReadyRef.current = false;
     setMapReloadKey((key) => key + 1);
   }, [clearTileDegradation]);
+  // The new map starts where the user had the old one. One in the middle of a move has no such view:
+  // the new map then goes where the page wants it.
+  const handleRetryTiles = () => {
+    const view = restingViewRef.current;
+    setKept(
+      view && {
+        view,
+        target: { lat: center.lat, lng: center.lng, zoom, requestKey: recenterRequest },
+        frame: discoveryFrame && discoveryFrame.enabled !== false ? discoveryFrame.revision : null,
+        parkedCar: parkedCarFocusRequest,
+        result: resultFocusRequest,
+      },
+    );
+    reloadMap();
+  };
   // A new map from scratch: a style that failed once (a timeout, a moment offline) is asked for
   // again, and its failure, if it comes, is reported again.
   const handleRetryStyle = useCallback(() => {
     styleFailureReportedRef.current = false;
     styleRetryPendingRef.current = true;
     setStyleFailed(false);
-    handleRetryTiles();
-  }, [handleRetryTiles]);
+    reloadMap();
+  }, [reloadMap]);
   const markStyleReady = useCallback(() => {
     styleReadyRef.current = true;
     if (!styleRetryPendingRef.current) return;
@@ -659,7 +684,7 @@ export function NearbySpotsMap({
         : styleRetry}
       <Map
         key={mapReloadKey}
-        initialViewState={{ longitude: center.lng, latitude: center.lat, zoom }}
+        initialViewState={kept?.view ?? { longitude: center.lng, latitude: center.lat, zoom }}
         mapStyle={getMapStyle()}
         locale={mapLibreLocale}
         // Only a map with an attribution target turns its own control off. An explicit
@@ -711,10 +736,15 @@ export function NearbySpotsMap({
         onClick={(event) => {
           onSelectSpot?.(null);
           onSelectMunicipalFacility?.(null);
-          onPickCenter(event.lngLat.lat, event.lngLat.lng);
+          // A map zoomed out far repeats the world, and counts on: 387 for a tap at 27.
+          onPickCenter(event.lngLat.lat, wrapLongitude(event.lngLat.lng));
+        }}
+        onMoveStart={() => {
+          restingViewRef.current = null;
         }}
         onMoveEnd={(event) => {
           const { latitude: lat, longitude: lng } = event.viewState;
+          restingViewRef.current = { longitude: lng, latitude: lat, zoom: event.viewState.zoom };
           const bounds = event.target.getBounds();
           onViewCenterChange?.(
             { lat, lng },
@@ -741,6 +771,7 @@ export function NearbySpotsMap({
           lng={center.lng}
           zoom={zoom}
           requestKey={recenterRequest}
+          answered={kept?.target}
           flight={flightRef}
         />
         {attributionTarget !== undefined ? <DetachedAttribution target={attributionTarget} /> : null}
@@ -750,6 +781,8 @@ export function NearbySpotsMap({
             points={discoveryFrame.points}
             revision={discoveryFrame.revision}
             enabled={discoveryFrame.enabled !== false}
+            maxZoom={discoveryFrame.maxZoom}
+            answered={kept?.frame}
             topOverlayRef={topOverlayRef}
           />
         ) : null}
@@ -763,8 +796,8 @@ export function NearbySpotsMap({
         {fanOutCommunityMarkers ? (
           <MarkerFanOut facilities={spots} topOverlayRef={topOverlayRef} onOffsets={handleSpotFanOffsets} />
         ) : null}
-        <ParkedCarFocus request={parkedCarFocusRequest} flight={flightRef} />
-        <ParkedCarFocus request={resultFocusRequest} flight={flightRef} />
+        <ParkedCarFocus request={parkedCarFocusRequest} answered={kept?.parkedCar} flight={flightRef} />
+        <ParkedCarFocus request={resultFocusRequest} answered={kept?.result} flight={flightRef} />
         {showFloatingControls && onLocate ? (
           <MapFloatingControls
             onLocate={onLocate}

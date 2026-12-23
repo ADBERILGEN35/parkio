@@ -109,7 +109,7 @@ async function installMocks(page: Page) {
       return json({ trustScore: 72, trustBand: 'HIGH_TRUST', totalPoints: 10, currentLevel: 1 });
     }
     if (method === 'GET' && path === '/users/me/preferences') {
-      return json({ preferredRadiusMeters: 1500, notificationsEnabled: true, preferredLocale: null });
+      return json({ preferredRadiusMeters: 1500, notificationsEnabled: true, preferredLocale: 'en' });
     }
     if (method === 'GET' && path === '/geocoding/search') return json({ results: [] });
 
@@ -169,7 +169,8 @@ test.describe('WEB-MUNI-08 auth redirect query preservation', () => {
       spotsNearbyRequests: 1,
       facilitiesNearbyRequests: 0,
     });
-    expect(api.getLastSpotsNearbyQuery()).toBe('?lat=38.4237&lng=27.1428&radius=1000');
+    // With the account's Smart Return distance, as the check behind the notice searched.
+    expect(api.getLastSpotsNearbyQuery()).toBe('?lat=38.4237&lng=27.1428&radius=1500');
   });
 
   test('unsafe login return targets still fall back to the canonical safe route', async ({

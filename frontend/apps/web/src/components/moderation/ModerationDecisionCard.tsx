@@ -54,7 +54,8 @@ export function ModerationDecisionCard({
   technical?: DecisionTechnicalEvidence | null;
 }) {
   const { t } = useTranslation('parking');
-  // Raw codes are for staff, as on mobile: the owner of a rejected spot gets sentences only.
+  // Raw codes, the policy version and the technical part are for staff, as on mobile: the owner of a
+  // rejected spot gets sentences only.
   const staffViewer = useAuthStore((state) => hasPrivilegedRole(state.roles));
   if (!rejection) {
     return null;
@@ -88,7 +89,7 @@ export function ModerationDecisionCard({
       label: t('rejection.rejectedAt'),
       value: formatInstant(rejection.rejectedAt),
     },
-    ...(rejection.policyVersion
+    ...(staffViewer && rejection.policyVersion
       ? [
           {
             label: t('rejection.policyVersion'),
@@ -175,7 +176,7 @@ export function ModerationDecisionCard({
 
       <DecisionMetadata items={metadataItems} />
 
-      <TechnicalDetailsAccordion rows={technicalRows} />
+      {staffViewer ? <TechnicalDetailsAccordion rows={technicalRows} /> : null}
     </article>
   );
 }

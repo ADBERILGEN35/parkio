@@ -57,6 +57,11 @@ class MunicipalSourceMetricsTest {
         MunicipalSourceMetrics metrics = new MunicipalSourceMetrics(registry, healthService, properties);
         metrics.registerGauges();
 
+        // Prometheus sees no increase in a series that starts at 1, so each has to be there at 0 before.
+        assertThat(registry.find("parkio.municipal.source.recoveries").counters())
+                .hasSize(6)
+                .allSatisfy(counter -> assertThat(counter.count()).isZero());
+
         assertThat(registry.find("parkio.municipal.source.seconds_since_success")
                         .tag("source_key", "istanbul-ispark-parks")
                         .gauge())
@@ -92,6 +97,7 @@ class MunicipalSourceMetricsTest {
                 Duration.ofMillis(40));
 
         assertThat(registry.find("parkio.municipal.source.recoveries").counters())
+                .hasSize(6)
                 .anySatisfy(c -> assertThat(c.count()).isGreaterThanOrEqualTo(1.0));
         assertThat(registry.find("parkio.municipal.sync.retries_exhausted")
                         .tag("error_category", "read_timeout")
@@ -152,6 +158,43 @@ class MunicipalSourceMetricsTest {
         metrics.record(izum, complete, Duration.ZERO);
         assertThat(consecutiveIncompleteSnapshots(registry, izum)).isZero();
         assertThat(consecutiveIncompleteSnapshots(registry, "istanbul-ispark-parks")).isZero();
+    }
+
+    @Test
+    void aGapMadeOnlyOfKnownAbsencesCountsAsIncompleteButNotAsUnexplained() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        MunicipalSourceMetrics metrics = registered(
+                registry, healthyFeeds(evaluation(0, true, MunicipalSourceOperationalState.HEALTHY)));
+        String izum = IzumMunicipalParkingAdapter.SOURCE_KEY;
+        String unexplained = "parkio.municipal.sync.consecutive_unexplained_snapshots";
+        String known = "parkio.municipal.sync.known_absent_facilities";
+
+        metrics.record(izum, izumRun(true, 1, true), Duration.ZERO);
+        metrics.record(izum, izumRun(true, 1, true), Duration.ZERO);
+        assertThat(consecutiveIncompleteSnapshots(registry, izum)).isEqualTo(2.0);
+        assertThat(gauge(registry, unexplained, izum)).isZero();
+        assertThat(gauge(registry, known, izum)).isEqualTo(1.0);
+
+        // Another car park goes missing too; a failed run in between neither counts nor ends the streak.
+        metrics.record(izum, izumRun(true, 1, false), Duration.ZERO);
+        metrics.record(izum, new MunicipalSyncResult(
+                MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, "upstream_5xx", null), Duration.ZERO);
+        metrics.record(izum, izumRun(true, 1, false), Duration.ZERO);
+        assertThat(gauge(registry, unexplained, izum)).isEqualTo(2.0);
+        assertThat(gauge(registry, known, izum)).isEqualTo(1.0);
+
+        // It returns: only the known gap is left. Then the known one returns too.
+        metrics.record(izum, izumRun(true, 1, true), Duration.ZERO);
+        assertThat(gauge(registry, unexplained, izum)).isZero();
+        assertThat(consecutiveIncompleteSnapshots(registry, izum)).isEqualTo(5.0);
+        metrics.record(izum, izumRun(false, 0, false), Duration.ZERO);
+        assertThat(gauge(registry, known, izum)).isZero();
+        assertThat(consecutiveIncompleteSnapshots(registry, izum)).isZero();
+    }
+
+    private static MunicipalSyncResult izumRun(boolean incomplete, int knownAbsent, boolean onlyKnown) {
+        return new MunicipalSyncResult(MunicipalSyncRunStatus.SUCCESS, 2, 2, 0, 0, 0, 2, 2, 0, 0, 3,
+                null, null, incomplete, null, knownAbsent, onlyKnown);
     }
 
     @Test

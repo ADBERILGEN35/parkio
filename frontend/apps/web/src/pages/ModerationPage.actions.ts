@@ -43,10 +43,18 @@ export function moderationActionAppliesTo(
   }
 }
 
-/** The actions the caller may choose for a case about `targetType`. */
+/**
+ * The actions the caller may choose for a case about `targetId`. An erased account can no longer be
+ * suspended, restored or penalised: only the dismissal is left.
+ */
 export function caseActionsFor(
   roles: string[],
   targetType: ModerationTargetType,
+  targetId?: string,
 ): ModerationAction[] {
-  return moderationActionsFor(roles).filter((action) => moderationActionAppliesTo(action, targetType));
+  return moderationActionsFor(roles).filter(
+    (action) =>
+      moderationActionAppliesTo(action, targetType) &&
+      (action === 'APPROVE' || targetId !== ERASED_USER_SENTINEL),
+  );
 }

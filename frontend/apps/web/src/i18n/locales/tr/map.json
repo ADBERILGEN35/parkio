@@ -8,12 +8,14 @@
   "savedHome": "kayıtlı ev alanınız",
   "defaultCenter": "İzmir şehir merkezi",
   "smartReturnReady": "Kayıtlı evinizin yakınındaki park yerleri gösteriliyor.",
+  "smartReturnFailed": "Kayıtlı ev alanınız yüklenemedi.",
   "smartReturnSetup": "Kayıtlı eviniz yakınında aramak için Profil'de Akıllı Dönüş'ü kurun.",
   "smartReturnOpen": "Akıllı Dönüş ayarlarını aç",
   "dismissSmartReturn": "Akıllı Dönüş bildirimini kapat",
   "useMyLocation": "Konumumu kullan",
   "locating": "Konum alınıyor...",
   "advanced": "Gelişmiş koordinatlar",
+  "searchOptions": "Arama seçenekleri",
   "latitude": "Enlem",
   "longitude": "Boylam",
   "radius": "Yarıçap (m, varsayılan 1000)",
@@ -30,8 +32,7 @@
   "searchThisArea": "Bu alanda ara",
   "searchPlaceholder": "Parkio’da ara",
   "placeSearchLabel": "Konum ara",
-  "placeSearchPlaceholder": "Sokak, mahalle veya yer arayın...",
-  "filtersAria": "Filtreler ve arama seçenekleri",
+  "placeSearchPlaceholder": "Sokak veya yer",
   "locateAria": "Konumumu kullan",
   "zoomIn": "Yakınlaştır",
   "zoomOut": "Uzaklaştır",
@@ -41,6 +42,7 @@
   "mapSelection": {
     "community": "Seçilen topluluk park yeri: {{address}}",
     "municipal": "Seçilen belediye tesisi: {{name}}",
+    "carPark": "Seçilen otopark: {{name}}",
     "parkedCar": "Seçilen park edilmiş araç konumu"
   },
   "layers": {
@@ -60,6 +62,7 @@
   "geoPendingDefaultCenter": "Konumunuz gecikiyor; şimdilik İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
   "selectedSpotGone": "Seçtiğiniz park yeri artık listede yok. Süresi dolmuş ya da başka biri almış olabilir.",
   "geoDenied": "Konum izni verilmedi. Elle arama yapabilirsiniz.",
+  "geoApproximate": "Konumunuz yalnızca yaklaşık olarak biliniyor. Daha doğru sonuç için bir yer arayın.",
   "geoFailed": "Konumunuz belirlenemedi. Elle arama yapabilirsiniz.",
   "mapUnavailableTitle": "Harita yüklenemedi.",
   "mapUnavailableBody": "Arama sonuçları listede kullanılabilir durumda kalır.",
@@ -154,7 +157,8 @@
     "mapTitle": "Harita",
     "markerTitle": "Harita işaretçisi",
     "toggleAttribution": "Harita kaynaklarını göster veya gizle",
-    "mapFeedback": "Bu haritayı iyileştir"
+    "mapFeedback": "Bu haritayı iyileştir",
+    "twoFingers": "Haritayı kaydırmak için iki parmağınızı kullanın"
   },
   "municipal": {
     "inventoryLabel": "Belediye otoparkı",
@@ -166,7 +170,7 @@
     "previewAria": "Seçili belediye tesisi: {{name}}",
     "searchingAria": "Belediye otopark tesisleri aranıyor",
     "emptyTitle": "Yakında belediye tesisi yok",
-    "emptyDescriptionWithRadius": "{{radius}} içinde resmi otopark tesisi bulunamadı. Topluluk park yerleri aşağıda görünebilir.",
+    "emptyDescriptionWithRadius": "{{radius}} içinde resmi otopark tesisi bulunamadı.",
     "radiusLabel": "Arama yarıçapı",
     "radiusSelectAria": "Belediye tesisi arama yarıçapı",
     "radiusActive": "{{radius}} içinde aranıyor",
@@ -247,7 +251,6 @@
       "openInMapsA11y": "Haritalarda aç: tesisin konumu harici harita uygulamasında, yeni sekmede açılır",
       "openInMapsExternal": "Yeni sekmede açılır",
       "locationUnavailable": "Bu tesis için konum kullanılamıyor.",
-      "mapUnavailable": "Harita yüklenemedi. Tesis ayrıntıları kullanılabilir durumda kalır.",
       "mapAria": "Belediye otopark tesisi haritası: {{name}}"
     },
     "freshness": {
@@ -264,6 +267,12 @@
     "activeAria": "Aktif park oturumu, {{duration}} süredir park edilmiş",
     "elapsed": "{{duration}} süredir park edilmiş",
     "elapsedAria": "Geçen park süresi {{duration}}",
+    "duration": {
+      "underMinute": "1 dk’dan az",
+      "minutes": "{{minutes}} dk",
+      "hours": "{{hours}} sa",
+      "hoursMinutes": "{{hours}} sa {{minutes}} dk"
+    },
     "findMyCar": "Arabamı bul",
     "findMyCarAria": "Arabamı bul: haritayı park ettiğiniz araca ortalayın",
     "recenterAria": "Haritayı park edilen araca yeniden ortala",

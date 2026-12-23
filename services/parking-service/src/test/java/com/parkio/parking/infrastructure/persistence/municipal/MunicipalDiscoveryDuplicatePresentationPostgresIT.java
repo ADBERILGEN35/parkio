@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.RegistryProperties;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,7 @@ class MunicipalDiscoveryDuplicatePresentationPostgresIT {
     @Autowired JdbcClient jdbc;
 
         @Autowired RegistryProperties registryProperties;
+    @Autowired MunicipalSourceProperties municipal;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -73,6 +75,8 @@ class MunicipalDiscoveryDuplicatePresentationPostgresIT {
 
     @BeforeEach
     void seed() {
+        municipal.getOsm().setPublicationEnabled(true);
+        municipal.getDiscovery().setDuplicatePresentationEnabled(true);
         jdbc.sql("DELETE FROM municipal_occupancy_snapshots").update();
         jdbc.sql("DELETE FROM municipal_source_sync_runs WHERE correlation_id = 'discovery-dup-it'").update();
         jdbc.sql("DELETE FROM municipal_facility_source_links").update();
@@ -186,6 +190,24 @@ class MunicipalDiscoveryDuplicatePresentationPostgresIT {
 
         assertThat(nearby).extracting(MunicipalFacilityQueryService.FacilityView::id)
                 .contains(IZUM, OSM_DUP, OSM_DISTINCT);
+    }
+
+    @Test
+    void hiddenCarParksDoNotUseUpTheLimit() {
+        municipal.getOsm().setPublicationEnabled(false);
+        // The three OSM car parks are nearer to this point than the published one.
+        jdbc.sql("""
+                UPDATE municipal_parking_facilities
+                SET latitude=38.4600, longitude=27.2200, location=ST_SetSRID(ST_MakePoint(27.2200,38.4600),4326)::geography
+                WHERE id IN (:ids)
+                """).param("ids", List.of(OSM_DUP, OSM_DISTINCT)).update();
+
+        for (boolean suppressDuplicates : new boolean[] {true, false}) {
+            municipal.getDiscovery().setDuplicatePresentationEnabled(suppressDuplicates);
+            assertThat(query.nearby(38.46000, 27.22000, 20_000, 1))
+                    .extracting(MunicipalFacilityQueryService.FacilityView::id)
+                    .containsExactly(IZUM);
+        }
     }
 
     private Map<String, Long> mutationCounts() {

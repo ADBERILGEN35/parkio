@@ -205,6 +205,57 @@ test('a wrong coordinate opens its panel and takes the focus; a refused permissi
   await expectNoSidewaysScroll(page);
 });
 
+for (const locale of ['tr', 'en']) {
+  test(`step 1 and 2 fit a phone in ${locale}: the photo's buttons in one row, the whole search hint`, async ({ page }) => {
+    await installBackend(page);
+    await page.addInitScript((chosen) => localStorage.setItem('parkio.locale', chosen), locale);
+    await openWizard(page);
+    await page.locator('input[type="file"]').setInputFiles(testPhotoFile('spot'));
+    const chip = page.getByText(/Yüklemeye hazır|Ready to upload/);
+    await expect(chip).toBeVisible();
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const parts = await Promise.all(
+        [chip, page.getByRole('button', { name: /(Değiştir|Replace)$/ }), page.getByRole('button', { name: /(Kaldır|Remove)$/ })].map(
+          (part) => part.elementHandle(),
+        ),
+      );
+      // Read in one go: the card still slides in, so places read one after the other differ.
+      const [above, replace, remove] = await page.evaluate(
+        (elements) => elements.map((element) => element!.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })),
+        parts,
+      );
+      expect(remove.top, `${width} px`).toBe(replace.top);
+      expect(above.bottom, `${width} px`).toBeLessThanOrEqual(replace.top);
+    }
+
+    await page.getByRole('button', { name: /^(Devam et|Continue)$/ }).click();
+    const search = page.getByRole('combobox', { name: /^(Konum ara|Search location)$/ });
+    await expect(search).toBeVisible();
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const { hint, field, inter } = await search.evaluate(async (input: HTMLInputElement) => {
+        const style = getComputedStyle(input);
+        const size = `${style.fontWeight} ${style.fontSize}`;
+        const faces = await document.fonts.load(`${size} "Inter Variable"`, input.placeholder);
+        const pen = document.createElement('canvas').getContext('2d')!;
+        pen.font = `${size} ${style.fontFamily}`;
+        // From the whole box: newer Chromium leaves the padding of an input out of its clientWidth,
+        // older Chromium does not.
+        const sides = [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth];
+        // Chromium keeps the place of a search field's clear button free also while it is not drawn.
+        const clearButton = input.type === 'search' ? 14 : 0;
+        return {
+          hint: pen.measureText(input.placeholder).width,
+          field: sides.reduce((rest, side) => rest - parseFloat(side), parseFloat(style.width)) - clearButton,
+          inter: faces.length > 0,
+        };
+      });
+      expect(field - hint, `${width} px: a hint of ${hint} px in ${field} px, Inter loaded: ${inter}`).toBeGreaterThanOrEqual(0);
+    }
+  });
+}
+
 test('"All vehicles" and the sizes exclude each other, and a long description shows by how much', async ({ page }) => {
   await installBackend(page);
   await openWizard(page);

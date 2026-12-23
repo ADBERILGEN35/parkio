@@ -256,7 +256,7 @@ The webhook goes only in `/etc/parkio/slack-biz.secret.env`.
 
 | File | In `compose.production.files`? | Change |
 |---|---|---|
-| `docker/docker-compose.apps.yml` | yes (already) | The gateway gets `PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED` (default `false`) and `PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENVIRONMENT` (default `local`). Nothing else. |
+| `docker/docker-compose.apps.yml` | yes (already) | The gateway gets `PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED` (default `false`), `PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENVIRONMENT` (default `local`), the contract version and the five limits above. |
 | `docker/docker-compose.waitlist-ops-inbox.yml` | **no**; added only in rollout step 3 | Gateway `group_add: ["${PARKIO_WAITLIST_OPS_INBOX_GID:?…}"]`, `EXPORT_DIR`, and a bind mount of `/var/lib/parkio/waitlist-ops-inbox` with `create_host_path: false`. The mount fails instead of silently creating a root-owned directory. |
 | `docker/.env.azure-hosted-beta.example` | n/a | Documents `…_ENABLED=false`, `…_ENVIRONMENT=production` and the commented `PARKIO_WAITLIST_OPS_INBOX_GID`. |
 
