@@ -206,7 +206,7 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['request-in-error-log', false, /must not end in an nginx error log line/],
     ['access-log-off', false, /access log did not record the probe requests/],
     ['app-links-spa-fallback', false, /\/\.well-known\/assetlinks\.json must be 404 \(no identity values\) or 200 application\/json/],
-    ['well-known-spa-fallback', false, /\/\.well-known\/security\.txt must be 404, got HTTP 200/],
+    ['well-known-spa-fallback', false, /\/\.well-known\/resource-that-should-not-exist\S+ must be 404, got HTTP 200/],
     ['change-password-full-address', false, /change-password must be a 302 to \/profile, got HTTP 302 http:\/\//],
     ['service-worker-off', false, /VITE_SERVICE_WORKER_MODE is "off" but "on" was expected/],
     ['service-worker-not-registered', false, /the page registered no service worker at \/sw\.js after it loaded \(mode on\)/],

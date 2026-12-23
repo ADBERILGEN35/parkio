@@ -243,17 +243,13 @@ async function checkPublicStaticSurface() {
     }
   }
 
-  // Any other address there is a 404. A password manager asks for the second one, which no site has, to
+  // An address there without a file is a 404. A password manager asks for this one, which no site has, to
   // learn whether this server's status codes can be trusted (W3C, "Detecting the reliability of HTTP
   // status codes").
-  for (const path of [
-    '/.well-known/security.txt',
-    '/.well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200',
-  ]) {
-    const response = await fetch(`${baseUrl}${path}`);
-    console.log(`smoke-image: well-known ${path} = HTTP ${response.status}`);
-    if (response.status !== 404) failures.push(`${path} must be 404, got HTTP ${response.status}`);
-  }
+  const unknownPath = '/.well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200';
+  const unknown = await fetch(`${baseUrl}${unknownPath}`);
+  console.log(`smoke-image: well-known ${unknownPath} = HTTP ${unknown.status}`);
+  if (unknown.status !== 404) failures.push(`${unknownPath} must be 404, got HTTP ${unknown.status}`);
 
   // The path alone: the container does not see the visitor's https, so a full address would be wrong.
   const changePassword = await fetch(`${baseUrl}/.well-known/change-password`, { redirect: 'manual' });
