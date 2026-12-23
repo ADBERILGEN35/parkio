@@ -16,6 +16,8 @@ const mockMap = {
 };
 let mockMapProps: {
   onReady?: () => void;
+  initialCenter?: { lat: number; lng: number };
+  initialZoom?: number;
   onMunicipalTap?: (id: string) => void;
   onMoveEnd?: (event: { lat: number; lng: number; zoom: number; byGesture: boolean }) => void;
 } = {};
@@ -247,6 +249,20 @@ describe('PublicExploreScreen map behaviour', () => {
     view.rerender(<PublicExploreScreen />);
     expect(mockMap.flyTo).not.toHaveBeenCalled();
     expect(mockMap.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it('stays where the map was dragged to when its document reloads', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 13, byGesture: true }));
+    // The new document opens on these.
+    expect(mockMapProps.initialCenter).toEqual({ lat: 38.55, lng: 27.13 });
+    expect(mockMapProps.initialZoom).toBe(13);
+    mockMap.fitBounds.mockClear();
+    act(() => mockMapProps.onReady?.());
+    expect(mockMap.fitBounds).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('Bu bölgede ara'));
+    expect(JSON.stringify(mockUseQuery.mock.calls.at(-1)?.[0].queryKey)).toContain('38.55');
   });
 
   it('keeps the searched area when the first position of the phone arrives late', () => {

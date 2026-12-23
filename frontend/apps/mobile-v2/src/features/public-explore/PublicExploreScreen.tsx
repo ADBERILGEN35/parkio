@@ -407,11 +407,12 @@ export function PublicExploreScreen() {
       <MapSurface
         ref={mapRef}
         initialCenter={mapCenter}
-        initialZoom={DEFAULT_MAP_ZOOM}
+        initialZoom={mapZoom ?? DEFAULT_MAP_ZOOM}
         interactiveSpots
         onReady={() => {
           framedRevisionRef.current = null;
-          keepCameraRef.current = false;
+          // Dragged away before the reload: the new document opens there and is not framed.
+          keepCameraRef.current = movedAway;
           setMapRevision((revision) => revision + 1);
         }}
         onMunicipalTap={onMunicipalTap}
