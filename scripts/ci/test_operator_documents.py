@@ -31,6 +31,34 @@ def anchors(text):
     return found
 
 
+def production_services():
+    """Every service of the production file set, with the last value each file gives it."""
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def plain(loader, _suffix, node):  # !reset and !override of Compose
+        if isinstance(node, yaml.ScalarNode):
+            return loader.construct_scalar(node)
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node, deep=True)
+        return loader.construct_mapping(node, deep=True)
+
+    Loader.add_multi_constructor("!", plain)
+    listed = (ROOT / "docker/compose.production.files").read_text(encoding="utf-8").splitlines()
+    files = [line.strip() for line in listed if line.strip() and not line.startswith("#")]
+    services = {}
+    # The wrapper of the production host appends this one.
+    for name in files + ["docker/docker-compose.civo-alertmanager.yml"]:
+        model = yaml.load((ROOT / name).read_text(encoding="utf-8"), Loader)
+        for service, settings in (model.get("services") or {}).items():
+            services.setdefault(service, {}).update(settings or {})
+    return services
+
+
+def mebibytes(limit):
+    return int(limit[:-1]) * {"m": 1, "g": 1024}[limit[-1].lower()]
+
+
 class OperatorDocumentsTest(unittest.TestCase):
 
     def test_every_runbook_has_a_readable_title(self):
@@ -83,6 +111,19 @@ class OperatorDocumentsTest(unittest.TestCase):
         guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md")
         self.assertNotRegex(guide, r"rollback-hosted-beta\.sh[^\n]*--manifest|rollback by manifest")
         self.assertIn("docs/beta/rollback-runbook.md", guide)
+
+    def test_the_sizing_page_gives_the_limits_of_production(self):
+        page = read(OPERATIONS / "runtime-sizing.md").replace("\r", "")
+        section = re.search(r"^## Production profile\n(.*?)^---$", page, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(section)
+        documented = {name: int(limit) for names, limit in
+                      re.findall(r"^\| ([^|]+) \| (\d+) MB \|", section[1], re.MULTILINE)
+                      for name in names.split(", ")}
+        running = {name: mebibytes(settings["mem_limit"]) for name, settings in production_services().items()
+                   if name != "minio-setup"  # runs once
+                   and not settings.get("profiles")}
+        self.assertEqual(running, documented)
+        self.assertIn(f"{sum(running.values()):,} MB", section[1])
 
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.

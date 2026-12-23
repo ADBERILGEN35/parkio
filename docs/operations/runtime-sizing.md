@@ -1,12 +1,44 @@
 # Runtime Sizing & Production Runtime Hardening (P1.5)
 
-This document is the source of truth for **how the Parkio Docker Compose deployment is
-sized and made operationally safe** on a single VPS. It covers resource ceilings, JVM
+This document describes **how the Parkio Docker Compose deployment is
+sized and made operationally safe** on a single VPS. The running production host uses smaller limits for
+some services: [Production profile](#production-profile). The other sections describe the general
+hosted-beta overlay. It covers resource ceilings, JVM
 memory, the container health model, graceful shutdown, log/disk growth, and the known
 runtime limitations of the single-host beta topology.
 
 It does **not** change architecture, services, APIs, schemas, Kafka contracts, or auth.
 It governs the *runtime* only. Kubernetes is explicitly out of scope.
+
+---
+
+## Production profile
+
+The memory limits of the running host, from `docker/compose.production.files` and the Alertmanager
+overlay. `scripts/ci/test_operator_documents.py` compares this table with those files.
+
+| Service | Limit | Note |
+| --- | --- | --- |
+| auth-service, parking-service, media-service | 768 MB | JVM heap 65 % of the limit |
+| gateway-service, user-service, gamification-service, notification-service, moderation-service, ai-validation-service, analytics-service | 640 MB | JVM heap 65 % of the limit |
+| postgres-parking | 384 MB | PostGIS |
+| postgres-auth, postgres-analytics | 320 MB | |
+| postgres-gateway, postgres-user, postgres-media, postgres-gamification, postgres-notification, postgres-moderation, postgres-ai-validation | 256 MB | ten databases in all |
+| clamav | 3072 MB | the largest one: the signatures are loaded twice while they are renewed |
+| kafka | 1024 MB | heap 640 MB |
+| prometheus | 576 MB | keeps 7 days |
+| minio | 512 MB | |
+| redis | 384 MB | |
+| grafana | 224 MB | in the file set, but not running on the host |
+| kafka-exporter, alertmanager | 128 MB | |
+| caddy | 96 MB | |
+| node-exporter, blackbox-exporter, web | 64 MB | |
+
+Loki, Tempo and Promtail are off. The limits add up to 15,936 MB, about 97 % of a 16 GB host
+(16,384 MB), so the 85 % rule below is **not** kept there. That was accepted for the beta
+([AZURE-GO-NO-GO.md](../azure/AZURE-GO-NO-GO.md), decision 5): the limits are ceilings, and the services
+use far less in normal operation. Read `HostHighMemoryUsage` with that in mind, and give a new
+machine 24 GB if the budget allows it.
 
 ---
 
