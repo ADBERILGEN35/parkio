@@ -1,7 +1,8 @@
 # MinIO server and mc, built from source.
 #
 # Upstream stopped publishing community images and binaries, and archived minio/minio and minio/mc.
-# - server: Chainguard's maintained fork, unmodified: https://github.com/chainguard-forks/minio
+# - server: Chainguard's maintained fork, https://github.com/chainguard-forks/minio, its code unmodified
+#   and one dependency raised below.
 # - mc: the last upstream release, https://github.com/minio/mc, with the dependency versions below.
 # Both are AGPLv3; LICENSE and CREDITS are in /licenses of each image.
 #
@@ -9,18 +10,20 @@
 #   docker buildx build --platform linux/amd64 --target server -t parkio-minio:candidate docker/minio
 #   docker buildx build --platform linux/amd64 --target mc -t parkio-mc:candidate docker/minio
 
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS source
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS source
 RUN apk add --no-cache git
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 
 FROM source AS build-server
-ARG MINIO_RELEASE_TIME=2026-12-07T00-10-36Z
-ARG MINIO_COMMIT=8d89ead7160d439b8a454b8b408bdbf0640be119
+ARG MINIO_RELEASE_TIME=2026-12-21T00-09-29Z
+ARG MINIO_COMMIT=5202b624ab7ae8aea72f1eb8ec60040f5a176ab4
 WORKDIR /src
 RUN git init -q . \
  && git fetch -q --depth 1 https://github.com/chainguard-forks/minio "$MINIO_COMMIT" \
  && git checkout -q FETCH_HEAD \
  && test "$(git rev-parse HEAD)" = "$MINIO_COMMIT"
+# CVE-2026-85280. Remove this once a release of the fork has it: https://github.com/chainguard-forks/minio/pull/71
+RUN go get github.com/go-openapi/swag/yamlutils@v0.27.1
 RUN MINIO_RELEASE=RELEASE go run buildscripts/gen-ldflags.go "$MINIO_RELEASE_TIME" > /tmp/ldflags \
  && go build -trimpath -tags kqueue -ldflags "$(cat /tmp/ldflags)" -o /out/minio .
 
@@ -34,11 +37,11 @@ RUN git init -q . \
  && test "$(git rev-parse HEAD)" = "$MC_COMMIT"
 # Versions with the published fixes; upstream's go.mod stops at August 2025.
 RUN go get \
-      golang.org/x/crypto@v0.58.0 \
-      golang.org/x/net@v0.62.0 \
-      golang.org/x/sys@v0.49.0 \
-      golang.org/x/term@v0.47.0 \
-      golang.org/x/text@v0.43.0 \
+      golang.org/x/crypto@v0.60.0 \
+      golang.org/x/net@v0.64.0 \
+      golang.org/x/sys@v0.50.0 \
+      golang.org/x/term@v0.48.0 \
+      golang.org/x/text@v0.44.0 \
       google.golang.org/grpc@v1.83.2 \
       github.com/klauspost/compress@v1.20.2 \
       github.com/prometheus/client_golang@v1.23.2 \
