@@ -151,6 +151,23 @@ describe('LeaderboardPage', () => {
     expect(document.body).not.toHaveTextContent(/trusted/i);
   });
 
+  it("shows the server's handle, which is the same for every viewer, also on the caller's own row", async () => {
+    const own = progress.userId;
+    useLeaderboardHandlers({
+      rows: entries.map((entry, index) => ({
+        ...entry,
+        handle: `9BC1F${index}`,
+        isMe: entry.userId === own,
+      })),
+    });
+    renderWithProviders(<LeaderboardPage />, { initialEntries: ['/leaderboard'] });
+
+    for (const index of entries.keys()) {
+      expect(await screen.findByText(`Driver 9BC1F${index}`)).toBeInTheDocument();
+    }
+    expect(screen.queryByText(`Driver ${own.slice(0, 4).toUpperCase()}`)).not.toBeInTheDocument();
+  });
+
   it('renders the row text in Turkish', async () => {
     await withLocale('tr');
     // Caller ranked 5th, so their own row is in the table (ranks 4+) rather than on the podium.

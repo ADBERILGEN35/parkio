@@ -13,6 +13,7 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { meKeys } from '@/data/keys';
+import i18n from '@/i18n';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { showError, showSuccess } from '@/lib/toast';
@@ -1506,6 +1507,92 @@ describe('ProfilePage', () => {
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
   });
 
+  it('stays in the language chosen last when an earlier choice is answered late', async () => {
+    useProfileHandlers();
+    const sent: unknown[] = [];
+    const answers: (() => void)[] = [];
+    let stored: UserPreference = { ...preferences };
+    server.use(
+      http.get(`${API_BASE}/users/me/preferences`, () => HttpResponse.json(stored)),
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        sent.push(body.preferredLocale);
+        stored = { ...stored, ...body };
+        const answer = stored;
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return HttpResponse.json(answer);
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+    await waitFor(() => expect(sent).toEqual(['tr']));
+    await user.click(await screen.findByRole('radio', { name: 'English' }));
+    // This section shows the page in the language of the stored preferences.
+    await user.click(await screen.findByRole('tab', { name: 'Notifications' }));
+    expect(await screen.findByRole('checkbox', { name: 'Push notifications' })).toBeInTheDocument();
+    const shown: string[] = [];
+    const record = (language: string) => shown.push(language);
+    i18n.on('languageChanged', record);
+    onTestFinished(() => i18n.off('languageChanged', record));
+    expect(sent).toEqual(['tr']);
+
+    answers[0]!();
+    await waitFor(() => expect(runtime.queryClient.isMutating()).toBe(1));
+    // Time for the page to follow that answer, were it to.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(shown).toEqual([]);
+
+    // Sent only now: two at once could be stored in the wrong order.
+    await waitFor(() => expect(sent).toEqual(['tr', 'en']));
+    answers[1]!();
+    await waitFor(() => expect(runtime.queryClient.isMutating()).toBe(0));
+    expect(shown).toEqual([]);
+    expect(runtime.queryClient.getQueryData<UserPreference>(meKeys.preferences())?.preferredLocale).toBe('en');
+  });
+
+  it('follows the stored language again once the choice made here is saved', async () => {
+    useProfileHandlers();
+    useStoredPreferences();
+    renderProfile();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Türkçe' }));
+    await user.click(await screen.findByRole('tab', { name: 'Bildirimler' }));
+    await waitFor(() => expect(runtime.queryClient.isMutating()).toBe(0));
+
+    // Chosen on another device since.
+    act(() => runtime.queryClient.setQueryData(meKeys.preferences(), { ...preferences, preferredLocale: 'en' }));
+
+    expect(await screen.findByRole('checkbox', { name: 'Push notifications' })).toBeInTheDocument();
+  });
+
+  it('sends the first and the last language of a held arrow key, not the ones in between', async () => {
+    useProfileHandlers();
+    const sent: unknown[] = [];
+    const answers: (() => void)[] = [];
+    server.use(
+      http.patch(`${API_BASE}/users/me/preferences`, async ({ request }) => {
+        const body = (await request.json()) as Partial<UserPreference>;
+        sent.push(body.preferredLocale);
+        await new Promise<void>((resolve) => answers.push(resolve));
+        return HttpResponse.json({ ...preferences, ...body });
+      }),
+    );
+    renderProfile();
+    const user = userEvent.setup();
+    (await screen.findByRole('radio', { name: 'English' })).focus();
+    await user.keyboard('{ArrowRight>7/}');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    answers[0]!();
+
+    await waitFor(() => expect(sent).toEqual(['tr', 'tr']));
+    // The ones left out leave the stored preferences alone.
+    expect(runtime.queryClient.getQueryData<UserPreference>(meKeys.preferences())?.preferredLocale).toBe('tr');
+    answers[1]!();
+    await waitFor(() => expect(runtime.queryClient.isMutating()).toBe(0));
+    expect(await screen.findByRole('radio', { name: 'Türkçe' })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('does not show "Saved." again for an unsaved switch after a language switch', async () => {
     useProfileHandlers();
     let stored: UserPreference = { ...preferences };
@@ -1746,9 +1833,10 @@ describe('ProfilePage', () => {
     const options = await screen.findAllByRole('option', { name: /Konak/ });
     await user.click(options[0]);
 
-    // No raw coordinates are ever shown — only a friendly saved-area chip.
+    // No raw coordinates are ever shown — only the area's name, not called saved before it is.
     expect(await screen.findByText('İzmir')).toBeInTheDocument();
-    expect(screen.getByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Home latitude')).not.toBeInTheDocument();
   });
 

@@ -223,7 +223,7 @@ function Podium({ entries, myUserId }: { entries: LeaderboardEntry[]; myUserId: 
 
 function PodiumCard({ entry, isMe }: { entry: LeaderboardEntry; isMe: boolean }) {
   const { t } = useTranslation('parking');
-  const label = useAnonymousLabel(entry.userId);
+  const label = useAnonymousLabel(entry);
   const isFirst = entry.rank === 1;
   // Staggered podium heights (1st tallest).
   const padTop = entry.rank === 1 ? 'pt-lg' : entry.rank === 2 ? 'pt-md' : 'pt-sm';

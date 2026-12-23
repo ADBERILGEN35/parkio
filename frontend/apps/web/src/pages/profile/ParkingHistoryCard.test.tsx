@@ -1,9 +1,9 @@
 import type { ParkingSessionResponse } from '@parkio/types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import * as openMaps from '@/components/parking/openParkingMaps';
 import * as shareLoc from '@/components/parking/shareParkingLocation';
@@ -482,6 +482,53 @@ describe('ParkingHistoryCard', () => {
     });
   });
 
+  it('keeps the keyboard at the question about deleting everything, and at its button afterwards', async () => {
+    server.use(http.get(historyUrl(), () => HttpResponse.json({ items: [completed], nextCursor: null })));
+    renderHistory();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId('parking-history-delete-all'));
+    const question = screen.getByRole('dialog', { name: /^Delete all completed and cancelled parking history\?/ });
+    await waitFor(() => expect(within(question).getByRole('button', { name: 'Keep records' })).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: 'Keep records' }));
+    expect(screen.getByTestId('parking-history-delete-all')).toHaveFocus();
+  });
+
+  it.each([
+    ['works', 204],
+    ['fails', 500],
+  ])('leaves the keyboard where the user has moved it before delete-all %s', async (_how, status) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let wiped = false;
+    server.use(
+      http.get(historyUrl(), () => HttpResponse.json({ items: wiped ? [] : [completed], nextCursor: null })),
+      http.delete(`${API_BASE}/parking/sessions/history`, async () => {
+        await answered;
+        wiped = status === 204;
+        return wiped
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'nope'), { status });
+      }),
+    );
+    renderHistory();
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('parking-history-delete-all'));
+    await user.click(screen.getByTestId('parking-history-confirm-delete-all'));
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    onTestFinished(() => elsewhere.remove());
+    elsewhere.focus();
+    answer();
+
+    expect(
+      await screen.findByTestId(status === 204 ? 'parking-history-empty-focus' : 'parking-history-delete-all'),
+    ).toBeInTheDocument();
+    await act(() => new Promise((settle) => setTimeout(settle, 50)));
+    expect(elsewhere).toHaveFocus();
+  });
+
   it('keeps the list when delete-all fails', async () => {
     server.use(
       http.get(historyUrl(), () =>
@@ -499,5 +546,6 @@ describe('ParkingHistoryCard', () => {
     await user.click(screen.getByTestId('parking-history-confirm-delete-all'));
     await waitFor(() => expect(toast.showError).toHaveBeenCalled());
     expect(screen.getByText('Completed')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('parking-history-delete-all')).toHaveFocus());
   });
 });

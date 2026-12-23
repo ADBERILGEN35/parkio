@@ -15,6 +15,7 @@ import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { shareParkingLocation } from '@/components/parking/shareParkingLocation';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
+import { isFocusLost } from '@/components/routeFocus';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useParkingSessionHistoryQuery } from '@/data/hooks/useParkingSessionQueries';
 import {
@@ -174,7 +175,7 @@ export function ParkingHistoryCard() {
       if (isStillSignedIn()) showSuccess(t('parkingHistory.deleteAllSuccess'));
       setSectionPhase('idle');
       requestAnimationFrame(() => {
-        emptyFocusRef.current?.focus();
+        if (isFocusLost()) emptyFocusRef.current?.focus();
       });
     } catch {
       if (!isAnotherSignedIn()) showError(t('parkingHistory.deleteAllError'));
