@@ -348,7 +348,10 @@ function SuggestionsDropdown({
           </p>
         ) : null}
         {showEmpty ? (
-          <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">{t('placeSearchEmpty')}</p>
+          <div className="px-md py-sm text-label-sm text-on-surface-variant">
+            <p className="m-0 font-medium text-on-surface">{t('placeSearchEmpty')}</p>
+            <p className="m-0">{t('placeSearchEmptyHint')}</p>
+          </div>
         ) : null}
       </div>
       {results.length > 0 ? (

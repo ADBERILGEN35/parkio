@@ -145,6 +145,7 @@
   "placeSearchBusy": "Arama şu an yoğun. Birazdan yeniden deneyin.",
   "placeSearchTooShort": "En az {{min}} karakter yazın",
   "placeSearchEmpty": "Yer bulunamadı",
+  "placeSearchEmptyHint": "Yazımı kontrol edin.",
   "placeSearchCount_one": "{{count}} yer bulundu",
   "placeSearchCount_other": "{{count}} yer bulundu",
   "marker": {

@@ -145,6 +145,7 @@
   "placeSearchBusy": "Search is busy right now. Try again in a moment.",
   "placeSearchTooShort": "Type at least {{min}} characters",
   "placeSearchEmpty": "No places found",
+  "placeSearchEmptyHint": "Check the spelling.",
   "placeSearchCount_one": "{{count}} place found",
   "placeSearchCount_other": "{{count}} places found",
   "marker": {

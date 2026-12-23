@@ -91,6 +91,19 @@ describe('PlaceSearch', () => {
     expect(screen.getByText('No places found')).toBeInTheDocument();
   });
 
+  it.each([
+    ['en', 'Search location', 'No places found', 'Check the spelling.'],
+    ['tr', 'Konum ara', 'Yer bulunamadı', 'Yazımı kontrol edin.'],
+  ] as const)('says with an empty answer to check the spelling, %s (DQ-9)', async (locale, label, empty, hint) => {
+    await withLocale(locale);
+    serveSearch({ results: [] });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    await userEvent.setup().type(screen.getByLabelText(label), 'Alsncak');
+
+    const answer = (await screen.findByText(empty)).closest('[aria-live="polite"]');
+    expect(answer).toHaveTextContent(hint);
+  });
+
   it('shows that the search failed when the search button is pressed while it is failing', async () => {
     server.use(http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({}, { status: 500 })));
     renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
