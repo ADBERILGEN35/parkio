@@ -22,7 +22,7 @@ import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { formatDate } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
-import { usersApi } from '@/services/api';
+import { chooseAccountLocale } from '@/services/accountLocale';
 import { signOut } from '@/services/auth';
 import { unregisterPushToken } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
@@ -242,8 +242,8 @@ export default function ProfileScreen() {
         onSelect={(value) => {
           setLocale(value);
           setLanguageSheet(false);
-          // Mirror to backend prefs so emails/pushes localize too (best-effort).
-          void usersApi.updateMyPreferences({ preferredLocale: value }).catch(() => undefined);
+          // The account's language too, so emails and pushes follow it.
+          void chooseAccountLocale(value);
         }}
       />
       <OptionSheet

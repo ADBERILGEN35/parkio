@@ -16,6 +16,7 @@ import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
 import { installGlobalErrorHandlers } from '@/services/appErrors';
+import { sendUnsentLocale } from '@/services/accountLocale';
 import { bootstrapSession } from '@/services/auth';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import { watchAccountLeaves } from '@/features/auth/perUserState';
@@ -128,11 +129,13 @@ function RootNavigator() {
   useEffect(() => {
     if (authStatus !== 'authenticated') return undefined;
     void registerForPushNotifications();
+    void sendUnsentLocale();
     // A failed registration is tried again when the app returns to the foreground (with a
     // back-off inside the service); it does nothing once registered.
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void registerForPushNotifications({ retry: true });
+        void sendUnsentLocale();
       }
     });
     return () => sub.remove();

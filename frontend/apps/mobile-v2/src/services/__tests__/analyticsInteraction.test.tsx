@@ -4,7 +4,7 @@
  * off at 60 seconds.
  */
 
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useAuthStore } from '@/state/authStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
 import RootLayout from '../../../app/_layout';
@@ -38,6 +38,8 @@ jest.mock('expo-splash-screen', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('@/services/api', () => ({}));
+const mockSendUnsentLocale = jest.fn(async () => undefined);
+jest.mock('@/services/accountLocale', () => ({ sendUnsentLocale: () => mockSendUnsentLocale() }));
 jest.mock('@/services/auth', () => ({ bootstrapSession: async () => undefined }));
 jest.mock('@/features/auth/useSessionRestoreRetry', () => ({ useSessionRestoreRetry: () => undefined }));
 jest.mock('@/features/notifications/unreadNotifications', () => ({ useAppIconUnreadBadge: () => undefined }));
@@ -89,6 +91,17 @@ it('opens with the system font when the fonts cannot be loaded', async () => {
   view.rerender(<RootLayout />);
   expect(await screen.findByText('map screen')).toBeTruthy();
   mockFonts = [true, null];
+});
+
+// MC-09: also a choice made before the sign-in, or one that failed.
+it('sends an unsent language choice once somebody is signed in, not before', async () => {
+  useAuthStore.setState({ status: 'anonymous', user: null });
+  useOnboardingStore.setState({ hydrated: true, hydrate: async () => undefined } as never);
+  render(<RootLayout />);
+  await screen.findByText('map screen');
+  expect(mockSendUnsentLocale).not.toHaveBeenCalled();
+  act(() => useAuthStore.setState({ status: 'authenticated', user: { id: 'user-a', roles: ['USER'] } as never }));
+  expect(mockSendUnsentLocale).toHaveBeenCalledTimes(1);
 });
 
 describe('touches reported to product analytics', () => {
