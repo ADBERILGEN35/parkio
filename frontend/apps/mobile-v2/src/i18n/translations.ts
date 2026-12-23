@@ -347,7 +347,7 @@ export const tr = {
   'map.list.retryMap': 'Haritayı yeniden deneyin',
   'map.empty.title': 'Bu bölgede henüz güncel boş yer bildirimi yok.',
   'map.empty.body':
-    'Haritada park olanakları veya olası park segmentleri olabilir; topluluk henüz aktif bir boş yer bildirmemiş olabilir.',
+    'Haritada otoparklar olabilir; topluluk henüz boş bir park yeri bildirmedi.',
   'map.empty.cta': 'Park yeri paylaş',
   'map.empty.sectionTitle': 'Bölge durumu',
   'map.empty.expand': 'Genişlet',
@@ -1648,7 +1648,7 @@ export const en: Record<TranslationKey, string> = {
   'map.list.retryMap': 'Try the map again',
   'map.empty.title': 'No open spots shared in this area recently.',
   'map.empty.body':
-    'Parking facilities or possible parking segments may still exist here — the community has not shared an active open spot yet.',
+    'Parking facilities may still exist here. The community has not shared an open spot yet.',
   'map.empty.cta': 'Share a spot',
   'map.empty.sectionTitle': 'Area status',
   'map.empty.expand': 'Expand',
