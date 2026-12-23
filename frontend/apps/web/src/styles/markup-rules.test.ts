@@ -71,6 +71,24 @@ describe('markup rules', () => {
   });
 
   /**
+   * The fill of a field is the colour around it or close to it, so only the edge shows where to type: a border in the
+   * token made for it, which a contrast theme keeps as well (AY-4, AY-10).
+   */
+  it('draws the edge of every field in the colour for edges', () => {
+    const classes = ({ attributes }: HtmlElement) => attributes.get('className') ?? '';
+    const fields = elements.filter(
+      (element) =>
+        ['input', 'select', 'textarea'].includes(element.tag) &&
+        // The browser draws these itself.
+        !/checkbox|radio|file|hidden/.test(element.attributes.get('type') ?? '') &&
+        !element.attributes.has('hidden') &&
+        !/\bsr-only\b/.test(classes(element)),
+    );
+    expect(fields.length).toBeGreaterThan(10);
+    expect(places(fields.filter((field) => !/(?<![\w:-])border-control-border(?![\w/-])/.test(classes(field))))).toEqual([]);
+  });
+
+  /**
    * `display: none` takes a live region out of the page: its first text then arrives together with the region, and many
    * screen readers stay silent. `empty:sr-only` keeps it (AY-13).
    */

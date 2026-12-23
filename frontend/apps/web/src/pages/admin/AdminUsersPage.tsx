@@ -112,7 +112,7 @@ export function AdminUsersPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('users.statusLabel')}</span>
             <select
-              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-control-border bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >

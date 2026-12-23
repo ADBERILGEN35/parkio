@@ -575,8 +575,8 @@ function SpotMapSection({ spot }: { spot: PublicSpot }) {
 
 /** Shared select/textarea field styling (matches the Input primitive). */
 const FIELD_CLASSES =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
-  'ring-1 ring-outline-variant/40 transition-shadow focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
+  'transition-shadow focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 /**
  * moderation-service stores at most 1000 characters of a report description; a longer one is

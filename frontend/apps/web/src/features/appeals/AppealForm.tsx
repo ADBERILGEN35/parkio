@@ -12,7 +12,7 @@ import { showError, showSuccess } from '@/lib/toast';
 import { isFinalAppealError, mapAppealError } from './appealErrors';
 
 const TEXTAREA_CLASS =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm placeholder:text-outline focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 export interface AppealFormProps {
   readonly caseId: string;

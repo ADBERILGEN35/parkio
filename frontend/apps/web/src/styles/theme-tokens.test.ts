@@ -206,6 +206,19 @@ describe('text colour tokens', () => {
 });
 
 /**
+ * What shows where a field is needs 3:1 (WCAG 1.4.11). The hairline of 40 % of `outline-variant` had 1.2:1 on the
+ * page, whose own colour is the fill of the field (AY-4). markup-rules.test.ts keeps every field on this token.
+ */
+describe('the edge of a field', () => {
+  it.each(['surface-container-lowest', 'surface', 'surface-container-low', 'surface-container', 'surface-container-high'])(
+    'reaches 3:1 on %s',
+    (surface) => {
+      expect(contrast(token('control-border'), token(surface))).toBeGreaterThanOrEqual(3);
+    },
+  );
+});
+
+/**
  * The focused control has to stand out from what is around it (WCAG 2.4.7, 1.4.11). Nothing measures that in the
  * browser suite: it takes any change of the picture as a focus indicator, however pale, and axe has no rule for it.
  */

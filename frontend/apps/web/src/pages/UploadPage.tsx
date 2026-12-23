@@ -1822,9 +1822,9 @@ function SelectField({
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={cn(
-          'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
-          'focus:outline-none focus:ring-2',
-          error ? 'ring-1 ring-error focus:ring-error' : 'ring-1 ring-outline-variant/40 focus:ring-primary',
+          'w-full rounded-lg border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
+          'focus:outline-none focus:ring-1',
+          error ? 'border-error focus:ring-error' : 'border-control-border focus:border-primary focus:ring-primary',
         )}
         {...registration}
       >
@@ -1868,9 +1868,9 @@ function TextAreaField({
         aria-describedby={describedBy(error && errorId, countId)}
         placeholder={placeholder}
         className={cn(
-          'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
-          'placeholder:text-outline focus:outline-none focus:ring-2',
-          error ? 'ring-1 ring-error focus:ring-error' : 'ring-1 ring-outline-variant/40 focus:ring-primary',
+          'w-full rounded-lg border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
+          'placeholder:text-outline focus:outline-none focus:ring-1',
+          error ? 'border-error focus:ring-error' : 'border-control-border focus:border-primary focus:ring-primary',
         )}
         {...registration}
       />

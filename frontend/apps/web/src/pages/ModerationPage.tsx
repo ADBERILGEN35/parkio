@@ -120,9 +120,9 @@ const SPOT_REVIEW_FINAL_STRETCH_MS = 2 * 60_000;
 const MINUTE_MS = 60_000;
 
 const SELECT_CLASS =
-  'max-w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary';
+  'max-w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 const TEXTAREA_CLASS =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm placeholder:text-outline focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 function moderationLabel(t: TFunction<'moderation'>, group: string, value: string): string {
   const key = `${group}.${value}`;
