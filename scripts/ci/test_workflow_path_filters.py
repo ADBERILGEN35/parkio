@@ -117,7 +117,7 @@ class StackFilters(PathFilterTest):
         MINIO_PINS: "a text check of a second; Workflow security runs it on its change",
         "frontend/apps/web/Dockerfile": "the web image: Security CI builds and scans it on a change under frontend/",
         "gradlew": "a source of the images, like services/*/src: Security CI builds and scans what it reaches",
-        "gradle/wrapper/gradle-wrapper.properties": "the same; the stacks only copy its distribution from the cache",
+        "gradle/wrapper/gradle-wrapper.properties": "the Gradle that builds the jars: Backend CI runs it on every change",
     }
 
     def test_a_release_pin_or_a_document_starts_no_stack(self):

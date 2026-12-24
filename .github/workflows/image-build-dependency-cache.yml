@@ -3,18 +3,19 @@
 # The service image builds take their Gradle dependencies from Backend CI's dependency cache instead of
 # downloading the whole graph from Maven Central, whose 429s can outlast Gradle's ~127 s retry (#636).
 # Each Dockerfile bind-mounts the build context `gradle-ro-dep-cache` read-only, and Gradle reads it as
-# its read-only dependency cache (GRADLE_RO_DEP_CACHE). Security CI's container scans and the Compose
-# jobs (runtime validation, chaos validation, performance smoke) restore Backend CI's entry, which only
-# api saves, and pass it (scripts/ci/gradle_ro_dep_cache.py). The images that get published, the
-# candidate builds and release.yml's, never read it: they resolve every dependency themselves. The jobs
-# that ran Gradle on setup-java's `cache: gradle`, which saved from pull requests, restore the backend
-# jobs' api entries into their Gradle home instead (#653).
+# its read-only dependency cache (GRADLE_RO_DEP_CACHE). Security CI's container scans restore Backend CI's
+# entry, which only api saves, and pass it (scripts/ci/gradle_ro_dep_cache.py). The Compose jobs (runtime
+# validation, chaos validation, performance smoke) restore it for one Gradle run on the runner, which builds
+# the jars of all ten images. The images that get published, the candidate builds and release.yml's, use
+# neither: they resolve every dependency themselves. The jobs that ran Gradle on setup-java's `cache:
+# gradle`, which saved from pull requests, restore the backend jobs' api entries into their Gradle home
+# instead (#653).
 # The same context carries the Gradle distribution, which each image build otherwise downloads from
 # services.gradle.org. gradle/image-build.sh, which every Dockerfile runs, tries a failed download again;
 # that part also serves the images that get published.
 #
 # This workflow checks that wiring and probes it on one service:
-#   - tests: the staging, gradle/image-build.sh, the Compose override, the image comparison, the Dockerfiles, that every
+#   - tests: the staging, gradle/image-build.sh, the Compose jobs' jars, the image comparison, the Dockerfiles, that every
 #     Gradle dependency cache is restore-only on pull requests and saved on api only, that the jobs
 #     once on setup-java's cache restore an api entry, that the candidate action and release.yml read
 #     no dependency cache, and that the CI gate's minimum for these tests is their count. Gradle's own
