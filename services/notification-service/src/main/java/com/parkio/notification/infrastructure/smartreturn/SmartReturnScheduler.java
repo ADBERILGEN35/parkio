@@ -44,6 +44,10 @@ import org.springframework.stereotype.Component;
  * which the alert leaves out. With the schedule disabled ({@code -}), no run is left on any day, so every such run
  * warns. A run also never prompts a user twice itself: a claim that hands out a user the run has already seen
  * counts as a failure and stops the run, even if user-service's day mark were lost.
+ *
+ * <p>A return check that has its turn more than {@code return-check-max-late} after the planned return ends without a
+ * search and without a notice (FL-7). user-service hands a check out until the end of the return's day, so after an
+ * outage it can come hours after the user is home.
  */
 @Component
 public class SmartReturnScheduler {
@@ -59,6 +63,7 @@ public class SmartReturnScheduler {
     static final String PROMPT_RUNS_FAILED = "parkio.smart_return.morning_prompt_runs_failed_total";
     static final String PROMPT_LAST_RUNS_STOPPED_EARLY =
             "parkio.smart_return.morning_prompt_last_runs_stopped_early_total";
+    static final String RETURN_CHECKS_TOO_LATE = "parkio.smart_return.return_checks_too_late_total";
     /**
      * The reason of a last run whose first claim failed while no users that an earlier run left due that day were still
      * due, as far as this scheduler knows (#779).
@@ -76,6 +81,7 @@ public class SmartReturnScheduler {
     private final int batchSize;
     private final int maxPromptBatchesPerRun;
     private final Duration promptRunBudget;
+    private final Duration returnCheckMaxLate;
     /** Null when the schedule is disabled ({@code -}). */
     private final CronExpression promptSchedule;
     private final Counter promptsSent;
@@ -93,6 +99,7 @@ public class SmartReturnScheduler {
     private final Counter checksStarted;
     private final Counter notificationsSent;
     private final Counter noSpots;
+    private final Counter checksTooLate;
     private final Counter claimsRetried;
     private final Counter failures;
 
@@ -109,7 +116,8 @@ public class SmartReturnScheduler {
             @Value("${parkio.smart-return.scheduler.morning-prompt-max-batches:10}") int maxPromptBatchesPerRun,
             @Value("${parkio.smart-return.scheduler.morning-prompt-run-budget:60s}") Duration promptRunBudget,
             @Value("${parkio.smart-return.scheduler.morning-prompt-cron:" + DEFAULT_MORNING_PROMPT_CRON + "}")
-                    String promptCron) {
+                    String promptCron,
+            @Value("${parkio.smart-return.scheduler.return-check-max-late:60m}") Duration returnCheckMaxLate) {
         if (batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
             throw new IllegalArgumentException("parkio.smart-return.scheduler.batch-size must be from 1 to "
                     + MAX_BATCH_SIZE + ", the claim sizes user-service accepts, got " + batchSize);
@@ -123,6 +131,10 @@ public class SmartReturnScheduler {
             throw new IllegalArgumentException("parkio.smart-return.scheduler.morning-prompt-run-budget"
                     + " must be greater than 0 and at most " + MAX_PROMPT_RUN_BUDGET + ", got " + promptRunBudget);
         }
+        if (returnCheckMaxLate == null || returnCheckMaxLate.isNegative() || returnCheckMaxLate.isZero()) {
+            throw new IllegalArgumentException("parkio.smart-return.scheduler.return-check-max-late"
+                    + " must be greater than 0, got " + returnCheckMaxLate);
+        }
         this.userClient = userClient;
         this.parkingClient = parkingClient;
         this.notifications = notifications;
@@ -132,6 +144,7 @@ public class SmartReturnScheduler {
         this.batchSize = batchSize;
         this.maxPromptBatchesPerRun = maxPromptBatchesPerRun;
         this.promptRunBudget = promptRunBudget;
+        this.returnCheckMaxLate = returnCheckMaxLate;
         this.promptSchedule = Scheduled.CRON_DISABLED.equals(promptCron) ? null : CronExpression.parse(promptCron);
         this.promptsSent = Counter.builder("parkio.smart_return.morning_prompts_sent_total").register(registry);
         this.promptRunsCappedByBatches = promptRunsCapped(registry, "batches");
@@ -148,6 +161,10 @@ public class SmartReturnScheduler {
         this.checksStarted = Counter.builder("parkio.smart_return.return_checks_started_total").register(registry);
         this.notificationsSent = Counter.builder("parkio.smart_return.return_notifications_sent_total").register(registry);
         this.noSpots = Counter.builder("parkio.smart_return.return_checks_no_spots_total").register(registry);
+        this.checksTooLate = Counter.builder(RETURN_CHECKS_TOO_LATE)
+                .description("Return checks that had their turn too long after the planned return: ended without a"
+                        + " search and without a notice")
+                .register(registry);
         this.claimsRetried = Counter.builder("parkio.smart_return.return_check_claims_retried_total").register(registry);
         this.failures = Counter.builder("parkio.smart_return.scheduler_failures_total").register(registry);
     }
@@ -236,7 +253,7 @@ public class SmartReturnScheduler {
             usersLeftDueOn = promptDate; // it stopped with a full batch: users may be left due
         }
         SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
-                true, claimed, claimed, 0, 0, 0, notificationsCreated, failed);
+                true, claimed, claimed, 0, 0, 0, 0, notificationsCreated, failed);
         if (stoppedEarly != null && isLastRunOfTheDay(promptDate)) {
             lastPromptRunsStoppedEarly.get(stoppedEarly).increment();
             if (FIRST_CLAIM.equals(stoppedEarly)) {
@@ -281,6 +298,7 @@ public class SmartReturnScheduler {
             List<SmartReturnUserClient.ReturnCheckCandidate> due = userClient.claimDueReturnChecks(now, batchSize);
             int claimRetryCount = 0;
             int noSpotCount = 0;
+            int tooLateCount = 0;
             int notificationCount = 0;
             int failed = 0;
             for (SmartReturnUserClient.ReturnCheckCandidate candidate : due) {
@@ -291,11 +309,10 @@ public class SmartReturnScheduler {
                 }
                 // Each candidate is claimed already: one failure must not leave the rest of the batch to the claim TTL.
                 try {
-                    ReturnCheckResult result = handleReturnCheck(candidate, now);
-                    if (result == ReturnCheckResult.NO_SPOTS) {
-                        noSpotCount++;
-                    } else {
-                        notificationCount++;
+                    switch (handleReturnCheck(candidate, now)) {
+                        case NO_SPOTS -> noSpotCount++;
+                        case TOO_LATE -> tooLateCount++;
+                        case NOTIFICATION_CREATED -> notificationCount++;
                     }
                 } catch (RuntimeException ex) {
                     failed++;
@@ -304,13 +321,14 @@ public class SmartReturnScheduler {
                 }
             }
             SmartReturnSchedulerTickSummary summary = new SmartReturnSchedulerTickSummary(
-                    true, due.size(), 0, due.size(), claimRetryCount, noSpotCount, notificationCount, failed);
+                    true, due.size(), 0, due.size(), claimRetryCount, noSpotCount, tooLateCount, notificationCount,
+                    failed);
             log.info("Smart Return return-check tick completed: {}", summary);
             return summary;
         } catch (RuntimeException ex) {
             failures.increment();
             log.warn("Smart Return return-check tick failed", ex);
-            return new SmartReturnSchedulerTickSummary(true, 0, 0, 0, 0, 0, 0, 1);
+            return new SmartReturnSchedulerTickSummary(true, 0, 0, 0, 0, 0, 0, 0, 1);
         }
     }
 
@@ -332,6 +350,15 @@ public class SmartReturnScheduler {
     }
 
     private ReturnCheckResult handleReturnCheck(SmartReturnUserClient.ReturnCheckCandidate candidate, Instant now) {
+        Instant turn = clock.instant();
+        if (candidate.expectedReturnAt() != null
+                && candidate.expectedReturnAt().plus(returnCheckMaxLate).isBefore(turn)) {
+            // Completed, or user-service would hand it out again. With the time of this turn, which tells the apps
+            // that nobody looked for spots.
+            userClient.completeReturnCheck(candidate.userId(), candidate.claimedAt(), false, turn);
+            checksTooLate.increment();
+            return ReturnCheckResult.TOO_LATE;
+        }
         List<SmartReturnParkingClient.NearbySpot> spots = parkingClient.searchNearby(
                 candidate.userId(), candidate.homeLatitude(), candidate.homeLongitude(), candidate.radiusMeters(), 5);
         if (spots.isEmpty()) {
@@ -348,6 +375,7 @@ public class SmartReturnScheduler {
 
     private enum ReturnCheckResult {
         NO_SPOTS,
+        TOO_LATE,
         NOTIFICATION_CREATED
     }
 }

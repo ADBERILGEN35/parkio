@@ -267,6 +267,7 @@ interface SmartReturnSettings {
   lastPromptDate: string | null;
   todayStatus: 'UNKNOWN'|'LEFT_BY_CAR'|'RETURN_CHECK_IN_PROGRESS'|'NOT_BY_CAR'|'CANCELLED';
   todayExpectedReturnAt: string | null;
+  // completed more than 60 min after the expected return, without a notification: too late to look for spots
   todayReturnCheckCompletedAt: string | null; todayNotificationSentAt: string | null;
   todayDate: string | null; // local day (YYYY-MM-DD) of today's answer or plan; null when not answered today
 }
