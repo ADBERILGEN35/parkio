@@ -170,17 +170,22 @@ describe('MapScreen where a search finds nothing', () => {
     expect(button('Daha geniş ara (5 km)')).toBeOnTheScreen();
   });
 
+  const CHOICES: [string, string, [LatLng, number]][] = [
+    ['the wider search', 'Daha geniş ara (5 km)', [ANKARA, 5000]],
+    ['the covered city', "İzmir'i göster", [DEFAULT_MAP_CENTER, 1000]],
+  ];
+
   // "My location" that found none still waits for a position; the place that the driver asks for comes first.
-  it('stays with the wider search when that position arrives later', async () => {
-    mockPosition.current = BORNOVA;
+  it.each(CHOICES)('stays with %s when that position arrives later', async (_name, press, search) => {
+    mockPosition.current = ANKARA;
     const view = renderWithProviders(<MapScreen />);
     await act(async () => (mockOverlayProps.current.onLocate as () => Promise<void>)());
-    fireEvent.press(screen.getByRole('button', { name: 'Daha geniş ara (5 km)' }));
+    fireEvent.press(screen.getByRole('button', { name: press }));
     mockFlyTo.mockClear();
 
-    mockPosition.current = ANKARA;
+    mockPosition.current = BORNOVA;
     view.rerender(<MapScreen />);
-    expect(lastSearch(mockNearbySpots)).toEqual([BORNOVA, 5000]);
+    expect(lastSearch(mockNearbySpots)).toEqual(search);
     expect(mockFlyTo).not.toHaveBeenCalled();
   });
 
