@@ -27,6 +27,7 @@ import {
   discoveryLoadState,
   type DiscoveryFailureKind,
 } from '@/features/map/discoveryQueryState';
+import { MapListFallback } from '@/features/map/MapListFallback';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
@@ -95,6 +96,8 @@ export function PublicExploreScreen() {
   // the effects below send everything again. Zero until the first document is ready.
   const [mapRevision, setMapRevision] = useState(0);
   const mapReady = mapRevision > 0;
+  // Without a map the car parks show as a list in its place, as on the signed-in map (#683).
+  const [mapFailed, setMapFailed] = useState(false);
   const {
     failed: locateFailed,
     searching: locating,
@@ -428,7 +431,9 @@ export function PublicExploreScreen() {
           // A first fix must then not move the search away from what the map shows.
           if (movedAway) setGpsAdopted(true);
           setMapRevision((revision) => revision + 1);
+          setMapFailed(false);
         }}
+        onError={() => setMapFailed(true)}
         onMunicipalTap={onMunicipalTap}
         onMapTap={clearSelection}
         onMoveEnd={(event) => {
@@ -439,6 +444,23 @@ export function PublicExploreScreen() {
         }}
         style={styles.map}
       />
+
+      {mapFailed ? (
+        <MapListFallback
+          facilities={municipalFacilities}
+          freshnessClock={freshnessClock}
+          spots={[]}
+          distanceFrom={userLocation}
+          topInset={insets.top + 16 + topOverlayHeight}
+          searched
+          communityState={null}
+          municipalState={exploreState}
+          onRetryLoad={() => void exploreQuery.refetch()}
+          onRetryMap={() => mapRef.current?.retry()}
+          onOpenFacility={(facility) => onMunicipalTap(facility.id)}
+          onOpenSpot={() => undefined}
+        />
+      ) : null}
 
       <View
         style={[styles.topOverlay, { top: insets.top + 8 }]}

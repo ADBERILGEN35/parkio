@@ -181,6 +181,16 @@ export default function ShareWizardScreen() {
     }
   })();
 
+  // The button alone does not say what it waits for. A risky place has its own words in the step.
+  const missingChoice =
+    step !== 'details' || canContinue || legalStatus === 'ILLEGAL_OR_RISKY'
+      ? null
+      : legalStatus !== null
+        ? 'share.details.missing.vehicle'
+        : vehicleTypes.length > 0
+          ? 'share.details.missing.legal'
+          : 'share.details.missing.both';
+
   const goNext = async () => {
     if (step === 'review') {
       try {
@@ -273,6 +283,16 @@ export default function ShareWizardScreen() {
         </ScrollView>
 
         <View style={styles.footer}>
+          {missingChoice ? (
+            <AppText
+              variant="bodySm"
+              align="center"
+              color={colors.onSurfaceVariant}
+              accessibilityLiveRegion="polite"
+            >
+              {t(missingChoice)}
+            </AppText>
+          ) : null}
           <Button
             label={step === 'review' ? publishLabel : t('common.continue')}
             onPress={() => void goNext()}
@@ -309,6 +329,6 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, textAlign: 'center' },
   progress: { paddingHorizontal: 20, paddingBottom: 10 },
   scroll: { padding: 20, paddingTop: 6, paddingBottom: 24 },
-  footer: { paddingHorizontal: 20, paddingBottom: 12, paddingTop: 6 },
+  footer: { paddingHorizontal: 20, paddingBottom: 12, paddingTop: 6, gap: 8 },
   successWrap: { flexGrow: 1, padding: 20 },
 });

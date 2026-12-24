@@ -133,6 +133,10 @@ export const tr = {
   'violation.PRIVATE_PROPERTY': 'Özel mülk',
   'violation.OTHER': 'Diğer',
 
+  // ── Unknown link ─────────────────────────────────────────────────────────
+  'notFound.title': 'Sayfa bulunamadı',
+  'notFound.body': 'Bu Parkio sayfası mevcut değil veya bağlantı artık geçerli değil.',
+
   // ── Tabs ─────────────────────────────────────────────────────────────────
   'tabs.map': 'Harita',
   'tabs.mySpots': 'Yerlerim',
@@ -670,6 +674,9 @@ export const tr = {
   'share.details.riskyBlock.body':
     'Yasadışı veya güvensiz görünen yerler toplulukla paylaşılmaz. Emin değilseniz "Belirsiz" seçeneğini seçebilirsiniz.',
   'share.details.violations': 'Bildiğiniz sorunlar var mı? (isteğe bağlı)',
+  'share.details.missing.both': 'Önce araç uyumunu ve yasal durumu seçin.',
+  'share.details.missing.vehicle': 'Önce araç uyumunu seçin.',
+  'share.details.missing.legal': 'Önce yasal durumu seçin.',
   'share.review.title': 'Böyle görünecek',
   'share.review.hint': 'Yayınlandıktan sonra yer yaklaşık 10 dakika görünür; doğrulamalar süreyi uzatır.',
   'share.publish': 'Paylaş',
@@ -1477,6 +1484,9 @@ export const en: Record<TranslationKey, string> = {
   'violation.PRIVATE_PROPERTY': 'Private property',
   'violation.OTHER': 'Other',
 
+  'notFound.title': 'Page not found',
+  'notFound.body': 'This Parkio page does not exist or the link is no longer available.',
+
   'tabs.map': 'Map',
   'tabs.mySpots': 'My spots',
   'tabs.share': 'Share',
@@ -1994,6 +2004,9 @@ export const en: Record<TranslationKey, string> = {
   'share.details.riskyBlock.body':
     'Spots that look illegal or unsafe are not shared with the community. If unsure, choose "Uncertain".',
   'share.details.violations': 'Any known issues? (optional)',
+  'share.details.missing.both': 'Choose the vehicle fit and the legal status first.',
+  'share.details.missing.vehicle': 'Choose the vehicle fit first.',
+  'share.details.missing.legal': 'Choose the legal status first.',
   'share.review.title': 'This is how it will look',
   'share.review.hint': 'Once published, the spot stays visible ~10 minutes; verifications extend it.',
   'share.publish': 'Share',

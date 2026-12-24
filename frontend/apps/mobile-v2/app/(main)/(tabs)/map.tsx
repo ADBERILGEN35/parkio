@@ -846,6 +846,8 @@ export default function MapScreen() {
     !viewLimited &&
     effectiveSearchCenter !== null &&
     nearby.isSuccess &&
+    // Still the answer of the place left behind.
+    !nearby.isPlaceholderData &&
     spots.length === 0 &&
     !selectedSpot &&
     !selectedMunicipal &&

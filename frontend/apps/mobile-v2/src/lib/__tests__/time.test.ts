@@ -2,7 +2,9 @@ import { translatorFor } from '@/i18n/translate';
 import { en, tr } from '@/i18n/translations';
 import {
   formatCountdown,
+  formatDateTime,
   formatDistance,
+  formatMoment,
   formatRadius,
   formatRelative,
   formatSharedAgo,
@@ -22,6 +24,24 @@ describe('formatCountdown', () => {
 
   it('adds hours above one hour', () => {
     expect(formatCountdown(3_600_000 + 61_000)).toBe('1:01:01');
+  });
+});
+
+describe('formatMoment', () => {
+  // Local times, as the phone shows them: true in every time zone.
+  const at = (day: number, hour: number, minute: number) =>
+    new Date(2026, 6, day, hour, minute).toISOString();
+  const now = new Date(2026, 6, 18, 0, 10).getTime();
+
+  it('gives the time for today, and the date with it for any other day', () => {
+    expect(formatMoment(at(18, 0, 5), now, 'tr')).toBe('00:05');
+    // A quarter of an hour ago, and yesterday.
+    expect(formatMoment(at(17, 23, 55), now, 'tr')).toBe(formatDateTime(at(17, 23, 55), 'tr'));
+    expect(formatMoment(at(17, 23, 55), now, 'en')).toMatch(/^17\/07\/2026\D+23:55$/);
+  });
+
+  it('says nothing for a time it cannot read', () => {
+    expect(formatMoment('garbage', now, 'tr')).toBe('');
   });
 });
 

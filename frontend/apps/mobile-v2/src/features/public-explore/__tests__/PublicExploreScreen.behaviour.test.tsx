@@ -14,9 +14,11 @@ const mockMap = {
   setDestinationMarker: jest.fn(),
   flyTo: jest.fn(),
   fitBounds: jest.fn(),
+  retry: jest.fn(),
 };
 let mockMapProps: {
   onReady?: () => void;
+  onError?: (code: string) => void;
   initialCenter?: { lat: number; lng: number };
   initialZoom?: number;
   onMunicipalTap?: (id: string) => void;
@@ -305,6 +307,33 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(screen.getByText(tr['map.state.offline'])).toBeOnTheScreen();
     expect(screen.queryByText(tr['publicExplore.summary.empty'])).toBeNull();
     expect(screen.getByRole('button', { name: tr['common.retry'] })).toBeOnTheScreen();
+  });
+
+  // MB-27: the signed-in map lists its results when it cannot be drawn; here nothing was left.
+  it('lists the car parks when the map cannot start, until it is back', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onError?.('webgl-unsupported'));
+
+    expect(screen.getByText('Yakındaki park yerleri')).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: /^Sentetik Otopark, / }));
+    expect(screen.getByText(tr['publicExplore.preview.viewDetails'])).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: tr['map.list.retryMap'] }));
+    expect(mockMap.retry).toHaveBeenCalledTimes(1);
+    act(() => mockMapProps.onReady?.());
+    expect(screen.queryByText('Yakındaki park yerleri')).toBeNull();
+  });
+
+  it('asks again from the list when the search has failed as well', () => {
+    const refetch = jest.fn();
+    mockUseQuery.mockReturnValue(
+      answer([], { data: undefined, error: new Error('down'), isError: true, isSuccess: false, refetch }),
+    );
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onError?.('timeout'));
+
+    fireEvent.press(screen.getByTestId('map-list-retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('waits for the answer of the new place before deciding it is empty', () => {

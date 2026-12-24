@@ -656,6 +656,20 @@ describe('MapScreen chosen place', () => {
 });
 
 // MB-21: the wait for a position had no sign and no end.
+// MB-27: the card of the place left behind stood over the new one until its answer came.
+it('says "no places here" only about the area that was answered', () => {
+  mockLocation.mockReturnValue(location());
+  mockPolicy.mockReturnValue(POLICY);
+  mockNearbyMunicipal.mockReturnValue(settled([]));
+  mockNearbySpots.mockReturnValue(settled([], { isPlaceholderData: true, isFetching: true }));
+  const view = renderWithProviders(<MapScreen />);
+  expect(screen.queryByTestId('map-area-status-sheet')).toBeNull();
+
+  mockNearbySpots.mockReturnValue(settled([]));
+  view.rerender(<MapScreen />);
+  expect(screen.getByTestId('map-area-status-sheet')).toBeOnTheScreen();
+});
+
 describe('MapScreen "Konumuma git"', () => {
   const NO_POSITION = 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.';
   const ELSEWHERE = { lat: 38.47, lng: 27.2 };
