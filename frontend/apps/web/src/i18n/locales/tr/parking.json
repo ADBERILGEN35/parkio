@@ -443,7 +443,8 @@
           "bodyAi": "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı.",
           "bodyModerator": "Paylaştığınız park yeri bir moderatör tarafından reddedildi.",
           "reason": "Neden: {{reason}}",
-          "afterEnd": "Karar, paylaşımınız sona erdikten sonra uygulandı."
+          "afterEnd": "Karar, paylaşımınız sona erdikten sonra uygulandı.",
+        "appeal": "Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz."
         },
         "spotClaimUndone": {
           "title": "Park yeriniz yeniden listelendi",

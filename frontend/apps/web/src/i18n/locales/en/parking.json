@@ -443,7 +443,8 @@
           "bodyAi": "The photo of the parking spot you shared did not pass the automatic check, so the spot was not published.",
           "bodyModerator": "The parking spot you shared was rejected by a moderator.",
           "reason": "Reason: {{reason}}",
-          "afterEnd": "The decision was applied after your share had ended."
+          "afterEnd": "The decision was applied after your share had ended.",
+        "appeal": "You can see the reason in My reports and appeal the decision there."
         },
         "spotClaimUndone": {
           "title": "Your spot is listed again",
