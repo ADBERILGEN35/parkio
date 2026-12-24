@@ -13,7 +13,7 @@ The locally built/scanned image from the containment candidate is:
 2. A **same-version restart / redeployment artifact** (restart or redeploy the same
    digest after process/config failure).
 3. A **containment option** when `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false`
-   (after restart).
+   (after the gateway is recreated).
 
 It is **not** an independent application rollback to a different binary lineage.
 **Defective-binary limitation:** if this jar/image itself is defective, redeploying
@@ -26,7 +26,8 @@ build) is an optional operator preference for faster redeploy of a prior good
 build — still same-generation redeploy, not pre-V2 rollback.
 
 ## Containment (stop new writes / confirmation email)
-Set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and **restart** the gateway.
+Set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and **recreate** the gateway (a restart keeps the old value):
+`PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate gateway-service`.
 Submit and resend return 503 `WAITLIST_ADMISSIONS_DISABLED` before DB mutation or
 provider dispatch. Confirm (existing tokens) and withdraw remain available.
 Health, authentication, and public Explore routes are unaffected by this flag.
@@ -36,10 +37,10 @@ Hiding the Hostinger form or trimming CORS does **not** stop direct API writes.
 ## Restart / same-digest redeploy
 Restart or redeploy the **same** V2-compatible gateway digest after config or
 process failure. Covers process crash and admissions/email env mistakes once
-restarted with corrected config. Does **not** cover a bad application build.
+it is recreated with the corrected config. Does **not** cover a bad application build.
 
 ## Disposable validation expectation
 Before production: upgrade V1→V2 on a disposable DB with synthetic PENDING /
-CONFIRMED / WITHDRAWN rows; exercise containment enable/disable with restart;
+CONFIRMED / WITHDRAWN rows; exercise containment enable/disable, recreating the gateway each time;
 confirm row preservation, Flyway history, health/auth/Explore unaffected, and
 withdrawal still works.

@@ -12,11 +12,13 @@ Companion docs:
 - Performance: [`docs/operations/parking-session-performance.md`](./parking-session-performance.md)
 - Alerts: [`docs/operations/alert-response-runbook.md`](./alert-response-runbook.md)
 
-## Compose / service names (hosted-beta)
+## Containers and commands (production host)
 
 ```bash
-COMPOSE="docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml"
-$COMPOSE ps
+cd /opt/parkio
+docker ps -a --filter name=parkio
+# A changed value needs a recreated container; a restart keeps the old environment:
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate parking-service
 ```
 
 | Role | Compose service | Typical container |
@@ -135,7 +137,7 @@ docker logs parkio-analytics-service-1 --tail 200
 
 # Flyway history on parking DB
 docker exec -i parkio-postgres-parking \
-  psql -U parkio -d parkio_parking -c \
+  psql -U parkio_parking -d parkio_parking -c \
   "SELECT version, description, success, installed_on FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 10;"
 ```
 
@@ -155,7 +157,7 @@ docker exec -i parkio-postgres-parking \
 ```bash
 docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep -E 'parking_sessions_scheduler_'
 docker logs parkio-parking-service-1 --tail 300 | grep -iE 'Stale parking-session|scheduler|AUTO_COMPLETED|REMINDER_SENT'
-$COMPOSE exec parking-service printenv | grep -E 'PARKIO_PARKING_SESSION_'
+docker exec parkio-parking-service-1 printenv | grep -E 'PARKIO_PARKING_SESSION_'
 ```
 
 **Actions:**
@@ -188,7 +190,7 @@ rate(parkio_outbox_publish_failed_total{service="parking-service"}[15m])
 
 ```bash
 docker logs parkio-parking-service-1 --tail 200 | grep -iE 'outbox|relay|kafka'
-$COMPOSE ps kafka parking-service
+docker ps -a --filter name=parkio-kafka --filter name=parkio-parking-service
 ```
 
 **Actions:**
@@ -289,7 +291,7 @@ errors on V17/V18; CoreServiceDown.
 ```bash
 docker logs parkio-parking-service-1 --tail 400 | grep -iE 'Flyway|Migration|V17|V18'
 docker exec -i parkio-postgres-parking \
-  psql -U parkio -d parkio_parking -c \
+  psql -U parkio_parking -d parkio_parking -c \
   "SELECT * FROM flyway_schema_history WHERE version IN ('17','18') OR success = false ORDER BY installed_rank;"
 ```
 
@@ -301,7 +303,7 @@ docker exec -i parkio-postgres-parking \
    A restore from backup is not a remedy here: production restore is BLOCKED, and the
    scripts allow only isolated fixture or drill restores, which start no application
    (see the [DR runbook](disaster-recovery-runbook.md)).
-3. Recovery path: a forward fix (a deploy of corrected pins). A production database
+3. Recovery path: a [forward fix](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist) (a deploy of corrected pins). A production database
    restore is BLOCKED (`restore-database.sh` refuses production apply; see the
    [DR runbook](disaster-recovery-runbook.md), "Data corruption (one DB)"), and a deploy of an earlier image is not an accepted rollback
    unless schema compatibility with the live databases is proven first.
@@ -355,11 +357,7 @@ Disable work without schema revert:
 | Stop reminder publish for notifications | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED=false` |
 | Keep retention off (default) | `PARKIO_PARKING_SESSION_RETENTION_ENABLED=false` |
 
-Then recreate parking-service:
-
-```bash
-$COMPOSE up -d --force-recreate parking-service
-```
+Then recreate parking-service ([command](#containers-and-commands-production-host)).
 
 ### 10. Manual recovery
 
@@ -401,6 +399,6 @@ engineering-approved script — domain invariants and outbox events will diverge
 ## Escalation
 
 Capture: alert name/labels, Grafana **Parking Sessions** + Outbox panels,
-`docker compose ps`, recent git SHA from `deploy-artifacts/current.json`, and
+`docker ps -a --filter name=parkio`, the image of the service (`docker inspect --format '{{.Config.Image}}' <container>`), and
 whether feature flags were changed. If data loss suspected, stop writes and follow
 the [DR runbook's incident response](./disaster-recovery-runbook.md#incident-response-while-data-recovery-is-blocked) (production restore is BLOCKED).

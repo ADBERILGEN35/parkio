@@ -317,7 +317,8 @@ services:
       # (Kafka relies heavily on the OS page cache; do not give the JVM the whole limit).
       KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms768m -Xmx768m}
       # Bound on-disk log growth so a quiet consumer cannot let segments fill the host disk.
-      # Outbox is the durable source of truth; 7 days of topic retention is ample for replay.
+      # A consumer that was away for up to 7 days still finds its events here. After that they are gone
+      # for it: an outbox does not send an event again once the broker has taken it.
       KAFKA_LOG_RETENTION_HOURS: ${KAFKA_LOG_RETENTION_HOURS:-168}
       KAFKA_LOG_RETENTION_BYTES: ${KAFKA_LOG_RETENTION_BYTES:-2147483648}
       KAFKA_LOG_SEGMENT_BYTES: ${KAFKA_LOG_SEGMENT_BYTES:-268435456}

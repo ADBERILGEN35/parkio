@@ -5,6 +5,9 @@ Digest-pinned `gateway-service` / `media-service` / `parking-service` images for
 
 ## Production invocation
 
+`up` never pulls: every pin has `pull_policy: never`. After a change of the pins first fetch the commit and all images, as in
+[Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist).
+
 ```bash
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
 ./scripts/parkio-prod-compose.sh ps

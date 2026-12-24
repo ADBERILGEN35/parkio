@@ -1,5 +1,8 @@
 # Hosted Beta Infrastructure Plan (RC2A)
 
+> Plan of August 2026, kept as history. Today's state: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md),
+> [backup-restore-readiness.md](backup-restore-readiness.md) and [security-boundaries.md](security-boundaries.md).
+
 > **Status:** planning document — no VPS provisioned yet.  
 > **Application baseline:** `v1.0.0-rc1` (release-candidate complete).  
 > **Scope:** infrastructure, DNS, TLS, security, backups, monitoring, alerting, disaster recovery, and cost — **no application code or architecture changes**.
@@ -381,7 +384,7 @@ Per [`disaster-recovery-runbook.md`](./disaster-recovery-runbook.md).
 | Full VPS loss | 2–4 h | New VPS → restore `.env` from secrets manager → `restore-hosted-beta.sh` from offsite |
 | Region/provider failure | 4–8 h | Provision new VPS in alternate region; restore backups; update DNS |
 
-**RPO:** last successful nightly backup (~24 h). Kafka topics are ephemeral; **outbox** is replay source.
+**RPO:** last successful nightly backup (~24 h). Kafka topics are not backed up, and nothing sends a published event again: what no consumer had read yet is lost with the broker's volume.
 
 **Secrets:** `docker/.env` is **not** in backups — store in password manager / vault separately.
 

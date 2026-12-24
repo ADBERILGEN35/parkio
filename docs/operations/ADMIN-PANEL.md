@@ -108,9 +108,9 @@ It is a one-shot command in the auth-service image, selected by the `suspension-
 
 What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case id and no moderator id (the original decision is not looked up; a suspension in the panel sends a fresh case id and the administrator's id), `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. It only writes them to auth-service's outbox; the running auth-service publishes them. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
 
-1. **Dry run.** On the host, in the deployment directory, with the production file set:
+1. **Dry run.** On the host, in `/opt/parkio`:
    ```bash
-   docker compose <the production -f files> run --rm --no-deps \
+   PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh run --rm --no-deps \
      -e SPRING_PROFILES_ACTIVE=suspension-reemission \
      -e PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=true \
      auth-service 2>&1 | tee -ia suspension-reemission.log; echo "exit=${PIPESTATUS[0]}"

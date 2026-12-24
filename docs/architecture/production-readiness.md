@@ -317,7 +317,7 @@ Today: secrets live only in git-ignored `.env`. Good hygiene, but not a producti
 |--------|----------------|----------|
 | **JWT RSA private key** (`PARKIO_JWT_PRIVATE_KEY_PEM`) | Secrets manager (e.g. AWS Secrets Manager / GCP Secret Manager / Doppler / SOPS-encrypted) | **Implemented — key-id rollover.** auth signs with the active `PARKIO_JWT_KEY_ID`; previous public keys go in `PARKIO_JWT_ADDITIONAL_PUBLIC_KEYS_JSON` so the JWKS (and auth's own verifier) accept old tokens until they expire. Gateway picks up the new `kid` via JWKS cache TTL. Runbook in `docker/README.md`. |
 | **Gateway internal secret** (`PARKIO_GATEWAY_INTERNAL_SECRET`) | Secrets manager | **Implemented — dual-accept window** via `PARKIO_GATEWAY_INTERNAL_ACCEPTED_SECRETS` (see §7). |
-| **DB credentials** (per-service roles) | Secrets manager; injected as `SPRING_DATASOURCE_*` | Rotate per provider; update secret + rolling restart. |
+| **DB credentials** (per-service roles) | Secrets manager; injected as `SPRING_DATASOURCE_*` | First in the database, then in the env file, then recreate the service: [secret-expiration.md](../operations/runbooks/secret-expiration.md#database-password). |
 | **S3/MinIO credentials** | Secrets manager | Rotate access keys; scope to one bucket. |
 | **Grafana admin / Redis (if AUTH) / broker SASL creds** | Secrets manager | Periodic. |
 
