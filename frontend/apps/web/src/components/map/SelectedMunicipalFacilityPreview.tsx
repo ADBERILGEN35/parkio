@@ -40,7 +40,7 @@ export interface SelectedMunicipalFacilityPreviewProps {
    * facility detail route (anonymous auth-gate / custom owners).
    */
   onViewDetails?: () => void;
-  /** Hide the facility detail CTA (e.g. roadside has no facility detail route). */
+  /** Hide the link to the detail page: an older server has none for a street. */
   showViewDetails?: boolean;
   /**
    * Page clock and the facility query's receive time (#669): ages cached live occupancy and

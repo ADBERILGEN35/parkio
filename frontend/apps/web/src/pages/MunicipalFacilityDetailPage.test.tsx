@@ -452,6 +452,8 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     stubFacility({ sourceListDate: '2022-11-28' });
     renderDetail(`/facilities/${FACILITY_ID}`);
     expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent('City list, November 2022');
+    // Said again only beside hours or a payment: the operator alone does not grow old.
+    expect(screen.getByTestId('municipal-facility-info')).not.toHaveTextContent('City list');
   });
 
   it('gives the credits of the data beside its sources (DQ-13)', async () => {
