@@ -209,8 +209,10 @@ if PULL_FIXTURE=upgraded run_pull allow --expect-denied; then bad "pull --expect
   if [ "$(grep -c 'although this credential must have no read access' "$TMP/pull.out")" = 2 ]; then ok "pull --expect-denied: a private image that can be read fails, also beside the public pair"; else bad "pull --expect-denied: unexpected output for a readable private image"; cat "$TMP/pull.out"; fi
 fi
 if PULL_FIXTURE=upgraded run_pull deny --expect-denied; then bad "pull --expect-denied: a refused public image passed"; else
-  if [ "$(grep -c 'which is public on purpose' "$TMP/pull.out")" = 2 ]; then ok "pull --expect-denied: a public image that cannot be pulled fails the check"; else bad "pull --expect-denied: unexpected output for a refused public image"; cat "$TMP/pull.out"; fi
+  if [ "$(grep -c 'which is public on purpose' "$TMP/pull.out")" = 2 ] && grep -q '2/2 pulls denied as required, 0 public on purpose, 2 not' "$TMP/pull.out"; then ok "pull --expect-denied: a public image that cannot be pulled fails the check"; else bad "pull --expect-denied: unexpected output for a refused public image"; cat "$TMP/pull.out"; fi
 fi
+# A fresh host needs the public pair too.
+if PULL_FIXTURE=upgraded run_pull allow && grep -q '4/4 images pulled' "$TMP/pull.out" && grep -qF "minio-server@$D3" "$FAKE_DOCKER_LOG" && grep -qF "minio-client@$D4" "$FAKE_DOCKER_LOG"; then ok "pull: the public MinIO pair is pulled and verified like the private images"; else bad "pull: the public MinIO pair was left out"; cat "$TMP/pull.out"; fi
 
 : > "$GITHUB_STEP_SUMMARY"
 if run_pull allow && [ "$(grep -c 'pulled, digest verified' "$GITHUB_STEP_SUMMARY")" = 4 ]; then ok "pull: the job summary table lists every image"; else bad "pull: job summary missing rows"; fi
