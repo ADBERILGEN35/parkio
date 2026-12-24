@@ -221,7 +221,7 @@
   },
   "sharer": {
     "title": "The person who shared it",
-    "description": "This case decides about the spot only. To suspend the person, or take points or trust from them, open a case about them.",
+    "description": "This case is not about the person. Rejecting a published spot already costs them points and trust; to suspend them or to take more, open a case about them.",
     "open": "Open a case about the person",
     "confirmTitle": "Open a case about the person who shared this spot?",
     "confirmDescription": "Only the new case shows whose account it is. Your name and the reason are recorded with it. The person is told nothing before a decision, and the spot still needs its own decision.",
