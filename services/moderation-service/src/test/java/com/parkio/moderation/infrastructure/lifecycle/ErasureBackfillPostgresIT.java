@@ -51,6 +51,7 @@ class ErasureBackfillPostgresIT {
     private static final String CASE_TARGET = "moderation_cases.target_id";
     private static final String CASE_OWNER = "moderation_cases.owner_user_id";
     private static final String CASE_ASSIGNEE = "moderation_cases.assigned_moderator_id";
+    private static final String SHARER_CASE_OPENER = "sharer_case_links.opened_by";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -105,6 +106,9 @@ class ErasureBackfillPostgresIT {
     private UUID caseWrittenBack;
     private UUID caseAssignedWrittenBack;
     private UUID liveCase;
+    // Opened from a spot by a staff member whom an image from before the table erased, and by one still here.
+    private UUID linkOfErasedStaff;
+    private UUID linkOfLiveStaff;
 
     @BeforeEach
     void seed() {
@@ -139,6 +143,8 @@ class ErasureBackfillPostgresIT {
         caseWrittenBack = openCase("USER", writtenBackUser, writtenBackUser, liveStaff);
         caseAssignedWrittenBack = openCase("PARKING_SPOT", UUID.randomUUID(), null, writtenBackStaff);
         liveCase = openCase("USER", liveUser, liveUser, liveStaff);
+        linkOfErasedStaff = sharerCaseLink(liveCase, erasedStaff);
+        linkOfLiveStaff = sharerCaseLink(liveCase, liveStaff);
     }
 
     @Test
@@ -150,7 +156,7 @@ class ErasureBackfillPostgresIT {
         assertThat(changed).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
                 Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
-                Map.entry(CASE_ASSIGNEE, 1L));
+                Map.entry(CASE_ASSIGNEE, 1L), Map.entry(SHARER_CASE_OPENER, 1L));
         assertThat(jdbc.queryForList("SELECT description FROM user_reports WHERE description IS NOT NULL",
                 String.class)).containsExactly("a live reporter's words");
         assertThat(jdbc.queryForObject("SELECT reporter_user_id FROM user_reports WHERE id = ?", UUID.class,
@@ -183,6 +189,9 @@ class ErasureBackfillPostgresIT {
                 .containsEntry("owner_user_id", liveUser)
                 .containsEntry("assigned_moderator_id", liveStaff)
                 .containsEntry("version", 0L);
+        assertThat(sharerCaseLink(linkOfErasedStaff)).containsEntry("opened_by", SENTINEL)
+                .containsEntry("case_id", liveCase);
+        assertThat(sharerCaseLink(linkOfLiveStaff)).containsEntry("opened_by", liveStaff);
         assertThat(jdbc.queryForList("SELECT DISTINCT reporter_user_id FROM user_reports WHERE reporter_user_id IN "
                 + "(SELECT auth_user_id FROM erased_user_tombstones)", UUID.class)).isEmpty();
         // A copy of a changed appeal loaded before the run cannot write the old values back.
@@ -202,7 +211,7 @@ class ErasureBackfillPostgresIT {
         assertThat(job.run()).containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L),
                 Map.entry(REPORTER, 0L), Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L),
                 Map.entry(DECISION_MODERATOR, 0L), Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L),
-                Map.entry(CASE_ASSIGNEE, 0L));
+                Map.entry(CASE_ASSIGNEE, 0L), Map.entry(SHARER_CASE_OPENER, 0L));
         assertThat(snapshot()).isEqualTo(afterFirst);
     }
 
@@ -218,7 +227,7 @@ class ErasureBackfillPostgresIT {
         assertThat(counted).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
                 Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
-                Map.entry(CASE_ASSIGNEE, 1L));
+                Map.entry(CASE_ASSIGNEE, 1L), Map.entry(SHARER_CASE_OPENER, 1L));
         assertThat(snapshot()).isEqualTo(before);
         assertThat(candidates(registry, REPORT_TEXT)).isEqualTo(4.0);
         assertThat(candidates(registry, APPEAL_NOTE)).isEqualTo(2.0);
@@ -226,6 +235,7 @@ class ErasureBackfillPostgresIT {
         assertThat(candidates(registry, CASE_TARGET)).isEqualTo(1.0);
         assertThat(candidates(registry, CASE_OWNER)).isEqualTo(1.0);
         assertThat(candidates(registry, CASE_ASSIGNEE)).isEqualTo(1.0);
+        assertThat(candidates(registry, SHARER_CASE_OPENER)).isEqualTo(1.0);
         Reference.reachabilityFence(job);
     }
 
@@ -246,7 +256,8 @@ class ErasureBackfillPostgresIT {
         assertThat(new ErasureBackfillJob(jdbc, new SimpleMeterRegistry(), false, false, 500, 50).run())
                 .containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L), Map.entry(REPORTER, 0L),
                         Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L), Map.entry(DECISION_MODERATOR, 0L),
-                        Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L), Map.entry(CASE_ASSIGNEE, 0L));
+                        Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L), Map.entry(CASE_ASSIGNEE, 0L),
+                        Map.entry(SHARER_CASE_OPENER, 0L));
         assertThat(snapshot()).isEqualTo(before);
     }
 
@@ -261,7 +272,7 @@ class ErasureBackfillPostgresIT {
         assertThat(first).containsExactly(Map.entry(REPORT_TEXT, 3L), Map.entry(APPEAL_NOTE, 0L),
                 Map.entry(REPORTER, 0L), Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L),
                 Map.entry(DECISION_MODERATOR, 0L), Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L),
-                Map.entry(CASE_ASSIGNEE, 0L));
+                Map.entry(CASE_ASSIGNEE, 0L), Map.entry(SHARER_CASE_OPENER, 0L));
         // The erased reporters' fourth description is left for the next run, beside the live reporter's words.
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_reports WHERE description IS NOT NULL",
                 Long.class)).isEqualTo(2L);
@@ -269,7 +280,7 @@ class ErasureBackfillPostgresIT {
         assertThat(job(false, 500).run()).containsExactly(Map.entry(REPORT_TEXT, 1L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
                 Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
-                Map.entry(CASE_ASSIGNEE, 1L));
+                Map.entry(CASE_ASSIGNEE, 1L), Map.entry(SHARER_CASE_OPENER, 1L));
     }
 
     /**
@@ -284,16 +295,16 @@ class ErasureBackfillPostgresIT {
         assertThat(job(true, 500).run()).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
                 Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
-                Map.entry(CASE_ASSIGNEE, 1L));
+                Map.entry(CASE_ASSIGNEE, 1L), Map.entry(SHARER_CASE_OPENER, 1L));
         assertThat(job(false, 1).run()).containsExactly(Map.entry(REPORT_TEXT, 4L), Map.entry(APPEAL_NOTE, 2L),
                 Map.entry(REPORTER, 1L), Map.entry(APPELLANT, 1L), Map.entry(APPEAL_RESOLVER, 1L),
                 Map.entry(DECISION_MODERATOR, 1L), Map.entry(CASE_TARGET, 1L), Map.entry(CASE_OWNER, 1L),
-                Map.entry(CASE_ASSIGNEE, 1L));
+                Map.entry(CASE_ASSIGNEE, 1L), Map.entry(SHARER_CASE_OPENER, 1L));
         List<Map<String, Object>> afterFirst = snapshot();
         assertThat(job(false, 1).run()).containsExactly(Map.entry(REPORT_TEXT, 0L), Map.entry(APPEAL_NOTE, 0L),
                 Map.entry(REPORTER, 0L), Map.entry(APPELLANT, 0L), Map.entry(APPEAL_RESOLVER, 0L),
                 Map.entry(DECISION_MODERATOR, 0L), Map.entry(CASE_TARGET, 0L), Map.entry(CASE_OWNER, 0L),
-                Map.entry(CASE_ASSIGNEE, 0L));
+                Map.entry(CASE_ASSIGNEE, 0L), Map.entry(SHARER_CASE_OPENER, 0L));
         assertThat(snapshot()).isEqualTo(afterFirst);
     }
 
@@ -351,6 +362,18 @@ class ErasureBackfillPostgresIT {
         return id;
     }
 
+    private UUID sharerCaseLink(UUID accountCase, UUID openedBy) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO sharer_case_links (id, case_id, parking_spot_id, reason, opened_by, opened_case, "
+                + "created_at) VALUES (?, ?, ?, 'ABUSE_REPORT', ?, true, ?)", id, accountCase, UUID.randomUUID(),
+                openedBy, Timestamp.from(AT));
+        return id;
+    }
+
+    private Map<String, Object> sharerCaseLink(UUID id) {
+        return jdbc.queryForMap("SELECT * FROM sharer_case_links WHERE id = ?", id);
+    }
+
     private Map<String, Object> caseRow(UUID id) {
         return jdbc.queryForMap("SELECT * FROM moderation_cases WHERE id = ?", id);
     }
@@ -378,6 +401,7 @@ class ErasureBackfillPostgresIT {
         rows.addAll(jdbc.queryForList("SELECT * FROM appeals ORDER BY id"));
         rows.addAll(jdbc.queryForList("SELECT * FROM moderation_decisions ORDER BY id"));
         rows.addAll(jdbc.queryForList("SELECT * FROM moderation_cases ORDER BY id"));
+        rows.addAll(jdbc.queryForList("SELECT * FROM sharer_case_links ORDER BY id"));
         return rows;
     }
 }

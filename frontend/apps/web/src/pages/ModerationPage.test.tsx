@@ -73,6 +73,8 @@ function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
     http.get(`${API_BASE}/moderation/cases/:caseId/reports`, () => new HttpResponse(null, { status: 404 })),
     // ...and only POST /moderation/reports, so a GET there is 405.
     http.get(`${API_BASE}/moderation/reports`, () => new HttpResponse(null, { status: 405 })),
+    // Nor does it know the cases about a spot's sharer (PG-18; ModerationPage.sharer.test.tsx).
+    http.get(`${API_BASE}/moderation/cases/:caseId/sharer-cases`, () => new HttpResponse(null, { status: 404 })),
     // The owner-only spot read is never a staff read (E2E-WD-16): counted, and a test fails on it.
     http.get(`${API_BASE}/parking/my-spots/:spotId`, () => {
       ownerSpotReads += 1;

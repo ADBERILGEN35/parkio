@@ -45,8 +45,10 @@ import {
   moderationAppealListResponseSchema,
   moderationCaseResponseSchema,
   moderationReportListResponseSchema,
+  openSharerCaseRequestSchema,
   resolveAppealRequestSchema,
   resolveCaseRequestSchema,
+  sharerCaseLinkListResponseSchema,
   spotReviewDecisionRequestSchema,
 } from './moderation';
 import {
@@ -416,6 +418,29 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     ],
   },
   {
+    // PG-18: a step from the spot's own case, and one from the review queue, where the spot had no case.
+    name: 'cases about a sharer',
+    schema: sharerCaseLinkListResponseSchema,
+    payload: [
+      {
+        caseId: id,
+        originCaseId: otherId,
+        parkingSpotId: otherId,
+        reason: 'ILLEGAL_OR_RISKY',
+        openedBy: id,
+        openedAt: instant,
+      },
+      {
+        caseId: id,
+        originCaseId: null,
+        parkingSpotId: otherId,
+        reason: 'SPAM_BEHAVIOR',
+        openedBy: id,
+        openedAt: instant,
+      },
+    ],
+  },
+  {
     name: 'analytics overview',
     schema: analyticsOverviewResponseSchema,
     payload: {
@@ -631,6 +656,11 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
     payload: { decision: 'APPROVE', note: 'Sign is readable' },
   },
   {
+    name: 'open a case about a sharer',
+    schema: openSharerCaseRequestSchema,
+    payload: { reason: 'ILLEGAL_OR_RISKY' },
+  },
+  {
     name: 'nearby search',
     schema: nearbySearchParamsContractSchema,
     payload: { lat: 41.0082, lng: 28.9784 },
@@ -757,6 +787,12 @@ describe('spot review contracts (#808)', () => {
         reason: 'AI_UNCERTAIN',
       }).success,
     ).toBe(false);
+  });
+
+  it('opens a case about a sharer only for a reason that a report can have (PG-18)', () => {
+    expect(openSharerCaseRequestSchema.safeParse({ reason: 'SPAM_BEHAVIOR' }).success).toBe(true);
+    expect(openSharerCaseRequestSchema.safeParse({ reason: 'AI_UNCERTAIN' }).success).toBe(false);
+    expect(openSharerCaseRequestSchema.safeParse({}).success).toBe(false);
   });
 
   it('decides a spot review only by approving or rejecting it, with a note of 1000 characters at most', () => {

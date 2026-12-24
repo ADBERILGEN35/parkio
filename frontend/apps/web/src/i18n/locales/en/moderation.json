@@ -217,6 +217,23 @@
     "openAccount": "Open account {{id}}",
     "erased": "deleted account"
   },
+  "sharer": {
+    "title": "The person who shared it",
+    "description": "This case decides about the spot only. To suspend the person, or take points or trust from them, open a case about them.",
+    "open": "Open a case about the person",
+    "confirmTitle": "Open a case about the person who shared this spot?",
+    "confirmDescription": "Only the new case shows whose account it is. Your name and the reason are recorded with it. The person is told nothing before a decision, and the spot still needs its own decision.",
+    "reason": "Reason",
+    "selectReason": "Select a reason…",
+    "confirm": "Open the case",
+    "opened": "The case about the person is open.",
+    "alreadyOpen": "There was already an open case about this person. This spot is now linked to it.",
+    "openedBy": "opened by",
+    "showPersonCase": "Show the case about the person",
+    "originTitle": "Opened because of a spot",
+    "showSpotCase": "Show the case about the spot",
+    "showSpot": "Show the spot"
+  },
   "reports": {
     "caseTitle": "Reports behind this case",
     "caseEmpty": "No reports are recorded for this case.",

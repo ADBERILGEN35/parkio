@@ -217,6 +217,23 @@
     "openAccount": "{{id}} hesabını aç",
     "erased": "silinmiş hesap"
   },
+  "sharer": {
+    "title": "Paylaşan kişi",
+    "description": "Bu vakada yalnızca yer hakkında karar verilir. Kişiyi askıya almak ya da puanını veya güvenini düşürmek için onun hakkında vaka açın.",
+    "open": "Kişi hakkında vaka aç",
+    "confirmTitle": "Bu yeri paylaşan kişi hakkında vaka açılsın mı?",
+    "confirmDescription": "Hesabın kime ait olduğunu yalnızca yeni vaka gösterir. Vakayı sizin açtığınız ve nedeni kayda geçer. Karardan önce kişiye bir şey bildirilmez; yer için ayrıca karar verilmesi gerekir.",
+    "reason": "Neden",
+    "selectReason": "Bir neden seçin…",
+    "confirm": "Vakayı aç",
+    "opened": "Kişi hakkındaki vaka açıldı.",
+    "alreadyOpen": "Bu kişi hakkında zaten açık bir vaka vardı. Bu yer artık ona bağlı.",
+    "openedBy": "açan",
+    "showPersonCase": "Kişi hakkındaki vakayı göster",
+    "originTitle": "Bir yer nedeniyle açıldı",
+    "showSpotCase": "Yer hakkındaki vakayı göster",
+    "showSpot": "Yeri göster"
+  },
   "reports": {
     "caseTitle": "Bu vakanın arkasındaki bildirimler",
     "caseEmpty": "Bu vaka için kayıtlı bildirim yok.",
