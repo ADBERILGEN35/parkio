@@ -674,6 +674,26 @@ public class AuthApplicationService {
         } catch (RuntimeException ex) {
             log.warn("Registration e-mail not sent, a link can be requested again; emailRef={}, cause={}",
                     emailRef(email), ex.getClass().getSimpleName());
+            if (registration.path() == RegistrationPath.CLEARED) {
+                endLinkThatMayNotHaveArrived(rawVerificationToken);
+            }
+        }
+    }
+
+    /**
+     * As for a requested reset, a link counts only when its mail went out. Kept, it would count as the address's
+     * working link and hold back the next one above the limit.
+     */
+    private void endLinkThatMayNotHaveArrived(String rawToken) {
+        try {
+            transactions.executeWithoutResult(status -> passwordResetTokens
+                    .findByTokenHash(refreshTokenHasher.hash(rawToken))
+                    .ifPresent(link -> {
+                        link.consume(clock.instant());
+                        passwordResetTokens.save(link);
+                    }));
+        } catch (RuntimeException ex) {
+            log.warn("The link of a mail that failed was not ended; cause={}", ex.getClass().getSimpleName());
         }
     }
 

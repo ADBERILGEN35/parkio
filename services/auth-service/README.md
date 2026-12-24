@@ -288,7 +288,7 @@ Whoever knows an address can use up its mails. That does not keep its owner out:
   last mail.
 - An address without a reset link that works gets one above its five, at most two more in 24 hours: when another
   password has just ended the links of an unverified account, and when somebody asks for a reset. The hourly
-  limit holds for these too.
+  limit holds for these too. A link whose mail failed is ended, so it does not count as one that works.
 
 While Redis is away, nothing is limited: a registration goes on and mails its link (as without its cooldown),
 the other two mails are refused already by their cooldown (`503`).
@@ -409,9 +409,9 @@ after a refusal mails a new link.
 
 | Outcome | Account / token state |
 |---|---|
-| Provider 4xx/5xx or transport error | Resend keeps the previous verification hash; forgot-password keeps the prior active reset token; register keeps the committed account and outbox row, whose first link was not delivered |
+| Provider 4xx/5xx or transport error | Resend keeps the previous verification hash; forgot-password keeps the prior active reset token; register keeps the committed account and outbox row, whose first link was not delivered; the reset link of a "choose a password" mail is ended |
 | Provider HTTP 2xx | Token hash is stored (on register it was committed with the new pending account before the send); inbox delivery is separate |
-| Ambiguous timeout after provider may have accepted | Resend / forgot-password store no new token: a delivered message, if any, carries a token that was never stored and cannot verify; treat as a failed send and use a fresh resend. Register: the committed link works if the message arrived |
+| Ambiguous timeout after provider may have accepted | Resend / forgot-password store no new token: a delivered message, if any, carries a token that was never stored and cannot verify; treat as a failed send and use a fresh resend. Register: the committed verification link works if the message arrived; the reset link of a "choose a password" mail is ended, and the owner asks for another one |
 
 **Retry / outbox plan (R5.4):** If delivery volume or reliability requirements grow,
 introduce an `email_outbox` table (same pattern as notification-service push attempts):
