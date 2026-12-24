@@ -26,6 +26,9 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   containerStyle?: StyleProp<ViewStyle>;
 }
 
+/** Once shown, a password is ordinary text to the keyboard, which would capitalise and correct it. */
+const PASSWORD_TYPING = { autoCapitalize: 'none', autoCorrect: false, spellCheck: false } as const;
+
 /**
  * Text input per the pen kit: 8px radius, control-border stroke,
  * focus = 2px primary ring, error state with message + optional trace id.
@@ -68,6 +71,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
         )}
         <TextInput
           ref={ref}
+          {...(password ? PASSWORD_TYPING : null)}
           {...rest}
           secureTextEntry={hidden}
           onFocus={(event) => {
