@@ -364,7 +364,7 @@ Safety controls:
 - Every selected record must carry an unambiguous `kafka_dlt-original-topic` equal to `--target-topic`. Missing, blank, conflicting, or mismatched headers refuse the whole batch before any send.
 - Every selected value must hold a JSON object, directly or inside JSON strings. Anything else refuses the whole batch before any send.
 - A replay keeps the `eventId` header; consumers deduplicate by it, so replaying the same selection twice is absorbed downstream.
-- notification-service gives a redriven event's notice the time of the event, not of the redrive, and sends no push when the event is older than `PARKIO_PUSH_DELIVERY_MAX_AGE` (60 minutes): redriving yesterday's letters fills the users' lists and unread counts and rings no phone.
+- notification-service gives a redriven event's notice the time of the event, not of the redrive, and sends no push when the event is older than `parkio.notification.delivery.push.max-age` (60 minutes): redriving yesterday's letters fills the users' lists and unread counts and rings no phone.
 - Selection and replay are covered by `KafkaDltRedriveToolIT` on a disposable Kafka broker (`./gradlew :tools:dlt-redrive:integrationTest`).
 
 ## Verification
