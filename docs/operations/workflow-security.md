@@ -107,3 +107,13 @@ that ran Gradle on setup-java's cache restore those entries instead and save non
 (`scripts/ci/test_gradle_ro_dep_cache.py`). Reusable workflows and local actions are not traced.
 Nor are other cache actions (`gradle/actions/setup-gradle`), a path given only through
 `GRADLE_USER_HOME`, or the `pull_request_target` trigger.
+
+## Where the Gradle builds download from
+
+- **Gradle itself** comes from services.gradle.org and must match `distributionSha256Sum` in
+  `gradle/wrapper/gradle-wrapper.properties`, in CI and on a developer's machine. Dependabot moves the
+  checksum together with the version. By hand: `./gradlew wrapper --gradle-version <version>
+  --gradle-distribution-sha256-sum <checksum>`, with the value that Gradle publishes at
+  `<distributionUrl>.sha256`.
+
+`scripts/ci/test_gradle_supply.py` keeps it that way.
