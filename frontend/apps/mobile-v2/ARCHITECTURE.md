@@ -39,6 +39,8 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   and the wizard asks for a new one (`isDraftPhotoTooOld`).
 - **Parked car:** "Park ettim" starts a record at the phone's position. When that is refused, missing,
   late or too rough, the driver marks the car on a map instead (`ParkHerePinPicker`), online only.
+  While a record runs, the map shows it in a card and every other tab in a bar above the tab bar
+  (`ParkedCarBar`), with the way back to the car.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
   staff targets. It looks up own entries only, so a payload such as `constructor` falls

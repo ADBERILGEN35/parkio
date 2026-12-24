@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { Tabs, usePathname, useRouter } from 'expo-router';
 import { AppTabBar } from '@/components/navigation/AppTabBar';
+import { ParkedCarBar, SHOW_PARKED_CAR_PARAM } from '@/features/parking/ParkedCarBar';
 import { ShareSourceSheet, type ShareSource } from '@/features/share/ShareSourceSheet';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import {
@@ -64,7 +65,18 @@ export default function TabsLayout() {
       <Tabs
         screenOptions={{ headerShown: false }}
         tabBar={(props) => (
-          <AppTabBar {...props} onSharePress={() => openSheet('tab-bar')} />
+          <>
+            <ParkedCarBar
+              hidden={props.state.routes[props.state.index]?.name === 'map'}
+              onShowOnMap={() =>
+                router.navigate({
+                  pathname: '/(main)/(tabs)/map',
+                  params: { [SHOW_PARKED_CAR_PARAM]: '1' },
+                })
+              }
+            />
+            <AppTabBar {...props} onSharePress={() => openSheet('tab-bar')} />
+          </>
         )}
       >
         <Tabs.Screen name="map" />

@@ -70,6 +70,8 @@ import {
 import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
 import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
+import { SHOW_PARKED_CAR_PARAM } from '@/features/parking/ParkedCarBar';
+import { isValidParkingDestination } from '@/features/parking/parkingLocationLinks';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
 import { useActiveParkingSession } from '@/features/parking/useActiveParkingSession';
 import { SmartReturnBanner, SmartReturnOutcomeBanner } from '@/features/smart-return/SmartReturnBanner';
@@ -285,23 +287,6 @@ export default function MapScreen() {
     [municipalDiscovery, municipalFilters.layerEnabled, router],
   );
 
-  const onQuickParkedCar = useCallback(() => {
-    const session = activeParkingSession.data;
-    if (!session || session.status !== 'ACTIVE') return;
-    if (
-      !Number.isFinite(session.latitude) ||
-      !Number.isFinite(session.longitude)
-    ) {
-      return;
-    }
-    trackReturnToCarStarted();
-    moveCamera({
-      lat: session.latitude,
-      lng: session.longitude,
-      zoom: LOCATED_ZOOM,
-    });
-  }, [activeParkingSession.data, moveCamera]);
-
   // Municipal results have their own limit (#683).
   const municipalResultLimit = MUNICIPAL_NEARBY_RESULT_LIMIT;
   const municipalRadiusMeters = municipalFilters.radiusMeters;
@@ -316,7 +301,7 @@ export default function MapScreen() {
   // Opened from the return notification (#780): the return outcome, parking around the saved home, comes
   // first. The morning prompt waits until the visitor dismisses it or leaves the map; a later open asks.
   const navigation = useNavigation();
-  const searchParams = useLocalSearchParams<{ smartReturn?: string }>();
+  const searchParams = useLocalSearchParams<{ smartReturn?: string; parkedCar?: string }>();
   const returnOutcome = searchParams[SMART_RETURN_OUTCOME_PARAM] === '1';
   const homeLatitude = smartReturn.data?.homeLatitude ?? null;
   const homeLongitude = smartReturn.data?.homeLongitude ?? null;
@@ -466,6 +451,37 @@ export default function MapScreen() {
     setSearchCenter(home);
     setViewCenter(home);
   }, [showReturnOutcome, returnOutcome, homeLatitude, homeLongitude, moveCamera]);
+
+  // The way back to the car: the quick action here, or the bar on another tab.
+  const showParkedCar = useCallback(() => {
+    const session = activeParkingSession.data;
+    if (
+      session?.status !== 'ACTIVE' ||
+      !isValidParkingDestination(session.latitude, session.longitude)
+    ) {
+      return;
+    }
+    trackReturnToCarStarted();
+    const car = { lat: session.latitude, lng: session.longitude };
+    stayHere();
+    moveCamera({ ...car, zoom: LOCATED_ZOOM });
+    setViewCenter(car);
+    // A map that has not found the driver yet looks for places around the car.
+    setSearchCenter((current) => current ?? car);
+  }, [activeParkingSession.data, moveCamera, stayHere]);
+  const parkedCarAsked = searchParams[SHOW_PARKED_CAR_PARAM] === '1';
+  // One press moves the map once, also when the record is read again before the route has changed.
+  const parkedCarShown = useRef(false);
+  useEffect(() => {
+    if (!parkedCarAsked) {
+      parkedCarShown.current = false;
+      return;
+    }
+    if (parkedCarShown.current) return;
+    parkedCarShown.current = true;
+    navigationRef.current.setParams({ [SHOW_PARKED_CAR_PARAM]: undefined } as never);
+    showParkedCar();
+  }, [parkedCarAsked, showParkedCar]);
 
   const approximateLocation = Boolean(location.approximate);
   useEffect(() => {
@@ -970,7 +986,7 @@ export default function MapScreen() {
             enabled={spaEnabled}
             visible
             onSelectDestination={onQuickSelectDestination}
-            onParkedCar={onQuickParkedCar}
+            onParkedCar={showParkedCar}
             onSelectFavouriteParking={onQuickFavouriteParking}
           />
         ) : null}

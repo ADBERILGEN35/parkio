@@ -25,6 +25,10 @@ const mockMapProps: { current: Record<string, unknown> } = { current: {} };
 const mockOverlayProps: { current: Record<string, unknown> } = { current: {} };
 const mockSheetMounts = { current: 0 };
 const mockSheetSnap = jest.fn();
+/** What the route asks for, and the running parking record. */
+const mockParams: { current: Record<string, string | undefined> } = { current: {} };
+const mockSetParams = jest.fn();
+const mockParkedCar: { current: Record<string, unknown> | null } = { current: null };
 // The focus effects of the screen, run by the tests to leave and re-enter the map.
 const mockFocusEffects: { current: Array<() => void | (() => void)> } = { current: [] };
 
@@ -39,8 +43,8 @@ jest.mock('@/config/env', () => ({
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
-  useLocalSearchParams: () => ({}),
-  useNavigation: () => ({ setParams: jest.fn() }),
+  useLocalSearchParams: () => mockParams.current,
+  useNavigation: () => ({ setParams: mockSetParams }),
   useFocusEffect: (effect: () => void | (() => void)) => {
     mockFocusEffects.current.push(effect);
   },
@@ -111,7 +115,12 @@ jest.mock('@/features/parking/ActiveParkingSessionBanner', () => ({
   ActiveParkingSessionBanner: () => null,
 }));
 jest.mock('@/features/parking/useActiveParkingSession', () => ({
-  useActiveParkingSession: () => ({ data: null, isPending: false, isError: false, isSuccess: true }),
+  useActiveParkingSession: () => ({
+    data: mockParkedCar.current,
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+  }),
 }));
 jest.mock('@/features/parking/ParkHereStartControl', () => ({ ParkHereStartControl: () => null }));
 jest.mock('@/features/share/shareSheetStore', () => ({
@@ -804,6 +813,76 @@ describe('MapScreen "Konumuma git"', () => {
     view.rerender(<MapScreen />);
     expect(mockMap.flyTo).not.toHaveBeenCalled();
     expect(lastSearch()).toEqual(HERE);
+  });
+});
+
+describe('MapScreen opened from the running record on another tab (D-P18)', () => {
+  const CAR = { lat: 38.41, lng: 27.09 };
+  const lastSearch = () => mockNearbySpots.mock.calls.at(-1)?.[0];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFocusEffects.current = [];
+    mockParams.current = { parkedCar: '1' };
+    mockParkedCar.current = { status: 'ACTIVE', latitude: CAR.lat, longitude: CAR.lng };
+    mockLocation.mockReturnValue(location({ position: null }));
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([spot]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+  afterEach(() => {
+    mockParams.current = {};
+    mockParkedCar.current = null;
+  });
+
+  it('shows the car, and stays there when the first position of the driver arrives', () => {
+    const view = renderWithProviders(<MapScreen />);
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(CAR));
+    expect(lastSearch()).toEqual(CAR);
+    // Once: coming back to the map later leaves it where the driver has moved it.
+    expect(mockSetParams).toHaveBeenCalledWith({ parkedCar: undefined });
+
+    mockParams.current = {};
+    mockMap.flyTo.mockClear();
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+  });
+
+  it('moves the map once for one press, also when the record is read again meanwhile', () => {
+    const view = renderWithProviders(<MapScreen />);
+    mockMap.flyTo.mockClear();
+    // The navigator has not changed the route yet.
+    mockParkedCar.current = { ...mockParkedCar.current };
+    view.rerender(<MapScreen />);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+
+    mockParams.current = {};
+    view.rerender(<MapScreen />);
+    mockParams.current = { parkedCar: '1' };
+    view.rerender(<MapScreen />);
+    expect(mockMap.flyTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the places around the driver when the map has them already', () => {
+    mockParams.current = {};
+    mockLocation.mockReturnValue(location());
+    const view = renderWithProviders(<MapScreen />);
+    mockParams.current = { parkedCar: '1' };
+    view.rerender(<MapScreen />);
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(CAR));
+    expect(lastSearch()).toEqual(HERE);
+  });
+
+  it('opens as usual when the record has ended meanwhile', () => {
+    mockParkedCar.current = null;
+    const view = renderWithProviders(<MapScreen />);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+    mockParams.current = {};
+    mockLocation.mockReturnValue(location());
+    view.rerender(<MapScreen />);
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
   });
 });
 
