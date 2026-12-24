@@ -99,7 +99,7 @@ Collect these before touching the VPS:
 - Ubuntu 22.04 or 24.04 LTS.
 - NTP enabled.
 - Security updates enabled.
-- Docker Engine 24+ installed and running.
+- Docker Engine 25+ installed and running.
 - Docker Compose v2.24.4+; the hosted overlay uses `!reset` / `!override`.
 - `git`, `curl`, `jq`, and `openssl` installed.
 - Ports `80/tcp` and `443/tcp` reachable from the internet.

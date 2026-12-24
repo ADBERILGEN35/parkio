@@ -122,7 +122,7 @@ flowchart LR
 
   subgraph VPS["Ubuntu 22.04/24.04 LTS"]
     UFW[ufw: 22,80,443]
-    DK[Docker Engine 24+]
+    DK[Docker Engine 25+]
     subgraph Compose["docker compose overlays"]
       C1[docker-compose.yml]
       C2[docker-compose.apps.yml]
@@ -446,7 +446,7 @@ Use before and after provisioning.
 - [ ] Unattended security updates configured
 - [ ] SSH key installed; password auth disabled
 - [ ] `ufw` rules applied (§8)
-- [ ] Docker Engine **24+** and Compose **v2.24.4+**
+- [ ] Docker Engine **25+** and Compose **v2.24.4+**
 - [ ] `jq`, `git`, `curl` installed (deploy script dependencies)
 - [ ] `/opt/parkio` clone at `v1.0.0-rc1` (or current release tag)
 - [ ] `docker/.env` from `.env.hosted-beta.example`, `chmod 600`

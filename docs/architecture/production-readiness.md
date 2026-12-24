@@ -876,8 +876,11 @@ OIDC federation to the cloud provider where possible.
 
 ### 11.5 Risks and tradeoffs
 
-- **Single-broker Kafka in beta (RF=1).** A broker-disk loss loses un-consumed events. *Mitigation:*
-  the source of truth for produced events is the **transactional outbox in Postgres** (relay re-publishes),
+- **Single-broker Kafka in beta (RF=1).** A broker-disk loss loses un-consumed events. A hard stop of the
+  host does not: the broker writes each batch to the disk before it answers
+  (`KAFKA_LOG_FLUSH_INTERVAL_MESSAGES=1` in the hosted-beta overlay). *Mitigation:*
+  the source of truth for produced events is the **transactional outbox in Postgres** (the relay sends rows
+  that are not published yet; published rows stay for 7 days, but nothing sends them again by itself),
   and consumers are idempotent — so DB backups substantially bound the blast radius. Still, treat
   RF≥3 as a **public-prod blocker**.
 - **Shared managed Postgres cluster for 10 logical DBs.** Saves cost but is a shared failure domain and
