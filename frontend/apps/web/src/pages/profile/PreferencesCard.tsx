@@ -57,7 +57,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     }
   }, [pendingLanguages, preferences.preferredLocale, syncFromServer]);
 
-  const mutation = useSavePreferences('notificationsEnabled', { announce: true });
+  const mutation = useSavePreferences('notificationsEnabled', { announce: true, showsFailure: true });
 
   const serverValues = useMemo<NotificationsFormValues>(
     () => ({ notificationsEnabled: preferences.notificationsEnabled }),
@@ -122,7 +122,9 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
           />
           {t('preferences.analyticsConsent')}
         </label>
-        {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+        {mutation.isError ? (
+          <FriendlyApiErrorMessage error={mutation.error} fallback={t('preferences.saveError')} />
+        ) : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[0.875rem] leading-none" />

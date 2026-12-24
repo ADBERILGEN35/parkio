@@ -9,7 +9,7 @@ import { useAppRuntime } from '@/app/AppRuntimeContext';
 import { focusPageContent } from '@/components/routeFocus';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { forgetRegisterDraft } from '@/pages/auth/registerDraft';
-import { showError, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 
 type VerifyState = 'verifying' | 'success' | 'error';
 
@@ -71,7 +71,6 @@ export function VerifyEmailPage() {
           setApiError(null);
           setTraceId(error.traceId || undefined);
           setState('error');
-          showError(t('auth:verifyEmail.invalidLink'));
           return;
         }
         const friendly = describeAuthError(error, t('errors:auth.verifyFailed'), t);
@@ -79,7 +78,6 @@ export function VerifyEmailPage() {
         setTraceId(friendly.traceId);
         setCanRetry(true);
         setState('error');
-        showError(friendly.message);
       });
   }, [attempt, authApi, authStore, searchParams, t]);
 

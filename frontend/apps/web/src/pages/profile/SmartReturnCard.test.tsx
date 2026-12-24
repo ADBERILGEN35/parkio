@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { focusTarget } from '@/components/routeFocus';
+import { showError } from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders, signInAs } from '@/test/utils';
 import { SmartReturnCard } from './SmartReturnCard';
@@ -190,6 +191,35 @@ describe('SmartReturnCard today', () => {
 
     expect(await within(today).findByText("Today's Smart Return is active")).toBeInTheDocument();
     expect(within(today).queryByText(/SERVICE_UNAVAILABLE/)).not.toBeInTheDocument();
+  });
+});
+
+describe('SmartReturnCard after a failure', () => {
+  const planned: SmartReturnSettings = { ...configured, todayStatus: 'LEFT_BY_CAR', todayExpectedReturnAt: '2026-11-30T09:00:00Z' };
+
+  it.each([
+    { action: 'not by car', settings: configured, press: ['Not by car'], says: "We could not update today's plan. Please try again." },
+    { action: 'a plan', settings: configured, press: ['Yes, driving', "Save today's plan"], says: 'We could not save your plan. Please try again.' },
+    { action: 'no plan any more', settings: planned, press: ['Cancel'], says: "We could not cancel today's reminder. Please try again." },
+    { action: 'the settings', settings: configured, press: ['Smart Return settings', 'Save changes'], says: 'We could not save your settings. Please try again.' },
+  ])('tells it once, in the card: $action', async ({ settings, press, says }) => {
+    // The proposed time of a plan must be later today. Only Date is faked.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 30, 7, 0, 0));
+    vi.mocked(showError).mockClear();
+    useSmartReturnServer(settings);
+    const lost = () => HttpResponse.error();
+    server.use(
+      http.post(`${API_BASE}/users/me/smart-return/today/:answer`, lost),
+      http.put(`${API_BASE}/users/me/smart-return/settings`, lost),
+    );
+    renderCard();
+    const user = userEvent.setup();
+
+    for (const name of press) await user.click(await screen.findByRole('button', { name }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(says);
+    expect(showError).not.toHaveBeenCalled();
   });
 });
 

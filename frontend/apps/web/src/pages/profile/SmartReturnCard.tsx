@@ -228,8 +228,13 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
   const cancel = useCancelSmartReturnTodayMutation();
 
   const busy = planMutation.isPending || notByCar.isPending || cancel.isPending;
-  const mutationError = planMutation.error ?? notByCar.error ?? cancel.error;
-  const hasMutationError = planMutation.isError || notByCar.isError || cancel.isError;
+  const failure = planMutation.isError
+    ? { error: planMutation.error, text: t('smartReturn.planSaveError') }
+    : notByCar.isError
+      ? { error: notByCar.error, text: t('smartReturn.planUpdateError') }
+      : cancel.isError
+        ? { error: cancel.error, text: t('smartReturn.cancelError') }
+        : null;
   // The error shown is the latest action's: an earlier failure does not stay under a later result.
   const clearErrors = () => {
     planMutation.reset();
@@ -290,7 +295,6 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
                   show('idle');
                   showSuccess(t('smartReturn.planSetToast'));
                 },
-                onError: () => showError(t('smartReturn.planSaveError')),
               },
             );
           }}
@@ -307,7 +311,6 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
                 show('idle');
                 showSuccess(t('smartReturn.cancelledToast'));
               },
-              onError: () => showError(t('smartReturn.cancelError')),
             });
           }}
         />
@@ -325,13 +328,12 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
                 show('idle');
                 showSuccess(t('smartReturn.noPlanToast'));
               },
-              onError: () => showError(t('smartReturn.planUpdateError')),
             });
           }}
         />
       )}
 
-      {hasMutationError ? <FriendlyApiErrorMessage error={mutationError} /> : null}
+      {failure ? <FriendlyApiErrorMessage error={failure.error} fallback={failure.text} /> : null}
     </section>
   );
 }
@@ -622,7 +624,6 @@ function SmartReturnSettingsForm({
       // Turned on or off, the whole view goes with the pressed button: the keyboard goes on from the card's top.
       focusWhenReady(() => document.getElementById(SMART_RETURN_HEADING_ID), { onlyIfLost: true });
     },
-    onError: () => showError(t('smartReturn.saveError')),
   };
 
   const onSubmit = handleSubmit(
@@ -689,7 +690,9 @@ function SmartReturnSettingsForm({
         />
       ) : null}
 
-      {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+      {mutation.isError ? (
+        <FriendlyApiErrorMessage error={mutation.error} fallback={t('smartReturn.saveError')} />
+      ) : null}
 
       <div className="flex flex-col gap-sm sm:flex-row">
         <Button type="button" onClick={onSubmit} busy={waiting} className="min-h-11 w-full sm:w-auto">

@@ -307,7 +307,7 @@
       "confirmBusy": "Onaylanıyor…",
       "confirmSuccess": "Teşekkürler — park oturumunuz aktif kalmaya devam ediyor.",
       "leaveTitle": "Park yerinden ayrılıyor musunuz?",
-      "leaveBody": "Ayrıldıktan sonra bu park konumuna geri navigasyon yapamazsınız.",
+      "leaveBody": "Oturum tamamlanacak. Bu işlem geri alınamaz.",
       "leaveConfirmCta": "Park yerinden ayrıl",
       "leaveCancel": "İptal"
     },

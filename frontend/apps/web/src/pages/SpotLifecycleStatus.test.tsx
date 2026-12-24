@@ -364,7 +364,7 @@ describe('SpotDetailPage terminal note', () => {
 
     expect(
       await screen.findByText(
-        `Durum: ${tr}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.`,
+        `Durum: ${tr}. Bu park yeri artık doğrulanamaz veya “Buraya park ettim” ile alınamaz.`,
       ),
     ).toBeInTheDocument();
   });

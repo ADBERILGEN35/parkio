@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { isFinalAppealError, mapAppealError } from './appealErrors';
 
 const TEXTAREA_CLASS =
@@ -60,6 +61,7 @@ export function AppealForm({
   const submitRef = useRef<HTMLButtonElement>(null);
   // Set before the request goes: two presses in one moment, before the busy button shows, send one.
   const inFlight = useRef(false);
+  const onPage = useOnPage();
   const appealMutation = useMutation({
     mutationFn: (values: CreateAppealFormValues) =>
       submit({ caseId: values.caseId, note: values.note === '' ? null : values.note }),
@@ -78,12 +80,11 @@ export function AppealForm({
         return;
       }
       if (isFinalAppealError(error)) {
-        // The list was stale: read it again so the decision no longer offers an appeal. The inline
-        // message below explains why, so no second, generic toast.
+        // The list was stale: read it again so the decision no longer offers an appeal.
         onClosed?.();
         return;
       }
-      showError(t('parking:reports.appealError'));
+      if (!onPage.current) showError(t('parking:reports.appealError'));
     },
   });
 
@@ -173,6 +174,7 @@ export function AppealForm({
           <FriendlyApiErrorMessage
             error={appealMutation.error}
             mapper={(error) => mapAppealError(error, t)}
+            fallback={t('parking:reports.appealError')}
           />
         </div>
       ) : null}

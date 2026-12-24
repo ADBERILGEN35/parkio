@@ -27,7 +27,6 @@
     "approved": "Onay kaydedildi. Yayınlanma süresi dolmadıysa Parkio yeri yayınlar.",
     "approvedTooLate": "Onay, yayınlanma süresi dolduktan sonra kaydedildi: yer yayınlanmayacak.",
     "rejected": "Ret kaydedildi.",
-    "alreadyDecided": "Bu yer için zaten karar verilmiş.",
     "decidedByOther": "Bu yer için başka bir yetkili zaten karar verdi; sizin kararınız ve notunuz kaydedilmedi.",
     "dismissDecided": "Listeden kaldır"
   },

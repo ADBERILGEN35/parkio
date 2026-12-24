@@ -942,7 +942,11 @@ describe('ModerationPage spot review queue', () => {
     const [item] = await reviewQueueItems('İnceleme bekleyen yerler');
     await user.click(within(item).getByRole('button', { name: 'Yayınla' }));
 
-    expect(await screen.findByText('Bu yer için zaten karar verilmiş.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Bu yer için başka bir yetkili zaten karar verdi; sizin kararınız ve notunuz kaydedilmedi.',
+      ),
+    ).toBeInTheDocument();
   });
 
   // Two staff members on one spot: the refetch drops the spot, but the second one must see why.
@@ -969,10 +973,10 @@ describe('ModerationPage spot review queue', () => {
     await user.type(within(item).getByLabelText(/Internal note/), 'Blocks the ramp');
     await user.click(within(item).getByRole('button', { name: 'Reject' }));
 
-    expect(await within(item).findByText('This spot already has a decision.')).toBeInTheDocument();
-    expect(showError).toHaveBeenCalledWith(
+    expect(await within(item).findByRole('alert')).toHaveTextContent(
       'Someone else already decided this spot; your decision and note were not saved.',
     );
+    expect(showError).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(queryClient.getQueryData(['moderation', 'spot-review-queue'])).toMatchObject({ items: [] }),
     );
@@ -982,6 +986,38 @@ describe('ModerationPage spot review queue', () => {
 
     await user.click(within(kept).getByRole('button', { name: 'Remove from list' }));
     expect(await screen.findByText('No spots waiting')).toBeInTheDocument();
+  });
+
+  it('tells a moderator who has left the page that someone else decided the spot', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    const requests: (() => void)[] = [];
+    server.use(
+      http.post(SPOT_DECISION_URL, async () => {
+        await new Promise<void>((resolve) => requests.push(resolve));
+        return HttpResponse.json(
+          apiErrorBody('INVALID_CASE_STATE', 'This spot already has a moderation decision.'),
+          { status: 409 },
+        );
+      }),
+    );
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { unmount } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+
+    const [item] = await reviewQueueItems();
+    await user.click(within(item).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    unmount();
+    requests[0]!();
+
+    await waitFor(() =>
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        'Someone else already decided this spot; your decision and note were not saved.',
+      ),
+    );
   });
 
   it('does not publish a spot whose photo could not be loaded, and loads it again on request', async () => {
@@ -1054,11 +1090,9 @@ describe('ModerationPage spot review queue', () => {
     await user.click(within(item).getByRole('button', { name: 'Reject' }));
 
     expect(await within(item).findByText(/Code: CONFLICT|CONFLICT/)).toBeInTheDocument();
-    expect(within(item).queryByText('This spot already has a decision.')).not.toBeInTheDocument();
+    expect(within(item).queryByText(/Someone else already decided/)).not.toBeInTheDocument();
     expect(within(item).queryByRole('button', { name: 'Remove from list' })).not.toBeInTheDocument();
-    expect(showError).not.toHaveBeenCalledWith(
-      'Someone else already decided this spot; your decision and note were not saved.',
-    );
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('offers no decision once a spot can no longer be published', async () => {
@@ -2708,6 +2742,42 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     expect(readsAfter).toBe(0);
   });
 
+  it.each([
+    ['assign', 'Could not assign case.'],
+    ['resolve', 'Could not resolve case.'],
+  ])('tells a failed %s once: in the case, or by a toast to a moderator who has left it', async (path, says) => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    useModerationHandlers();
+    const requests: (() => void)[] = [];
+    server.use(
+      http.post(`${API_BASE}/moderation/cases/${CASE_ID}/${path}`, async () => {
+        await new Promise<void>((resolve) => requests.push(resolve));
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    const { unmount } = renderWithProviders(<ModerationPage />, {
+      authRoles: ['MODERATOR'],
+      initialEntries: ['/moderation'],
+    });
+    await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
+    const detail = screen.getByRole('region', { name: 'Case detail' });
+    await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'APPROVE');
+    const send = within(detail).getByRole('button', { name: path === 'assign' ? /Assign to me/ : 'Resolve case' });
+
+    await user.click(send);
+    await waitFor(() => expect(requests).toHaveLength(1));
+    requests[0]!();
+    expect(await within(detail).findByRole('alert')).toHaveTextContent(says);
+    expect(showError).not.toHaveBeenCalled();
+
+    await user.click(send);
+    await waitFor(() => expect(requests).toHaveLength(2));
+    unmount();
+    requests[1]!();
+    await waitFor(() => expect(showError).toHaveBeenCalledExactlyOnceWith(says));
+  });
+
   async function answerAppeal(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByLabelText('Accept'));
     await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
@@ -2757,7 +2827,7 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     await answerAppeal(userEvent.setup());
 
     expect(await screen.findByText(/INTERNAL_ERROR/)).toBeInTheDocument();
-    expect(showError).toHaveBeenCalledWith('Could not resolve appeal.');
+    expect(showError).not.toHaveBeenCalled();
     await act(() => new Promise((settle) => setTimeout(settle, 50)));
     expect(appealReads).toBe(1);
     showError.mockRestore();
@@ -2796,7 +2866,7 @@ describe('ModerationPage queue decision on a review that is over (RVP-4)', () =>
     expect(within(kept!).getByLabelText(/Internal note/)).toHaveValue('Blocks the ramp');
     expect(within(kept!).getByRole('button', { name: 'Reject' })).toBeDisabled();
     // Nobody else decided it.
-    expect(within(kept!).queryByText('This spot already has a decision.')).not.toBeInTheDocument();
+    expect(within(kept!).queryByText(/Someone else already decided/)).not.toBeInTheDocument();
     expect(showError).not.toHaveBeenCalled();
 
     await user.click(within(kept!).getByRole('button', { name: 'Remove from list' }));

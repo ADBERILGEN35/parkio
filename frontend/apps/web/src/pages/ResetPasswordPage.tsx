@@ -17,6 +17,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 
 /** What the server said of a link's token before the form (C12). */
 interface LinkCheck {
@@ -82,6 +83,7 @@ export function ResetPasswordPage() {
   });
   const passwordValue = watch('password') ?? '';
   const passwordState = passwordRequirementState(passwordValue);
+  const onPage = useOnPage();
 
   const onSubmit = handleSubmit(async (values) => {
     setApiError(null);
@@ -114,7 +116,7 @@ export function ResetPasswordPage() {
       });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
-      showError(friendly.message);
+      if (!onPage.current) showError(friendly.message);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'newPassword' || fe.field === 'password') {
           setError('password', { message: fe.message });
@@ -167,7 +169,11 @@ export function ResetPasswordPage() {
           {requirements.map((requirement) => {
             const met = passwordState[requirement.id];
             return (
-              <li key={requirement.id} className={met ? 'text-success' : 'text-on-surface-variant'}>
+              <li
+                key={requirement.id}
+                className={met ? 'text-success' : 'text-on-surface-variant'}
+                aria-live="polite"
+              >
                 {met
                   ? t('auth:resetPassword.requirementMet')
                   : t('auth:resetPassword.requirementNeeded')}{' '}

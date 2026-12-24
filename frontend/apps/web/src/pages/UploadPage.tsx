@@ -1039,7 +1039,8 @@ export function UploadPage() {
                 <MapPicker latitude={pickerLat} longitude={pickerLng} onPick={handlePick} height={320} view={mapView} />
               </div>
 
-              <div className="flex flex-wrap items-center gap-sm">
+              {/* A live region: tells that the pin is set, also when the map set it. */}
+              <div role="status" className="flex flex-wrap items-center gap-sm">
                 <span className="text-label-sm font-medium text-on-surface-variant">
                   {t('upload.selectedCoordinates')}
                 </span>

@@ -23,6 +23,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { ROUTE_IDS, getRoutePath } from '@/routing/route-manifest';
 import { accountStatusTone } from './accountVisuals';
 
@@ -43,7 +44,8 @@ export function AccountCard() {
   const status = useAuthStore((s) => s.status);
   // Both requests below can be answered after a sign-out here and another account's sign-in. The page
   // then leaves that account alone: it ends no session, stays where it is and says nothing.
-  const { isAnotherSignedIn } = useSignedInAccount();
+  const { isAnotherSignedIn, isStillSignedIn } = useSignedInAccount();
+  const onPage = useOnPage();
   const [signingOut, setSigningOut] = useState(false);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
@@ -129,7 +131,8 @@ export function AccountCard() {
         ? t('account.passwordOutcomeUnknown')
         : describeAuthError(error, t('account.passwordFailed'), t).message;
       setPasswordError(message);
-      showError(message);
+      // The page takes the card away once the session has ended.
+      if (!onPage.current || !isStillSignedIn()) showError(message);
     }
   });
 
@@ -191,7 +194,11 @@ export function AccountCard() {
             {requirements.map((requirement) => {
               const met = passwordState[requirement.id];
               return (
-                <li key={requirement.id} className={met ? 'text-success' : 'text-on-surface-variant'}>
+                <li
+                  key={requirement.id}
+                  className={met ? 'text-success' : 'text-on-surface-variant'}
+                  aria-live="polite"
+                >
                   {met ? t('account.passwordMet') : t('account.passwordNeeded')} {requirement.label}
                 </li>
               );
@@ -203,7 +210,11 @@ export function AccountCard() {
             error={errors.confirmPassword?.message}
             {...register('confirmPassword')}
           />
-          {passwordError ? <p className="m-0 text-label-sm text-error">{passwordError}</p> : null}
+          {passwordError ? (
+            <p role="alert" className="m-0 text-label-sm text-error">
+              {passwordError}
+            </p>
+          ) : null}
           {passwordMessage ? <p className="m-0 text-label-sm text-success">{passwordMessage}</p> : null}
           <div>
             <Button type="submit" busy={isSubmitting}>
