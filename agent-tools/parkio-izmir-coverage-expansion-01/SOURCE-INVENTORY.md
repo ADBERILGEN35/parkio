@@ -1,7 +1,7 @@
 # İzmir parking data — source inventory (Parkio coverage expansion)
 
 **Research date:** 2026-09-22 (local probe window ~00:00 UTC+3)  
-**Repo:** `C:\Users\ADBERILGEN\Documents\parkio-w01a`  
+**Repo:** `<home>\Documents\parkio-w01a`  
 **Scope:** Official and open datasets relevant to municipal parking inventory, occupancy, tariffs, and complementary OSM coverage for İzmir Metropolitan Municipality (İZBB) / İZELMAN-operated facilities.
 
 **Important:** Portal UI sometimes concatenates format labels with **file sizes in bytes** (e.g. `CSV10329` = CSV + 10 329 bytes), **not** record counts. Row counts below were measured by downloading CSV resources on the research date unless noted.

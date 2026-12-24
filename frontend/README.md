@@ -312,11 +312,11 @@ export PARKIO_REAL_ADMIN_EMAIL=admin@real-e2e.parkio.local
 export PARKIO_REAL_ADMIN_PASSWORD='<unique-password-from-your-secret-store>'
 PARKIO_ENV_FILE=docker/.env ./scripts/seed-real-e2e.sh            # --target local (default)
 
-# Hosted-beta: SSH to the VPS first, then run there (containers are not published):
-#   ssh deploy@beta-host && cd /opt/parkio
-#   export PARKIO_REAL_USER_EMAIL=... PARKIO_REAL_USER_PASSWORD=...
-#   PARKIO_ENV_FILE=docker/.env ./scripts/seed-real-e2e.sh --target hosted-beta
 ```
+
+Hosted beta is production. The accounts would be real ones there, one of them with admin rights, so seed them on
+that host only with the owner's word (`--target hosted-beta`, with the env file of that host; `./scripts/seed-real-e2e.sh
+--help`), and remove them after the run with `scripts/cleanup-real-e2e.sh --accounts`.
 
 After a role change, sign out/in (or wait for the 15-minute access-token expiry) so the
 new roles are minted into a fresh JWT.
@@ -325,6 +325,7 @@ Local Docker/localhost example:
 
 ```bash
 # Terminal 1: backend stack (from repo root, requires Docker/WSL integration)
+# (with Docker Desktop add --scale node-exporter=0: the host exporter needs a Linux host)
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml up -d --build
 
 # Terminal 2: seed the accounts (see "Seeding test accounts" above), then run the suite —
@@ -482,7 +483,8 @@ The browser dev origin must be allowed by the gateway. Local docker-apps default
 PARKIO_CORS_ALLOWED_ORIGINS=http://localhost:5173
 ```
 
-If CORS errors appear, confirm this value is set in `docker/.env` and restart the gateway.
+If CORS errors appear, confirm this value is set in `docker/.env` and run the `up -d` of the stack again: it
+recreates the gateway. A restart keeps the old value.
 
 ## Authentication & refresh
 
@@ -785,7 +787,9 @@ sends. To improve onboarding, the register form additionally collects a **Displa
 
 - `403 FORBIDDEN` — insufficient role (for example, moderation without
   `MODERATOR`/`ADMIN` or analytics without `ADMIN`).
-- `429` — gateway rate limit; surfaced as a friendly "too many attempts" message.
+- `429` — `RATE_LIMITED` from the gateway's limiter and from services with limits of their own (auth, media, moderation),
+  `MEDIA_QUOTA_EXCEEDED` (media), `CLAIM_LIMIT_REACHED` (parking). Each code has its own text, with the wait of `Retry-After` when the
+  answer names one.
 - `503 USER_STATUS_UNAVAILABLE` — transient; surfaced as "service unavailable, try again".
 
 ## Profile — Settings & Preferences
@@ -1013,8 +1017,8 @@ product surface:
     There is **no reverse geocoding**: clicking the map updates coordinates only and
     shows *"Selected map point"*.
   - **Typeahead behavior** (`apps/web/src/lib/usePlaceAutocomplete.ts`): suggestions
-    fire only at **≥ 3 characters** and are **debounced ~350 ms** so Nominatim is not
-    hit on every keystroke. Each row shows a primary label (short name) and a
+    fire only at **≥ 3 characters** and are **debounced ~350 ms** so the search is not
+    asked on every keystroke. Each row shows a primary label (short name) and a
     secondary label (district/city, or the full display name). The dropdown is
     keyboard accessible — **↑/↓** move the highlight, **Enter** selects the
     highlighted item, **Esc** closes it and drops a lookup still on its way, and mouse
@@ -1026,14 +1030,12 @@ product surface:
   - **Submit fallback:** pressing **Enter with nothing highlighted** (or the Search
     button) runs an immediate geocode of the typed text; a single unambiguous match
     is auto-selected, unless the user has asked the page for something else meanwhile.
-  - **Provider:** OpenStreetMap **Nominatim**, called directly from the browser via
-    `apps/web/src/lib/geocoding.ts`. Requests are biased to Turkey
-    (`countrycodes=tr`, `accept-language=tr`, `limit=5`). No API key is stored and no
-    paid provider is hardcoded.
-  - **Local-beta only:** Nominatim's public endpoint has a strict usage policy and
-    no SLA — the debounce + min-length gating keeps usage polite, but typeahead still
-    multiplies request volume. **For production, move geocoding behind the backend or
-    a provider with an SLA/key** and point `VITE_GEOCODING_BASE_URL` at it.
+  - **Provider:** the browser asks `GET /api/v1/geocoding/search` at the gateway (public Explore, without a
+    sign-in: `GET /api/v1/public/geocoding/search`). parking-service looks for car parks of the cities by
+    name, asks the provider for places, OpenStreetMap **Nominatim** by default, and keeps its answers in Redis.
+    Which provider, country and language it uses are settings of parking-service (`PARKIO_GEOCODING_*`); the
+    web app has none for it
+    ([ADR-014](../docs/architecture/adr/ADR-014-place-search-through-the-gateway.md)).
   - **Errors are isolated:** a geocoding network/HTTP failure shows a friendly
     suggestion error and never breaks the parking search, which keeps its own
     `FriendlyApiErrorMessage` handling.
@@ -1074,9 +1076,8 @@ key is set, otherwise it falls back to **OpenStreetMap raster tiles** so the map
 | `VITE_MAPTILER_STYLE` | `streets-v2` | MapTiler vector style id (e.g. `streets-v2-dark`). Prepared for style switching. |
 | `VITE_MAP_TILE_URL` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Raster fallback tile template (used **only** when no MapTiler key is set). `{s}` subdomains are expanded automatically. |
 | `VITE_MAP_TILE_ATTRIBUTION` | OpenStreetMap attribution | Raster fallback attribution HTML. |
-| `VITE_GEOCODING_BASE_URL` | `https://nominatim.openstreetmap.org` in dev/test only | Forward-geocoding base URL for `/map` location search. Required in `hosted-beta`/`invite-production`/`production`; point at the backend or an SLA provider for production. |
 
-MapTiler/geocoding are optional only in dev/test. **Production:** set `VITE_MAPTILER_KEY`
+MapTiler is optional only in dev/test. **Production:** set `VITE_MAPTILER_KEY`
 (OSM's public tile servers are not intended for production traffic) and allow the tile host in the SPA's CSP via
 `PARKIO_MAP_CONNECT_SRC` (Caddy; defaults to `https://api.maptiler.com`). The same origins go into `connect-src`
 and `img-src`; `img-src` has no `https:` wildcard (CL-F39.2). Inject the key at build/deploy time; do not
@@ -1591,15 +1592,9 @@ additional local context.
 
 ## Not implemented yet
 
-- Production-grade geocoding — both `/map` and `/upload` location search use the
-  shared browser-side Nominatim typeahead (local-beta only); production should move it
-  behind the backend or an SLA provider
 - Reverse geocoding — clicking the map (or entering coordinates) never resolves back
   to an address; the address field is only ever filled from a chosen search suggestion
-- Production tile provider (defaults to OpenStreetMap; configurable via env)
 - Charting on the analytics dashboard (plain tables only)
-- Mobile app
-- Real push notifications (backend uses a placeholder; in-app only)
-- Full backend-integrated E2E — mocked Playwright critical-flow coverage exists
-  (`pnpm e2e`); flows against a real gateway/services are future work
+- Push notifications in the browser. The phone app has them; they reach nobody while notification-service has no
+  provider (`PARKIO_PUSH_DELIVERY_PROVIDER`, `noop` by default)
 - Dark mode (tokens/`darkMode: 'class'` are wired, but no dark screens exist yet)

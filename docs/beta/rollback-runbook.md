@@ -67,7 +67,7 @@ With the default hosted-beta profile (CL-F12), the model is `docker/compose.prod
   - **Record order.** The rollback records its target, with the pins that run, before it re-points or starts anything. If a later step fails before the start, the previous record is restored.
   - **Fail-closed.** The rollback is refused when that record is missing, unreadable or malformed, or its directory is not writable, so the first rollback after this change needs a deploy that recorded it.
   - **Dry runs** do not exercise the gate, and say so.
-- **Web image.** The rollback runs the current web pin, so it is refused like the deploy until that pin moves to an image built from #198 or later (next section).
+- **Web image.** The rollback runs the current web pin. Which older images it refuses is in the next section.
 
 ## Web images built before #198
 

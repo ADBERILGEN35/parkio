@@ -1,5 +1,7 @@
 # WP-06.2A.1 — Application-Level Staging Verification Closure Patch
 
+> Kept as history: work of July 2026. Today: [staging-verification-runbook.md](staging-verification-runbook.md) and [backup-restore-readiness.md](backup-restore-readiness.md).
+
 **Status:** Closure patch (does not claim production readiness)
 **Date:** 2026-07-28
 **Branch:** `decision`

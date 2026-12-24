@@ -1,5 +1,7 @@
 # Invite-production cutover runbook — prepared, do not execute in 01A
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 This runbook requires separate `PROD-DEPLOY-01B` authorization, an approved
 window, a completed canonical checklist, and named operator/observer roles. It
 contains no dual-write phase.

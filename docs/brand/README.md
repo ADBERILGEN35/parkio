@@ -31,6 +31,9 @@ Parkio is a community-powered parking intelligence platform that helps drivers f
 
 ## Index
 
+Pages 05, 07, 09, 12 and 15 are an early direction that was not used. The colours are in
+[PARKIO-DESIGN-BRIEF.md](../../PARKIO-DESIGN-BRIEF.md).
+
 - [01 Brand Foundation](01-brand-foundation.md)
 - [02 Brand Personality](02-brand-personality.md)
 - [03 Brand Voice](03-brand-voice.md)
@@ -51,9 +54,9 @@ Parkio is a community-powered parking intelligence platform that helps drivers f
 
 Use this exact meaning in public assets:
 
-- Application layer: certified for hosted-beta use.
-- Live hosted beta: not yet deployed.
-- Public production: not ready.
-- Domain: `parkio.dev`.
+- The web app runs at `app.parkio.dev`, and the map of car parks is open to everybody.
+- Registration is closed; the waiting list is on `parkio.dev`.
+- The phone app is not in the app stores yet.
+- There has been no public launch.
 
-Do not claim live beta, public launch, users, revenue, partnerships, market size, or program acceptance unless evidence exists in the repository.
+Do not claim public launch, users, revenue, partnerships, market size, or program acceptance unless evidence exists in the repository.

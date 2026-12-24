@@ -1,5 +1,7 @@
 # Invite-production rollback boundaries
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## Pre-write rollback
 
 Before the managed databases receive any real-user write, rollback may stop the

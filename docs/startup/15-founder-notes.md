@@ -3,22 +3,16 @@
 ## Open Decisions
 
 - Initial beta geography: TBD.
-- Beta intake path: TBD.
-- Contact email for landing page: TBD.
-- GitHub visibility and license strategy: TBD.
-- Cloud provider for hosted beta: TBD.
-- Whether to use AWS, Azure, Oracle, or another provider for first hosted beta: TBD.
-- Account/data deletion workflow before public beta: TBD.
+- License of the public repository: TBD.
 - Monetization priority: TBD.
 - Market sizing model: TBD.
 
 ## Assumptions
 
 - `parkio.dev` is the primary domain.
-- The landing page will live at `parkio.dev`.
-- Hosted beta is not live until VPS/DNS/env/deploy/smoke evidence exists.
-- Application-layer hosted-beta readiness is supported by RC1 certification docs.
-- Public production remains not ready.
+- The landing page is at `parkio.dev`, the web app at `app.parkio.dev`.
+- Production is one machine at Google Cloud (decided in November 2026).
+- New accounts come over the waiting list on `parkio.dev`.
 - Beta should start in one constrained geography.
 
 ## Main Risks
@@ -47,18 +41,17 @@
 ## What Not To Overpromise
 
 - Do not claim public launch.
-- Do not claim live beta until deployed and smoked.
+- Do not claim open registration while it is closed.
 - Do not claim users, revenue, partnerships, patents, press, or investor interest.
 - Do not claim guaranteed parking availability.
 - Do not claim municipal partnerships.
 - Do not claim production-grade HA.
-- Do not claim account self-erasure until implemented and verified.
 - Do not claim AI automatically determines legality or safety.
 
 ## Talking Points for AWS Activate
 
-- Parkio is a technically mature hosted-beta release candidate.
-- The immediate need is cloud support for safe beta infrastructure and managed data services.
+- The web app is live on one machine, with registration closed.
+- The immediate need is cloud support for managed data services.
 - AWS credits would be used for compute, RDS/PostGIS, S3, streaming, secrets, observability, email, staging, and validation.
 - Business traction is not yet measured; the ask is to reach measured beta validation responsibly.
 - Success means a live controlled beta, real usage data, and clearer public-beta readiness, not premature production claims.
@@ -73,13 +66,13 @@
 - Parking availability is local, repeated, and high-friction.
 - Parkio focuses on community-powered, photo-backed, verified parking intelligence.
 - The technical foundation is substantially beyond a mockup.
-- Current stage is pre-traction hosted-beta preparation.
+- Current stage is pre-traction: live, with registration closed.
 - The first business milestone is validating local density, retention, and data reliability.
 - The honest risk is whether the contribution loop can reach enough density in one geography.
 
 ## Talking Points for Beta Testers
 
-- Parkio is not public production.
+- There has been no public launch.
 - Testers should expect rough edges and report issues.
 - The most important flows are upload, discovery, verify, claim, report, notifications, and Smart Return when enabled.
 - Do not upload unsafe, illegal, or private information.

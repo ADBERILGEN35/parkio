@@ -1,5 +1,8 @@
 # Beta Signup Flow
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 The beta signup flow is the deeper application path for visitors who want to be considered for an early hosted-beta cohort.
 
 ## Purpose

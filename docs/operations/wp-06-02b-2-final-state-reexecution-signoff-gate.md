@@ -1,5 +1,7 @@
 # WP-06.2B.2 — Final-State Re-execution & Human Sign-off Gate
 
+> Kept as history: work of July 2026. Today: [staging-verification-runbook.md](staging-verification-runbook.md) and [backup-restore-readiness.md](backup-restore-readiness.md).
+
 **Status:** TECHNICALLY_COMPLETE_SIGNOFF_REQUIRED (LOCAL_REPRESENTATIVE)
 **Date:** 2026-07-29
 **Branch:** `decision`

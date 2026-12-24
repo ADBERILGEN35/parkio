@@ -1,5 +1,8 @@
 # Parkio Mobile — Architecture (M0 + M1)
 
+> Kept as history: the retired app `frontend/apps/mobile`. The app of today is `frontend/apps/mobile-v2`: see its
+> [README](../frontend/apps/mobile-v2/README.md) and [ARCHITECTURE](../frontend/apps/mobile-v2/ARCHITECTURE.md).
+
 This document describes the long-term production architecture of the Parkio mobile
 app (`frontend/apps/mobile`). The app is a **native** React Native (Expo) client,
 not a WebView wrapper, and shares its domain layer with the web app.

@@ -1,5 +1,5 @@
 docker : #0 building with "default" instance using docker driver
-At C:\Users\ADBERILGEN\AppData\Local\Temp\ps-script-15b8e2c9-60f9-45a3-a786-f9fe5c5e1a63.ps1:100 char:1
+At <home>\AppData\Local\Temp\ps-script-15b8e2c9-60f9-45a3-a786-f9fe5c5e1a63.ps1:100 char:1
 + docker build -f frontend/apps/web/Dockerfile -t $tag `
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (#0 building wit...g docker driver:String) [], RemoteException

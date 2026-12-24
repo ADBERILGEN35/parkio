@@ -2,7 +2,9 @@
 
 **What this is:** browser acceptance of the web app's main flows, run against a built web image (the exact candidate) with every API call mocked and faults injected. It is test-only: no deploy, no real accounts, no e-mails or notifications.
 
-**Measured on:** 2026-10-04.
+**Measured on:** 2026-10-04, by hand, against an image of that day. Since then the two map defects it found (CL-F20) are
+fixed and more scenarios were added. Frontend CI runs them on a dev server for every frontend change; on 2026-12-24 all 45
+passed. The same scenarios against a built image: `scripts/web-candidate-evidence.sh`.
 
 | | |
 |---|---|
@@ -15,7 +17,7 @@ Real-provider checks are not part of this run; they stay separate. `frontend-rea
 
 ## Scenarios
 
-The candidate run: **13 pass, plus 4 known-defect scenarios that fail as expected.** Each scenario saves screenshots to `test-results/cxf11/`.
+The candidate run of 2026-10-04: **13 pass, plus 4 known-defect scenarios that failed as expected** and are fixed since. Each scenario saves screenshots to `test-results/cxf11/`.
 
 | # | Scenario (task wording) | Test(s) | TR | EN | Notes |
 |---|---|---|---|---|---|
@@ -25,13 +27,13 @@ The candidate run: **13 pass, plus 4 known-defect scenarios that fail as expecte
 | E3 | Offline | `resilience`: the offline banner follows `context.setOffline` | pass | pass | |
 | F | Admin RBAC | `admin`: a signed-in user without the admin role opens `/admin`, `/admin/users`, `/admin/waitlist` | pass | pass | The access-denied page is shown. No admin-scoped API is called: no path with an `admin` segment (`/admin/…`, `/waitlist/admin…`) and nothing under `/analytics/`. The admin shell itself is `e2e/locale.spec.ts` Flow C, which passes on the candidate. |
 | B1 | Explore with data | `explore`: public facilities load, no error state | pass | pass | |
-| B2 | Explore query failure | `explore`: an error with a working retry | **known defect** | **known defect** | CL-F20 (Asana 1219002255930420). Today the query error removes the map and offers no retry. |
-| B3 | Map style or tile failure | `explore`: an alert and a list fallback | **known defect** | **known defect** | CL-F20. Today a provider failure leaves an empty map. |
+| B2 | Explore query failure | `explore`: an error with a working retry | defect, fixed since | defect, fixed since | CL-F20. On 2026-10-04 the query error removed the map and offered no retry. |
+| B3 | Map style or tile failure | `explore`: an alert and a list fallback | defect, fixed since | defect, fixed since | CL-F20. On 2026-10-04 a provider failure left an empty map. |
 | C | Marketing waitlist error copy | `e2e/marketing-site.spec.ts` | | | CL-F19 (#212). Marketing files are deployed as they are in the repository, so the repository run is the candidate. |
 | D | URL language | `e2e/auth-link-locale.spec.ts` | | | CL-F21 (#213, merged). Frontend CI runs it in the *Auth link language browser acceptance* step (`e2e:link-locale`). |
 | G | Keyboard and focus | `a11y/*` (CL-F30, #227); `e2e/web-muni-09-accessibility.spec.ts` | | | The keyboard walk on 23 pages in TR and EN is in #227's report. |
 
-The known-defect tests use `test.fail`, set only after the page has rendered and the fault is in place, so a broken setup still fails the run. When CL-F20 lands, they report an unexpected pass and the marker must come off.
+The tests of the two defects were marked `test.fail` that day. They are plain tests now: no scenario may fail.
 
 ## The existing e2e specs on the candidate
 
@@ -73,7 +75,7 @@ The two auth CSRF browser workflows also drive Chromium, but against synthetic p
 | `smoke` | 4 of 7 | 4 of 7 | **Fails on both: three stale tests.** *Register*: the same missing mode mock (*Registration is currently closed*). *Map search overlay*: it waits for a marker named *Active parking spot near 12 Curb Lane*. The app names it *Community parking spot near 12 Curb Lane, Active*, and that marker is present in both runs. *Claim*: it waits for *Claim this spot*, but the button has read *I parked here* since `b664928f`. |
 | `web-muni-09-accessibility` | 0 of 6 | 0 of 6 | The spec refuses to run except on its own dedicated Vite server, by design. |
 
-None of these failures is a product defect.
+None of these failures was a product defect.
 - **On the dev server as well**, apart from the by-design `web-muni-09-accessibility` refusal, six tests fail:
   - four are stale: smoke *register*, *map search overlay* and *claim*, and locale *Flow B*;
   - two are the y04a tests that need municipal discovery on.
@@ -82,7 +84,7 @@ None of these failures is a product defect.
   - wp03's pinned origin;
   - y04a's development hook.
 
-Follow-up work:
+Follow-up work of that day. The first, the third and the last point are done: Frontend CI runs all of these specs, as listed above.
 - refresh smoke and locale for the current copy and the registration-mode gate;
 - give wp03 a configurable origin;
 - run y04a with its own configuration;
@@ -90,7 +92,7 @@ Follow-up work:
 
 ## Not covered
 
-- Native mobile apps: which one ships is undecided.
+- The native app: `frontend/apps/mobile-v2` has tests of its own.
 - A populated admin area beyond its shell.
 - Municipal occupancy semantics (CL-F22: shrink escalation, IZUM status, source-time freshness). The Explore scenarios serve synthetic availability.
 - Real providers. Real map tiles, e-mail delivery and push are left to the real-stack workflow.
@@ -100,6 +102,8 @@ Follow-up work:
 ```bash
 cd frontend
 pnpm --filter @parkio/web e2e:cxf11                            # dev server with the release flags
-# against a built web image (see agent-tools/…/candidate-acceptance.sh):
+# build the web image as a release does and run both suites against it:
+../scripts/web-candidate-evidence.sh <new folder>
+# only the scenarios, against an image that is already running:
 CXF11_WEB_URL=http://localhost:18081 pnpm --filter @parkio/web exec playwright test -c playwright.candidate.config.ts
 ```

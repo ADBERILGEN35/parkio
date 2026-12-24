@@ -1,5 +1,7 @@
 # Parkio Remediation Roadmap (Sprint A1 audit)
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Date:** 2026-07-12 · Finding IDs reference [PARKIO-FINDINGS.md](PARKIO-FINDINGS.md).
 Effort: XS <½ day · S ½–1 day · M 2–3 days · L 4–7 days · XL >1 week.
 

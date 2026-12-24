@@ -1,5 +1,7 @@
 # F-38R analytics snapshot concurrency — investigation record
 
+> Kept as history: an investigation of October 2026.
+
 Issue: #382 · date: 2026-10-15 · PR: #409
 
 ## Scope

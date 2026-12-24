@@ -1,5 +1,7 @@
 # Controlled public explore deployment inputs
 
+> Kept as history: inputs of September 2026 for the installation at Azure. The public map is part of every release today, see [HOSTED-BETA-WEB-BAKE.md](HOSTED-BETA-WEB-BAKE.md).
+
 01E-A1 is source + CI only. Nothing in this document authorizes deployment,
 public exposure, Hostinger changes, or completion of a human gate.
 

@@ -1,5 +1,7 @@
 # Bounded New Relic real-log pilot — 2026-09-21
 
+> Kept as history: a trial of September 2026. No logs go to New Relic today, see [new-relic-log-continuous-operation.md](new-relic-log-continuous-operation.md).
+
 Execution evidence for PR #66. **Status: bounded run completed; collection OFF,
 teardown PASS.** Final exact-window EU Logs UI verification is user-observed
 **searchable-delivery/count reconciliation PASS**: parking-service 88, matching

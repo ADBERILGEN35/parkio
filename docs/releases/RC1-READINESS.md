@@ -1,5 +1,7 @@
 # RC1 Readiness Decision — v1.0.0-rc1
 
+> Kept as history: `v1.0.0-rc1` of July 2026. Releases since then: [README.md](README.md).
+
 **Date:** 2026-07-06 (updated RC1.3)  
 **Sprint:** RC1.3 — Release documentation finalization  
 **Target tag:** `v1.0.0-rc1`  

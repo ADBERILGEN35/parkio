@@ -1,5 +1,9 @@
 # Known Issues — v1.0.0-rc1
 
+> Kept as history: state of `v1.0.0-rc1`, July 2026, not maintained. Today's open work is in the
+> [issues of the repository](https://github.com/ADBERILGEN35/parkio/issues), today's limits in
+> [backup-restore-readiness.md](../operations/backup-restore-readiness.md) and [security-boundaries.md](../operations/security-boundaries.md).
+
 Verified findings only. No speculative defects.
 
 ---

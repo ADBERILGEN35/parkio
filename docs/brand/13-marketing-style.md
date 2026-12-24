@@ -7,7 +7,7 @@ Parkio marketing should make the product understandable within 30 seconds:
 - Parking is uncertain.
 - Drivers can share and verify real spots.
 - Parkio turns that into trusted parking intelligence.
-- The product is in hosted-beta preparation.
+- The map is open to everybody; registration is closed, with a waiting list.
 
 ## Page Style
 

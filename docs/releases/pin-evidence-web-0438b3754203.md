@@ -15,5 +15,3 @@
 | scan | Trivy `aquasec/trivy:0.64.1` (security-ci container scan: CRITICAL fixed (all packages) + HIGH/CRITICAL fixed (libraries); ignorefile .trivyignore.yaml): fixed CRITICAL 0, fixed HIGH 1; critical gate pass, library gate pass, gate pass |
 | rollback | `ghcr.io/adberilgen35/parkio/web@sha256:08811c39cd5a0a483415b136d1f6bcfd7120e97a94b71ec77d20b63ac15cdea6`: what production runs now (source `f888a81b113c0c486ea0949067779443857e644d`; host check 2026-11-23, re-read 2026-11-24) |
 | rollback_provenance | web is outside the N-17 provenance gate (the map guard owns it), and the rollback image predates attestations; a rollback runs by the recorded commands in the deploy evidence |
-| merge | pending: the pin PR for this release (a source change; merging it starts no deployment) |
-| deploy | not deployed: deploying this pin is a separate, owner-authorized step |

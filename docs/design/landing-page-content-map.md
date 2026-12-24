@@ -1,5 +1,8 @@
 # Landing Page Content Map
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 This map connects landing page content to its source documents so implementation can stay consistent with the repository.
 
 ## Canonical Inputs

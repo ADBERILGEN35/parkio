@@ -1,5 +1,8 @@
 # Azure Hosted-Beta Deployment Runbook
 
+> Kept as history: Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md). The names stayed:
+> `docker/docker-compose.azure-hosted-beta.yml` and `docker/.env.azure-hosted-beta` belong to production.
+
 > **Deprecated as a production path (owner decision B7, 2026-10-03).** The supported
 > production path is the canonical wrapper, `scripts/parkio-prod-compose.sh` with
 > `docker/compose.production.files`. This profile is left unchanged for environments that use it

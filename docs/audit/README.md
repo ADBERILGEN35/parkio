@@ -1,5 +1,7 @@
 # Parkio Audit Package — Sprint A1
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 Independent, evidence-based, repository-wide technical/security/production audit.
 
 **Date:** 2026-07-12

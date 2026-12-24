@@ -1,5 +1,7 @@
 # Parkio Architecture Risk Map (Sprint A1 audit)
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Date:** 2026-07-12 · **Commit:** `f5efa0dd`
 
 ## 1. System inventory

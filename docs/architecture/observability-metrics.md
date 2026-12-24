@@ -56,20 +56,15 @@ Prometheus rendering replaces dots with underscores and suffixes counters with
 | `parkio.inbox.processed.count` | gauge | auth, user, parking, gamification, notification, moderation, ai-validation, analytics | Inbox dedup rows currently retained. A flat line while events flow ⇒ the consumer stopped processing. Retention cleanup makes this dip periodically — that is expected. |
 
 Gauges are backed by one cheap COUNT/MIN repository query per scrape; they never run
-on a request path. In parking, moderation, gamification, analytics and ai-validation four
-counts that no alert needs within the minute are read from the database at most once a
-minute: `parkio.inbox.processed.count`, `parkio.outbox.deadlettered.acknowledged.count`,
-`parkio.outbox.recovery.retry.count` and `parkio.outbox.recovery.acknowledged.count`
-(in user-service the first of them). The two outbox counters are incremented in the relay (no extra
-query). The `parkio.outbox.publish.success` / `parkio.outbox.publish.failed` /
+on a request path. In notification, user, parking, moderation, gamification, analytics and
+ai-validation four counts that no alert needs within the minute are read from the database at
+most once a minute, however often they are scraped: `parkio.inbox.processed.count`,
+`parkio.outbox.deadlettered.acknowledged.count`, `parkio.outbox.recovery.retry.count` and
+`parkio.outbox.recovery.acknowledged.count`. The two outbox counters are incremented in the
+relay (no extra query). The `parkio.outbox.publish.success` / `parkio.outbox.publish.failed` /
 `parkio.outbox.deadlettered` counters render in Prometheus as `..._total` per the
 suffix rule above; `parkio.outbox.publish.duration` and `parkio.outbox.batch.size`
 are recorded once per published row / per poll in the relay (no extra query).
-
-notification- and user-service read four counts that no alert needs within the minute from the
-database at most once a minute, however often they are scraped: `parkio.inbox.processed.count`,
-`parkio.outbox.deadlettered.acknowledged.count`, `parkio.outbox.recovery.retry.count` and
-`parkio.outbox.recovery.acknowledged.count`.
 
 > **notification-service** and **analytics-service** relay their U05 erasure ACKs (and, for
 > notification, its own events) through an outbox. Since B11 they export the same backlog and
@@ -721,7 +716,7 @@ Spring services ──OTLP/HTTP(4318)──▶ Tempo ──remote_write──▶
                                           Grafana reads all three datasources
 ```
 
-- **Instrumentation:** the smallest correct path on Spring Boot 3.4 — Spring already records
+- **Instrumentation:** the smallest correct path on Spring Boot — Spring already records
   Micrometer **Observations** for incoming HTTP, `WebClient`/`RestClient`, etc. We add
   `micrometer-tracing-bridge-otel` (turns those Observations into OpenTelemetry spans) and
   `opentelemetry-exporter-otlp` (ships them). No custom spans, no second tracing stack. Both

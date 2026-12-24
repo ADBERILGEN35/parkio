@@ -1,5 +1,7 @@
 # Parkio Startup Documentation
 
+> Written in July 2026; the lines about the stage were corrected in December 2026. Check every status line before sending.
+
 This directory is the startup/product-readiness source package for Parkio. It is intended for AWS Activate, Microsoft Founders Hub, Google for Startups, investor conversations, technical due diligence, beta communication, and future `parkio.dev` copy.
 
 ## Index
@@ -35,14 +37,14 @@ This directory is the startup/product-readiness source package for Parkio. It is
 
 Parkio is a community-powered parking intelligence platform that helps drivers find, share, verify, and manage real-world parking availability.
 
-Stage: `v1.0.0-rc1` release-candidate / hosted-beta preparation.
+Stage: Parkio runs at https://app.parkio.dev, on one machine. The map of car parks is open to everybody. Registration is closed; the waiting list is on https://parkio.dev. The phone app is not in the app stores yet, and there has been no public launch.
 
 Correct readiness language:
 
-- Application layer: certified for hosted-beta use.
-- Live hosted beta: not yet deployed.
-- Public production: not ready.
-- Domain: `parkio.dev`.
+- Web app: live at `app.parkio.dev`, on one machine, with registration closed.
+- Waiting list: open on `parkio.dev`.
+- Phone app: not in the app stores yet.
+- Public launch: not yet.
 
 ## Source of Truth
 
@@ -52,25 +54,17 @@ Primary source materials:
 
 - `README.md`
 - `CHANGELOG.md`
-- `docs/releases/RC1-RELEASE-NOTES.md`
-- `docs/releases/RC1-READINESS.md`
-- `docs/releases/KNOWN-ISSUES.md`
-- `docs/releases/RC2-HOSTED-BETA-DEPLOYMENT-REPORT.md`
-- `docs/certification/FINAL-PRODUCTION-CERTIFICATION.md`
-- `docs/certification/FINAL-BACKEND-CERTIFICATION.md`
-- `docs/certification/FINAL-FRONTEND-CERTIFICATION.md`
-- `docs/architecture/production-readiness.md`
+- `docs/releases/README.md`
+- `docs/operations/backup-restore-readiness.md`
 - `docs/architecture/event-contracts.md`
 - `docs/architecture/observability-metrics.md`
 - `HOSTED-BETA-RUNBOOK.md`
 - `docs/operations/security-boundaries.md`
-- `docs/mobile-architecture.md`
-- `docs/mobile-local-runtime.md`
+- `frontend/apps/mobile-v2/README.md`
 - `docs/ai-context/00-project-overview.md`
 - `docs/ai-context/02-domain-rules.md`
 - `docs/ai-context/07-security-guidelines.md`
 - `services/parking-service/README.md`
-- `docs/beta/CLOSED_BETA_CHECKLIST.md`
 - `docs/beta/play-store-listing.md`
 
 ## Source Audit Summary
@@ -78,12 +72,12 @@ Primary source materials:
 - Product: community-powered parking spot sharing and parking intelligence.
 - Core flows: upload spot, discover nearby spots, verify, claim, report, receive notifications, use Smart Return when enabled.
 - Technical architecture: Java/Spring Boot microservices, gateway, Postgres/PostGIS, Kafka, Redis, S3-compatible media, React web, Expo mobile, observability stack.
-- Readiness: application layer is certified for hosted-beta RC use; live hosted beta is not yet deployed.
-- Public production: not ready.
-- Security posture: strong hosted-beta foundations, but production hardening remains.
+- Readiness: the web app is live with registration closed; the phone app is not in the app stores yet.
+- Public launch: not yet.
+- Security posture: strong foundations; one machine, one env file for the secrets.
 - Privacy posture: sensitive user data minimized, signed media URLs, EXIF stripping, Smart Return/location privacy caveats.
-- Infrastructure readiness: deploy scripts and runbooks exist; VPS/DNS/env/deploy/smoke/ops checks remain operator work.
-- Roadmap: hosted beta, measured beta cohorts, public beta only after production hardening.
+- Infrastructure: one machine at Google Cloud with Docker Compose, a backup every night, alerts, runbooks.
+- Roadmap: open registration to small groups, measure, public launch only after production hardening.
 
 ## Update Before Applications
 

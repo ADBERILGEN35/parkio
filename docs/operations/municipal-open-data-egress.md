@@ -53,7 +53,7 @@ Do **not**:
 
 | Item | Value |
 |------|-------|
-| Subscription | Azure subscription 1 `2b3abb5c-8a52-4c03-91c7-f53fd440a7e9` |
+| Subscription | the former Azure subscription |
 | Resource group | `rg-parkio-hosted-beta` (RG location `westeurope`) |
 | VM | `vm-parkio-hosted-beta` `Standard_D4as_v7` **francecentral** zone 1 |
 | Public IP | `vm-parkio-hosted-beta-ip` **Static Standard IPv4** (released) |
@@ -145,5 +145,5 @@ which measure the feed's first-byte time from the production egress before it is
 
 ## Rollback
 
-Re-set the four flags above to `false` and recreate `parking-service` with
-`PARKIO_IMAGE_TAG` set. No Azure network resources were created by this package.
+Re-set the four flags above to `false` and [recreate `parking-service`](kill-switch-catalogue.md#use-a-switch).
+No Azure network resources were created by this package.

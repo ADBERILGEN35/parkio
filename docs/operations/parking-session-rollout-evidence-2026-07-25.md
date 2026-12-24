@@ -1,5 +1,7 @@
 # Parking Session controlled rollout — evidence report
 
+> Kept as history: state of July 2026. Today: [parking-session-stale-runbook.md](parking-session-stale-runbook.md).
+
 **Date:** 2026-07-25  
 **Operator:** Cursor agent (local hosted-beta Docker stack)  
 **Task:** Controlled production / hosted-beta rollout + high-scale evidence collection

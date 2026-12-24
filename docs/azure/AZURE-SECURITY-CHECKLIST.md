@@ -1,5 +1,7 @@
 # Azure Security Checklist
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## Launch blockers
 
 - [ ] Subscription owner confirms credit expiry, spending limit, tenant, and break-glass access.

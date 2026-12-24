@@ -1,5 +1,7 @@
 # R-01 host verify — operator command (checksum-enforced)
 
+> Kept as history: a check of October 2026 with the checksums of that time. Today: [real-e2e-account-rotation.md](real-e2e-account-rotation.md).
+
 ## Where to run
 **Computer / terminal:** an operator workstation that can complete SSH to the configured
 production host, then a **login shell on that host** as the configured deploy user with

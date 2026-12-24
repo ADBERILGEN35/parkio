@@ -1,5 +1,7 @@
 # Municipal parking source runbook (IZUM)
 
+**An alert led you here?** All of them are explained under [Alert meanings](#alert-meanings).
+
 Hosted-beta reachability for additional municipal open-data hosts:
 [municipal-open-data-egress.md](municipal-open-data-egress.md).
 Kayseri/Konya schedulers stay OFF until `HOSTED_BETA_EGRESS_REACHABLE=YES`. That record is from the old
@@ -540,6 +542,11 @@ is published changes:
 | `parkio.municipal.ispark.unchanged-feed-alert-after` | 4h (0 disables the alert) |
 
 ### Alert meanings
+
+The beginning of a name is the source: `MunicipalSource…` İZUM, `MunicipalIspark…` İSPARK, `MunicipalOsm…` OpenStreetMap,
+`MunicipalSlowSource…` ANPARK, Konya and Kayseri. The first three entries give only the end of the name; İSPARK has the same
+alerts as İZUM. The query for the last runs, which the messages speak of, is in the
+[diagnostic checklist](#diagnostic-checklist-bounded).
 
 - **ConsecutiveFailuresWarning/Critical** — trailing FAILED sync/import runs (SKIPPED ignored). Applies to İZUM and OSM.
   A run that received records but stored none is FAILED too: it logs

@@ -1,5 +1,7 @@
 # WP-06.1 — Operational Readiness & Production Governance
 
+> Kept as history: work of July 2026. Today: [README.md](README.md).
+
 Repository-backed operational foundation. **Does not claim production launch.**
 
 ## Lifecycle

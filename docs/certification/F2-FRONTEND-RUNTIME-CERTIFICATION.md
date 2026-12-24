@@ -1,5 +1,7 @@
 # Parkio F2 — Frontend Runtime Certification (Web + Mobile)
 
+> Kept as history: state of `v1.0.0-rc1`, July 2026. Production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md); releases since then: [README.md](../releases/README.md).
+
 **Date:** 2026-07-06  
 **Evidence root:** `.codex/f2-frontend-runtime` (logs and Playwright artifacts where present)
 

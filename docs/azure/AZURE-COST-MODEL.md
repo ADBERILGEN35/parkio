@@ -1,5 +1,7 @@
 # Azure Cost Model
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## Method and limits
 
 Prices below were queried from the unauthenticated Microsoft Azure Retail Prices API on 2026-07-12 for `westeurope`, USD PAYG Linux consumption. They are retail meters, exclude tax, negotiated discounts, currency conversion, quota effects, and free-account eligibility. Portal/Calculator verification immediately before creation is mandatory.

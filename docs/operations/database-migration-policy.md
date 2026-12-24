@@ -1,6 +1,7 @@
 # Database Migration Governance
 
-Never edit applied Flyway migrations. Parking WP-05: V20-V26 forward-only.
+Never edit an applied Flyway migration: every change is a new one, and forward only. The newest one of a service has
+the highest number in `services/<service>/src/main/resources/db/migration`.
 
 Expand/contract: nullable columns first; destructive changes require PRR.
 

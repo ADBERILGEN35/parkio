@@ -1,5 +1,7 @@
 # WP-06.2A — Staging Verification Closure
 
+> Kept as history: work of July 2026. Today: [staging-verification-runbook.md](staging-verification-runbook.md) and [backup-restore-readiness.md](backup-restore-readiness.md).
+
 **Status:** PARTIALLY_CLOSED (does not claim production readiness)
 **Date:** 2026-07-28 | **Branch:** `decision` | **HEAD:** `550848277748cf086a738c7135f26f1ff27ae9e8`
 **Evidence run:** `build/operational-evidence/wp062-20260728T125642Z-5508482/` (gitignored)

@@ -38,5 +38,6 @@ Before any non-zero `canary-percentage` or scheduler enablement:
 
 ## WP-06.1 Guardrail
 
-This work package does **not** implement stages 7–8 automation. Hosted-beta deploy
-uses `.github/workflows/hosted-beta-deploy.yml` (manual workflow_dispatch).
+This work package does **not** implement stages 7–8 automation. Production is released by hand, one
+service at a time, with images pinned by digest:
+[production-release-runbook.md](production-release-runbook.md).

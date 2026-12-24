@@ -121,7 +121,8 @@ gated by `PARKIO_PUBLIC_EXPLORE_ENABLED`, reuses the same `GeocodingService` →
 Nominatim path, accepts only `q`, `limit`, `lat` + `lng` (any other or repeated
 parameter is 400), returns `{ results: GeocodeResult[] }`,
 no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
-1/s burst 5). Provider remains server-side (ADR-014).
+1/s burst 5). Provider remains server-side
+([ADR-014](adr/ADR-014-place-search-through-the-gateway.md)).
 
 Nominatim allows one request a second for all of Parkio. Anonymous searches get a share of it, at most one
 request every two seconds and only while no other search waits, so an authenticated search always finds room.

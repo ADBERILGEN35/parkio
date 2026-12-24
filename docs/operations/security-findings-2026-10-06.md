@@ -1,5 +1,7 @@
 # Security CI disposition — 2026-10-06 (scheduled full scan)
 
+> Kept as history: state of October 2026. The exceptions that count today are in [.trivyignore.yaml](../../.trivyignore.yaml).
+
 **Triaged run:** scheduled Security CI [`37450120538`](https://github.com/ADBERILGEN35/parkio/actions/runs/37450120538)
 (dispatched by [`37450111187`](https://github.com/ADBERILGEN35/parkio/actions/runs/37450111187),
 cron `23 3 * * *`, api `520acbfd1b8062114340896c81b457a681683841`)

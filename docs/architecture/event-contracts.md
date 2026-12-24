@@ -427,6 +427,31 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   event to backfill moderation-service: the other consumers would count the spot and check its photo
   again.
 
+## ParkingSpotModerationRetryRequestedEvent
+
+- **Producer:** `parking-service` (topic `parkio.parking.spot`), when a spot in `PENDING_VALIDATION` has no
+  AI result by its deadline and may be asked for again: at most
+  `parkio.parking.moderation.max-validation-attempts` (3) times, each time with a longer deadline. After the
+  last one the spot becomes `REVIEW_FAILED` (`ParkingSpotReviewFailed`). A spot that has become too old to be
+  published is not asked for again.
+- **Consumers:** `ai-validation-service` (`ParkingEventsKafkaConsumer`, group `parkio.aivalidation`): checks the
+  photo as on `ParkingSpotCreated`, and answers with `AiValidationCompleted` in every case. (The first request
+  stays unanswered when the check fails for a passing reason.) The other consumers of the topic skip the type.
+- **Envelope:** `aggregateType=ParkingSpot`, `aggregateId=parkingSpotId`,
+  `eventType=ParkingSpotModerationRetryRequested`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. Every retry has its own, so the consumer checks the photo again. |
+| `parkingSpotId` | UUID (string) | yes | The spot (partition key). |
+| `ownerUserId` | UUID (string) | yes | The spot's owner (authUserId). |
+| `mediaId` | UUID (string) | yes | The photo to check. |
+| `attempt` | integer | yes | The number of the retry, from 1. |
+| `deadlineAt` | timestamp (UTC) | yes | When parking-service stops waiting for this retry. |
+| `occurredAt` | timestamp (UTC) | yes | When the retry was requested. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
 ## ParkingSpotActivatedEvent
 
 - **Producer:** `parking-service`, when a spot is published: it leaves `PENDING_VALIDATION` or
@@ -761,7 +786,8 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 - **Producer:** `parking-service` (legacy contract; no longer emitted by community
   verification).
 - **Expected consumers:** `moderation-service` accepts legacy records to open a
-  case. Gamification intentionally ignores this event.
+  case, `analytics-service` counts them and `notification-service` tells the owner.
+  Gamification intentionally ignores this event.
 - **Envelope:** `eventType=ParkingSpotRejected`.
 - **Semantics:** retained for backward compatibility with already-published
   records. A single community report must not produce this event or trigger a
@@ -1228,6 +1254,31 @@ not an implemented restore guard.
 
 - **Version:** 1. **Compatibility:** append-only.
 
+## TrustScoreUpdatedEvent
+
+- **Producer:** `gamification-service`, once per change of a user's trust score (0 to 100, starts at 100). A
+  rule that leaves the score as it is, such as a gain at 100, publishes nothing.
+- **Consumers:** on `parkio.gamification.score` through their `GamificationScoreKafkaConsumer`:
+  `user-service` (group `parkio.user`; projects the score and its band, see Ordering, and writes one row per
+  event into `user_trust_score_history`), `notification-service` (group `parkio.notification`; part of the
+  notice of the decision that changed the score, else a notice of its own, see "Decision notices"; none for a
+  refund that belongs to no notice). `analytics-service` skips the type.
+- **Envelope:** `eventType=TrustScoreUpdated`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `userId` | UUID (string) | yes | The user whose score changed (partition key). |
+| `previousScore` | integer | yes | Score before the change. |
+| `newScore` | integer | yes | Score after the change. |
+| `reason` | string | yes | The trust rule: `TRUST_SPOT_VERIFIED_OWNER`, `TRUST_SPOT_CLAIMED_OWNER`, `TRUST_SPOT_REJECTED_OWNER` or `TRUST_MODERATION_PENALTY`. A refund carries the rule of the change it gives back. |
+| `relatedEventId` | UUID (string) | yes | The event that caused the change; for a refund the reversal or the undone claim. |
+| `occurredAt` | timestamp (UTC) | yes | When the score changed. |
+| `aggregateVersion` | integer | yes (since U12) | The `trust_scores` row version after this change; see Ordering. |
+| `refund` | boolean | no | `true` when the change takes an earlier one back (an accepted appeal or an undone claim). Absent counts as `false`. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
 ## ContributionScoreUpdatedEvent
 
 - **Status:** not published since the refunds release (no consumer read it; its score always
@@ -1557,6 +1608,114 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 > it (`ModerationCaseResolved`) and gives nothing back to it (`ModerationDecisionReversed`). Images of
 > both from before #995 act on it like on a user, so deploy them with or before moderation-service.
 
+## ParkingSpotApprovedByModeratorEvent
+
+- **Producer:** `moderation-service` (topic `parkio.moderation.action`,
+  `aggregateType=ParkingSpot`, `aggregateId=parkingSpotId`), for every `APPROVE` on a case about a spot, whether
+  a moderator decided the case or the spot in the review queue.
+- **Consumers:** `parking-service` (`ModerationActionsKafkaConsumer`, group `parkio.parking`): publishes a spot
+  that still waits, and its lifetime starts then (`ParkingSpotActivated`). A spot that has become too old to be
+  published becomes `REVIEW_FAILED` instead. Nothing happens for a spot that is already decided or ended, or
+  when the moderator is the spot's owner. The other consumers of the topic skip the type.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `parkingSpotId` | UUID (string) | yes | The approved spot (partition key). |
+| `ownerUserId` | UUID (string) or null | no | The spot's owner when the case knows it. Null for a case from a report or an AI or photo signal, and once the owner is erased. |
+| `moderatorUserId` | UUID (string) | yes | The moderator who approved. |
+| `moderationCaseId` | UUID (string) | yes | The resolved case. |
+| `reason` | string (enum) | yes | The case's `ModerationReason` name; `AI_UNCERTAIN` for a decision in the review queue on a spot with no other open case. |
+| `occurredAt` | timestamp (UTC) | yes | When the moderator approved the spot. |
+| `fromReviewQueue` | boolean | no | `true` for a decision in the review queue (#808): parking-service then publishes the spot only from `PENDING_REVIEW` and ignores a spot it does not know. Absent counts as `false`. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## ModerationCaseOpenedEvent
+
+- **Producer:** `moderation-service` (topic `parkio.moderation.case`, `aggregateType=ModerationCase`,
+  `aggregateId=caseId`), once per case it opens: for a report, for a signal of parking-, media- or
+  ai-validation-service, or for a decision in the review queue on a spot without an open case. A further signal
+  about a target with an open case publishes nothing, nor does the case that records a suspension from the
+  admin panel.
+- **Consumers:** none. `notification-service` and `gamification-service` read the topic and skip the type.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `caseId` | UUID (string) | yes | The case (partition key). |
+| `targetType` | string (enum) | yes | `PARKING_SPOT`, `USER` or `MEDIA`. |
+| `targetId` | UUID (string) | yes | The spot, the account (authUserId) or the photo. |
+| `reason` | string (enum) | yes | The case's `ModerationReason` name. |
+| `severity` | string (enum) | yes | `LOW`, `MEDIUM`, `HIGH` or `CRITICAL`. |
+| `occurredAt` | timestamp (UTC) | yes | When the case was opened. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## ModerationCaseResolvedEvent
+
+- **Producer:** `moderation-service` (topic `parkio.moderation.case`, `aggregateType=ModerationCase`,
+  `aggregateId=caseId`), once per case a moderator or an admin decides. A case that closes as `EXPIRED` because
+  its spot ended publishes nothing, nor does the case that records a suspension from the admin panel. What the
+  decision does to a spot or to an account's status travels as an event of its own on
+  `parkio.moderation.action`.
+- **Consumers**, each through its `ModerationCaseKafkaConsumer`, both for a `USER` case only:
+  - `gamification-service` (group `parkio.gamification`): `REDUCE_TRUST` lowers the trust score and
+    `DEDUCT_POINTS` takes the points of the penalty rule that fits `reason`. It takes nothing when the appeal
+    against the case was accepted before.
+  - `notification-service` (group `parkio.notification`): tells the user about the decision, but not about an
+    `APPROVE`; see "Decision notices".
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. The penalty's `PointsDeducted` and `TrustScoreUpdated` name it as `relatedEventId`. |
+| `caseId` | UUID (string) | yes | The decided case (partition key). |
+| `targetType` | string (enum) | yes | `PARKING_SPOT`, `USER` or `MEDIA`. |
+| `targetId` | UUID (string) | yes | The spot, the account (authUserId; the erasure sentinel once it is erased, D-P7) or the photo. |
+| `action` | string (enum) | yes | The `ModerationAction` name: `APPROVE`, `REJECT`, `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` or `RESTORE_USER`. |
+| `reason` | string (enum) | yes | The case's `ModerationReason` name. |
+| `moderatorId` | UUID (string) | yes | Who decided. |
+| `occurredAt` | timestamp (UTC) | yes | When the case was decided. |
+| `appealable` | boolean | no | Whether the person the decision costs can appeal it (#667): the account's user, or the owner of a rejected spot. notification-service names the case in its notice only then. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## AppealCreatedEvent
+
+- **Producer:** `moderation-service` (topic `parkio.moderation.case`, `aggregateType=Appeal`,
+  `aggregateId=appealId`), when a user appeals a decision.
+- **Consumers:** none. `notification-service` and `gamification-service` read the topic and skip the type.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `appealId` | UUID (string) | yes | The appeal (partition key). |
+| `caseId` | UUID (string) | yes | The decided case it is about. |
+| `userId` | UUID (string) | yes | The user who appeals (authUserId). |
+| `occurredAt` | timestamp (UTC) | yes | When the appeal was sent. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## AppealResolvedEvent
+
+- **Producer:** `moderation-service` (topic `parkio.moderation.case`, `aggregateType=Appeal`,
+  `aggregateId=appealId`), when an admin accepts or rejects an appeal. What an accepted appeal gives back
+  travels as `ModerationDecisionReversed`, and a lifted suspension as `UserRestored`.
+- **Consumers:** `notification-service` (`ModerationCaseKafkaConsumer`, group `parkio.notification`): tells the
+  user the outcome; see "Decision notices". `gamification-service` skips the type.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `appealId` | UUID (string) | yes | The appeal (partition key). |
+| `caseId` | UUID (string) | yes | The case the appeal is about. |
+| `userId` | UUID (string) | yes | The user who appealed (authUserId); the erasure sentinel once the account is erased (D-P7). |
+| `accepted` | boolean | yes | Whether the appeal was accepted. |
+| `occurredAt` | timestamp (UTC) | yes | When the appeal was decided. |
+| `accountRestored` | boolean | no | `true` exactly when the same transaction sends `UserRestored` for the case (D-A5). Absent in events of older images. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
 ## ModerationDecisionReversedEvent
 
 - **Producer:** `moderation-service` (topic `parkio.moderation.action`,
@@ -1669,6 +1828,115 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. The correction of a refused decision: the refused event's time plus one millisecond. |
 | `origin` | string or null | no | `UserSuspended` only: `"ADMIN_PANEL"` on auth-service's admin-panel suspensions; null or absent otherwise. |
 | `caseReason` | string | no | Additive: the reason code of that case (`ModerationReason`, e.g. `ABUSE_REPORT`; for a restore after an accepted appeal, the reversed case's), so a consumer can record why without the free text. moderation-service sets it on every event it writes from this release; absent in older events and in auth-service's `ADMIN_PANEL` suspensions. Consumers ignore unknown fields. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+---
+
+# Notification
+
+## NotificationCreatedEvent
+
+- **Producer:** `notification-service` (topic `parkio.notification.notification`,
+  `aggregateType=Notification`, `aggregateId=notificationId`), once per notification it creates. A notice that is
+  rewritten later publishes nothing. The event carries no text of the notification.
+- **Consumers:** `analytics-service` (`NotificationEventsKafkaConsumer`, group `parkio.analytics`): counts it as
+  `NOTIFICATION_CREATED`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `notificationId` | UUID (string) | yes | The notification (partition key). |
+| `userId` | UUID (string) | yes | The user it is for (authUserId). |
+| `notificationType` | string (enum) | yes | The `NotificationType` name (e.g. `POINT_EARNED`, `WARNING`). |
+| `channel` | string (enum) | yes | The `NotificationChannel` name; `IN_APP` for every notification created today. |
+| `occurredAt` | timestamp (UTC) | yes | When it was created. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+---
+
+# Account erasure
+
+The four events of an account's deletion travel on one topic, `parkio.privacy.erasure`, with
+`aggregateType=AccountErasure`. auth-service coordinates; the eight participants (user, parking, media,
+moderation, gamification, notification, analytics and ai-validation) read the topic through their
+`UserErasureKafkaConsumer`, each in a group of its own (`parkio.<service>.erasure`). The payloads carry ids
+only, no profile data. What a deletion removes:
+[`priv-001-account-data-erasure.md`](priv-001-account-data-erasure.md).
+
+## UserErasureRequestedEvent
+
+- **Producer:** `auth-service` (`aggregateId=erasureRequestId`), when an account's deletion starts, and again
+  when auth-service finds an erased account back after a restore (the same request, a new `eventId`).
+- **Consumers:** the eight participants: each erases its data about the user and answers with
+  `UserErasureAcknowledged`, both in one transaction (media-service once the photos are deleted, too).
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key; the answer's `eventId` is derived from it. |
+| `erasureRequestId` | UUID (string) | yes | The deletion (partition key). |
+| `authUserId` | UUID (string) | yes | The account to erase. |
+| `occurredAt` | timestamp (UTC) | yes | When the deletion was requested. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## UserErasureAcknowledgedEvent
+
+- **Producers:** the eight participants (`aggregateId=erasureRequestId`), through their own outbox:
+  [`erasure-ack-outbox-contract.md`](erasure-ack-outbox-contract.md).
+- **Consumers:** `auth-service` (`ErasureAckKafkaConsumer`, group `parkio.auth.erasure`): the deletion is complete
+  when every participant has answered `SUCCESS`. It ignores a service that is not a participant.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key; the same for every delivery of the same request event. |
+| `erasureRequestId` | UUID (string) | yes | The deletion (partition key). |
+| `authUserId` | UUID (string) | yes | The erased account. |
+| `serviceName` | string | yes | The participant, e.g. `parking`. |
+| `status` | string | yes | `SUCCESS`: a participant whose erasure fails sends nothing and tries again. auth-service reads `FAILED`, too. |
+| `occurredAt` | timestamp (UTC) | yes | When the participant had erased its data. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## UserErasureRestoreReplayRequestedEvent
+
+- **Producer:** `auth-service` (`aggregateId=authUserId`), only in an isolated recovery and for every account that
+  was erased after the restored backup:
+  [`erasure-restore-replay-contract.md`](erasure-restore-replay-contract.md). Nothing in a running service sends
+  it.
+- **Consumers:** the eight participants: each erases the account's data again and answers with
+  `UserErasureRestoreAcknowledged`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key, derived from the recovery attempt and the account. |
+| `recoveryAttemptId` | UUID (string) | yes | The recovery attempt. |
+| `restoredDatasetId` | string | yes | The restored data set (backup stamp or dump id). |
+| `erasureSetDigest` | string | yes | SHA-256 over the set of erasures that this attempt replays. |
+| `authUserId` | UUID (string) | yes | The account to erase again (partition key). |
+| `erasedAt` | timestamp (UTC) | yes | When the account was erased. |
+| `occurredAt` | timestamp (UTC) | yes | When the attempt started. |
+
+- **Version:** 1. **Compatibility:** append-only.
+
+## UserErasureRestoreAcknowledgedEvent
+
+- **Producers:** the eight participants (`aggregateId=authUserId`), through their own outbox.
+- **Consumers:** `auth-service` (`ErasureAckKafkaConsumer`; in a recovery its group is
+  `parkio.auth.erasure.recovery-replay`): counts the answer only when attempt, data set and digest are those of
+  the attempt.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `eventId` | UUID (string) | yes | Dedup key. |
+| `recoveryAttemptId` | UUID (string) | yes | As in the request. |
+| `restoredDatasetId` | string | yes | As in the request. |
+| `erasureSetDigest` | string | yes | As in the request. |
+| `authUserId` | UUID (string) | yes | The account (partition key). |
+| `serviceName` | string | yes | The participant. |
+| `status` | string | yes | `SUCCESS`, as above. |
+| `occurredAt` | timestamp (UTC) | yes | When the participant had erased the data again. |
 
 - **Version:** 1. **Compatibility:** append-only.
 

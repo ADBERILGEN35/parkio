@@ -15,5 +15,3 @@
 | scan | Trivy `aquasec/trivy:0.64.1` (security-ci container scan: CRITICAL fixed (all packages) + HIGH/CRITICAL fixed (libraries); ignorefile .trivyignore.yaml): fixed CRITICAL 0, fixed HIGH 0; critical gate pass, library gate pass, gate pass |
 | rollback | `none`: forward fix only, because once migration V44 (#837) has run, the live schema is ahead of every earlier parking-service image. The previous pin `ghcr.io/adberilgen35/parkio/parking-service@sha256:9759027c3e975457973810066758c1e58ded74fe00566bc165ce65a6334771bd` (source `3e2a5ec45fa34e884bfb91860f24971bc46b771d`, publish run 47149624399) is not a recovery target |
 | rollback_provenance | none: no rollback image |
-| merge | pending: the pin PR for this release (a source change; merging it starts no deployment) |
-| deploy | not deployed: deploying this pin is a separate, owner-authorized step |

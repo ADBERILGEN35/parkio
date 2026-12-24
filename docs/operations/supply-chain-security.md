@@ -101,6 +101,10 @@ another one or none. So:
 
 ## 5. Release process
 
+**Production is not released this way.** It runs images that `candidate-publish.yml` has published and signed, pinned by
+digest: [production-release-runbook.md](production-release-runbook.md). A tag makes a version for others: a draft GitHub
+release with SBOMs. The last one was `v1.0.0-rc7` of July 2026.
+
 Triggered by pushing a semver tag `vX.Y.Z` (or `workflow_dispatch` with a `version` input).
 `release.yml` runs:
 
@@ -127,11 +131,14 @@ independent gate (`PUBLISH_IMAGES`).
 - [ ] Review the **draft** release: SBOM components, Trivy results.
 - [ ] (If publishing images) confirm `PUBLISH_IMAGES=true`, check signatures with `cosign verify`.
 - [ ] Click **Publish release**.
-- [ ] Record the release in the rollback log (§6).
+- [ ] Production: add the release to the list in [docs/releases/README.md](../releases/README.md).
 
 ---
 
 ## 6. Rollback strategy
+
+For an installation that runs tagged images. Production goes forward instead:
+[Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist).
 
 Rollback safety rests on **immutable, content-addressable image tags**:
 
@@ -146,14 +153,11 @@ Rollback safety rests on **immutable, content-addressable image tags**:
   DB, with `ddl-auto: validate`. Roll image versions back **only** across compatible schema
   versions; a release that adds a non-backward-compatible migration is not image-rollback
   safe on its own — pair with a tested DB restore (see `runtime-sizing.md` §6 and the backup
-  restore drill). Prefer expand/contract migrations so image rollback stays safe. In production
-  a database restore is BLOCKED (see `disaster-recovery-runbook.md`), so there a release is
-  recovered with a forward fix.
+  restore drill). Prefer expand/contract migrations so image rollback stays safe.
 - **Provenance for forensics:** the `:sha-` tag + the image labels + (when published)
   the image attestation tie any deployed image back to its exact commit and build.
 
-> **Recommended improvement:** keep a short, append-only `deploy log` (version, image digest,
-> commit, date, who) so "what is running and how do we get back" is answerable in seconds.
+What ran in production and since when: [docs/releases/README.md](../releases/README.md).
 
 ---
 
@@ -196,8 +200,6 @@ Run on the dev box (WSL); see the sprint report for full output.
 - Select the final open-source license, replace the license-status placeholder,
   and populate `org.opencontainers.image.licenses`.
 - Watch the image attestation step in the next publishing release: no run of it has succeeded yet (§3).
-- Add a deploy log + (later) automated rollback in the CD layer (out of scope here — no
-  Kubernetes/Helm/ArgoCD per constraints).
 - Reproducible jars are enabled (stable order, zeroed timestamps); full bit-for-bit image
   reproducibility additionally needs pinned base-image digests (Dependabot-managed).
 

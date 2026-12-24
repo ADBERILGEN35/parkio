@@ -35,17 +35,17 @@ Parkio is not trying to replace maps, navigation, municipal payment apps, or pai
 - Moderation and advisory AI validation to reduce low-quality data.
 - Smart Return assistance for repeat parking needs.
 - Mobile-first capture and discovery with web support.
-- Technically mature hosted-beta application layer with certification reports and operator runbooks.
+- A web app that is live, with recorded releases and operator runbooks.
 
 ## Honest Weaknesses
 
-- No documented live hosted beta deployment yet.
+- Registration is closed, so nothing about real use is known yet.
 - No public-production readiness.
 - No proven user traction, retention, revenue, or partnerships.
 - Market size is TBD.
 - Network effects require enough local contributors in a constrained area.
 - Mobile device runtime smoke has not been recorded for final certification.
-- Legal/compliance copy is still beta placeholder material.
+- The legal pages wait for a legal review.
 
 ## Competitive Risks
 

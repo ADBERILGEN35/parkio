@@ -1,6 +1,6 @@
 # Backup and restore follow-up changes (from BRR-01)
 
-> **Both are done**, and the text below is the record of the plan. FU-1: a failed ledger export fails the
+> Kept as history: **both are done**, and the text below is the plan. FU-1: a failed ledger export fails the
 > backup (`scripts/backup-databases.sh`), and `scripts/backup-hosted-beta.sh` writes `COMPLETE` only for a
 > whole stamp. FU-2: `scheduled-restore-drills.yml` on `master` starts the drills on `api`.
 

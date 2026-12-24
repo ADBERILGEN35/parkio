@@ -1,5 +1,7 @@
 # Parking Session Web — Capability Status
 
+> Kept as history: state of July 2026. The feature is in production; releases: [README.md](../releases/README.md).
+
 **Last updated:** 2026-07-29 (source commit status reconciled; hosted evidence unchanged)
 **Scope:** Web application (`frontend/apps/web`) Parking Session feature (WP-07.2).
 

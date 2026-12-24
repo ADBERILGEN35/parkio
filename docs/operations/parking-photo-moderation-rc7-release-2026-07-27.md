@@ -1,5 +1,7 @@
 # Parking photo moderation v1.0.0-rc7 - hosted-beta deployment evidence
 
+> Kept as history: state of July 2026, on a host that is gone. Today: [spot-moderation-lifecycle-runbook.md](spot-moderation-lifecycle-runbook.md) and [production-release-runbook.md](production-release-runbook.md).
+
 Date: 2026-07-27
 Operator: Cursor hosted-beta deployment operator (workstation)
 Status: **HOSTED_BETA_RC7_DEPLOYMENT_BLOCKED**

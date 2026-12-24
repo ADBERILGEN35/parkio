@@ -1,5 +1,7 @@
 # Security CI disposition — 2026-10-08 (new CRITICAL image findings against the accepted release candidate)
 
+> Kept as history: state of October 2026. The exceptions that count today are in [.trivyignore.yaml](../../.trivyignore.yaml).
+
 Owner decision 2026-10-08 (option A, verbatim scope): "If independent review confirms the vulnerable configurations are
 absent, I authorize narrowly scoped exceptions for these two CVEs, expiring 2026-11-07, with owner, evidence and re-evaluation
 triggers recorded. Do not extend the existing CVE exception. Apply through reviewed PRs on api/master. Keep all other security

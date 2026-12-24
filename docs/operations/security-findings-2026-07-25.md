@@ -1,5 +1,7 @@
 # Security CI disposition — 2026-07-25 (Parking Session RC)
 
+> Kept as history: state of July 2026. The exceptions that count today are in [.trivyignore.yaml](../../.trivyignore.yaml).
+
 **Triaged run:** Security CI [`30169660521`](https://github.com/ADBERILGEN35/parkio/actions/runs/30169660521)
 (tag `v1.0.0-rc2`, commit `17fa98ac1b4fb3056e0028da0bbf1a9f506f4910`)
 **Owner:** Parkio release engineering

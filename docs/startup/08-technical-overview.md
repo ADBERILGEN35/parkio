@@ -8,12 +8,12 @@ The architecture is designed to support that workflow without treating the curre
 
 ## Architecture Summary
 
-Parkio is a Java 21 / Spring Boot 3.5.x microservice platform with React web and Expo mobile clients. Each backend capability is independently runnable with its own bounded context, database, build, Dockerfile, and tests. Shared code is limited to service-agnostic infrastructure helpers; domain models and service DTOs remain service-owned.
+Parkio is a Java 21 / Spring Boot 4.1.x microservice platform with React web and Expo mobile clients. Each backend capability is independently runnable with its own bounded context, database, build, Dockerfile, and tests. Shared code is limited to service-agnostic infrastructure helpers; domain models and service DTOs remain service-owned.
 
 ## Backend Stack
 
 - Java 21.
-- Spring Boot 3.5.x.
+- Spring Boot 4.1.x.
 - Spring Cloud Gateway.
 - Gradle Kotlin DSL.
 - PostgreSQL/PostGIS with Flyway.
@@ -95,14 +95,12 @@ Public-production target:
 - Separation of moderator and admin capabilities.
 - CI security scanning with gitleaks and Trivy.
 
-## Certification Status
+## Status
 
-- Backend: hosted-beta application layer GO, 87/100.
-- Frontend: hosted-beta GO with mobile operator caveat, 86/100.
-- Overall project: hosted-beta RC only, 84/100.
-- Live hosted beta: not yet deployed.
-- Public production: NO GO.
+- The web app is live at `app.parkio.dev`, on one machine, with registration closed.
+- The phone app is not in the app stores yet.
+- Public launch: not yet.
 
 ## Why Cloud Credits Help
 
-Cloud credits would convert a technically mature release candidate into an evidence-producing beta environment. The most valuable uses are managed data services, storage, secrets, monitoring, staging, email/push validation, and capacity/security testing. This lets Parkio measure product risk without also carrying avoidable infrastructure risk.
+Cloud credits would move a product that runs on one machine to an environment that can carry a public launch. The most valuable uses are managed data services, storage, secrets, monitoring, staging, email/push validation, and capacity/security testing. This lets Parkio measure product risk without also carrying avoidable infrastructure risk.

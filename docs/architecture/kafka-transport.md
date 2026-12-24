@@ -101,15 +101,20 @@ event facts, not latest-state snapshots.
 | Topic | Owner (producer) | Partitions | Retention | Key |
 |-------|------------------|-----------:|-----------|-----|
 | `parkio.auth.user` | auth | 3 | 7d | userId |
-| `parkio.user.profile` | user | 3 | 7d | userId |
+| `parkio.user.profile` | user | 3 | 7d | userId; the profile id for `UserProfileCreated` |
 | `parkio.parking.spot` | parking | **6** | **30d** | parkingSpotId |
-| `parkio.parking.session` | parking | **6** | **30d** | sessionId |
+| `parkio.parking.session` | parking | **6** | **30d** | sessionId; userId for `ParkingHistoryDeleted` of more than one session |
 | `parkio.media.media` | media | **6** | 7d | mediaId |
 | `parkio.gamification.score` | gamification | **6** | **30d** | userId |
 | `parkio.notification.notification` | notification | 3 | 7d | notificationId |
-| `parkio.moderation.case` | moderation | 3 | **30d** | caseId |
-| `parkio.moderation.action` | moderation | 3 | **30d** | parkingSpotId / userId |
+| `parkio.moderation.case` | moderation | 3 | **30d** | caseId / appealId |
+| `parkio.moderation.action` | moderation | 3 | **30d** | parkingSpotId / userId / caseId |
 | `parkio.aivalidation.result` | ai-validation | **6** | 7d | mediaId |
+| `parkio.privacy.erasure` | auth | 3 | **14d** | erasureRequestId; authUserId for a restore replay |
+
+Two topics have more than one writer: auth-service sends the admin panel's `UserSuspended` and `UserRestored`,
+and those that correct a decision it refused, on `parkio.moderation.action`, and the eight participants of an account's erasure answer on
+`parkio.privacy.erasure`. Only the owner creates the topic.
 
 **Hot topics** (6 partitions): `parking.spot`, `parking.session`, `media.media`, `gamification.score`,
 `aivalidation.result`. All others use 3. Partition count is effectively immutable for

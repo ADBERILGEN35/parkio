@@ -2,7 +2,7 @@
 
 ## Language & frameworks
 
-- **Java 21**, Spring Boot 3, Spring Cloud. Use modern Java: records for
+- **Java 21**, Spring Boot 4.1.x, Spring Cloud. Use modern Java: records for
   DTOs/value objects, sealed types where they clarify intent, pattern matching,
   `var` for obvious locals, `Optional` for absent values (not for fields/params).
 - Build with the **Gradle wrapper** (`./gradlew`). Add shared versions to the

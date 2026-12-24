@@ -1,5 +1,7 @@
 # S1-P0-06 — ParkingSession offline / local-draft implementation plan
 
+> Kept as history: a plan of July 2026. Today: [PARKING-SESSION-LIFECYCLE.md](../architecture/PARKING-SESSION-LIFECYCLE.md).
+
 **Parent decision:** `docs/architecture/PARKING-SESSION-OFFLINE-DRAFT-DECISION.md`  
 **Canonical policy:** Option A — online-only mutations; no durable ParkingSession drafts in Sprint 1.  
 **Status:** Planning only — no production code in S1-P0-06.
