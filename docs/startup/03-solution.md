@@ -7,7 +7,7 @@ Parkio turns a parking observation into a structured, time-sensitive community s
 1. A driver shares a spot with a photo, location, description, vehicle fit, parking context, and legal-status signals.
 2. Other drivers discover nearby spots on web or mobile.
 3. The community verifies availability, claims a spot after parking, or reports a problem.
-4. Moderation, trust, and advisory AI validation help keep unreliable or risky data from being treated as final truth.
+4. An automatic check of every photo, moderation, and trust keep unreliable or risky data from being treated as final truth.
 
 ## Spot Sharing
 
