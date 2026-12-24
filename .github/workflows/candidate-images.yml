@@ -22,8 +22,7 @@
 # helpers can still be built, and no tracked path of the source is touched.
 #
 # Prerequisites: the WEB_MAPTILER_KEY secret on the `release` environment (release-equivalent web
-# image; the Dockerfile refuses an empty key), read access to the private MinIO image for the full
-# stack (GITHUB_TOKEN). On pull requests only the script tests run.
+# image; the Dockerfile refuses an empty key). On pull requests only the script tests run.
 
 name: Candidate images
 
@@ -302,7 +301,7 @@ jobs:
           path: source
           persist-credentials: false
 
-      - name: Log in to GHCR for the private MinIO pull
+      - name: Log in to GHCR for the MinIO pull
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
