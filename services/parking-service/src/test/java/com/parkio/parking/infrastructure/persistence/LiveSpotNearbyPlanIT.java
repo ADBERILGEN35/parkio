@@ -125,10 +125,14 @@ class LiveSpotNearbyPlanIT {
     void theCountOfSpotsNearbyReadsNoneOfTheExpiredOnes() throws Exception {
         for (boolean suspiciousListed : List.of(true, false)) {
             try (Connection db = connect()) {
-                List<String> plan = explain(db, withValues(repositorySql("countNearbyVisible"), suspiciousListed));
+                String sql = withValues(repositorySql("countNearbyVisible"), suspiciousListed);
+                // The first statement of a session also reads the catalog for PostGIS: 100 to 200 pages, by its version.
+                // After that the count reads 8 pages. Reading the expired spots would take about 6,000.
+                explain(db, sql);
+                List<String> plan = explain(db, sql);
                 assertThat(String.join("\n", plan)).as("plan, suspiciousListed=%s", suspiciousListed)
                         .containsPattern(LIVE_INDEX + "|idx_parking_spots_status_expires").doesNotContain("Seq Scan");
-                assertThat(buffers(plan)).as("buffers of the count").isLessThan(200);
+                assertThat(buffers(plan)).as("buffers of the count").isLessThan(50);
             }
         }
     }

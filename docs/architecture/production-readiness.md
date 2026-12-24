@@ -217,7 +217,7 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
   (Multi-AZ). Not needed for beta; **required** for public production.
 - **PostGIS** continuity: verify the extension version, GiST index, and the location trigger
   migrate cleanly on the managed instance (the existing `ParkingPostgisIntegrationTest` validates
-  this against `postgis/postgis:16-3.4` — keep the managed version aligned).
+  this against `postgis/postgis:16-3.7` — keep the managed version aligned).
 
 ---
 
