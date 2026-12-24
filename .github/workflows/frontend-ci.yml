@@ -128,6 +128,14 @@ jobs:
       - name: OpenAPI comparison lint
         run: pnpm contracts:openapi:lint
 
+      # Both languages of the web app have the same keys and placeholders and no empty text. A key that one
+      # language lacks is shown to its readers as it is. The phone app's unit tests check the same there.
+      - name: Web texts in both languages
+        run: node apps/web/scripts/validate-i18n-parity.mjs
+
+      - name: Map key placeholder tests
+        run: node --test apps/web/scripts/map-key-placeholder.test.mjs
+
       # #679: each mobile build profile enables the same features as the web build of the same
       # environment, and docs/operations/mobile-release-policy.md lists them.
       - name: Mobile release flag parity with web

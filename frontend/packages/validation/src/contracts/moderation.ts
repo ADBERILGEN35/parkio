@@ -18,8 +18,10 @@ import {
   type ModerationAppeal,
   type ModerationCase,
   type ModerationReport,
+  type OpenSharerCaseRequest,
   type ResolveAppealRequest,
   type ResolveCaseRequest,
+  type SharerCaseLink,
   type SpotReviewDecisionRequest,
 } from '@parkio/types';
 import { instantSchema, nonNegativeIntegerSchema, uuidSchema } from './primitives';
@@ -61,6 +63,11 @@ export const spotReviewDecisionRequestSchema = z
     note: z.string().max(SPOT_REVIEW_NOTE_MAX_LENGTH).nullable().optional(),
   })
   .strict() satisfies z.ZodType<SpotReviewDecisionRequest>;
+
+/** `POST /moderation/cases/{id}/sharer-cases` and `/moderation/spot-reviews/{spotId}/sharer-cases` (PG-18). */
+export const openSharerCaseRequestSchema = z
+  .object({ reason: z.enum(MODERATION_REASONS) })
+  .strict() satisfies z.ZodType<OpenSharerCaseRequest>;
 
 export const moderationReportResponseSchema = z
   .object({
@@ -135,6 +142,18 @@ export const caseAboutMeResponseSchema = z
   })
   .strip() satisfies z.ZodType<CaseAboutMe>;
 
+export const sharerCaseLinkResponseSchema = z
+  .object({
+    caseId: uuidSchema,
+    originCaseId: uuidSchema.nullable(),
+    parkingSpotId: uuidSchema,
+    reason: z.enum(MODERATION_REASONS),
+    openedBy: uuidSchema,
+    openedAt: instantSchema,
+  })
+  .strip() satisfies z.ZodType<SharerCaseLink>;
+
 export const moderationReportListResponseSchema = z.array(moderationReportResponseSchema);
 export const moderationAppealListResponseSchema = z.array(moderationAppealResponseSchema);
 export const caseAboutMeListResponseSchema = z.array(caseAboutMeResponseSchema);
+export const sharerCaseLinkListResponseSchema = z.array(sharerCaseLinkResponseSchema);

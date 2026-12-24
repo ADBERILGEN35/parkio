@@ -232,7 +232,7 @@ async function fillCreateSpotWizard(page: Page) {
   await page.getByLabel('Longitude').fill('28.97');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }
@@ -243,7 +243,7 @@ test.beforeEach(async ({ page }) => {
 
 test('auth: register, verify email, then login', async ({ page }) => {
   await page.goto('/register');
-  await page.getByLabel('Full name').fill('E2E Tester');
+  await page.getByLabel('Display name').fill('E2E Tester');
   await page.getByLabel('Email').fill('tester@parkio.dev');
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
@@ -338,7 +338,7 @@ test('parking: a pasted link in the description keeps the review step within the
     .getByLabel('Description (optional)')
     .fill(`See https://maps.example.test/place/${'Kemeralti-Konak-'.repeat(6)}@38.4189452,27.1287345,17z`);
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 
@@ -405,7 +405,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
   );
   await page.getByRole('link', { name: 'View details' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: 'View details' })).toBeVisible();
-  await expect(page.getByText('Fits your Sedan')).toBeVisible();
+  await expect(page.getByText('Fits your vehicle')).toBeVisible();
 
   if (mobile) {
     const handle = page.getByRole('button', { name: /Search results, half/ });
@@ -427,7 +427,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
       const nav = [...document.querySelectorAll('nav[aria-label="Primary"]')].find(
         (candidate) => candidate.getClientRects().length > 0,
       );
-      const handle = sheet?.querySelector('button[aria-label^="Search results"]');
+      const handle = sheet?.querySelector('button[aria-label*="Search results"]');
       if (!sheet || !handle || !nav) return null;
       const handleRect = handle.getBoundingClientRect();
       const navRect = nav.getBoundingClientRect();
@@ -456,7 +456,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
         page.evaluate(() => {
           const preview = document.querySelector('[data-testid="selected-spot-preview"]');
           const handle = document.querySelector(
-            '[aria-label="Search results"] button[aria-label^="Search results"]',
+            '[aria-label="Search results"] button[aria-label*="Search results"]',
           );
           if (!preview || !handle) return Number.POSITIVE_INFINITY;
           return preview.getBoundingClientRect().bottom - handle.getBoundingClientRect().top;

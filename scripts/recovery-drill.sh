@@ -229,10 +229,9 @@ fact host "$(uname -sr) cpus=$(nproc) memGiB=$(awk '/MemTotal/ {printf "%.1f", $
 
 # ---------------------------------------------------------------------------------------------
 phase "P0-setup"
-# One PostgreSQL client for dump and restore: the isolated restore runs psql inside the target,
-# which must carry PostGIS for parking (POSTGIS_IMAGE, PostgreSQL 16.4). The other databases run
-# the same 16.4 release, so their pg_dump writes nothing that client cannot read (16.10 and later
-# emit \restrict).
+# The isolated restore runs psql inside the target, which must carry PostGIS for parking (POSTGIS_IMAGE).
+# That client must know what every pg_dump writes (16.10 and later emit \restrict), so no database here
+# may run a newer release than the target.
 POSTGIS_IMAGE="$(sed -n 's/^POSTGIS_IMAGE=//p' "${ROOT}/docker/.env.example")"
 POSTGRES_IMAGE="postgres:16.4-alpine"
 python3 "${HELPER}" env-file --example "${ROOT}/docker/.env.example" --out "${ENV_FILE}" --jwt-key \

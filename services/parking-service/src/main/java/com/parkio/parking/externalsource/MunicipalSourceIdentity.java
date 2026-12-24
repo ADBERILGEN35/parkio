@@ -72,6 +72,18 @@ public final class MunicipalSourceIdentity {
         return FAMILY_UNKNOWN;
     }
 
+    /** The province whose car parks a city's source lists; null for a source that is not one city's. */
+    public static String provinceOf(String sourceKey) {
+        return switch (familyOf(sourceKey)) {
+            case FAMILY_IZUM, FAMILY_IZELMAN -> "İzmir";
+            case FAMILY_ISPARK -> "İstanbul";
+            case FAMILY_ANPARK -> "Ankara";
+            case FAMILY_KONYA -> "Konya";
+            case FAMILY_KAYSERI -> "Kayseri";
+            default -> null;
+        };
+    }
+
     public static boolean isFakeTest(String sourceKey) {
         return FAMILY_FAKE_TEST.equals(familyOf(sourceKey));
     }

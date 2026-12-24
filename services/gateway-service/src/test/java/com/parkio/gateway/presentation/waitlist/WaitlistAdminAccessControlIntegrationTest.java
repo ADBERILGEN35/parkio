@@ -43,7 +43,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.bind.annotation.RequestMethod;
-import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.reactive.result.method.RequestMappingInfo;
 import org.springframework.web.reactive.result.method.annotation.RequestMappingHandlerMapping;
 import reactor.core.publisher.Mono;
@@ -114,6 +113,7 @@ class WaitlistAdminAccessControlIntegrationTest {
         List<String> paths = List.of(
                 "/api/v1/waitlist/admin", "/api/v1/waitlist/admin/",
                 "/api/v1/waitlist/admin/summary", "/api/v1/waitlist/admin/summary/",
+                "/api/v1/waitlist/admin/search", "/api/v1/waitlist/admin/" + UUID.randomUUID() + "/withdraw",
                 "/api/v1/waitlist/export", "/api/v1/waitlist/export/");
         List<HttpMethod> methods = List.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.POST, HttpMethod.PUT,
                 HttpMethod.PATCH, HttpMethod.DELETE, HttpMethod.OPTIONS);
@@ -235,6 +235,40 @@ class WaitlistAdminAccessControlIntegrationTest {
                 .expectStatus().isEqualTo(HttpStatus.SERVICE_UNAVAILABLE)
                 .expectBody().jsonPath("$.code").isEqualTo("ACCOUNT_SETUP_PENDING");
         assertNoAdminRepositoryCalls();
+    }
+
+    /** PG-20: the lookup by address and the removal are POSTs, and stand behind every check of the reads. */
+    @Test
+    void lookupAndRemovalAreDeniedLikeTheReads() {
+        String suspended = UUID.randomUUID().toString();
+        when(userStatusClient.fetchStatus(suspended)).thenReturn(Mono.just(UserStatusLookup.found("SUSPENDED")));
+        String signedOut = UUID.randomUUID().toString();
+        when(sessionEpochClient.fetchCurrentEpoch(signedOut)).thenReturn(Mono.just(4L));
+        String statusDown = UUID.randomUUID().toString();
+        when(userStatusClient.fetchStatus(statusDown))
+                .thenReturn(Mono.error(new UserStatusUnavailableException("down")));
+        for (String path : List.of("/api/v1/waitlist/admin/search",
+                "/api/v1/waitlist/admin/" + UUID.randomUUID() + "/withdraw")) {
+            post(path, null, HttpStatus.UNAUTHORIZED, "MISSING_TOKEN");
+            post(path, "expired-token", HttpStatus.UNAUTHORIZED, "INVALID_TOKEN");
+            post(path, token("USER", 0L), HttpStatus.FORBIDDEN, "FORBIDDEN");
+            post(path, token("MODERATOR", 0L), HttpStatus.FORBIDDEN, "FORBIDDEN");
+            post(path, token(suspended, "ADMIN", 0L), HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVE");
+            post(path, token(signedOut, "SUPER_ADMIN", 3L), HttpStatus.UNAUTHORIZED, "TOKEN_REVOKED");
+            post(path, token(statusDown, "ADMIN", 0L), HttpStatus.SERVICE_UNAVAILABLE, "USER_STATUS_UNAVAILABLE");
+        }
+        assertNoAdminRepositoryCalls();
+    }
+
+    private void post(String path, String token, HttpStatus status, String code) {
+        WebTestClient.RequestBodySpec spec = webTestClient.post().uri(path);
+        if (token != null) {
+            spec.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+        }
+        spec.contentType(MediaType.APPLICATION_JSON).bodyValue("{\"email\":\"someone@parkio.test\"}")
+                .exchange()
+                .expectStatus().isEqualTo(status)
+                .expectBody().jsonPath("$.code").isEqualTo(code);
     }
 
     @Test
@@ -502,20 +536,20 @@ class WaitlistAdminAccessControlIntegrationTest {
     }
 
     @Test
-    void everyNonPublicWaitlistControllerMappingIsProtectedByPath() {
+    void everyNonPublicWaitlistMappingIsProtectedByPath() {
         Set<String> publicPosts = Set.of(
                 "/api/v1/waitlist", "/api/v1/waitlist/confirm",
                 "/api/v1/waitlist/withdraw", "/api/v1/waitlist/resend");
         int checked = 0;
         for (var entry : handlerMapping.getHandlerMethods().entrySet()) {
-            HandlerMethod handler = entry.getValue();
-            if (!WaitlistController.class.equals(handler.getBeanType())) {
-                continue;
-            }
             RequestMappingInfo info = entry.getKey();
             Set<RequestMethod> methods = info.getMethodsCondition().getMethods();
             for (var pattern : info.getPatternsCondition().getPatterns()) {
                 String path = pattern.getPatternString();
+                // By path, not by controller class: a new controller for the waiting list is checked too.
+                if (!path.startsWith("/api/v1/waitlist")) {
+                    continue;
+                }
                 checked++;
                 if (publicPosts.contains(path) && methods.equals(Set.of(RequestMethod.POST))) {
                     continue;
@@ -525,7 +559,7 @@ class WaitlistAdminAccessControlIntegrationTest {
                         .isTrue();
             }
         }
-        assertThat(checked).isEqualTo(7);
+        assertThat(checked).isEqualTo(9);
     }
 
     private static boolean isProtected(String path) {
@@ -566,6 +600,8 @@ class WaitlistAdminAccessControlIntegrationTest {
         verify(repository, never()).exportConfirmedPage(any(), any(), any(), anyInt());
         verify(repository, never()).countByStatus();
         verify(repository, never()).findAdminPage(any(), any(), any(), anyInt(), anyInt());
+        verify(repository, never()).findByEmailHash(anyString());
+        verify(repository, never()).withdrawById(any(), any());
         clearInvocations(repository);
     }
 }

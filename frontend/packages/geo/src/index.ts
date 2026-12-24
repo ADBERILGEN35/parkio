@@ -70,6 +70,7 @@ export {
   MUNICIPAL_LIVE_STALE_AFTER_MS,
   municipalObservationTimestamp,
   municipalObservationAgeMs,
+  municipalClosedNow,
   municipalOccupancyPresentationKind,
   municipalAvailabilityCopyKey,
   municipalFreshnessCopyKey,

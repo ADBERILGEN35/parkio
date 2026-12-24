@@ -40,7 +40,7 @@ Why not higher:
 
 | Service | PostgreSQL | Kafka | Redis | MinIO | HTTP dependencies |
 |---|---|---|---|---|---|
-| gateway-service | waiting list only (`postgres-gateway`): sign-up, confirmation and its notices fail; the routes do not use it | none | hard dependency for rate limiting; fail-closed operationally | none | auth-service JWKS/session epoch and user-service status; protected traffic fails closed on dependency outage |
+| gateway-service | waiting list only (`postgres-gateway`): its addresses answer 503 and its notices wait; the routes do not use it, and the gateway starts without it and looks for it every 30 s | none | hard dependency for rate limiting; fail-closed operationally | none | auth-service JWKS/session epoch and user-service status; protected traffic fails closed on dependency outage |
 | auth-service | hard dependency; readiness down and auth flows unavailable | outbox relay stalls; inbound moderation consumer pauses/retries/DLTs poison records | hard dependency for throttles/session support | none | Resend only when email provider is `resend`; bounded and fail-fast |
 | user-service | hard dependency; readiness down and profile flows unavailable | outbox relay stalls; auth-user consumer retries/DLTs poison records | none | none | none |
 | parking-service | hard dependency; readiness down and parking/search writes unavailable | outbox relay stalls; moderation consumer retries/DLTs poison records | best-effort geocoding cache; degrades to cache miss | none | media-service access-url client; user-service favourites (300 ms budget and circuit breaker, ranking goes on without them); moderation-service spot holds (without an answer the clean-up of ended spots deletes nothing); municipal sources (a failed fetch keeps the last data); geocoding provider with timeout/rate-limit/bulkhead/circuit-breaker |
@@ -80,7 +80,7 @@ Why not higher:
 | Resend email | no retry in request thread; bounded connect/read timeout; failures are logged/metriced and surfaced |
 | Kafka producer | idempotent producer, `acks=all`, bounded request/delivery/max-block timeouts; outbox relay retries by polling persisted rows |
 | Kafka consumer | manual ack; 2 retries 500 ms apart, or about five minutes of retries while the database is away, then DLT ([details](../architecture/kafka-transport.md#consumer-error-handling)) |
-| Redis | bounded command timeout; no app-level retry loop |
+| Redis | bounded command timeout; no app-level retry loop; parking-service looks the address up again after 5 seconds, so it follows a container that came back with another one |
 | JDBC/Hikari | bounded connection/validation timeout; no app-level retry loop |
 | MinIO/S3 | bounded connect/read/write/call timeout; no app-level retry loop |
 | ClamAV | bounded connect/read timeout; fail-closed |
@@ -91,6 +91,7 @@ Why not higher:
 Explicit timeouts now exist for:
 
 - Hikari connection acquisition and validation;
+- an answer of PostgreSQL to the gateway (`socketTimeout`, 30 s for one statement);
 - Kafka producer request, delivery, and max-block waits;
 - Kafka consumer request/default API/max poll/session/heartbeat windows;
 - Redis command timeout;

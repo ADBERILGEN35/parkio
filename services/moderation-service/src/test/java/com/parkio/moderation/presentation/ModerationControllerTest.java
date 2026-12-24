@@ -19,6 +19,7 @@ import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.CaseAboutUser;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
+import com.parkio.moderation.application.SharerCases;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
 import com.parkio.moderation.application.command.ResolveCaseCommand;
 import com.parkio.moderation.domain.Appeal;
@@ -29,6 +30,7 @@ import com.parkio.moderation.domain.ModerationReason;
 import com.parkio.moderation.domain.ModerationSeverity;
 import com.parkio.moderation.domain.ModerationStatus;
 import com.parkio.moderation.domain.ModerationTargetType;
+import com.parkio.moderation.domain.SharerCaseLink;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
 import com.parkio.moderation.domain.exception.ModerationRateLimitedException;
@@ -55,13 +57,15 @@ class ModerationControllerTest {
 
     private ModerationApplicationService service;
     private ReportIntake reportIntake;
+    private SharerCases sharerCases;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         service = mock(ModerationApplicationService.class);
         reportIntake = mock(ReportIntake.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new ModerationController(service, reportIntake))
+        sharerCases = mock(SharerCases.class);
+        mockMvc = MockMvcBuilders.standaloneSetup(new ModerationController(service, reportIntake, sharerCases))
                 .setControllerAdvice(new GlobalExceptionHandler(CLOCK))
                 .build();
     }
@@ -1128,5 +1132,83 @@ class ModerationControllerTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/moderation/cases").header("X-User-Id", user.toString()))
                 .andExpect(status().isForbidden());
+    }
+
+    // --- PG-18: a case about the account that shared a spot is an administrator's step ---
+
+    /** The service is not even asked: its answer names the account. */
+    @Test
+    void onlyAnAdminOpensOrListsTheCasesAboutASharer() throws Exception {
+        String ofCase = "/api/v1/moderation/cases/" + UUID.randomUUID() + "/sharer-cases";
+        String ofReview = "/api/v1/moderation/spot-reviews/" + UUID.randomUUID() + "/sharer-cases";
+        for (String roles : List.of("USER", "MODERATOR", "")) {
+            for (var request : List.of(post(ofCase), post(ofReview), get(ofCase))) {
+                mockMvc.perform(request.header("X-User-Id", UUID.randomUUID().toString())
+                                .header("X-User-Roles", roles)
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"ABUSE_REPORT\"}"))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            }
+        }
+        for (var request : List.of(post(ofCase), post(ofReview), get(ofCase))) {
+            mockMvc.perform(request.header("X-User-Roles", "ADMIN")
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"ABUSE_REPORT\"}"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("MISSING_USER_ID"));
+        }
+        org.mockito.Mockito.verifyNoInteractions(sharerCases);
+    }
+
+    @Test
+    void openingACaseAboutASharerSaysWhetherItIsNew() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID spotCase = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        ModerationCase accountCase = ModerationCase.openAboutSharer(UUID.randomUUID(), ModerationReason.ABUSE_REPORT,
+                CLOCK.instant());
+        when(sharerCases.openFromCase(spotCase, admin, true, ModerationReason.ABUSE_REPORT))
+                .thenReturn(new SharerCases.Opened(accountCase, true));
+        when(sharerCases.openFromSpotReview(spot, admin, true, ModerationReason.FAKE_PHOTO))
+                .thenReturn(new SharerCases.Opened(accountCase, false));
+
+        mockMvc.perform(post("/api/v1/moderation/cases/" + spotCase + "/sharer-cases")
+                        .header("X-User-Id", admin.toString()).header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"ABUSE_REPORT\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/v1/moderation/cases/" + accountCase.id()))
+                .andExpect(jsonPath("$.id").value(accountCase.id().toString()))
+                .andExpect(jsonPath("$.targetId").value(accountCase.targetId().toString()));
+        mockMvc.perform(post("/api/v1/moderation/spot-reviews/" + spot + "/sharer-cases")
+                        .header("X-User-Id", admin.toString()).header("X-User-Roles", "SUPER_ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"FAKE_PHOTO\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(accountCase.id().toString()));
+        mockMvc.perform(post("/api/v1/moderation/cases/" + spotCase + "/sharer-cases")
+                        .header("X-User-Id", admin.toString()).header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("reason"));
+    }
+
+    @Test
+    void theLinksOfACaseNameNoAccountAndNoErasedAdmin() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID erasedAdmin = UUID.randomUUID();
+        UUID accountCase = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        when(sharerCases.linksOf(accountCase, admin, true, false)).thenReturn(List.of(
+                new SharerCaseLink(UUID.randomUUID(), accountCase, null, spot, ModerationReason.ABUSE_REPORT, erasedAdmin,
+                        true, CLOCK.instant())));
+        when(service.erasedAmong(java.util.Set.of(erasedAdmin))).thenReturn(java.util.Set.of(erasedAdmin));
+
+        mockMvc.perform(get("/api/v1/moderation/cases/" + accountCase + "/sharer-cases")
+                        .header("X-User-Id", admin.toString()).header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{"caseId":"%s","originCaseId":null,"parkingSpotId":"%s","reason":"ABUSE_REPORT",
+                          "openedBy":"%s","openedAt":"2026-06-08T12:00:00Z"}]
+                        """.formatted(accountCase, spot, AccountErasureHandler.ERASED_USER_SENTINEL),
+                        JsonCompareMode.STRICT));
     }
 }

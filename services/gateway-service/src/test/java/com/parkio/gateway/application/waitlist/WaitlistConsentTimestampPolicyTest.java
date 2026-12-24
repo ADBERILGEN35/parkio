@@ -30,6 +30,7 @@ class WaitlistConsentTimestampPolicyTest {
                 mock(WaitlistHasher.class),
                 mock(WaitlistRateLimiter.class),
                 mock(WaitlistEmailSender.class),
+                mock(WaitlistMailBudget.class),
                 properties,
                 mock(WaitlistOpsNotifier.class),
                 TransactionOperations.withoutTransaction(),

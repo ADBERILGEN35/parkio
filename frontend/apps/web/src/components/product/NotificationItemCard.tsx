@@ -103,7 +103,7 @@ export function MarkReadButton({
 }) {
   const { t } = useTranslation('parking');
   return (
-    <Button variant="ghost" onClick={onClick} disabled={pending}>
+    <Button variant="ghost" onClick={onClick} busy={pending}>
       {pending ? t('notifications.marking') : t('notifications.markAsRead')}
     </Button>
   );

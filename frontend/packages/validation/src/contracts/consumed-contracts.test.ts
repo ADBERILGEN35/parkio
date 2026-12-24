@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ZodTypeAny } from 'zod';
+import { ADMIN_AUDIT_ACTIONS } from '@parkio/types';
 import {
   adminAuditListParamsSchema,
   adminAuditPageResponseSchema,
@@ -45,8 +46,10 @@ import {
   moderationAppealListResponseSchema,
   moderationCaseResponseSchema,
   moderationReportListResponseSchema,
+  openSharerCaseRequestSchema,
   resolveAppealRequestSchema,
   resolveCaseRequestSchema,
+  sharerCaseLinkListResponseSchema,
   spotReviewDecisionRequestSchema,
 } from './moderation';
 import {
@@ -416,6 +419,29 @@ const consumedResponses: Array<{ name: string; schema: ZodTypeAny; payload: unkn
     ],
   },
   {
+    // PG-18: a step from the spot's own case, and one from the review queue, where the spot had no case.
+    name: 'cases about a sharer',
+    schema: sharerCaseLinkListResponseSchema,
+    payload: [
+      {
+        caseId: id,
+        originCaseId: otherId,
+        parkingSpotId: otherId,
+        reason: 'ILLEGAL_OR_RISKY',
+        openedBy: id,
+        openedAt: instant,
+      },
+      {
+        caseId: id,
+        originCaseId: null,
+        parkingSpotId: otherId,
+        reason: 'SPAM_BEHAVIOR',
+        openedBy: id,
+        openedAt: instant,
+      },
+    ],
+  },
+  {
     name: 'analytics overview',
     schema: analyticsOverviewResponseSchema,
     payload: {
@@ -631,6 +657,11 @@ const strictRequests: Array<{ name: string; schema: ZodTypeAny; payload: Record<
     payload: { decision: 'APPROVE', note: 'Sign is readable' },
   },
   {
+    name: 'open a case about a sharer',
+    schema: openSharerCaseRequestSchema,
+    payload: { reason: 'ILLEGAL_OR_RISKY' },
+  },
+  {
     name: 'nearby search',
     schema: nearbySearchParamsContractSchema,
     payload: { lat: 41.0082, lng: 28.9784 },
@@ -709,6 +740,13 @@ describe('geocoding search contract', () => {
     ]);
     expect(geocodeSearchResponseSchema.safeParse({ results: [{ ...place, province: 47 }] }).success).toBe(false);
   });
+
+  it('keeps the kind and the id of a car park, and accepts a kind that this build does not know', () => {
+    const place = { id: 'p', displayName: 'Konak, İzmir', primary: 'Konak', secondary: 'İzmir', lat: 38.42, lng: 27.14 };
+    const carPark = { ...place, id: 'car-park:1', kind: 'CAR_PARK', facilityId: '1' };
+    const results = [carPark, { ...place, kind: 'PIER' }, { ...place, kind: null, facilityId: null }, place];
+    expect(geocodeSearchResponseSchema.parse({ results }).results).toEqual(results);
+  });
 });
 
 describe('admin audit contract', () => {
@@ -730,6 +768,14 @@ describe('admin audit contract', () => {
 
   it('reads an event from an older server, without them', () => {
     expect(adminAuditPageResponseSchema.parse(pageOf(adminAudit)).content).toEqual([adminAudit]);
+  });
+
+  it('knows every action of the audit log, the deletion on request by e-mail included (CT-1)', () => {
+    expect(ADMIN_AUDIT_ACTIONS).toContain('ADMIN_USER_DELETION_REQUESTED');
+    for (const actionType of ADMIN_AUDIT_ACTIONS) {
+      const event = { ...adminAudit, actionType };
+      expect(adminAuditPageResponseSchema.parse(pageOf(event)).content).toEqual([event]);
+    }
   });
 
   it('sends a role change only with a reason', () => {
@@ -757,6 +803,12 @@ describe('spot review contracts (#808)', () => {
         reason: 'AI_UNCERTAIN',
       }).success,
     ).toBe(false);
+  });
+
+  it('opens a case about a sharer only for a reason that a report can have (PG-18)', () => {
+    expect(openSharerCaseRequestSchema.safeParse({ reason: 'SPAM_BEHAVIOR' }).success).toBe(true);
+    expect(openSharerCaseRequestSchema.safeParse({ reason: 'AI_UNCERTAIN' }).success).toBe(false);
+    expect(openSharerCaseRequestSchema.safeParse({}).success).toBe(false);
   });
 
   it('decides a spot review only by approving or rejecting it, with a note of 1000 characters at most', () => {

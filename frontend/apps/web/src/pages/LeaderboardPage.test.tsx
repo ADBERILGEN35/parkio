@@ -1,6 +1,6 @@
 import type { GamificationProgress, LeaderboardEntry, PublicProfile } from '@parkio/types';
 import { http, HttpResponse } from 'msw';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
@@ -148,7 +148,7 @@ describe('LeaderboardPage', () => {
       expect(document.body).not.toHaveTextContent(name);
     }
     // The trust band came from the profile, so it no longer shows either.
-    expect(document.body).not.toHaveTextContent(/trusted/i);
+    expect(document.body).not.toHaveTextContent(/high trust/i);
   });
 
   it("shows the server's handle, which is the same for every viewer, also on the caller's own row", async () => {
@@ -271,11 +271,16 @@ describe('LeaderboardPage', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Show more' }));
 
-    expect(await screen.findByRole('button', { name: 'Loading leaderboard…' })).toBeDisabled();
+    // Busy, not `disabled`: the pressed button keeps the keyboard, and a second press asks for nothing more.
+    const loading = await screen.findByRole('button', { name: 'Loading leaderboard…' });
+    expect(loading).toHaveAttribute('aria-busy', 'true');
+    expect(loading).toHaveFocus();
+    await user.keyboard('{Enter}');
     expect(screen.getByText('Driver 1000')).toBeInTheDocument();
     releaseNext();
 
-    expect(await screen.findByText('Showing top 12')).toBeInTheDocument();
+    const shown = await screen.findByText('Showing top 12');
+    await waitFor(() => expect(shown).toHaveFocus());
     expect(requestedLimits).toEqual(['10', '20']);
     // Twelve of twenty asked for: every ranked driver is listed, nothing more to show.
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
@@ -301,7 +306,7 @@ describe('LeaderboardPage', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Driver 1000')).toBeInTheDocument();
     expect(screen.getByText('Showing top 10')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Show more' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('keeps the shown rows when "Show more" fails after the shorter list left the cache', async () => {
@@ -324,7 +329,7 @@ describe('LeaderboardPage', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Driver 1000')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Show more' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('shows the empty state when there are no ranked users', async () => {

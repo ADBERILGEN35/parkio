@@ -65,7 +65,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TRIVY_IMAGE: aquasec/trivy:0.64.1
   TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
   # As release.yml: no Docker build record artifact (it would carry the build arguments).
   DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -186,7 +185,10 @@ jobs:
           path: source
           persist-credentials: false
 
-      - name: Build, scan and save the candidate image
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
+
+      - name: Build, save and scan the candidate image
         uses: ./.github/actions/candidate-image-build
         with:
           source_dir: source
@@ -253,7 +255,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           PARKIO_WEB_BAKE="$bake" scripts/ci/candidate-web-build-args.sh
 
-      - name: Build, scan and save the candidate web image
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
+
+      - name: Build, save and scan the candidate web image
         uses: ./.github/actions/candidate-image-build
         with:
           source_dir: source

@@ -146,12 +146,17 @@ Required order:
    `https://parkio.dev`, `PARKIO_WAITLIST_EMAIL_PROVIDER=resend`,
    `PARKIO_WAITLIST_ALLOW_LOGGING_PROVIDER=false`, and admissions initially
    **disabled** until cutover.
-4. Before admissions open: limit the waitlist's mail as a whole. The gateway limits sign-ups
-   per client address (60 an hour) and per email address (3 an hour), but not all addresses
-   together, so a flood of made-up addresses can use up the mail quota. Either the waitlist
-   gets its own Resend account, or a key with a quota of its own
-   (`PARKIO_WAITLIST_RESEND_API_KEY`), so that auth-service's verification and password mails
-   keep theirs; or the gateway first gets an hourly ceiling over all addresses (there is none yet).
+4. Before admissions open: check that the waitlist's daily number of mails fits the mail
+   provider's plan. The gateway limits sign-ups per client address (60 an hour) and per email
+   address (3 an hour), and the waitlist's mails to all addresses together
+   (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40 a day, UTC), so a flood of made-up addresses cannot
+   use up the quota that auth-service's verification and password mails share. A sign-up above
+   the number is stored and gets its mail on a later day, the longest waiting first
+   (`parkio_waitlist_mail_queued` shows how many wait; "EmailDeliveryFailing" in
+   `docs/operations/alert-response-runbook.md` has the queue's log lines and a query that takes
+   made-up addresses out of it). 40 suits a plan of 100 mails a day; before an event raise it
+   together with the plan, or give the waitlist its own Resend account
+   (`PARKIO_WAITLIST_RESEND_API_KEY`).
 5. Authorized live email + persistence acceptance with a test address after
    setting `PARKIO_WAITLIST_ADMISSIONS_ENABLED=true` and recreating the gateway.
 6. Hostinger upload of `web/marketing/` from the exact approved SHA.

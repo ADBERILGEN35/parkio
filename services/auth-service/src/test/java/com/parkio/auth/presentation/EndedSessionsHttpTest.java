@@ -372,7 +372,7 @@ class EndedSessionsHttpTest {
     private String resetToken(String email) {
         clearInvocations(passwordResetEmailSender);
         when(passwordResetLimiter.tryAcquire(anyString())).thenReturn(true);
-        authService.forgotPassword(new ForgotPasswordCommand(email));
+        authService.forgotPassword(new ForgotPasswordCommand(email), Runnable::run);
         ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
         verify(passwordResetEmailSender).sendResetLink(eq(email), token.capture(), any());
         return token.getValue();

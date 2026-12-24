@@ -9,12 +9,14 @@ import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -42,8 +44,8 @@ import org.springframework.web.client.RestClient;
  * Any of these tripping routes through {@link #searchFallback}, which raises a
  * {@link GeocodingUnavailableException} for the application service to degrade on.
  *
- * <p>The result mapping mirrors the prior frontend {@code toResult} exactly, so the
- * SPA's {@code GeocodeResult} contract is preserved byte-for-byte.
+ * <p>Pieces of railway lines are left out: the provider answers them with a point somewhere on the line, which can
+ * lie far from the station that was meant.
  *
  * <p>Metrics and traces of the outbound call record its path only, never the search text or
  * the near point ({@link NominatimObservationConvention}).
@@ -62,6 +64,19 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
     static final double NEAR_RADIUS_KM = 50.0;
     /** Kilometres per degree of latitude (and of longitude at the equator). */
     private static final double KM_PER_DEGREE = 111.32;
+
+    /**
+     * The most results the provider gives for one request. "Göztepe Parkı" in İstanbul is answered with sixteen
+     * pieces of a metro line before the park, so asking for no more than the caller wants would leave nothing.
+     */
+    private static final int PROVIDER_LIMIT = 40;
+
+    private static final String RAILWAY = "railway/";
+    /** Everything else of the railway is a line or a piece of one, planned and closed lines included. */
+    private static final Set<String> RAILWAY_STOPS = Set.of("railway/station", "railway/halt", "railway/stop",
+            "railway/platform", "railway/tram_stop", "railway/subway_entrance", "railway/train_station_entrance");
+    private static final Set<String> STOPS_AND_FOUNTAINS = Set.of(
+            "highway/bus_stop", "amenity/fountain", "amenity/drinking_water");
 
     /**
      * A template, so each value is encoded on its own (an {@code &} in the search text stays part
@@ -99,7 +114,7 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
         values.put("q", query);
         values.put("countrycodes", config.getCountryCodes());
         values.put("language", config.getLanguage());
-        values.put("limit", limit);
+        values.put("limit", PROVIDER_LIMIT);
         String template = SEARCH_URI;
         if (near != null) {
             values.put("viewbox", viewbox(near));
@@ -107,17 +122,41 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
         }
 
         NominatimItem[] items = restClient.get().uri(template, values).retrieve().body(NominatimItem[].class);
-        if (items == null) {
-            return List.of();
-        }
-        List<GeocodeResult> results = new ArrayList<>(items.length);
+        return items == null ? List.of() : places(items, limit);
+    }
+
+    /**
+     * The provider's order, with stops and fountains at the end. One that bears the name of a settlement of its
+     * province is left out: the settlement is meant ("Çeşme"), and the apps list near places first, so the stop
+     * would stand above it wherever it comes here.
+     */
+    private static List<GeocodeResult> places(NominatimItem[] items, int limit) {
+        Set<String> settlements = Arrays.stream(items)
+                .filter(item -> item != null && isSettlement(item.kind()))
+                .map(NominatimItem::nameAndProvince)
+                .collect(Collectors.toSet());
+        List<GeocodeResult> results = new ArrayList<>();
+        List<GeocodeResult> stopsAndFountains = new ArrayList<>();
         for (NominatimItem item : items) {
+            if (item == null || isRailwayLine(item.kind())) {
+                continue;
+            }
+            boolean stopOrFountain = STOPS_AND_FOUNTAINS.contains(item.kind());
             GeocodeResult result = toResult(item);
-            if (result != null) {
-                results.add(result);
+            if (result != null && !(stopOrFountain && settlements.contains(item.nameAndProvince()))) {
+                (stopOrFountain ? stopsAndFountains : results).add(result);
             }
         }
-        return results;
+        results.addAll(stopsAndFountains);
+        return List.copyOf(results.subList(0, Math.min(limit, results.size())));
+    }
+
+    private static boolean isRailwayLine(String kind) {
+        return kind.startsWith(RAILWAY) && !RAILWAY_STOPS.contains(kind);
+    }
+
+    private static boolean isSettlement(String kind) {
+        return kind.startsWith("place/") || kind.equals("boundary/administrative");
     }
 
     /**
@@ -151,11 +190,8 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
         return String.format(Locale.ROOT, "%.4f,%.4f,%.4f,%.4f", west, north, east, south);
     }
 
-    /** Port of the frontend {@code toResult}: derive primary/secondary labels and id. */
+    /** Derives the two labels and the id; null for an item without a position. */
     private static GeocodeResult toResult(NominatimItem item) {
-        if (item == null) {
-            return null;
-        }
         double lat = parseCoordinate(item.lat());
         double lng = parseCoordinate(item.lon());
         if (!Double.isFinite(lat) || !Double.isFinite(lng)) {
@@ -181,8 +217,8 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
         String displayName = trimToEmpty(item.display_name());
         String firstSegment = displayName.contains(",") ? displayName.substring(0, displayName.indexOf(',')).trim()
                 : displayName;
-        String primary = firstNonBlank(trimToNull(item.name()), address.road(), address.pedestrian(),
-                trimToNull(firstSegment), trimToNull(displayName));
+        String primary = firstNonBlank(item.name(), streetAndNumber(address, firstSegment), firstSegment,
+                address.road(), address.pedestrian(), displayName);
         if (primary == null) {
             primary = displayName;
         }
@@ -201,6 +237,17 @@ public class NominatimGeocodingProvider implements GeocodingProvider {
                 lat,
                 lng,
                 trimToNull(address.province()));
+    }
+
+    /**
+     * "Bağdat Caddesi 250" where the address begins with a house number, which names nothing by itself. A shopping
+     * centre can have its name in that place ("Akasya AVM"), so a longer text without a digit is not a number.
+     */
+    private static String streetAndNumber(NominatimAddress address, String firstSegment) {
+        String street = firstNonBlank(address.road(), address.pedestrian());
+        String number = trimToEmpty(address.house_number());
+        boolean isNumber = number.length() == 1 || number.chars().anyMatch(Character::isDigit);
+        return street != null && isNumber && number.equals(firstSegment) ? street + " " + number : null;
     }
 
     private static double parseCoordinate(String raw) {

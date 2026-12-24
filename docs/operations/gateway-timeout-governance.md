@@ -28,6 +28,13 @@ is set but empty gives the route `metadata.response-timeout-default`.
 | User status | `PARKIO_USER_STATUS_TIMEOUT` | PT2S |
 | Session epoch | `PARKIO_SESSION_EPOCH_TIMEOUT` | PT2S |
 
+## How long an address is kept
+
+The routes, both clients above and the Redis client look the address of a container up again after 5 seconds, and
+auth-service's Redis client does too. Docker's name server would allow ten minutes, so a container that came back
+with another address was out of reach for that long. Fixed in `HttpClientDnsCacheConfig` and `RedisDnsCacheConfig`,
+not a setting.
+
 ## Route audit status
 
 | Route id | Connect | Response | Retry | Status |

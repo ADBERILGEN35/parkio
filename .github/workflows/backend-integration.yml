@@ -12,8 +12,9 @@
 #    carry its own schedule on api (Z-04 / #450).
 #
 # `-Pparkio.integrationTest.requireDocker=true` makes the run FAIL FAST if the
-# runner has no Docker daemon, instead of silently skipping every suite and
-# reporting a false-green build. ubuntu-latest ships Docker out of the box.
+# runner has no Docker daemon, or when the tests lose it later, instead of
+# silently skipping every suite and reporting a false-green build.
+# ubuntu-latest ships Docker out of the box.
 # With that flag the tasks also always execute: no build-cache restore and no
 # up-to-date skip can stand in for a run (checked after the run below).
 #
@@ -153,6 +154,9 @@ jobs:
             gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
             gradle-deps-backend-integration-${{ runner.os }}-
 
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
@@ -183,19 +187,21 @@ jobs:
           fi
           ./gradlew --no-daemon --console=plain "${tasks[@]}" -Pparkio.integrationTest.requireDocker=true --max-workers=1 | tee "$record/gradle.log"
 
-      # Fails unless Gradle executed exactly this shard's tasks, and of auth-service this shard's test
-      # classes; the summary checks the shards together.
+      # Fails unless Gradle executed exactly this shard's tasks, a test in each, and of auth-service this
+      # shard's test classes; the summary checks the shards together.
       - name: Record the integration tests this shard ran
         run: python3 scripts/ci/integration_shards.py record --gradle-log "$RUNNER_TEMP/integration-shard/gradle.log" --record "$RUNNER_TEMP/integration-shard"
 
-      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard that ran no tests fails there.
+      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard without tests fails there, and so
+      # do all shards together when they ran too few.
       - name: Integration test evidence
         run: python3 scripts/ci/junit_summary.py --label "Integration test" --task integrationTest
 
       # A cached or up-to-date result must not stand in for a run (#205 review B1). One module of
       # each integrationTest definition (the buildSrc convention, the platform's own and the
       # dlt-redrive tool's own) is run again with a docker stub that always fails; the task must
-      # execute and fail closed. Without the flag, caching must still work (platform, last).
+      # execute and fail closed, and suites that lose Docker after that check must fail, not skip themselves.
+      # Without the flag, caching must still work (platform, last).
       # It runs once per run, in the shard that ran those three modules' tests (select's
       # reuse-check output); the summary fails unless exactly that shard passed it.
       - name: Integration tests are never reused without running
