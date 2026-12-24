@@ -8,6 +8,7 @@ How Gradle itself behaves with the copy is tested in test_gradle_dependency_retr
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -115,7 +116,15 @@ class WiringTest(unittest.TestCase):
                     self.assertTrue(all(asks[0] == restore + 1 for restore in restores))
                     self.assertTrue(all(asks[0] < call for call in calls))
         self.assertLessEqual({"backend-ci.yml", "backend-integration.yml", "security-ci.yml", "recovery-drill.yml",
-                              "minio-upgrade-drill.yml", "chaos-validation.yml"}, found)
+                              "minio-upgrade-drill.yml", "chaos-validation.yml", "frontend-real-e2e.yml"}, found)
+
+    def test_no_job_builds_every_service_image_at_once(self):
+        # Ten Gradle builds at once need more memory than the runner has, and the job is lost (#510).
+        # compose_image_identity.py and runtime validation build two at a time.
+        at_once = {(workflow, step.get("name")) for workflow, _, steps in self.jobs() for step in steps
+                   if re.search(r"\bup\b.*--build\b", step.get("run", "").replace("\\\n", " "))}
+        # Only when somebody asks for the journeys, and the job goes on without the stack.
+        self.assertEqual(at_once, {("staging-verification.yml", "Note journey capability")})
 
     def test_what_gets_published_reads_the_declared_repositories_only(self):
         for path in (*(WORKFLOWS / name for name in self.PUBLISHING),

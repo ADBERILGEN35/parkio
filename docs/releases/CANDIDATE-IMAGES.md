@@ -51,6 +51,22 @@ accounts, `PT3S` fixtures), the MapTiler style (third-party hosts are blocked in
 anything a live acceptance task names (U03/U04 rollout acceptance remains a live, separately
 authorized step after publication and pinning).
 
+## 1a. The web app against the real services: `Frontend Real Stack E2E` (`.github/workflows/frontend-real-e2e.yml`)
+
+The web suites above run against answers written for them. This run is the only one in which a browser uses
+the web app with the real services: it signs in and out, shares a spot with a photo that passes the virus
+scan, finds the spot again, opens the moderation and analytics pages, registers an account and verifies its
+address.
+
+Dispatch it on `api` with `mode` = `local` (default) and `source_sha` = the candidate's `source_sha`. It
+builds the service images from that commit in the runner, starts them with synthetic accounts, needs no
+secret and takes about 25 minutes. The commit under test is in the run's name. The run rebuilds the images
+instead of loading the candidate's bytes, and serves the web app from the development server, not from the
+web image.
+
+**Condition for section 2:** the publication is approved only when this run is green for the same
+`source_sha`. No workflow checks it; the person who approves does.
+
 ## 2. Publish: `Candidate publish` (`.github/workflows/candidate-publish.yml`)
 
 Dispatch with `run_id` (the Candidate images run), `source_sha`, `confirm` = `PUBLISH <sha12>`,

@@ -1,4 +1,7 @@
 name: Frontend Real Stack E2E
+# Local runs carry the commit under test: whoever approves the images of that commit looks for it here
+# (docs/releases/CANDIDATE-IMAGES.md, section 1a).
+run-name: Frontend Real Stack E2E (${{ inputs.mode == 'local' && (inputs.source_sha || github.sha) || 'hosted' }})
 
 # Manual-only. Two modes:
 #   * hosted — point the suite at an already-deployed frontend + gateway (staging/beta).
@@ -29,11 +32,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Where to run: hosted (deployed target) or local (boot + seed in CI)"
+        description: "Where to run: local (boot + seed in CI) or hosted (deployed target)"
         required: true
-        default: hosted
+        default: local
         type: choice
-        options: [hosted, local]
+        options: [local, hosted]
+      source_sha:
+        description: "local only — full commit id to build and test (default: the head of the chosen branch)"
+        required: false
+        type: string
       base_url:
         description: "hosted only — frontend URL, e.g. https://app.example.com"
         required: false
@@ -65,6 +72,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
 
       - name: Validate inputs
         # Dispatch inputs reach the script through env, never by expression substitution (CL-F40).
@@ -72,7 +81,12 @@ jobs:
           DISPATCH_MODE: ${{ inputs.mode }}
           DISPATCH_BASE_URL: ${{ inputs.base_url }}
           DISPATCH_API_BASE_URL: ${{ inputs.api_base_url }}
+          DISPATCH_SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
+          if [ -n "$DISPATCH_SOURCE_SHA" ] && ! [[ "$DISPATCH_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::source_sha must be a full commit id."
+            exit 1
+          fi
           if [ "$DISPATCH_MODE" = "hosted" ]; then
             if [ -z "$DISPATCH_BASE_URL" ] || [ -z "$DISPATCH_API_BASE_URL" ]; then
               echo "::error::hosted mode requires base_url and api_base_url inputs."
@@ -139,25 +153,56 @@ jobs:
           PY
           echo "Injected a disposable login-throttle HMAC key for isolated local E2E."
 
+      # The images build as in chaos validation and the performance smoke: from the dependencies that Backend CI
+      # saved, read-only, and two at a time. Ten Gradle builds at once need more memory than the runner has,
+      # and the job is lost (#510).
+      - name: Restore Backend CI's Gradle dependencies
+        if: inputs.mode == 'local'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
+            ~/.gradle/wrapper
+          key: gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-deps-backend-ci-${{ runner.os }}-
+
+      - name: Stage the read-only dependency cache
+        if: inputs.mode == 'local'
+        run: python3 scripts/ci/gradle_ro_dep_cache.py stage "$RUNNER_TEMP/gradle-ro-dep-cache"
+
       - name: Boot the stack (local mode)
         if: inputs.mode == 'local'
+        env:
+          COMPOSE_FILES: "-f docker/docker-compose.yml -f docker/docker-compose.apps.yml"
         run: |
           set -euo pipefail
-          docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml up -d --build
-          echo "Waiting for the gateway to answer..."
-          up=0
-          for i in $(seq 1 60); do
-            if curl -fsS http://localhost:8080/api/v1/auth/.well-known/jwks.json >/dev/null 2>&1; then
-              echo "gateway up"
-              up=1
-              break
+          docker compose $COMPOSE_FILES config --format json >"$RUNNER_TEMP/compose-model.json"
+          python3 scripts/ci/gradle_ro_dep_cache.py compose-override "$RUNNER_TEMP/compose-model.json" \
+            "$RUNNER_TEMP/gradle-ro-dep-cache" --out "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"
+          python3 scripts/ci/compose_image_identity.py build "$RUNNER_TEMP/compose-model.json" \
+            --revision "$(git rev-parse HEAD)" --batch-size 2 \
+            -- $COMPOSE_FILES -f "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"
+          docker compose $COMPOSE_FILES up -d --no-build
+
+          # The suite uploads a photo and opens the staff pages soon after its first sign-in, so every service
+          # has to be ready. media-service starts last, behind the virus scanner.
+          mapfile -t services < <(python3 -c 'import json, sys
+          for name, service in json.load(sys.stdin)["services"].items():
+              if "build" in service:
+                  print(name)' <"$RUNNER_TEMP/compose-model.json")
+          echo "Waiting for ${#services[@]} services and the gateway's key set..."
+          deadline=$((SECONDS + 600))
+          until [ "$(docker compose $COMPOSE_FILES ps --format '{{.Health}}' "${services[@]}" | grep -cx healthy)" = "${#services[@]}" ] \
+            && curl -fsS http://localhost:8080/api/v1/auth/.well-known/jwks.json >/dev/null; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::The stack was not ready after 600s."
+              docker compose $COMPOSE_FILES ps --all
+              exit 1
             fi
             sleep 5
           done
-          if [ "$up" != 1 ]; then
-            echo "ERROR: gateway did not answer on :8080 after 300s. Isolated local E2E cannot continue."
-            exit 1
-          fi
 
       - name: Materialize synthetic accounts when secrets are absent
         if: inputs.mode == 'local'
