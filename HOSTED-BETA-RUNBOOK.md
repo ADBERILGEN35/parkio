@@ -579,10 +579,13 @@ cd /opt/parkio
 owner="$(stat -c %U .git)"                        # git runs as the owner of the checkout, not as root
 sudo -u "$owner" git fetch origin api
 sudo -u "$owner" git checkout --detach <merge commit of the pin pull request>
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
 export DOCKER_CONFIG=/home/<account>/.docker      # the account that is signed in to the registry
-scripts/registry-recovery-images.sh pull          # `up` never pulls, and is refused while one image is missing
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
-  scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
+# `up` never pulls, and is refused while the image of any service is missing
+scripts/parkio-prod-compose.sh config --images | sort -u | while read -r image; do
+  docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" || echo "MISSING: $image"
+done
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
 ```
 
 - Stay signed in until the last `up`: it reads the signatures of the images from the registry. Nobody is signed in:

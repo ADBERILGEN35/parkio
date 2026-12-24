@@ -219,7 +219,10 @@ class OperatorDocumentsTest(unittest.TestCase):
     def test_a_forward_fix_fetches_the_images_and_stays_signed_in(self):
         guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md").replace("\r", "")
         steps = re.search(r"^## Rollback Checklist\n.*?```bash\n(.*?)```", guide, re.MULTILINE | re.DOTALL)[1]
-        self.assertRegex(steps, r"(?s)git fetch.*git checkout.*registry-recovery-images\.sh pull.*up -d --no-build")
+        # The wrapper refuses every `up` while one image of the model is missing, a database's or the proxy's as well.
+        every_image = r"parkio-prod-compose\.sh config --images[^`]*docker pull"
+        self.assertRegex(steps, rf"(?s)git fetch.*git checkout.*{every_image}.*up -d --no-build")
+        self.assertRegex(read(OPERATIONS / "registry-pull-recovery.md"), every_image)
         for name in documents():
             text = read(ROOT / name).replace("\r", "")
             with self.subTest(document=name):
