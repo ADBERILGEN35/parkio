@@ -560,6 +560,9 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   copy; the frontend does not expose lock state details. Login for an unverified
   account shows the friendly `Please verify your email before signing in.` copy
   and still does not store any token.
+- When the visitor will land on the map, its files are fetched ahead once the sign-in form is there
+  and the browser is idle (`pages/auth/useMapFilesAhead.ts`), unless the browser reports data saving.
+  Files only: no code of the map runs and nothing asks for a list before the sign-in.
 
 ### Account recovery and password changes
 

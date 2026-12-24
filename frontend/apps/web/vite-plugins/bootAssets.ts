@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import type { Logger, Plugin, Rollup } from 'vite';
+import type { HtmlTagDescriptor, Logger, Plugin, Rollup } from 'vite';
 
 type OutputBundle = Rollup.OutputBundle;
 type OutputChunk = Rollup.OutputChunk;
@@ -493,6 +493,37 @@ export function bootPreloadTags(bundle: OutputBundle, entry: OutputChunk, base: 
 }
 
 /**
+ * PF-8: links to everything that a signed-in visitor of /map needs besides the start-up files, in a
+ * template, where the browser leaves them alone. The sign-in page takes them out while the visitor
+ * types (src/pages/auth/useMapFilesAhead.ts): only the page's HTML names the files of its own build.
+ */
+export function mapFilesTemplate(
+  bundle: OutputBundle,
+  entry: OutputChunk,
+  base: string,
+  paths: readonly VisitorPath[] = VISITOR_PATHS,
+): HtmlTagDescriptor {
+  const startUp = new Set(visitorPathFiles(bundle, entry, []));
+  const roots = paths.filter(({ key }) => key === 'signedInMapGzip').flatMap((path) => path.roots);
+  return {
+    tag: 'template',
+    attrs: { id: 'parkio-map-files' },
+    children: visitorPathFiles(bundle, entry, roots)
+      .filter((fileName) => !startUp.has(fileName))
+      .map((fileName) => ({
+        tag: 'link',
+        attrs: {
+          rel: 'prefetch',
+          as: fileName.endsWith('.css') ? 'style' : 'script',
+          crossorigin: true,
+          href: `${base}${fileName}`,
+        },
+      })),
+    injectTo: 'head',
+  };
+}
+
+/**
  * Gives each entry HTML the full list of what the first screen needs, and fails the build when
  * the output grows past bundle-budget.json.
  */
@@ -511,12 +542,14 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(_html, { bundle, chunk }) {
+      handler(_html, { bundle, chunk, path }) {
         if (!bundle || !chunk) return [];
         entry = chunk;
         // Vite links the entry's static imports itself; a duplicate link would fetch nothing new.
         const existing = new Set(chunk.imports.map((fileName) => `${base}${fileName}`));
-        return bootPreloadTags(bundle, chunk, base).filter((tag) => !existing.has(tag.attrs.href));
+        const boot = bootPreloadTags(bundle, chunk, base).filter((tag) => !existing.has(tag.attrs.href));
+        // Not on the Explore page: whoever goes to the sign-in from there has the map already.
+        return path === '/index.html' ? [...boot, mapFilesTemplate(bundle, chunk, base, paths)] : boot;
       },
     },
     generateBundle: {

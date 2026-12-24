@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { rollup, type ModuleInfo } from 'rollup';
-import type { Rollup } from 'vite';
+import type { HtmlTagDescriptor, Rollup } from 'vite';
 import { describe, expect, it } from 'vitest';
 import {
+  bootAssetsPlugin,
   bootChunks,
   lazyEntriesInBoot,
   measureVisitorPaths,
@@ -506,6 +507,28 @@ describe('what one visitor downloads (D-F3, WX-37)', () => {
     expect(visitorPathFiles(visited, facade, path('signedOutExploreGzip').roots).sort()).toEqual(
       [...startUp, 'assets/main-1.css', ...map, 'assets/PublicExplorePage-1.js'].sort(),
     );
+  });
+
+  it('is written into the app page, without the start-up files, for the sign-in page to fetch ahead (PF-8)', () => {
+    const { handler } = bootAssetsPlugin('unread.json').transformIndexHtml as unknown as {
+      handler: (html: string, context: object) => HtmlTagDescriptor[];
+    };
+    const templatesOf = (page: string) =>
+      handler('', { bundle: visited, chunk: facade, path: page }).filter(({ tag }) => tag === 'template');
+
+    const [template, ...more] = templatesOf('/index.html');
+    expect(more).toEqual([]);
+    // Inside a template the browser asks for none of them until the page takes them out.
+    expect(template!.attrs).toEqual({ id: 'parkio-map-files' });
+    const files = (template!.children as HtmlTagDescriptor[]).map(({ attrs }) => attrs!);
+    expect(files.map(({ href }) => href).sort()).toEqual(
+      [...map, 'assets/MapPage-1.css', 'assets/MapPage-1.js'].map((file) => `/${file}`).sort(),
+    );
+    // `crossorigin` as the imports of the page have it: the browser's cache answers them then.
+    expect(files.filter(({ rel, crossorigin }) => rel !== 'prefetch' || crossorigin !== true)).toEqual([]);
+    for (const { as, href } of files) expect([href, as]).toEqual([href, /\.css$/.test(String(href)) ? 'style' : 'script']);
+    // Whoever comes from Explore has the map already.
+    expect(templatesOf('/explore/index.html')).toEqual([]);
   });
 
   it('measures each path in gzip bytes, JavaScript and stylesheets together, and reports them with the budget', () => {
