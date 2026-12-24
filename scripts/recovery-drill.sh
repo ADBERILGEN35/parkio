@@ -35,7 +35,7 @@
 # RPO(erasures) = durably recorded erasures the replay did not apply (expected 0). Not covered:
 # Slack replay and the NR budget (#101/#103/#104 HOLD); no time-based coverage is claimed.
 #
-# --build builds the nine service images from this checkout, one at a time, tagged
+# --build builds the jars of this checkout in one Gradle run and then the nine service images, tagged
 # parkio/<service>:TAG (default drill-<commit>); without it the images must exist. Nothing is
 # pushed. MINIO_IMAGE / MINIO_MC_IMAGE override the pinned MinIO images (local runs only).
 # Exit 0 only when every check passed.
@@ -248,9 +248,16 @@ if [ "${BUILD}" -eq 1 ]; then
   export DRILL_OFFHOST_NETWORK=unused DRILL_TRUST_FILE="${TRUST}" DRILL_OFFHOST_MINIO=unused \
     DRILL_EVIDENCE_BUCKET=unused DRILL_OFFHOST_ACCESS_KEY=unused DRILL_OFFHOST_SECRET_KEY=unused \
     DRILL_PRODUCER_KEY_ID=unused
+  echo "  building the service jars"
+  (cd "${ROOT}" && bash gradle/image-build.sh bootJar --no-daemon) > "${LOGS}/build-jars.log" 2>&1
+  # Each image takes its jar from that run; its own Gradle stage would need two minutes more. The model holds
+  # the disposable secrets, so it stays in the work directory.
+  compose_primary config --format json > "${WORK}/compose-model.json"
+  python3 "${ROOT}/scripts/ci/gradle_ro_dep_cache.py" compose-jars "${WORK}/compose-model.json" \
+    "${WORK}/service-jars" --out "${WORK}/service-jars.json" >> "${LOGS}/build-jars.log" 2>&1
   for service in "${APPS[@]}"; do
     echo "  building ${service}"
-    compose_primary build "${service}" > "${LOGS}/build-${service}.log" 2>&1
+    compose_primary -f "${WORK}/service-jars.json" build "${service}" > "${LOGS}/build-${service}.log" 2>&1
   done
 fi
 for service in "${APPS[@]}"; do

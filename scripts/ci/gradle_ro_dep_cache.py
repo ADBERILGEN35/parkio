@@ -10,11 +10,11 @@ not find"). A bind mount is in no layer. A build that does not pass the context 
 deploy) gets the Dockerfile's empty stage and downloads everything, as before.
 
 CI fills the context from Backend CI's Gradle dependency cache in the image builds that only scan:
-Security CI's container scans. The Compose jobs, which each need all ten service images, run Gradle once
-on the runner instead and hand every image its jar (compose-jars). The images that get published (the
-candidate builds and release.yml) do neither: any job on api can save a cache entry, and nothing verifies
-the jars, so they resolve every dependency themselves (#638 review). The job restores the entry with
-actions/cache/restore (only Backend CI saves it, on api) and then runs:
+Security CI's container scans. The jobs that start a stack need nine or ten service images each, so they
+run Gradle once on the runner and hand every image its jar (compose-jars). The images that get published
+(the candidate builds and release.yml) do neither: any job on api can save a cache entry, and nothing
+verifies the jars, so they resolve every dependency themselves (#638 review). The job restores the entry
+with actions/cache/restore (only Backend CI saves it, on api) and then runs:
 
   stage DEST
       Hard-links ${GRADLE_USER_HOME:-~/.gradle}/caches/modules-2 to DEST/modules-2, without the lock

@@ -611,26 +611,33 @@ class WorkflowWiringTest(unittest.TestCase):
         build = next(step for step in steps if step.get("name") == "Build image")
         self.assertIn(f'docker build --build-context {CONTEXT} -f "services/${{SERVICE}}/Dockerfile"', build["run"])
 
-    def test_the_compose_jobs_run_gradle_once_and_every_image_takes_its_jar(self):
-        gradle = "bash gradle/image-build.sh bootJar --no-daemon"
-        override = ('python3 scripts/ci/gradle_ro_dep_cache.py compose-jars "$RUNNER_TEMP/compose-model.json" '
-                    '"$RUNNER_TEMP/service-jars" --out "$RUNNER_TEMP/compose-service-jars.json"')
-        for job in COMPOSE_JOBS:
-            with self.subTest(job=job):
-                steps = steps_of(WORKFLOWS / f"{job}.yml", job)
+    def test_a_stack_runs_gradle_once_and_every_image_takes_its_jar(self):
+        scripts = {job: "\n".join(step.get("run") or "" for step in steps_of(WORKFLOWS / f"{job}.yml", job))
+                   for job in COMPOSE_JOBS}
+        scripts["recovery-drill"] = (ROOT / "scripts" / "recovery-drill.sh").read_text(encoding="utf-8")
+        for name, script in scripts.items():
+            with self.subTest(job=name):
                 # One logical command per line: continuations joined, runs of blanks collapsed.
-                script = re.sub(r"[ \t]+", " ", "\n".join(step.get("run") or "" for step in steps).replace("\\\n", " "))
-                lines = [line.strip() for line in script.splitlines()]
-                self.assertEqual([line for line in lines if re.search(r"image-build\.sh|gradlew \S", line)], [gradle])
+                lines = [line.strip() for line in re.sub(r"[ \t]+", " ", script.replace("\\\n", " ")).splitlines()]
+
+                def found(pattern: str) -> list:
+                    return [(i, match) for i, line in enumerate(lines) for match in [re.search(pattern, line)] if match]
+
+                gradle = found(r"image-build\.sh.*|gradlew \S.*")
+                self.assertEqual(len(gradle), 1, "one Gradle run")
+                self.assertRegex(gradle[0][1][0], r"^image-build\.sh bootJar --no-daemon\b")
+                jars = found(r'gradle_ro_dep_cache\.py"? compose-jars \S+ \S+ --out (\S+)')
+                self.assertEqual(len(jars), 1, "the images get no jars")
                 # Every image build, by Compose or through compose_image_identity.py, reads the override.
-                builds = [line for line in lines
-                          if re.search(r"(docker compose|compose_image_identity\.py) .*(?<=\s)build(?=\s|$)", line)]
+                builds = found(r"(docker compose|compose_primary|compose_image_identity\.py) .*(?<=\s)build(?=\s|$)")
                 self.assertTrue(builds)
-                for line in builds:
-                    self.assertTrue('-f "$RUNNER_TEMP/compose-service-jars.json"' in line, line)
-                self.assertEqual(lines.count(override), 1, f"{job} hands the images no jars")
-                self.assertLess(lines.index(gradle), lines.index(override))
-                self.assertLess(lines.index(override), lines.index(builds[0]))
+                for i, _ in builds:
+                    self.assertIn(f"-f {jars[0][1][1]} ", lines[i] + " ")
+                order = [i for i, _ in (*gradle, *jars, *builds)]
+                self.assertEqual(order, sorted(order))
+                workflow = load_yaml(WORKFLOWS / f"{name}.yml")
+                self.assertLessEqual({"gradle/image-build.sh", "scripts/ci/gradle_ro_dep_cache.py"},
+                                     set(workflow[True]["pull_request"]["paths"]))  # PyYAML reads `on` as true
 
     def test_the_published_images_read_no_dependency_cache(self):
         # candidate-publish.yml publishes the candidate images, and release.yml publishes its own. Both
