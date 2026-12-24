@@ -10,7 +10,7 @@ import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { SpotCard } from '@/components/spots/SpotCard';
-import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
+import { RejectionFollowUp } from '@/features/moderation/appeal/RejectionFollowUp';
 import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
@@ -225,7 +225,7 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
         }
       />
       {/* Outside the card: the card is one button, and a screen reader could not reach a link in it. */}
-      <LateRejectionNote spot={spot} />
+      <RejectionFollowUp spot={spot} />
     </View>
   );
 }

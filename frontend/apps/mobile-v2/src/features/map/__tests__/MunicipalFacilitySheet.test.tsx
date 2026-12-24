@@ -224,6 +224,17 @@ describe('MunicipalFacilitySheet access restriction (#683, MAP-06)', () => {
     expect(getByText('Yalnızca sakinler')).toBeTruthy();
   });
 
+  it('shows a permissive car park as open to everybody', () => {
+    const { getByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ accessClassification: 'PERMISSIVE' })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Herkese açık')).toBeTruthy();
+  });
+
   it('says when access is unknown', () => {
     const { getByText, queryByText } = renderWithProviders(
       <MunicipalFacilitySheet

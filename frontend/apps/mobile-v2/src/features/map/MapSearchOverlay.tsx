@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useT } from '@/i18n/LocaleProvider';
 import { placeRows, placeSecondaryLine } from '@/lib/placeText';
 import { fonts } from '@/theme/tokens';
@@ -101,6 +102,7 @@ export function MapSearchOverlay({
           onFocus={() => setFocused(true)}
           placeholder={t('map.searchPlaceholder')}
           placeholderTextColor={colors.outline}
+          maxLength={PLACE_QUERY_MAX_LENGTH}
           style={[styles.input, { color: colors.onSurface, fontFamily: fonts.regular }]}
           returnKeyType="search"
           accessibilityLabel={t('map.searchPlaceholder')}
@@ -187,9 +189,14 @@ export function MapSearchOverlay({
             ) : results.length === 0 ? (
               // The server also answers "nothing" while its place provider is down: let the user ask again.
               <View style={styles.errorBlock} accessibilityLiveRegion="polite">
-                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                  {t('map.noPlaceResults')}
-                </AppText>
+                <View>
+                  <AppText variant="bodySm" color={colors.onSurface}>
+                    {t('map.noPlaceResults')}
+                  </AppText>
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('map.search.checkSpelling')}
+                  </AppText>
+                </View>
                 <Button
                   label={t('map.state.retry')}
                   size="sm"

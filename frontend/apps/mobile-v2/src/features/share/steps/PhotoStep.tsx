@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { FreshnessRing } from '@/components/spots/FreshnessRing';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import { PhotoNotes } from '../components/PhotoNotes';
 import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
 import { uploadFailureLabel } from '../uploadFailureLabel';
 
@@ -129,12 +130,7 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
         />
       </View>
 
-      <View style={styles.footnote}>
-        <MaterialCommunityIcons name="shield-check-outline" size={14} color={colors.onSurfaceVariant} />
-        <AppText variant="labelSm" color={colors.onSurfaceVariant} style={styles.footnoteText}>
-          {t('share.source.exifNote')}
-        </AppText>
-      </View>
+      <PhotoNotes />
     </View>
   );
 }
@@ -148,6 +144,4 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   statusLabel: { flex: 1 },
   actions: { gap: 8 },
-  footnote: { flexDirection: 'row', alignItems: 'center', gap: 6, justifyContent: 'center' },
-  footnoteText: { flexShrink: 1 },
 });

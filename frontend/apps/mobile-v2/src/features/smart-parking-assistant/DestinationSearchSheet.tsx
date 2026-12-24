@@ -34,6 +34,7 @@ import {
   discoveryLoadState,
 } from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
+import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { placeRows } from '@/lib/placeText';
@@ -219,6 +220,7 @@ function DestinationSearchBody({
           onChangeText={setQuery}
           placeholder={t('assistant.searchPlaceholder')}
           placeholderTextColor={colors.outline}
+          maxLength={PLACE_QUERY_MAX_LENGTH}
           style={[styles.input, { color: colors.onSurface, fontFamily: fonts.regular }]}
           autoFocus
           returnKeyType="search"
@@ -263,9 +265,12 @@ function DestinationSearchBody({
       ) : null}
 
       {emptyActive ? (
-        <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.empty}>
-          {t('assistant.searchEmpty')}
-        </AppText>
+        <View style={styles.empty} accessibilityLiveRegion="polite">
+          <AppText variant="bodyMd">{t('assistant.searchEmpty')}</AppText>
+          <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
+            {t('map.search.checkSpelling')}
+          </AppText>
+        </View>
       ) : null}
 
       <FlatList

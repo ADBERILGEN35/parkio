@@ -1,6 +1,7 @@
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { SUPPORT_CONTACT_EMAIL } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -13,6 +14,7 @@ import {
   useOpenLegalDocument,
   type LegalDocument,
 } from '@/features/legal/legalDocuments';
+import { useWriteToSupport } from '@/features/support/useWriteToSupport';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -28,6 +30,7 @@ export default function AboutScreen() {
   const theme = useTheme();
   const t = useT();
   const openDocument = useOpenLegalDocument();
+  const writeToSupport = useWriteToSupport();
   const insets = useSafeAreaInsets();
   const { colors } = theme;
   // The installed build, so a report can be matched to it; app.json's version is the same on every build.
@@ -58,6 +61,16 @@ export default function AboutScreen() {
         </Card>
 
         <Card style={styles.card}>
+          <ListRow
+            icon="email-outline"
+            label={t('support.title')}
+            // On the screen, so that it can also be used without a mail app.
+            sublabel={SUPPORT_CONTACT_EMAIL}
+            accessibilityRole="link"
+            onPress={() => void writeToSupport()}
+            trailing={<MaterialCommunityIcons name="open-in-new" size={18} color={colors.outline} />}
+            showChevron={false}
+          />
           {LEGAL_ROWS.map((row) => (
             <ListRow
               key={row.document}

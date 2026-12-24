@@ -27,6 +27,7 @@ jest.mock('@/services/productAnalytics', () => ({ trackProductEvent: jest.fn() }
 
 const closed = () => screen.queryByText(tr['auth.register.closedTitle']);
 const form = () => screen.queryByLabelText(tr['auth.email']);
+const waitlist = () => screen.queryByRole('button', { name: tr['auth.register.joinWaitlist'] });
 
 /** MB-12: "closed" is an answer of the server, never the state before it or without it. */
 describe('the sign-up page while it is not known whether registration is open', () => {
@@ -45,6 +46,7 @@ describe('the sign-up page while it is not known whether registration is open', 
     await act(async () => undefined);
 
     expect(closed()).toBeNull();
+    expect(waitlist()).toBeNull();
     expect(form()).toBeNull();
     expect(screen.getByText('Kaydın açık olup olmadığı kontrol ediliyor…')).toBeOnTheScreen();
     // A request that never answers keeps nobody here.
@@ -81,6 +83,7 @@ describe('the sign-up page while it is not known whether registration is open', 
     expect(await screen.findByText('Kayıt durumu öğrenilemedi')).toBeOnTheScreen();
     expect(screen.getByText(tr['apiError.SERVICE_UNAVAILABLE'])).toBeOnTheScreen();
     expect(closed()).toBeNull();
+    expect(waitlist()).toBeNull();
 
     fireEvent.press(screen.getByRole('button', { name: tr['common.retry'] }));
 

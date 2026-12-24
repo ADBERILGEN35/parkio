@@ -280,6 +280,15 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
     expect(useParkedCarCopyStore.getState().copy?.placeName).toBe('Konak Pier');
   });
 
+  it('takes no text that is too long for the search, and says what to check when nothing is found', async () => {
+    searchPlaces.mockResolvedValue({ results: [] });
+    await parkWithoutPosition();
+    const search = screen.getByLabelText('Adres veya yer ara');
+    expect(search.props.maxLength).toBe(256);
+    fireEvent.changeText(search, 'Konka Pier');
+    expect(await screen.findByText('Sonuç bulunamadı Yazımı kontrol edin.')).toBeOnTheScreen();
+  });
+
   describe('a save that fails', () => {
     it('says so in the picker, and the next press asks for the same start once more', async () => {
       startParkingSession.mockRejectedValueOnce(new NetworkError());

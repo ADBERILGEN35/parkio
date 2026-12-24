@@ -81,6 +81,22 @@ describe.each([
     }
   });
 
+  // CT-4: the address of a share may be longer than the server searches for (256); it answered 400.
+  it('does not send a text that the server refuses for its length', async () => {
+    api.mockResolvedValue([place]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = renderHook(({ words }: { words: string }) => hook(words), {
+      wrapper: wrapperFor(client),
+      initialProps: { words: 'a'.repeat(257) },
+    });
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+    expect(api).not.toHaveBeenCalled();
+    view.rerender({ words: 'a'.repeat(256) });
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    view.unmount();
+    client.clear();
+  });
+
   it('asks again for words that found nothing', async () => {
     api.mockResolvedValue([]);
     await searchTwice(hook);

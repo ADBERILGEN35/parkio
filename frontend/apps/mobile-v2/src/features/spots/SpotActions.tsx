@@ -152,6 +152,7 @@ export function SpotActions({
   });
 
   const claimMutation = useSessionMutation({
+    mutationKey: parkingKeys.claimSpot(),
     mutationFn: async (): Promise<PublicSpot | undefined> => {
       const beforeClaim = await sessionBeforeClaim();
       try {

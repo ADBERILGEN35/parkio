@@ -52,8 +52,8 @@ function rejectedSpot(overrides: Partial<Spot> = {}): Spot {
 }
 
 /**
- * #667: a spot's moderation case targets the spot, not the owner's account, so the server
- * refuses an appeal for it. A rejected spot therefore offers no appeal button.
+ * #667: a refusal in the review queue is no decision about the owner, so there is nothing to appeal.
+ * The decision about a spot that was live is one (rejectionFollowUp.test.tsx).
  */
 describe('a rejected spot offers no appeal', () => {
   beforeEach(() => {

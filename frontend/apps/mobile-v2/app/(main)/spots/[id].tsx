@@ -20,7 +20,7 @@ import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
-import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
+import { RejectionFollowUp } from '@/features/moderation/appeal/RejectionFollowUp';
 import { DecisionCard } from '@/features/moderation/decision';
 import {
   discoveryFailureCopyKey,
@@ -30,6 +30,7 @@ import {
 import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
+import { SpotDirectionsButton, canDriveTo } from '@/features/spots/SpotDirectionsButton';
 import {
   EndedSpotReport,
   SpotReportSheets,
@@ -37,6 +38,7 @@ import {
   type SpotReport,
 } from '@/features/spots/SpotReport';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
+import { useSavedVehicleType } from '@/features/spots/useSavedVehicleType';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { parkingKeys } from '@/data/keys';
@@ -127,6 +129,8 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
   const answered: PublicSpot | null = (gone ? null : spotQuery.data) ?? ownSpot;
   const spot = answered && spotAt(answered, now);
   const photo = useSpotPhoto(spot ? spotId : null);
+  const directions = spot !== null && canDriveTo(spot, ownership);
+  const savedVehicle = useSavedVehicleType(directions);
 
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as
   // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
@@ -197,7 +201,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
   const visual = statusVisual(spot.status, theme);
   // #811: the detail is where a driver checks the fit, so it names every size (no "+N").
-  const chips = spotChips(spot, t, { allSizes: true });
+  const chips = spotChips(spot, t, { allSizes: true, vehicle: savedVehicle });
   const isOwner = isOwnSpot;
   const dimmed = spot.status === 'FILLED' || spot.status === 'EXPIRED';
   const showActions = !isOwner && live;
@@ -411,7 +415,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               bg={visual.bg}
             />
           )}
-          {isOwner && <LateRejectionNote spot={spot} />}
+          {isOwner && <RejectionFollowUp spot={{ id: spot.id, status: spot.status, rejection }} />}
 
           <AppText variant="headlineMd">{spotTitle(spot, t)}</AppText>
 
@@ -425,10 +429,17 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               </AppText>
             </View>
           )}
+          {directions && <SpotDirectionsButton spot={spot} />}
 
           <View style={styles.chips}>
             {chips.map((chip) => (
-              <Chip key={chip.key} icon={chip.icon} label={chip.label} />
+              <Chip
+                key={chip.key}
+                icon={chip.icon}
+                label={chip.label}
+                selected={chip.selected}
+                numberOfLines={2}
+              />
             ))}
           </View>
           {spot.legalStatus === 'UNCERTAIN' && (

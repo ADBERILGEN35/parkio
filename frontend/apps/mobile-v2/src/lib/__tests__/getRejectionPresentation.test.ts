@@ -1,6 +1,6 @@
 import { getRejectionPresentation, isKnownRejectionCode } from '../getRejectionPresentation';
 import type { Translator } from '@/i18n/LocaleProvider';
-import { en } from '@/i18n/translations';
+import { en, tr } from '@/i18n/translations';
 
 const t: Translator = (key) => en[key] ?? key;
 
@@ -30,6 +30,31 @@ describe('getRejectionPresentation', () => {
     });
     expect(result.variant).toBe('MODERATOR');
     expect(result.tone).toBe('warning');
+    expect(result.moderatorNote).toBe('User uploaded a screenshot.');
+  });
+
+  // Without a note of its own the server sends its Turkish catalogue sentence and `moderatorNote: null`.
+  it('does not call the sentence of the server a note of the moderator', () => {
+    const result = getRejectionPresentation({
+      status: 'REJECTED',
+      code: 'MANUAL_MODERATOR_REJECTION',
+      source: 'MODERATOR',
+      serverMessage: tr['rejection.codes.MANUAL_MODERATOR_REJECTION'],
+      moderatorNote: null,
+      t,
+    });
+    expect(result.message).toBe(en['rejection.codes.MANUAL_MODERATOR_REJECTION']);
+    expect(result.moderatorNote).toBeNull();
+  });
+
+  it('reads the note from the message of an answer that has no field for it', () => {
+    const result = getRejectionPresentation({
+      status: 'REJECTED',
+      code: 'MANUAL_MODERATOR_REJECTION',
+      source: 'MODERATOR',
+      serverMessage: 'User uploaded a screenshot.',
+      t,
+    });
     expect(result.moderatorNote).toBe('User uploaded a screenshot.');
   });
 

@@ -160,6 +160,11 @@ export default function ProfileScreen() {
             </View>
           </Card>
         </View>
+        {stats.data ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {t('profile.stats.trustNote')}
+          </AppText>
+        ) : null}
         {stats.isError && !stats.data ? (
           <View style={styles.statsError}>
             <AppText variant="bodySm" color={colors.error} accessibilityRole="alert" style={styles.statsErrorText}>
