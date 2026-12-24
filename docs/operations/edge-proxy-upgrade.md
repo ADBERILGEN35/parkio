@@ -54,7 +54,12 @@ also answers 2.7 times as much. `GOMEMLIMIT` is not set: 2.11.9 reads the limit 
 ## Applying it on the host
 
 The certificates stay in the `caddy-data` volume; both versions use the same files, so no new certificate is
-ordered in either direction. HTTPS is away for a few seconds on all three hosts.
+ordered in either direction.
+
+HTTPS is away on all three hosts for a few seconds, and for up to half a minute while somebody loads something large
+over a slow line: the old container takes no new connections from the moment it is stopped, but gives running transfers
+up to 20 seconds (`stop_grace_period`) before the new one starts. With one slow download it was 26 seconds, in both
+versions. Only an outage that lasts longer is a failure.
 
 1. In the deploy tree with the new pin, pull the image. **This comes before any other start from that tree:** the
    wrapper never pulls, and it refuses to start any service while one pinned image is missing on the host.

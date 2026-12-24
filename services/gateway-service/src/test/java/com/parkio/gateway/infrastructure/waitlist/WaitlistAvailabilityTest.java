@@ -22,9 +22,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,14 +54,18 @@ class WaitlistAvailabilityTest {
     private static final String KEY = "current-waitlist-hash-secret-0123456789";
     private static final String FORMER_KEY = "former-waitlist-hash-secret-0123456789";
     private static final String CLOSED = "The waitlist is not available";
+    private static final String OPEN = "The waitlist is available now";
 
     private final HikariDataSource pool = new HikariDataSource();
     private final Database database = new Database(pool);
+    private final Clock clock = mock();
+    private Instant now = Instant.parse("2026-12-24T12:00:00Z");
 
     private final ApplicationContextRunner gateway = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(FlywayAutoConfiguration.class, JdbcTemplateAutoConfiguration.class))
             .withUserConfiguration(Waitlist.class)
             .withBean(DataSource.class, () -> database)
+            .withBean(Clock.class, () -> clock)
             .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
             .withPropertyValues("parkio.waitlist.hash-secret=" + KEY);
 
@@ -64,6 +73,11 @@ class WaitlistAvailabilityTest {
     @EnableConfigurationProperties(WaitlistProperties.class)
     @Import({WaitlistAvailability.class, WaitlistKeyRetirementGuard.class, WaitlistHasher.class})
     static class Waitlist {
+    }
+
+    @BeforeEach
+    void theClockGoes() {
+        when(clock.instant()).thenAnswer(call -> now);
     }
 
     @AfterEach
@@ -156,7 +170,8 @@ class WaitlistAvailabilityTest {
     void aDatabaseThatGoesAwayBeforeTheKeysAreCheckedDoesNotRefuseTheStart() {
         WaitlistKeyRetirementGuard guard = mock();
         doThrow(new CannotGetJdbcConnectionException("away")).doNothing().when(guard).assertEmailKeyRetirementSafe();
-        WaitlistAvailability waitlist = new WaitlistAvailability(provider(guard), new SimpleMeterRegistry());
+        WaitlistAvailability waitlist =
+                new WaitlistAvailability(provider(guard), database, clock, new SimpleMeterRegistry());
 
         waitlist.afterSingletonsInstantiated();
         assertThat(waitlist.isAvailable()).isFalse();
@@ -183,13 +198,83 @@ class WaitlistAvailabilityTest {
         });
     }
 
+    /** The first line about it is gone once the container's log has rolled over. */
+    @Test
+    void aReasonThatLastsIsLoggedAgainAfterThreeHours(CapturedOutput output) {
+        database.away = "refused";
+        gateway.run(context -> {
+            WaitlistAvailability waitlist = context.getBean(WaitlistAvailability.class);
+            now = now.plus(Duration.ofHours(3)).minusSeconds(1);
+            waitlist.tryAgain();
+            assertThat(timesLogged(output)).as("not yet").isEqualTo(1);
+
+            now = now.plusSeconds(1);
+            waitlist.tryAgain();
+            waitlist.tryAgain();
+            assertThat(timesLogged(output)).as("once more").isEqualTo(2);
+        });
+    }
+
+    /** What the pool says of a silent database: how long it has waited, or the driver's last failure. */
+    @Test
+    void reasonsThatTakeTurnsAreNotLoggedAtEveryTry(CapturedOutput output) {
+        gateway.run(context -> {
+            WaitlistAvailability waitlist = context.getBean(WaitlistAvailability.class);
+            for (String reason : List.of("request timed out after 2001ms", "Read timed out",
+                    "request timed out after 2014ms", "Read timed out")) {
+                database.away = reason;
+                waitlist.tryAgain();
+            }
+        });
+        assertThat(timesLogged(output)).isEqualTo(2);
+    }
+
+    /** Requests go on trying it meanwhile, so that the first one after its return is served. */
+    @Test
+    void aDatabaseThatIsLostLaterIsShownUntilItAnswersAgain(CapturedOutput output) {
+        gateway.run(context -> {
+            WaitlistAvailability waitlist = context.getBean(WaitlistAvailability.class);
+            MeterRegistry meters = context.getBean(MeterRegistry.class);
+            waitlist.tryAgain();
+            assertThat(gauge(meters)).isEqualTo(1);
+            assertThat(output).doesNotContain(CLOSED, OPEN);
+
+            database.away = "refused";
+            waitlist.tryAgain();
+            assertThat(gauge(meters)).as("lost").isZero();
+            assertThat(timesLogged(output)).as("lost").isEqualTo(1);
+            assertThat(waitlist.isAvailable()).as("for the next request").isTrue();
+
+            database.away = null;
+            waitlist.tryAgain();
+            waitlist.tryAgain();
+            assertThat(gauge(meters)).as("back").isEqualTo(1);
+            assertThat(output).containsOnlyOnce(OPEN);
+
+            database.away = "refused";
+            waitlist.tryAgain();
+            assertThat(gauge(meters)).as("lost again").isZero();
+            assertThat(timesLogged(output)).as("lost again").isEqualTo(2);
+        });
+    }
+
+    /** Prometheus reads it every 15 seconds, and a silent database would keep every question waiting. */
+    @Test
+    void theGaugeAsksTheDatabaseNothing() {
+        gateway.run(context -> {
+            int asked = database.asked;
+            assertThat(gauge(context.getBean(MeterRegistry.class))).isEqualTo(1);
+            assertThat(database.asked).isEqualTo(asked);
+        });
+    }
+
     @Test
     void nobodyInTheQueueIsMailedWhileItIsClosed() {
         WaitlistApplicationService service = mock();
         WaitlistInterestRepository interests = mock();
 
         new WaitlistConfirmationQueueJob(
-                new WaitlistAvailability(provider(mock()), new SimpleMeterRegistry()),
+                new WaitlistAvailability(provider(mock()), database, clock, new SimpleMeterRegistry()),
                 service, interests, new SimpleMeterRegistry()).sendQueuedConfirmations();
 
         verifyNoInteractions(service, interests);
@@ -224,6 +309,7 @@ class WaitlistAvailabilityTest {
     private static final class Database extends DelegatingDataSource {
 
         private String away;
+        private int asked;
 
         private Database(HikariDataSource pool) {
             super(pool);
@@ -232,6 +318,7 @@ class WaitlistAvailabilityTest {
 
         @Override
         public Connection getConnection() throws SQLException {
+            asked++;
             if (away != null) {
                 throw new SQLException(away);
             }

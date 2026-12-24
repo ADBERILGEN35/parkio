@@ -10,6 +10,11 @@
 
 Service fails startup
 
+The gateway is the exception. Only the waiting list uses its database, so it starts, is healthy and serves every
+route; `/api/v1/waitlist/**` answers 503, `parkio_waitlist_available` is 0 and the log says
+`The waitlist is not available` with the cause. It tries the migration again every 30 seconds. None of the alerts
+above fires for it; the smoke test below does fail.
+
 ## Impact
 
 Deploy blocked
@@ -35,7 +40,8 @@ See ../rollback-runbook.md and ../kill-switch-catalogue.md.
 
 ## Recovery verification
 
-- /actuator/health/readiness green for affected services
+- /actuator/health/readiness green for affected services; for the gateway `parkio_waitlist_available` is 1 (its
+  readiness says nothing about the waiting list)
 - Error rate normalized 15m
 - From outside: `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account` in `/opt/parkio`, then sign in once in the app
 

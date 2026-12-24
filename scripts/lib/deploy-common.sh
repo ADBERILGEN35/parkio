@@ -1048,7 +1048,7 @@ parkio_write_manifest() {
       effectiveFeatureConfiguration: $effectiveFeatureConfiguration,
       runtimeServices: $runtimeServices,
       disabledServices: $disabledServices,
-      migrationNote: "Flyway runs automatically on service startup (readiness requires successful migrate). migrationVersions lists scripts present in source at deploy time.",
+      migrationNote: "Flyway runs automatically on service startup (readiness requires successful migrate, except for gateway-service: it starts without its database, and only the waiting list answers 503). migrationVersions lists scripts present in source at deploy time.",
       rollbackCommand: ("PARKIO_DEPLOYMENT_PROFILE=" + $deploymentProfile + " PARKIO_ENV_FILE=" + $envProfile + " " + $rollbackScript + " --manifest " + $rollbackTarget)
     } + (if $pinnedImages == null then {} else { pinnedImages: $pinnedImages } end)
       + (if $requestedDarkGatewayUrlInput == "" then {} else {

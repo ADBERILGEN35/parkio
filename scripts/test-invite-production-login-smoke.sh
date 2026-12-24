@@ -60,6 +60,12 @@ case "$url" in
     [ -z "${PARKIO_TEST_LOGIN:-}" ] || { code="${PARKIO_TEST_LOGIN%% *}"; body="${PARKIO_TEST_LOGIN#* }"; }
     printf '%s' "$data" > "$PARKIO_TEST_LOGIN_PAYLOAD"
     ;;
+  */waitlist*)
+    code=400
+    body='{"code":"WAITLIST_TOKEN_INVALID","message":"Waitlist token is invalid or expired."}'
+    [ -z "${PARKIO_TEST_WAITLIST:-}" ] || { code="${PARKIO_TEST_WAITLIST%% *}"; body="${PARKIO_TEST_WAITLIST#* }"; }
+    printf '%s %s\n' "$url" "$data" >> "$PARKIO_TEST_LOGIN_PAYLOAD.waitlist"
+    ;;
   http://127.0.0.1:8083/*)
     code=000
     ;;
@@ -83,7 +89,7 @@ PATH="$tmp/bin:$PATH" \
   bash scripts/smoke-hosted-beta.sh > "$output" 2>&1
 
 grep -q 'PASS: clean-production login rejects unprovisioned credentials (401 INVALID_CREDENTIALS)' "$output"
-grep -q '=== smoke summary: pass=7 fail=0 ===' "$output"
+grep -q '=== smoke summary: pass=8 fail=0 ===' "$output"
 if grep -q 'user@real-e2e.parkio.local' "$payload"; then
   echo 'FAIL: invite-production smoke inherited hosted-beta credentials' >&2
   exit 1
@@ -107,34 +113,50 @@ PATH="$tmp/bin:$PATH" TMPDIR="$tmp" PARKIO_TEST_LOGIN_PAYLOAD="$payload" PARKIO_
   bash scripts/smoke-hosted-beta.sh --no-account > "$output" 2>&1
 grep -q '=== Parkio smoke (https://api.parkio.dev) ===' "$output"
 grep -q 'PASS: clean-production login rejects unprovisioned credentials (401 INVALID_CREDENTIALS)' "$output"
-grep -q '=== smoke summary: pass=5 fail=0 ===' "$output"
+grep -q '=== smoke summary: pass=6 fail=0 ===' "$output"
 grep -q '@parkio.invalid' "$payload"
-# Only the refusal of the sign-in counts. A gateway that is down or answers something else is a failed check
-# with a summary, not a script that breaks off.
-expect_failure() { # the answer to the sign-in, what the check says about it, the summary
-  if PATH="$tmp/bin:$PATH" TMPDIR="$tmp" PARKIO_TEST_LOGIN_PAYLOAD="$payload" PARKIO_TEST_LOGIN="$1" \
+# Only the refusal of the sign-in and of the made-up link counts. A gateway that is down or answers something else
+# is a failed check with a summary, not a script that breaks off.
+expect_failure() { # the answer to one question, what the check says about it, the summary
+  if env "$1" PATH="$tmp/bin:$PATH" TMPDIR="$tmp" PARKIO_TEST_LOGIN_PAYLOAD="$payload" \
       PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta bash scripts/smoke-hosted-beta.sh --no-account > "$output" 2>&1; then
     echo "FAIL: the smoke test passed with the answer '$1'" >&2
     exit 1
   fi
-  if ! grep -qxF "FAIL: clean-production login rejection expected 401 INVALID_CREDENTIALS, got $2" "$output" \
+  if ! grep -qxF "FAIL: $2" "$output" \
       || ! grep -qxF "=== smoke summary: $3 ===" "$output" || grep -q Traceback "$output"; then
     echo "FAIL: with the answer '$1' the smoke test must report '$2' and '$3', and nothing else. It wrote:" >&2
     cat "$output" >&2
     exit 1
   fi
 }
-expect_failure '502 <html>Bad Gateway</html>' '502 <no-code>' 'pass=4 fail=1'
-expect_failure '401 {"code":"UNAUTHORIZED"}' '401 UNAUTHORIZED' 'pass=4 fail=1'
-expect_failure '429 {"code":"INVALID_CREDENTIALS"}' '429 INVALID_CREDENTIALS' 'pass=4 fail=1'
-expect_failure '200 {"accessToken":"example"}' '200 <no-code>' 'pass=4 fail=1'
-expect_failure gone '000 <no-code>' 'pass=4 fail=1'
-expect_failure nobody '000 <no-code>' 'pass=1 fail=4'
+login='clean-production login rejection expected 401 INVALID_CREDENTIALS, got'
+expect_failure PARKIO_TEST_LOGIN='502 <html>Bad Gateway</html>' "$login 502 <no-code>" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_LOGIN='401 {"code":"UNAUTHORIZED"}' "$login 401 UNAUTHORIZED" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_LOGIN='429 {"code":"INVALID_CREDENTIALS"}' "$login 429 INVALID_CREDENTIALS" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_LOGIN='200 {"accessToken":"example"}' "$login 200 <no-code>" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_LOGIN=gone "$login 000 <no-code>" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_LOGIN=nobody "$login 000 <no-code>" 'pass=1 fail=5'
+# The gateway can be healthy while the waiting list is closed, so only the list's own answer counts.
+link='waiting list expected 400 WAITLIST_TOKEN_INVALID for a made-up link, got'
+expect_failure PARKIO_TEST_WAITLIST='503 {"code":"SERVICE_UNAVAILABLE"}' "waiting list is closed (503): its database\
+ is away or not migrated; the log of gateway-service names the cause at 'The waitlist is not available'" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_WAITLIST='400 {"code":"VALIDATION_ERROR"}' "$link 400 VALIDATION_ERROR" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_WAITLIST='429 {"code":"WAITLIST_TOKEN_INVALID"}' "$link 429 WAITLIST_TOKEN_INVALID" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_WAITLIST='202 {"status":"confirmed"}' "$link 202 <no-code>" 'pass=5 fail=1'
+expect_failure PARKIO_TEST_WAITLIST='502 <html>Bad Gateway</html>' "$link 502 <no-code>" 'pass=5 fail=1'
+# Nobody signs up and nobody gets a mail: the made-up link is all that the list is ever asked.
+if [ "$(sed 's|^[^ ]*/api/v1/|/api/v1/|' "$payload.waitlist" | sort -u)" \
+    != '/api/v1/waitlist/confirm {"token":"made-up-link-of-the-smoke-test"}' ]; then
+  echo 'FAIL: the smoke test must ask the waiting list for a made-up link only. It asked:' >&2
+  sort -u "$payload.waitlist" >&2
+  exit 1
+fi
 # An answer that breaks off half way is no healthy gateway, although its status was 200.
 if PATH="$tmp/bin:$PATH" TMPDIR="$tmp" PARKIO_TEST_LOGIN_PAYLOAD="$payload" PARKIO_TEST_BREAKS_OFF=actuator/health \
     PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta bash scripts/smoke-hosted-beta.sh --no-account > "$output" 2>&1 \
     || ! grep -qxF 'FAIL: gateway health (000)' "$output" \
-    || ! grep -qxF '=== smoke summary: pass=4 fail=1 ===' "$output"; then
+    || ! grep -qxF '=== smoke summary: pass=5 fail=1 ===' "$output"; then
   echo 'FAIL: an answer that breaks off must be a failed check. The smoke test wrote:' >&2
   cat "$output" >&2
   exit 1

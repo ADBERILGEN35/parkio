@@ -5,12 +5,17 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
+import com.parkio.gateway.application.waitlist.WaitlistHasher;
 import com.parkio.gateway.application.waitlist.WaitlistRateLimiter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +38,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * One gateway, and the waitlist's real database behind it: it refuses the password when the gateway starts, takes it
- * later, and goes away at last.
+ * later, drops a connection, falls silent for a while, and goes away at last.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -42,6 +47,8 @@ import reactor.core.publisher.Mono;
 class WaitlistDatabaseComesAndGoesPostgresIT {
 
     private static final String NEW_PASSWORD = "synthetic-new-password";
+    /** What scripts/smoke-hosted-beta.sh asks to learn whether the waitlist is open. */
+    private static final String MADE_UP = "made-up-link-of-the-smoke-test";
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES =
@@ -55,6 +62,12 @@ class WaitlistDatabaseComesAndGoesPostgresIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private WaitlistHasher hasher;
+
+    @Autowired
+    private MeterRegistry meters;
 
     @MockitoBean
     private WaitlistRateLimiter rateLimiter;
@@ -70,6 +83,7 @@ class WaitlistDatabaseComesAndGoesPostgresIT {
     @Test
     void theWaitlistIsServedWheneverItsDatabaseIsThere() throws Exception {
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         waitlist.tryAgain();
         assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
@@ -80,25 +94,70 @@ class WaitlistDatabaseComesAndGoesPostgresIT {
                     "ALTER ROLE " + POSTGRES.getUsername() + " PASSWORD '" + NEW_PASSWORD + "'");
         }
         // The pool looks for the database in the background, up to five seconds apart, and a try waits two for it.
-        await().atMost(Duration.ofSeconds(20)).until(() -> {
-            waitlist.tryAgain();
-            return waitlist.isAvailable();
-        });
+        awaitTheGaugeAtOne();
+        assertThat(waitlist.isAvailable()).isTrue();
         assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.ACCEPTED);
         assertThat(jdbc.queryForList("SELECT email FROM waitlist_interest", String.class))
                 .containsExactly("first@example.test");
+        assertThat(confirm(MADE_UP)).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        jdbc.update("UPDATE waitlist_interest SET verification_token_hash = ?", hasher.hashToken("first-link"));
+        assertThat(confirmWhileTheConnectionBreaks("first-link")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(confirm("first-link")).as("nothing was stored, the link still works").isEqualTo(HttpStatus.ACCEPTED);
+
+        POSTGRES.getDockerClient().pauseContainerCmd(POSTGRES.getContainerId()).exec();
+        waitlist.tryAgain();
+        assertThat(gauge()).as("silent").isZero();
+        POSTGRES.getDockerClient().unpauseContainerCmd(POSTGRES.getContainerId()).exec();
+        awaitTheGaugeAtOne();
 
         POSTGRES.stop();
         assertThat(signUp("second@example.test")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(confirm(MADE_UP)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        waitlist.tryAgain();
+        assertThat(gauge()).as("gone").isZero();
+    }
+
+    private void awaitTheGaugeAtOne() {
+        await().atMost(Duration.ofSeconds(20)).until(() -> {
+            waitlist.tryAgain();
+            return gauge() == 1;
+        });
+    }
+
+    private double gauge() {
+        return meters.get("parkio.waitlist.available").gauge().value();
+    }
+
+    /** The confirmation waits for the row in the middle of its transaction, and there its connection is ended. */
+    private HttpStatusCode confirmWhileTheConnectionBreaks(String link) throws SQLException {
+        try (Connection owner = DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), NEW_PASSWORD);
+                Statement statement = owner.createStatement()) {
+            owner.setAutoCommit(false);
+            statement.execute("SELECT 1 FROM waitlist_interest FOR UPDATE");
+            CompletableFuture<HttpStatusCode> answer = CompletableFuture.supplyAsync(() -> confirm(link));
+            await().atMost(Duration.ofSeconds(20)).until(() -> statement.executeQuery(
+                    "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE NOT granted").next());
+            return answer.join();
+        }
     }
 
     private HttpStatusCode signUp(String email) {
+        return post("/api/v1/waitlist", Map.of("email", email, "source", "parkio.dev-landing", "consent", true,
+                "consentTextVersion", "waitlist-consent-v1", "consentTimestamp", Instant.now().toString()));
+    }
+
+    private HttpStatusCode confirm(String link) {
+        return post("/api/v1/waitlist/confirm", Map.of("token", link));
+    }
+
+    private HttpStatusCode post(String path, Map<String, Object> body) {
         return WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port)
                 .responseTimeout(Duration.ofSeconds(30)).build()
-                .post().uri("/api/v1/waitlist")
+                .post().uri(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of("email", email, "source", "parkio.dev-landing", "consent", true,
-                        "consentTextVersion", "waitlist-consent-v1", "consentTimestamp", Instant.now().toString()))
+                .bodyValue(body)
                 .exchange().returnResult(Void.class).getStatus();
     }
 }
