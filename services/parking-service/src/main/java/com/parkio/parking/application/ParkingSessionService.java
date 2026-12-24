@@ -251,7 +251,8 @@ public class ParkingSessionService {
 
     /**
      * Completes one page of forgotten ACTIVE sessions using configured
-     * {@link ParkingSessionStalePolicy#autoCompleteAfter()}. Each candidate runs in its own
+     * {@link ParkingSessionStalePolicy#autoCompleteAfter()}; while reminders are on, only those
+     * whose second reminder is old enough. Each candidate runs in its own
      * transaction ({@link ParkingSessionStaleRowProcessor}) so concurrent scheduler nodes and
      * user mutations remain idempotent without poisoning sibling rows.
      *
@@ -269,14 +270,17 @@ public class ParkingSessionService {
         requirePositiveBatch(batchSize);
         Instant now = clock.instant();
         Instant threshold = now.minus(stalePolicy.autoCompleteAfter());
-        List<ParkingSession> candidates = sessions.findStaleActiveCandidates(
-                threshold, threshold, batchSize);
+        boolean remindersOn = remindersOn();
+        List<ParkingSession> candidates = remindersOn
+                ? sessions.findRemindedStaleCandidates(
+                        now.minus(stalePolicy.noticeBeforeEnd()), threshold, threshold, batchSize)
+                : sessions.findStaleActiveCandidates(threshold, threshold, batchSize);
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }
         StalePage page = new StalePage();
         for (ParkingSession candidate : candidates) {
-            page.run(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), now));
+            page.run(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), remindersOn, now));
         }
         metrics.recordAutoCompleted(page.succeeded);
         metrics.recordSchedulerProcessed(candidates.size());
@@ -308,6 +312,11 @@ public class ParkingSessionService {
         }
     }
 
+    /** A reminder that nobody is notified of is no reminder, so both settings have to be on. */
+    private boolean remindersOn() {
+        return sessionConfig.isRemindersEnabled() && sessionConfig.isNotificationEnabled();
+    }
+
     /**
      * Publishes one page of due reminder events for the given next stage and persists
      * {@code reminderStage} so the same reminder is never sent twice. Each candidate is
@@ -316,7 +325,7 @@ public class ParkingSessionService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ParkingSessionStaleBatchResult sendDueRemindersPage(
             ParkingSessionReminderStage stage, int batchSize) {
-        if (!sessionConfig.isRemindersEnabled() || !sessionConfig.isNotificationEnabled()) {
+        if (!remindersOn()) {
             return ParkingSessionStaleBatchResult.empty();
         }
         Objects.requireNonNull(stage, "stage");
@@ -325,18 +334,11 @@ public class ParkingSessionService {
         }
         requirePositiveBatch(batchSize);
         Instant now = clock.instant();
-        Instant confirmedThreshold = now.minus(
-                stage == ParkingSessionReminderStage.FIRST
-                        ? stalePolicy.confirmAfter()
-                        : stalePolicy.reminder2After());
-        Instant startedThreshold = stage == ParkingSessionReminderStage.SECOND
-                ? now.minus(stalePolicy.reminder2After())
-                : null;
-        int currentStage = stage == ParkingSessionReminderStage.FIRST
-                ? ParkingSessionReminderStage.NONE.wireValue()
-                : ParkingSessionReminderStage.FIRST.wireValue();
-        List<ParkingSession> candidates = sessions.findReminderCandidates(
-                currentStage, confirmedThreshold, startedThreshold, batchSize);
+        Instant secondDue = now.minus(stalePolicy.reminder2After());
+        List<ParkingSession> candidates = stage == ParkingSessionReminderStage.FIRST
+                ? sessions.findFirstReminderCandidates(
+                        now.minus(stalePolicy.confirmAfter()), secondDue, batchSize)
+                : sessions.findSecondReminderCandidates(secondDue, secondDue, batchSize);
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }

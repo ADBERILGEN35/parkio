@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -533,6 +534,7 @@ class ParkingSessionServiceTest {
                 .minusSeconds(60);
         ParkingSession stale = ParkingSession.start(
                 userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        stale.markReminderSent(ParkingSessionReminderStage.SECOND, NOW.minus(Duration.ofHours(24)));
         repository.save(stale);
         outbox.events.clear();
 
@@ -556,6 +558,8 @@ class ParkingSessionServiceTest {
 
     @Test
     void autoCompleteSkipsSessionsConfirmedWithinSeventyTwoHours() {
+        // With reminders on the missing second reminder alone would keep it.
+        properties.getSession().setRemindersEnabled(false);
         UUID userId = UUID.randomUUID();
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
                 .minusSeconds(60);
@@ -576,8 +580,10 @@ class ParkingSessionServiceTest {
         UUID userId = UUID.randomUUID();
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
                 .minusSeconds(60);
-        repository.save(ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started));
+        ParkingSession stale = ParkingSession.start(
+                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        stale.markReminderSent(ParkingSessionReminderStage.SECOND, NOW.minus(Duration.ofHours(24)));
+        repository.save(stale);
         outbox.events.clear();
 
         assertThat(service.autoCompleteStaleSessionsPage(10).exhausted()).isTrue();
@@ -752,56 +758,56 @@ class ParkingSessionServiceTest {
         @Override
         public List<ParkingSession> findStaleActiveCandidates(
                 Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findRemindedStaleCandidates(
+                Instant secondReminderAtOrBefore, Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getSecondReminderAt() != null
+                            && !session.getSecondReminderAt().isAfter(secondReminderAtOrBefore)
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findFirstReminderCandidates(
+                Instant confirmedAtOrBefore, Instant secondDueAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getReminderStage() == ParkingSessionReminderStage.NONE
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && confirmedAt(session).isAfter(secondDueAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findSecondReminderCandidates(
+                Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getReminderStage() != ParkingSessionReminderStage.SECOND
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        private List<ParkingSession> activeOldestConfirmationFirst(int limit, Predicate<ParkingSession> filter) {
             if (limit < 1) {
                 throw new IllegalArgumentException("limit must be positive");
             }
             return byId.values().stream()
                     .filter(ParkingSession::isActive)
-                    .filter(session -> {
-                        Instant confirmed = session.getLastConfirmedAt() != null
-                                ? session.getLastConfirmedAt()
-                                : session.getStartedAt();
-                        return !confirmed.isAfter(confirmedAtOrBefore)
-                                && !session.getStartedAt().isAfter(startedAtOrBefore);
-                    })
+                    .filter(filter)
                     .sorted(Comparator
-                            .comparing((ParkingSession session) -> session.getLastConfirmedAt() != null
-                                    ? session.getLastConfirmedAt()
-                                    : session.getStartedAt())
+                            .comparing(FakeParkingSessionRepository::confirmedAt)
                             .thenComparing(ParkingSession::getStartedAt)
                             .thenComparing(session -> session.getId().toString()))
                     .limit(limit)
                     .toList();
         }
 
-        @Override
-        public List<ParkingSession> findReminderCandidates(
-                int currentReminderStage,
-                Instant confirmedAtOrBefore,
-                Instant startedAtOrBefore,
-                int limit) {
-            if (limit < 1) {
-                throw new IllegalArgumentException("limit must be positive");
-            }
-            return byId.values().stream()
-                    .filter(ParkingSession::isActive)
-                    .filter(session -> session.getReminderStage().wireValue() == currentReminderStage)
-                    .filter(session -> {
-                        Instant confirmed = session.getLastConfirmedAt() != null
-                                ? session.getLastConfirmedAt()
-                                : session.getStartedAt();
-                        return !confirmed.isAfter(confirmedAtOrBefore);
-                    })
-                    .filter(session -> startedAtOrBefore == null
-                            || !session.getStartedAt().isAfter(startedAtOrBefore))
-                    .sorted(Comparator
-                            .comparing((ParkingSession session) -> session.getLastConfirmedAt() != null
-                                    ? session.getLastConfirmedAt()
-                                    : session.getStartedAt())
-                            .thenComparing(ParkingSession::getStartedAt)
-                            .thenComparing(session -> session.getId().toString()))
-                    .limit(limit)
-                    .toList();
+        private static Instant confirmedAt(ParkingSession session) {
+            return session.getLastConfirmedAt() != null ? session.getLastConfirmedAt() : session.getStartedAt();
         }
 
         @Override

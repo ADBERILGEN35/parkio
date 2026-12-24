@@ -53,7 +53,8 @@ Common: `eventId`, `sessionId`, `userId`, `status`, `source`, `startedAt`, `occu
 Completed/Cancelled also: `endedAt` (server-controlled).  
 Completed additive (optional for legacy consumers): `completionReason`, `confirmedAt`,
 `sessionDurationSeconds`.  
-ReminderRequested: `stage`, `lastConfirmedAt` (no coordinates).
+ReminderRequested: `stage`, `lastConfirmedAt` (no coordinates). When both reminders are due only `SECOND` is
+emitted, so a consumer must not expect a `FIRST` before it.
 
 ## Explicitly excluded fields
 

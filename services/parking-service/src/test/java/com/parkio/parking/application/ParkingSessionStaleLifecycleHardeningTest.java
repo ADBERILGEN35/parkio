@@ -29,6 +29,7 @@ import com.parkio.parking.infrastructure.lifecycle.ParkingSessionStaleCompletion
 import com.parkio.parking.infrastructure.metrics.ParkingSessionLifecycleMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -86,10 +88,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
 
     @Test
     void anAutoCompleteThatLosesTheRaceFailsItsOwnTransactionAndPublishesNothing() {
-        Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minusSeconds(60);
-        ParkingSession session = ParkingSession.start(
-                UUID.randomUUID(), ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        ParkingSession session = sessionReadyToEnd();
         ParkingSessionRepository sessions = mock(ParkingSessionRepository.class);
         OutboxEventAppender events = mock(OutboxEventAppender.class);
         when(sessions.findById(session.getId())).thenReturn(Optional.of(session));
@@ -99,7 +98,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
         ParkingSessionStaleRowProcessor racing = new ParkingSessionStaleRowProcessor(
                 sessions, events, ParkingSessionStalePolicy.defaults());
 
-        assertThatThrownBy(() -> racing.tryAutoComplete(session.getId(), NOW))
+        assertThatThrownBy(() -> racing.tryAutoComplete(session.getId(), true, NOW))
                 .isInstanceOf(OptimisticLockingFailureException.class);
         verify(events, never()).append(any());
     }
@@ -144,11 +143,11 @@ class ParkingSessionStaleLifecycleHardeningTest {
         ParkingSession first = staleSession(due.minusSeconds(120));
         ParkingSession second = staleSession(due.minusSeconds(60));
         ParkingSessionRepository sessions = mock(ParkingSessionRepository.class);
-        when(sessions.findStaleActiveCandidates(any(), any(), anyInt())).thenReturn(List.of(first, second));
-        when(sessions.findReminderCandidates(anyInt(), any(), any(), anyInt())).thenReturn(List.of(first, second));
+        when(sessions.findRemindedStaleCandidates(any(), any(), any(), anyInt())).thenReturn(List.of(first, second));
+        when(sessions.findFirstReminderCandidates(any(), any(), anyInt())).thenReturn(List.of(first, second));
         ParkingSessionStaleRowProcessor rows = mock(ParkingSessionStaleRowProcessor.class);
-        when(rows.tryAutoComplete(first.getId(), NOW)).thenThrow(failure);
-        when(rows.tryAutoComplete(second.getId(), NOW)).thenReturn(true, false);
+        when(rows.tryAutoComplete(first.getId(), true, NOW)).thenThrow(failure);
+        when(rows.tryAutoComplete(second.getId(), true, NOW)).thenReturn(true, false);
         when(rows.trySendReminder(first.getId(), ParkingSessionReminderStage.FIRST, NOW)).thenThrow(failure);
         when(rows.trySendReminder(second.getId(), ParkingSessionReminderStage.FIRST, NOW)).thenReturn(true, false);
         return new ParkingSessionService(sessions, new FakeParkingSpotClaimRepository(), outbox,
@@ -160,18 +159,22 @@ class ParkingSessionStaleLifecycleHardeningTest {
         return ParkingSession.start(UUID.randomUUID(), ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
     }
 
+    /** Past the last window, with a second reminder that is a day old. */
+    private static ParkingSession sessionReadyToEnd() {
+        ParkingSession session = staleSession(NOW.minus(Duration.ofHours(72)).minusSeconds(60));
+        session.markReminderSent(ParkingSessionReminderStage.SECOND, NOW.minus(Duration.ofHours(24)));
+        return session;
+    }
+
     @Test
     void tryAutoCompleteReturnsFalseWhenManualCompleteAlreadyWon() {
-        UUID userId = UUID.randomUUID();
-        Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minusSeconds(60);
-        ParkingSession session = ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        ParkingSession session = sessionReadyToEnd();
+        UUID userId = session.getUserId();
         repository.save(session);
         service.completeSession(userId, session.getId());
         outbox.events.clear();
 
-        assertThat(processor.tryAutoComplete(session.getId(), NOW)).isFalse();
+        assertThat(processor.tryAutoComplete(session.getId(), true, NOW)).isFalse();
         assertThat(outbox.events).isEmpty();
         ParkingSession saved = repository.byId.get(session.getId());
         assertThat(saved.getStatus()).isEqualTo(ParkingSessionStatus.COMPLETED);
@@ -181,11 +184,8 @@ class ParkingSessionStaleLifecycleHardeningTest {
 
     @Test
     void confirmActiveThenSchedulerSkipsAutoComplete() {
-        UUID userId = UUID.randomUUID();
-        Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minusSeconds(60);
-        ParkingSession session = ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        ParkingSession session = sessionReadyToEnd();
+        UUID userId = session.getUserId();
         repository.save(session);
 
         service.confirmActiveSession(userId, session.getId());
@@ -198,10 +198,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
 
     @Test
     void anAutoCompleteThatLosesAgainstAConfirmationPublishesNothing() {
-        Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minusSeconds(60);
-        ParkingSession session = ParkingSession.start(
-                UUID.randomUUID(), ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        ParkingSession session = sessionReadyToEnd();
         ParkingSessionRepository sessions = mock(ParkingSessionRepository.class);
         OutboxEventAppender events = mock(OutboxEventAppender.class);
         when(sessions.findById(session.getId())).thenReturn(Optional.of(session));
@@ -211,7 +208,7 @@ class ParkingSessionStaleLifecycleHardeningTest {
         ParkingSessionStaleRowProcessor racing = new ParkingSessionStaleRowProcessor(
                 sessions, events, ParkingSessionStalePolicy.defaults());
 
-        assertThatThrownBy(() -> racing.tryAutoComplete(session.getId(), NOW))
+        assertThatThrownBy(() -> racing.tryAutoComplete(session.getId(), true, NOW))
                 .isInstanceOf(OptimisticLockingFailureException.class);
         verify(events, never()).append(any());
     }
@@ -265,6 +262,70 @@ class ParkingSessionStaleLifecycleHardeningTest {
                 });
         assertThat(repository.byId.get(session.getId()).getReminderStage())
                 .isEqualTo(ParkingSessionReminderStage.FIRST);
+    }
+
+    /** After an outage a session is past every window at once, and nobody has been asked about it yet. */
+    @Test
+    void aSessionPastEveryWindowGetsOneReminderAndADayToAnswer() {
+        repository.save(staleSession(NOW.minus(Duration.ofHours(73))));
+
+        runJob(NOW);
+        runJob(NOW.plus(Duration.ofHours(24)).minusSeconds(1));
+        assertThat(published()).containsExactly("SECOND");
+
+        runJob(NOW.plus(Duration.ofHours(24)));
+        assertThat(published()).containsExactly("SECOND", "AUTO_TIMEOUT");
+    }
+
+    @Test
+    void aConfirmationAfterTheSecondReminderStartsTheWindowsAgain() {
+        ParkingSession session = staleSession(NOW.minus(Duration.ofHours(73)));
+        repository.save(session);
+        runJob(NOW);
+
+        session.confirmActive(NOW.plus(Duration.ofHours(23)));
+        runJob(NOW.plus(Duration.ofHours(24)));
+        assertThat(published()).containsExactly("SECOND");
+
+        runJob(NOW.plus(Duration.ofHours(47)));
+        assertThat(published()).containsExactly("SECOND", "FIRST");
+    }
+
+    /** The second window can open between two pages of a run. */
+    @Test
+    void aRunSendsASessionOneReminderAtMost() {
+        repository.save(staleSession(NOW.minus(Duration.ofHours(48)).plusMillis(1500)));
+        Clock everyReadASecondLater = mock(Clock.class);
+        when(everyReadASecondLater.instant())
+                .thenReturn(NOW, NOW.plusSeconds(1), NOW.plusSeconds(2), NOW.plusSeconds(3), NOW.plusSeconds(4));
+
+        runJob(everyReadASecondLater);
+        assertThat(published()).containsExactly("FIRST");
+
+        runJob(NOW.plus(Duration.ofHours(1)));
+        assertThat(published()).containsExactly("FIRST", "SECOND");
+    }
+
+    private void runJob(Instant now) {
+        runJob(Clock.fixed(now, ZoneOffset.UTC));
+    }
+
+    /** One run of the job on the stored sessions, with the current settings. */
+    private void runJob(Clock clock) {
+        ParkingSessionLifecycleMetrics metrics = new ParkingSessionLifecycleMetrics(new SimpleMeterRegistry());
+        ParkingSessionService sessions = new ParkingSessionService(repository, new FakeParkingSpotClaimRepository(),
+                outbox, mock(ParkingOwnerFence.class), clock, ParkingSessionStalePolicy.defaults(), properties,
+                metrics, processor);
+        new ParkingSessionStaleCompletionJob(sessions, metrics, properties, 10).processStaleSessions();
+    }
+
+    /** What went out, in order: a reminder by its stage, an end by its reason. */
+    private List<String> published() {
+        return outbox.events.stream().map(event -> switch (event) {
+            case ParkingSessionReminderRequestedEvent reminder -> reminder.stage().name();
+            case ParkingSessionCompletedEvent end -> end.completionReason().name();
+            default -> event.eventType();
+        }).toList();
     }
 
     @Test
@@ -330,6 +391,18 @@ class ParkingSessionStaleLifecycleHardeningTest {
     }
 
     @Test
+    void withoutRemindersASessionEndsAtTheLastWindow() {
+        properties.getSession().setNotificationEnabled(false);
+        repository.save(staleSession(NOW.minus(Duration.ofHours(72))));
+
+        runJob(NOW.minusSeconds(1));
+        assertThat(published()).isEmpty();
+
+        runJob(NOW);
+        assertThat(published()).containsExactly("AUTO_TIMEOUT");
+    }
+
+    @Test
     void retentionDisabledByDefaultAndPurgesWhenEnabled() {
         UUID userId = UUID.randomUUID();
         Instant started = NOW.minusSeconds(86_400 * 10);
@@ -350,13 +423,10 @@ class ParkingSessionStaleLifecycleHardeningTest {
 
     @Test
     void confirmActiveOnAlreadyAutoCompletedSessionFailsWithoutSecondEvent() {
-        UUID userId = UUID.randomUUID();
-        Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minusSeconds(60);
-        ParkingSession session = ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        ParkingSession session = sessionReadyToEnd();
+        UUID userId = session.getUserId();
         repository.save(session);
-        assertThat(processor.tryAutoComplete(session.getId(), NOW)).isTrue();
+        assertThat(processor.tryAutoComplete(session.getId(), true, NOW)).isTrue();
         outbox.events.clear();
 
         assertThatThrownBy(() -> service.confirmActiveSession(userId, session.getId()))
@@ -442,50 +512,53 @@ class ParkingSessionStaleLifecycleHardeningTest {
         @Override
         public List<ParkingSession> findStaleActiveCandidates(
                 Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findRemindedStaleCandidates(
+                Instant secondReminderAtOrBefore, Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getSecondReminderAt() != null
+                            && !session.getSecondReminderAt().isAfter(secondReminderAtOrBefore)
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findFirstReminderCandidates(
+                Instant confirmedAtOrBefore, Instant secondDueAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getReminderStage() == ParkingSessionReminderStage.NONE
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && confirmedAt(session).isAfter(secondDueAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findSecondReminderCandidates(
+                Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getReminderStage() != ParkingSessionReminderStage.SECOND
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        private List<ParkingSession> activeOldestConfirmationFirst(int limit, Predicate<ParkingSession> filter) {
             return byId.values().stream()
                     .filter(ParkingSession::isActive)
-                    .filter(session -> {
-                        Instant confirmed = session.getLastConfirmedAt() != null
-                                ? session.getLastConfirmedAt()
-                                : session.getStartedAt();
-                        return !confirmed.isAfter(confirmedAtOrBefore)
-                                && !session.getStartedAt().isAfter(startedAtOrBefore);
-                    })
+                    .filter(filter)
                     .sorted(Comparator
-                            .comparing((ParkingSession session) -> session.getLastConfirmedAt() != null
-                                    ? session.getLastConfirmedAt()
-                                    : session.getStartedAt())
+                            .comparing(FakeParkingSessionRepository::confirmedAt)
                             .thenComparing(ParkingSession::getStartedAt)
                             .thenComparing(session -> session.getId().toString()))
                     .limit(limit)
                     .toList();
         }
 
-        @Override
-        public List<ParkingSession> findReminderCandidates(
-                int currentReminderStage,
-                Instant confirmedAtOrBefore,
-                Instant startedAtOrBefore,
-                int limit) {
-            return byId.values().stream()
-                    .filter(ParkingSession::isActive)
-                    .filter(session -> session.getReminderStage().wireValue() == currentReminderStage)
-                    .filter(session -> {
-                        Instant confirmed = session.getLastConfirmedAt() != null
-                                ? session.getLastConfirmedAt()
-                                : session.getStartedAt();
-                        return !confirmed.isAfter(confirmedAtOrBefore);
-                    })
-                    .filter(session -> startedAtOrBefore == null
-                            || !session.getStartedAt().isAfter(startedAtOrBefore))
-                    .sorted(Comparator
-                            .comparing((ParkingSession session) -> session.getLastConfirmedAt() != null
-                                    ? session.getLastConfirmedAt()
-                                    : session.getStartedAt())
-                            .thenComparing(ParkingSession::getStartedAt)
-                            .thenComparing(session -> session.getId().toString()))
-                    .limit(limit)
-                    .toList();
+        private static Instant confirmedAt(ParkingSession session) {
+            return session.getLastConfirmedAt() != null ? session.getLastConfirmedAt() : session.getStartedAt();
         }
 
         @Override

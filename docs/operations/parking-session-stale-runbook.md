@@ -39,11 +39,16 @@ ACTIVE
   → (reminder-2-after, default 48h) SECOND reminder + in-app/push
   → user confirms (confirm-active) → reminder stage resets; windows restart
   → user leaves / completes → COMPLETED (completionType=MANUAL, completionReason=MANUAL)
-  → (auto-complete-after, default 72h) scheduler → COMPLETED (AUTO / AUTO_TIMEOUT)
+  → (auto-complete-after, default 72h, and the SECOND reminder at least 24h old) scheduler → COMPLETED (AUTO / AUTO_TIMEOUT)
   → optional retention (disabled by default) hard-deletes old COMPLETED/CANCELLED rows
 ```
 
 Never introduces `EXPIRED`. Forgotten ACTIVE sessions become COMPLETED.
+
+After an outage of the scheduler a session can be past every window at once. The first run then sends only the
+SECOND reminder, and the session ends in the first run at least 24h later (`auto-complete-after - reminder-2-after`).
+An ACTIVE session older than 72h is therefore normal for a day after such an outage. With reminders off
+(`reminders-enabled` or `notification-enabled` is `false`) there is nothing to wait for: the first run ends it.
 
 ## Configuration
 
@@ -350,7 +355,7 @@ Disable work without schema revert:
 | Goal | Env |
 |---|---|
 | Stop entire job | `PARKIO_PARKING_SESSION_STALE_ENABLED=false` |
-| Stop reminders only | `PARKIO_PARKING_SESSION_REMINDERS_ENABLED=false` |
+| Stop reminders only (sessions then end after 72h without notice; stop auto-complete too to avoid that) | `PARKIO_PARKING_SESSION_REMINDERS_ENABLED=false` |
 | Stop auto-complete only | `PARKIO_PARKING_SESSION_AUTO_COMPLETE_ENABLED=false` |
 | Stop reminder publish for notifications | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED=false` |
 | Keep retention off (default) | `PARKIO_PARKING_SESSION_RETENTION_ENABLED=false` |
@@ -375,7 +380,8 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $KEY" \
 **SQL inspection only (no mutations without approval):**
 
 ```sql
-SELECT id, user_id, status, reminder_stage, last_confirmed_at, started_at,
+-- updated_at is the time of the last reminder while reminder_stage is 1 or 2
+SELECT id, user_id, status, reminder_stage, updated_at, last_confirmed_at, started_at,
        completion_type, completion_reason, ended_at
 FROM parking_sessions
 WHERE status = 'ACTIVE'

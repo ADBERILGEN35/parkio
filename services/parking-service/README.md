@@ -152,7 +152,8 @@ Forgotten ACTIVE sessions are never `EXPIRED`. After `confirm-after` the UI asks
 confirmation (`POST .../confirm-active`). Reminder stages FIRST/SECOND publish
 `ParkingSessionReminderRequested` to `parkio.parking.session` for notification-service.
 After `auto-complete-after` the scheduler completes with public `completionType=AUTO`
-and internal `completionReason=AUTO_TIMEOUT`. See
+and internal `completionReason=AUTO_TIMEOUT`; while reminders are on, not before SECOND is
+`auto-complete-after - reminder-2-after` old. When both reminders are due only SECOND goes out. See
 [`docs/operations/parking-session-stale-runbook.md`](../../docs/operations/parking-session-stale-runbook.md).
 
 Durations must satisfy `confirm-after < reminder-2-after < auto-complete-after` or the

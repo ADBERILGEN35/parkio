@@ -73,6 +73,16 @@ Reminder stages are persisted (`reminder_stage` 0..2). Confirm-active resets
 the stage and sets `lastConfirmedAt = now`, restarting the 24h / 48h / 72h
 windows from the confirmation anchor.
 
+While reminders are on (`reminders-enabled` and `notification-enabled`):
+
+- When both reminders are due, after an outage for example, only SECOND goes out. `reminder_stage` then goes
+  from 0 to 2, and a run sends a session one reminder at most.
+- A session ends only when its SECOND reminder is at least `auto-complete-after - reminder-2-after` (24h) old.
+  That reminder says "tomorrow", so nobody finds a session ended without a day's notice. The moment it went out
+  is the row's `updated_at` while `reminder_stage` is 2.
+
+With reminders off a session ends 72h after its start or last confirmation, without notice.
+
 ## Sequence diagrams
 
 ### User confirm / complete
@@ -115,15 +125,15 @@ sequenceDiagram
   participant A as analytics-service
 
   loop each fixedDelay tick (default 1h)
-    J->>S: sendDueRemindersPage(FIRST|SECOND)
-    S->>DB: findReminderCandidates (partial index)
-    S->>DB: persist reminder_stage++
+    J->>S: sendDueRemindersPage(SECOND, then FIRST)
+    S->>DB: findSecondReminderCandidates / findFirstReminderCandidates (partial index)
+    S->>DB: persist reminder_stage
     S->>O: ParkingSessionReminderRequested
     O->>N: create in-app/push (no coordinates)
     O->>A: ignore + ack ReminderRequested
 
     J->>S: autoCompleteStaleSessionsPage
-    S->>DB: findStaleActiveCandidates
+    S->>DB: findRemindedStaleCandidates (reminders off: findStaleActiveCandidates)
     S->>DB: COMPLETED AUTO / AUTO_TIMEOUT
     S->>O: ParkingSessionCompleted
     O->>A: project completed metric
@@ -141,8 +151,8 @@ Delay: `parkio.lifecycle.parking-session-stale.fixed-delay-ms` (default 3600000)
 
 Per tick:
 
-1. Drain FIRST reminders (pages of `scheduler-batch-size`, default 100)
-2. Drain SECOND reminders
+1. Drain SECOND reminders (pages of `scheduler-batch-size`, default 100)
+2. Drain FIRST reminders
 3. Drain auto-completes
 4. Drain retention (no-op when disabled)
 5. Refresh `parking.sessions.active` gauge
@@ -185,7 +195,8 @@ in reminder payloads) are locked in
 returns effective `confirmAfter` / `reminder2After` / `autoCompleteAfter`
 (ms + ISO-8601) and reminder/auto-complete enable flags via
 `ParkingSessionLifecycleConfigResponse`. Clients must not hardcode 24h / 48h /
-72h.
+72h, and must not show `autoCompleteAfter` as the moment a session ends: while
+reminders are on it is the earliest one.
 
 Startup validates `confirm-after < reminder-2-after < auto-complete-after`
 when building `ParkingSessionStalePolicy`.

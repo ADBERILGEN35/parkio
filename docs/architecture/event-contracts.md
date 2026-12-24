@@ -671,7 +671,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `sessionId` | UUID (string) | yes | ACTIVE session id. |
 | `userId` | UUID (string) | yes | Session owner. |
-| `stage` | string (enum) | yes | `FIRST` (24h) or `SECOND` (48h). |
+| `stage` | string (enum) | yes | `FIRST` (24h) or `SECOND` (48h). When both are due only `SECOND` is emitted: a session can have a `SECOND` without a `FIRST`. |
 | `startedAt` | timestamp (UTC) | yes | Session start. |
 | `lastConfirmedAt` | timestamp (UTC) | no | Confirmation heartbeat. |
 | `occurredAt` | timestamp (UTC) | yes | When the reminder was requested. |
