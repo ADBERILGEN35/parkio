@@ -150,7 +150,9 @@ Privilege boundaries / enforcement notes:
   helps. An invite already reserved for the account keeps working past its expiry.
 - Password reset must be enumeration-safe: `forgot-password` returns the same
   success response for known, unknown, unverified, inactive and cooldown-limited
-  accounts. An unverified account gets a reset link too, and completing the reset
+  accounts. It and `resend-verification` take their cooldown before the answer and
+  before the account is looked up; while the cooldown's store (Redis) is away, every
+  address gets the same `503 EMAIL_DELIVERY_UNAVAILABLE`. An unverified account gets a reset link too, and completing the reset
   verifies its address (D-D3), unless a later registration took its invite. So does a
   verified suspended account, which stays suspended: its appeal needs the password. The current
   password is refused as the new one (`400 PASSWORD_UNCHANGED`) at most

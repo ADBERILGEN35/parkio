@@ -503,7 +503,8 @@ logging also fails startup. Delivery is observable through
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.
-`POST /api/v1/auth/forgot-password` always returns `200 OK`. A one-hour reset link goes
+`POST /api/v1/auth/forgot-password` returns `200 OK` whatever the account (`503`, also for
+every address, while Redis cannot answer the request cooldown). A one-hour reset link goes
 to an active account, to one whose address is not verified yet, and to a verified
 suspended one, which stays suspended: its owner needs the password for the appeal. All
 other states get the same client response. Reset tokens are generated from 256 bits of randomness, stored only as

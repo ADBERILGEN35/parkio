@@ -113,7 +113,9 @@ What a refused write means (checked against the services at e4bfef6a):
 - waitlist sign-ups fail **closed**, as with Redis down;
 - password logins fail with 500 (the login-throttle counters cannot be written), as with Redis
   down; refresh-token rotation keeps working;
-- password-reset and verification e-mails are not sent; the responses stay the same;
+- a request for a password-reset link or for a new verification link answers 503
+  (`EMAIL_DELIVERY_UNAVAILABLE`) for every address and sends nothing; a registration's own mail
+  still goes out, without its waiting time;
 - the geocoding cache degrades to misses.
 
 Both Redis memory alerts read the `parkio_redis_*` gauges that auth-service reports; both

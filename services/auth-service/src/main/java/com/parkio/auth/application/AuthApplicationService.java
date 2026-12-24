@@ -58,6 +58,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -737,17 +738,32 @@ public class AuthApplicationService {
                 || registrationInvites.spendReservedFor(user.registrationInviteId(), user.id(), now);
     }
 
+    /** The cooldown is asked at once, for every address alike; what depends on the account runs {@code afterwards}. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void resendVerification(ResendVerificationCommand command) {
+    public void resendVerification(ResendVerificationCommand command, Executor afterwards) {
         String email = AuthUser.normalizeEmail(command.email());
-        if (!verificationResendLimiter.tryAcquire(email)) {
+        if (!takeCooldown(email, verificationResendLimiter::tryAcquire)) {
             log.info("Email verification resend suppressed by cooldown; emailRef={}",
                     emailRef(email));
             return;
         }
-        releasingWhenRefused(() -> verificationResendLimiter.release(email), () -> transactions
+        afterwards.execute(() -> releasingWhenRefused(() -> verificationResendLimiter.release(email), () -> transactions
                 .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::awaitsVerification))
-                .ifPresent(this::sendThenStoreVerificationToken));
+                .ifPresent(this::sendThenStoreVerificationToken)));
+    }
+
+    /**
+     * Without its store the cooldown limits nothing, and neither do the gateway's rate limits, which use the same one:
+     * no mail goes out, and the caller hears it (503) instead of waiting for a mail nobody sends.
+     */
+    private boolean takeCooldown(String email, Predicate<String> cooldown) {
+        try {
+            return cooldown.test(email);
+        } catch (RuntimeException ex) {
+            log.warn("Mail cooldown unavailable, request refused; emailRef={}, cause={}",
+                    emailRef(email), ex.getClass().getSimpleName());
+            throw new AuthException(AuthErrorCode.EMAIL_DELIVERY_UNAVAILABLE);
+        }
     }
 
     /**
@@ -787,7 +803,7 @@ public class AuthApplicationService {
         if (user.emailVerified()) {
             throw new AuthException(AuthErrorCode.INVALID_ADMIN_ACTION, "User is already verified.");
         }
-        if (!verificationResendLimiter.tryAcquire(user.email())) {
+        if (!takeCooldown(user.email(), verificationResendLimiter::tryAcquire)) {
             throw new RateLimitedException("Verification resend is on cooldown.",
                     verificationResendLimiter.retryAfter(user.email()));
         }
@@ -832,18 +848,19 @@ public class AuthApplicationService {
         return true;
     }
 
+    /** The cooldown is asked at once, for every address alike; what depends on the account runs {@code afterwards}. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void forgotPassword(ForgotPasswordCommand command) {
+    public void forgotPassword(ForgotPasswordCommand command, Executor afterwards) {
         String email = AuthUser.normalizeEmail(command.email());
-        if (!passwordResetLimiter.tryAcquire(email)) {
+        if (!takeCooldown(email, passwordResetLimiter::tryAcquire)) {
             log.info("Password reset request suppressed by cooldown; emailRef={}",
                     emailRef(email));
             return;
         }
         // Written in the account's language, like the verification link: the page asking may be anyone's.
-        releasingWhenRefused(() -> passwordResetLimiter.release(email), () -> transactions
+        afterwards.execute(() -> releasingWhenRefused(() -> passwordResetLimiter.release(email), () -> transactions
                 .execute(status -> authUsers.findByEmail(email).filter(this::canReset))
-                .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale(), false)));
+                .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale(), false))));
     }
 
     /**

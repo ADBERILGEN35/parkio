@@ -245,9 +245,9 @@ gateway-service README for the edge enforcement and fail-closed behavior.
 
 ## Account recovery and credential rotation
 
-`POST /api/v1/auth/forgot-password` accepts an email address and always returns
-`200 OK`. Unknown users, accounts that may not reset and cooldown-limited requests
-are indistinguishable to the caller. These accounts may reset: verified active ones;
+`POST /api/v1/auth/forgot-password` accepts an email address and returns `200 OK`
+whatever the account. Unknown users, accounts that may not reset and cooldown-limited
+requests are indistinguishable to the caller. These accounts may reset: verified active ones;
 those still pending verification (see below); and verified suspended ones, because an
 appeal needs the password. A suspended account stays suspended: sign-in is refused as
 before, and only the appeal session opens with the new password. Banned accounts and
@@ -257,7 +257,10 @@ and once the provider has taken the mail consumes the user's previous active res
 tokens and stores the new one's one-way hash in `password_reset_tokens`. Reset tokens expire after
 `parkio.security.password-reset.token-ttl` (1 hour by default). Request
 cooldown is Redis-backed through `parkio.security.password-reset.request-cooldown`
-(5 minutes by default), keyed by normalized email.
+(5 minutes by default), keyed by normalized email. It is taken before the answer and
+before the account is looked up: while Redis is away or refuses writes, every address
+gets the same `503 EMAIL_DELIVERY_UNAVAILABLE` and no mail goes out. A new verification
+link (below) follows the same rule.
 
 `POST /api/v1/auth/reset-password` accepts the raw reset token and a new password.
 The token is hashed before lookup, must be unexpired and unused, and is marked
@@ -310,8 +313,8 @@ stored hash and expiry, then marks the account verified and, when it was pending
 `ACTIVE`. A link works once: a used, invalid or expired one returns the safe
 `400 INVALID_VERIFICATION_TOKEN` error.
 
-`POST /api/v1/auth/resend-verification` accepts an email address and always
-returns `202 Accepted`. It is enumeration-safe: unknown, already verified and
+`POST /api/v1/auth/resend-verification` accepts an email address and returns
+`202 Accepted` whatever the account. It is enumeration-safe: unknown, already verified and
 cooldown-limited requests are not distinguishable to the caller. For pending
 accounts outside the cooldown window, the old verification hash is replaced with
 a newly generated token hash.
@@ -355,10 +358,11 @@ token intentionally uses a new key and is a distinct send. Provider HTTP accepta
 Finite Resend HTTP timeouts default to connect **2s** and read **5s**
 (`parkio.email.resend.connect-timeout` / `read-timeout`).
 
-Public `POST /resend-verification` and `POST /forgot-password` absorb
-`EmailDeliveryException` **after** the service method exits and always return
-`202` / `200` respectively — eligible, unknown and ineligible accounts stay
-indistinguishable. Both send first and store the new token only once the provider has
+Public `POST /resend-verification` and `POST /forgot-password` look the account up and
+send **after** the answer (`202` / `200`), so a failed delivery is only logged and
+eligible, unknown and ineligible accounts stay indistinguishable. Only the request
+cooldown is asked before the answer; without its store both return `503` for every
+address. Both send first and store the new token only once the provider has
 taken the message. The request cooldown is given back only when the provider answered
 with an error status, which says it did not take the message. After a time-out, a
 broken connection or a `502`, `504` or `524` (sent by a proxy in front of the provider)

@@ -127,8 +127,8 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); ends the session of the token, also when a refresh has already replaced it; `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
 | Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch; leaves the browser's refresh cookie for `logout` to drop) |
 | Verify email | `POST /auth/verify-email` | `{token}` → `User` |
-| Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void |
-| Forgot password | `POST /auth/forgot-password` | `{email, locale?}` → void |
+| Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void, the same for every address; `503 EMAIL_DELIVERY_UNAVAILABLE`, also for every address, while the server cannot check the waiting time between two mails (nothing is sent) |
+| Forgot password | `POST /auth/forgot-password` | `{email, locale?}` → void, the same for every address; `503 EMAIL_DELIVERY_UNAVAILABLE` as for resend verification |
 | Reset password | `POST /auth/reset-password` 🍪 | `{token, newPassword}` → void |
 | Change password | `POST /auth/change-password` 🍪 | `{currentPassword, newPassword}` → void |
 | Current identity | `GET /auth/me` | → `User` |
