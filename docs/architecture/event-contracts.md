@@ -452,8 +452,8 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | Publication time. |
 
 - **Version:** 1. **Compatibility:** append-only.
-- **Consumer behavior: `notification-service`.** It reads `eventId`, `parkingSpotId` and
-  `ownerUserId` and ignores the other fields.
+- **Consumer behavior: `notification-service`.** It reads `eventId`, `parkingSpotId`,
+  `ownerUserId` and `occurredAt`, the time the notice carries, and ignores the other fields.
   - **Notice:** one in-app notification (plus one push attempt per active device token, as for
     every notification) of type `SYSTEM`, metadata `messageKey=spotPublished`, `parkingSpotId`,
     `deeplink=/spots/{parkingSpotId}`. The title and body are rendered in the owner's language.
@@ -463,8 +463,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   - **One notice per publication:** the upload reward gamification-service pays for the same
     activation (`PointsEarned`, `sourceType=PARKING_UPLOAD`, `relatedEventId` = this `eventId`)
     gets no notice of its own. Its `points` and `totalPoints` are added to the publication
-    notice in place: same row, read state and creation time, no second push and no second
-    `NotificationCreated`. The text then says that the share is live and what it earned. Both
+    notice in place: same row and read state, the time of the earlier of the two events, no
+    second push and no second `NotificationCreated`. The text then says that the share is live
+    and what it earned. Both
     handlers claim the inbox key `nameUUIDFromBytes("SpotPublishedNotice|" + eventId)` (event
     type `SpotPublishedNotice`) in the transaction that creates the notice, and the notice's id
     is `nameUUIDFromBytes("SpotPublishedNotice|notification|" + eventId)`, so the second event
@@ -476,7 +477,8 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   - **Push:** one push attempt per notice and device token, queued by the event that creates
     the notice; the event that rewrites it queues none. The delivery worker reads the notice
     when it sends, so the push normally carries the final text; one sent between the two
-    events carries what the notice said then.
+    events carries what the notice said then. A publication handled more than an hour late
+    queues none ("Late events" under "Decision notices: notification-service consumer").
   - **Order:** the activation is normally handled first. The two events come from different
     topics, so the reward can be handled first; it is then announced as any reward
     (`POINT_EARNED`, `pointEarned`) under the derived id, and the activation rewrites that
@@ -489,7 +491,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     attempt, no key.
   - **Key lifetime:** the key lives as long as inbox rows
     (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
-    retention removes it: 90 days after it was created by default, never less than 38 days (a
+    retention removes it: 90 days after its `createdAt` by default, never less than 38 days (a
     shorter setting removes nothing; see the service README). Both handlers therefore also look
     for the notice itself. An activation replayed after the key is gone (a dead-letter replay, a
     consumer offset reset) finds its notice and leaves it as it is, and a reward that arrives
@@ -497,10 +499,11 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     that finds its own `points` and `totalPoints` in the notice and adds nothing. An activation
     or a reward replayed after the notice is gone would announce it again. The topics give an
     event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
-    every notice for as long as an event of it can come back. The floor counts from the notice, the
-    37 days from each event's append: it holds while a reward is appended within about a day of
-    the activation. A later one, or a dead-letter re-drive (14 days and a 7-day roll after the
-    record was dead-lettered), can come back later; the default 90 days leave 52 days for that.
+    every notice for as long as an event of it can come back. The floor counts from the notice's
+    `createdAt`, the time of its first event, the 37 days from each event's append: it holds while
+    both events are appended within about a day of the publication. A later one, or a dead-letter
+    re-drive (14 days and a 7-day roll after the record was dead-lettered), can come back later;
+    the default 90 days leave 52 days for that.
   - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, or an unreadable
     payload, throws before the inbox claim. The listener's error handler retries the record
     twice and then publishes it to `parkio.dlt.notification` and moves on.
@@ -797,14 +800,14 @@ how `notification-service` consumes it.
   + parkingSpotId)` (event type `SpotRejectionNotice`), so the legacy event adds nothing after it.
   When the owner already has a notice an earlier image wrote under the per-spot id
   (`nameUUIDFromBytes("SpotRejectionNotice|notification|" + parkingSpotId)`), this event rewrites
-  that notice in place (same row, read state and creation time, no second push) instead of adding
-  a second one.
+  that notice in place (same row and read state, the time of the earlier event, no second push)
+  instead of adding a second one.
 - **Order:** the applied rejection and the penalty's `PointsDeducted` and `TrustScoreUpdated`
   arrive on different topics in either order. Whichever comes first creates the notice; the
   others join it in place under a row lock.
 - **Key lifetime:** the key lives as long as inbox rows
   (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
-  retention removes it: 90 days after it was created by default, never less than 38 days (a
+  retention removes it: 90 days after its `createdAt` by default, never less than 38 days (a
   shorter setting removes nothing; see the service README). The handlers therefore also look for
   the notice itself, by its id. An event replayed after the key is gone (a dead-letter replay, a
   consumer offset reset) finds its notice and adds nothing it already says, so the owner is not
@@ -813,10 +816,11 @@ how `notification-service` consumes it.
   the owner again, which the one notice per decision of D-B8 does not allow. The topics give an
   event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
   every notice for as long as an event of its decision can come back. The floor counts from the
-  notice, the 37 days from each event's append: it holds while a decision's events are appended
-  within about a day of the first, as gamification-service appends the points and trust a
-  decision moves. A later event, or a dead-letter re-drive (14 days and a 7-day roll after the
-  record was dead-lettered), can come back later; the default 90 days leave 52 days for that.
+  notice's `createdAt`, the time of its first event, the 37 days from each event's append: it
+  holds while a decision's events are appended within about a day of the first, as
+  gamification-service appends the points and trust a decision moves. A later event, or a
+  dead-letter re-drive (14 days and a 7-day roll after the record was dead-lettered), can come
+  back later; the default 90 days leave 52 days for that.
 - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
   than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
   listener's error handler retries the record twice and then publishes it to
@@ -829,9 +833,9 @@ One decision, one notice (owner decision D-B8, 2026-12-10). The events of a deci
 decision's notice or joins it. The notice's id is derived from the decision's id
 (`nameUUIDFromBytes("DecisionNotice|notification|" + decisionId)`). The first event creates the
 notice, with one push attempt per active device token; every later one rewrites it in place under
-a row lock (same row, read state and creation time, no second push), adding only what it does not
-say yet, so a redelivery or a replay changes nothing (how long a notice stays: "Key lifetime"
-under "ParkingSpotRejectionApplied: notification-service consumer"). The owner fence runs first:
+a row lock (same row and read state, no second push), adding only what it does not say yet, so a
+redelivery or a replay changes nothing (how long a notice stays: "Key lifetime" under
+"ParkingSpotRejectionApplied: notification-service consumer"). The owner fence runs first:
 an erased user gets nothing. A level change (`UserLevelChanged`, `LEVEL_UP`) is never folded into
 a decision's notice: it stays a notification of its own on every path. Points and trust changes
 that belong to no decision are notices of their own, as before.
@@ -849,18 +853,28 @@ that belong to no decision are notices of their own, as before.
   with `refund = true` that name no decision. The admin panel's suspension and restoration
   (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
 - **Account status, once per change:** a `UserSuspended`, a `UserRestored` or a `RESTORE_USER`
-  decision tells nothing while the user's newest notice about the account's status
-  (`accountSuspended`, `accountRestored`, or an appeal that restored the account) already says
-  that status. So a re-emitted suspension (any id) or an event replayed after its inbox row
-  expired adds no second notice, and a moderator's restore, which since #993 (D-A5) sends
-  `UserRestored` without a case beside its decision, is one notice whichever comes first. A
-  user's status changes wait for each other (a transaction-scoped lock per user), so of two
-  events of the same change handled at once the second reads the first's notice and tells
-  nothing. Each change also claims an inbox key (`AccountStatusNotice`) derived from the notice
-  it follows, or from its own event when no status notice is there. Notification retention
-  never removes a user's newest account-status notice (review of #987). A `UserSuspended` still
+  decision tells nothing when the user's notice about the account's status (`accountSuspended`,
+  `accountRestored`, or an appeal that restored the account) next before or next after the
+  event's `occurredAt` already says that status. So a re-emitted suspension (any id) or an event
+  replayed after its inbox row expired adds no second notice, and a moderator's restore, which
+  since #993 (D-A5) sends `UserRestored` without a case beside its decision, is one notice
+  whichever comes first. The time decides and not the order of arrival: a suspension handled
+  after the restoration that ended it is told below that restoration, and the next suspension is
+  news again. A user's status changes wait for each other (a transaction-scoped lock per user),
+  so of two events of the same change handled at once the second reads the first's notice and
+  tells nothing. Each change also claims an inbox key (`AccountStatusNotice`) derived from the
+  notice it follows, or from its own event when no status notice is before it. Notification
+  retention never removes a user's newest account-status notice (review of #987). A `UserSuspended` still
   deactivates the user's device tokens. A moderator's `SUSPEND_USER` decision is always told:
   it names the case to appeal.
+- **Late events (every notice, a decision's or not):** a notice's `createdAt`, which orders the
+  list and is its cursor, is the `occurredAt` of its event, and the earliest one when several
+  events make one notice, whichever is handled first. An event without a time (auth-service sends
+  the epoch for one it does not know), or with one in the future, is told as of now. An event
+  older than `parkio.notification.delivery.push.max-age` (60 minutes) when it is handled, because
+  notification-service was away or an operator redrove a dead letter, still becomes a notice: it
+  stands at its own time in the list, counts as unread and queues no push, whatever its type.
+  `NotificationCreated` keeps the time the notice was written.
 - **Held facts:** a fact held for a decision whose notice never comes (the undo was lost, or
   its owner was erased) is removed by notification retention (`held_at` older than the
   notification retention, counted in its gauge) or, with the user's other data, by account

@@ -123,6 +123,41 @@ class PushDeliveryWorkerTest {
     }
 
     /**
+     * The limit counts from what the notification tells, not only from the queueing: an event handled 40 minutes late
+     * is queued, and is too old 25 minutes later although its attempt is not. Reading the notice can also move its
+     * time back, when an older event of the same decision joins it.
+     */
+    @Test
+    void anAttemptWhoseNotificationHasGrownTooOldIsExpiredNotSent() {
+        UUID user = UUID.randomUUID();
+        DeviceToken token = persistToken(user);
+        Notification old = persistNotification(user, NOW.minus(MAX_AGE).minusSeconds(1));
+        Notification atTheLimit = persistNotification(user, NOW.minus(MAX_AGE));
+        Instant queued = NOW.minus(Duration.ofMinutes(25));
+        NotificationDeliveryAttempt tooLate = attempts.save(NotificationDeliveryAttempt.pending(
+                old.id(), user, NotificationChannel.PUSH, token.id(), queued));
+        NotificationDeliveryAttempt inTime = attempts.save(NotificationDeliveryAttempt.pending(
+                atTheLimit.id(), user, NotificationChannel.PUSH, token.id(), queued));
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("ticket");
+        }, 5);
+
+        assertThat(worker.processPendingBatch()).isEqualTo(2);
+
+        assertThat(sends.get()).isEqualTo(1);
+        assertThat(attempts.byId.get(inTime.id()).status()).isEqualTo(DeliveryStatus.SENT);
+        NotificationDeliveryAttempt expired = attempts.byId.get(tooLate.id());
+        assertThat(expired.status()).isEqualTo(DeliveryStatus.SKIPPED);
+        assertThat(expired.failureReason()).isEqualTo(PushDeliveryWorker.REASON_EXPIRED);
+        assertThat(expired.nextAttemptAt()).isNull();
+        assertThat(meterRegistry.counter("parkio.notification.delivery.worker.expired.count").count())
+                .isEqualTo(1.0);
+        assertThat(worker.processPendingBatch()).as("never claimed again").isZero();
+    }
+
+    /**
      * Each attempt commits on its own: when recording one attempt fails, the pushes already sent in the same tick
      * stay recorded as sent and are not sent again by the next tick.
      */
@@ -497,13 +532,18 @@ class PushDeliveryWorkerTest {
 
             @Override
             public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                                          Map<String, String> metadata) {
-                return notifications.rewriteContent(id, userId, type, title, body, metadata);
+                                          Map<String, String> metadata, Instant happenedAt) {
+                return notifications.rewriteContent(id, userId, type, title, body, metadata, happenedAt);
             }
 
             @Override
-            public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
-                return notifications.findLatestAccountStatusNotice(userId);
+            public Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at) {
+                return notifications.findLastAccountStatusNoticeUntil(userId, at);
+            }
+
+            @Override
+            public Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at) {
+                return notifications.findFirstAccountStatusNoticeAfter(userId, at);
             }
         };
         AtomicInteger sends = new AtomicInteger();
@@ -699,8 +739,12 @@ class PushDeliveryWorkerTest {
     }
 
     private Notification persistNotification(UUID user) {
+        return persistNotification(user, NOW);
+    }
+
+    private Notification persistNotification(UUID user, Instant createdAt) {
         return notifications.save(Notification.create(user, NotificationType.LEVEL_UP, NotificationChannel.IN_APP,
-                "Level up!", "You reached level 2.", NOW));
+                "Level up!", "You reached level 2.", createdAt));
     }
 
     // --- Fakes -----------------------------------------------------------
@@ -846,19 +890,25 @@ class PushDeliveryWorkerTest {
 
         @Override
         public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                                      Map<String, String> metadata) {
+                                      Map<String, String> metadata, Instant happenedAt) {
             Notification existing = byId.get(id);
             if (existing == null || !existing.userId().equals(userId)) {
                 return false;
             }
+            Instant createdAt = happenedAt.isBefore(existing.createdAt()) ? happenedAt : existing.createdAt();
             byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
-                    existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
+                    existing.status(), createdAt, existing.readAt(), existing.version()));
             return true;
         }
 
         /** The worker never asks; nothing here is about an account's status. */
         @Override
-        public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+        public Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at) {
             return Optional.empty();
         }
     }

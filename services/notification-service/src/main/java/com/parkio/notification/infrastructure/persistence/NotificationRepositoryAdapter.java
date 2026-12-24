@@ -64,16 +64,23 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
     }
 
     @Override
-    public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
-        return jpa.findAccountStatusNotices(userId, PageRequest.of(0, 1)).stream()
+    public Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at) {
+        return jpa.findAccountStatusNoticesUntil(userId, at, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .map(NotificationPersistenceMapper::toDomain);
+    }
+
+    @Override
+    public Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at) {
+        return jpa.findAccountStatusNoticesAfter(userId, at, PageRequest.of(0, 1)).stream()
                 .findFirst()
                 .map(NotificationPersistenceMapper::toDomain);
     }
 
     @Override
     public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                                  Map<String, String> metadata) {
+                                  Map<String, String> metadata, Instant happenedAt) {
         return jpa.rewriteContent(id, userId, type, title, body,
-                NotificationPersistenceMapper.writeMetadata(metadata)) > 0;
+                NotificationPersistenceMapper.writeMetadata(metadata), happenedAt) > 0;
     }
 }

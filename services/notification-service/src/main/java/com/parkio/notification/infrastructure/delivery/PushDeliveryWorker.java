@@ -67,7 +67,10 @@ public class PushDeliveryWorker {
     static final String REASON_PROVIDER_ERROR = "PROVIDER_ERROR";
     /** Recorded when the user turned the notifications switch off after the attempt was queued (#666). */
     static final String REASON_NOTIFICATIONS_SWITCH_OFF = "NOTIFICATIONS_SWITCH_OFF";
-    /** Recorded for an attempt older than {@code max-age}: a late push is worse than none. */
+    /**
+     * Recorded for an attempt that waited longer than {@code max-age}, or whose notification tells of something
+     * longer ago than that: a late push is worse than none.
+     */
     static final String REASON_EXPIRED = "EXPIRED";
     static final String REASON_MISSING_DEVICE_TOKEN = "MISSING_DEVICE_TOKEN";
     static final String REASON_NOTIFICATION_NOT_FOUND = "NOTIFICATION_NOT_FOUND";
@@ -221,10 +224,7 @@ public class PushDeliveryWorker {
     private boolean deliver(NotificationDeliveryAttempt attempt) {
         if (attempt.createdAt() != null && attempt.createdAt().plus(maxAge).isBefore(clock.instant())) {
             // Queued while delivery was off or stalled: a session reminder or "spots near home" hours late misleads.
-            attempt.markSkipped(REASON_EXPIRED, clock.instant());
-            attempts.save(attempt);
-            deliveryExpired.increment();
-            log.debug("Push attempt {} skipped: older than {}", attempt.id(), maxAge);
+            expire(attempt);
             return true;
         }
         if (!pushAllowed(attempt)) {
@@ -246,6 +246,12 @@ public class PushDeliveryWorker {
         Optional<Notification> notification = notifications.findById(attempt.notificationId());
         if (notification.isEmpty()) {
             fail(attempt, REASON_NOTIFICATION_NOT_FOUND);
+            return true;
+        }
+        if (notification.get().isOlderThan(maxAge, clock.instant())) {
+            // Queued in time, but the limit counts from what the notification tells. An event of the same decision
+            // that came later can also have moved it back.
+            expire(attempt);
             return true;
         }
         if (Thread.currentThread().isInterrupted()) {
@@ -276,6 +282,13 @@ public class PushDeliveryWorker {
             fail(attempt, result.failureReason(), target);
         }
         return true;
+    }
+
+    private void expire(NotificationDeliveryAttempt attempt) {
+        attempt.markSkipped(REASON_EXPIRED, clock.instant());
+        attempts.save(attempt);
+        deliveryExpired.increment();
+        log.debug("Push attempt {} skipped: older than {}", attempt.id(), maxAge);
     }
 
     /** The push preference as the attempt is sent; no row means the switch was never turned off. */
