@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockSignedInSession } from './fixtures/session';
+import { fillPhotoAndPlace } from './fixtures/wizard';
 
 /**
  * A double click, or a double tap on a phone: the second half falls on what the first one has brought to that place.
@@ -173,6 +174,31 @@ test('starts no parking record after the one that it has ended', async ({ page }
   // Pressed by itself.
   await press(page, await placeOn(page, parkHere), 1);
   await expect.poll(() => sent).toEqual(['cancel', 'sessions']);
+});
+
+// On a phone of 360 px "all vehicles" of the third step lies where "Continue" of the second one was.
+test('chooses nothing on the next step of the share form', async ({ page }) => {
+  await page.goto('/upload');
+  await fillPhotoAndPlace(page);
+  await page.getByRole('button', { name: 'Geri' }).click();
+  const place = await placeOn(page, page.getByRole('button', { name: 'Devam et' }), 0.5);
+  const vehicles = page.getByRole('group', { name: 'Uygun araç türleri' });
+
+  await press(page, place, 1);
+  await expect(vehicles).toBeVisible();
+  await settle(page);
+  await press(page, place, 2, 200);
+  await settle(page);
+  await expect(vehicles.locator('input:checked')).toHaveCount(0);
+
+  // Pressed by itself, and twice: its box gets a click of its own each time.
+  const all = page.getByRole('checkbox', { name: 'Tüm araçlar' });
+  const card = await placeOn(page, page.locator('label', { has: all }), 0.5);
+  await press(page, card, 1);
+  await expect(all).toBeChecked();
+  await press(page, card, 1);
+  await press(page, card, 2, 200);
+  await expect(all).toBeChecked();
 });
 
 test('zooms the map twice', async ({ page }) => {

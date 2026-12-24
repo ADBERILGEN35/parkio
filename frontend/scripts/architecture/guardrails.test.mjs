@@ -67,6 +67,41 @@ test('direct HTTP detection covers optional calls and template expressions', () 
   );
 });
 
+test('direct HTTP detection reads on behind quotes that open no string', () => {
+  for (const code of [
+    String.raw`const file = /\/[^\s'"]+\.js/.exec(message);`,
+    "const note = <p>Don't wait</p>;",
+    "const first = <T>(items: T[]) => items[0];",
+  ]) {
+    assert.deepEqual(
+      findDirectHttpViolations(`${code}\nfetch('/api/v1/spots');`).map(({ line, rule }) => [line, rule]),
+      [[2, 'no-direct-http-call']],
+      code,
+    );
+  }
+});
+
+test('direct HTTP detection allows the check of a failed file by its place, and nothing more there', () => {
+  const check = "fetch(url, { method: 'HEAD', cache: 'no-store' });";
+  const place = 'apps/web/src/lib/chunkReload.ts';
+
+  assert.deepEqual(findDirectHttpViolations(check, place), []);
+  assert.equal(findDirectHttpViolations(check, 'apps/web/src/lib/importAgain.ts').length, 1);
+  assert.equal(findDirectHttpViolations(`${check}\n${check}`, place).length, 2);
+  assert.deepEqual(
+    findDirectHttpViolations(`import ky from 'ky';\n${check}`, place).map(({ rule }) => rule),
+    ['no-direct-http-package'],
+  );
+});
+
+test('module specifiers are found behind an import of any length', () => {
+  const names = Array.from({ length: 80 }, (_, index) => `name${index}`).join(', ');
+
+  assert.deepEqual(extractModuleSpecifiers(`import { ${names} } from '@parkio/types';`), [
+    { specifier: '@parkio/types', line: 1 },
+  ]);
+});
+
 test('credential persistence detection rejects sensitive browser-storage writes', () => {
   const source = `
     window.localStorage.setItem('parkio.access_token', accessToken);

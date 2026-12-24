@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { describeWait } from '@/i18n/map-api-error';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { mailPauseSeconds, startMailPause } from '@/pages/auth/mailPause';
 import { createForgotPasswordSchema } from '@/lib/validation/localized-schemas';
@@ -31,6 +32,7 @@ export function ForgotPasswordPage() {
   } = useForm<ForgotPasswordFormValues>({ resolver: zodResolver(schema) });
 
   const onPage = useOnPage();
+  const { isAnotherSignedIn } = useSignedInAccount();
   const clearOutcome = () => {
     setMessage(null);
     setApiError(null);
@@ -50,10 +52,13 @@ export function ForgotPasswordPage() {
         locale: i18n.language === 'en' ? 'en' : 'tr',
       });
       startMailPause(authApi, 'password', values.email);
+      // Whoever has signed in since is told nothing of it, nor of a failure.
+      if (isAnotherSignedIn()) return;
       const success = t('auth:forgotPassword.success');
       setMessage(success);
       showSuccess(success);
     } catch (error) {
+      if (isAnotherSignedIn()) return;
       const friendly = describeAuthError(error, t('errors:auth.forgotPasswordFailed'), t, {
         timeoutMessage: t('errors:auth.timedOutMailMaySend'),
       });

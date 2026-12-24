@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError } from '@parkio/api-client';
+import { isParkioApiError, TimeoutError } from '@parkio/api-client';
 import type { ParkioLocale } from '@parkio/types';
 import { passwordRequirementState, type RegisterProfileFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
@@ -26,7 +26,7 @@ import {
   createRegisterProfileSchema,
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
-import { showSuccess } from '@/lib/toast';
+import { showError, showSuccess } from '@/lib/toast';
 import { useOnPage } from '@/lib/useOnPage';
 import { WAITLIST_URL, useRegistrationModeState } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -207,16 +207,24 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
       });
+      const unreadable = error instanceof UnreadableRegistrationAnswer;
+      const friendly = unreadable
+        ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
+        : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
+          timeoutMessage: t('errors:auth.timedOutMailMaySend'),
+        });
+      if (!onPage.current) {
+        // Away from the form, what was wrong with it says little: that there is no account counts,
+        // and that there may be one after an answer that never came or cannot be read.
+        const mayExist = unreadable || error instanceof TimeoutError;
+        if (!isAnotherSignedIn()) showError(mayExist ? friendly.message : t('errors:auth.registrationFailed'));
+        return;
+      }
       if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {
         // The user's to fix, under the field it concerns: no diagnostic id.
         setError('password', { message: t('validation:password.weak') }, { shouldFocus: true });
         return;
       }
-      const friendly = error instanceof UnreadableRegistrationAnswer
-        ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
-        : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
-          timeoutMessage: t('errors:auth.timedOutMailMaySend'),
-        });
       // One announcement: the inline alert below the form.
       setApiError(friendly.message);
       setTraceId(friendly.traceId);

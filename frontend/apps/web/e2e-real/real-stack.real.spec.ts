@@ -277,10 +277,10 @@ test('real upload creates a scanned READY media file and a spot', async ({ page 
   });
 
   await fillCreateSpotWizard(page, uploadedSpot);
-  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+  await page.getByRole('button', { name: 'Share spot' }).click();
 
   await expect.poll(() => uploadStatus, { message: 'media upload reaches READY' }).toBe('READY');
-  await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spot shared' })).toBeVisible();
   await expect(page).toHaveURL(/\/spots\/[0-9a-f-]+$/i);
   uploadedSpotId = page.url().split('/spots/')[1] ?? null;
   uploadedSpotAddress = uploadedSpot.address;

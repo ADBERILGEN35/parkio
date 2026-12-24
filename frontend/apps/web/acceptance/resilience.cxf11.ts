@@ -88,7 +88,7 @@ test('a refused-details answer on a phone is told by the page box alone, in view
   await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+  await page.getByRole('button', { name: 'Share spot' }).click();
 
   const box = page.getByTestId('upload-submit-error');
   await expect(box.getByRole('alert')).toContainText('Spots marked risky cannot be shared.');
@@ -105,7 +105,7 @@ test('a refused-details answer on a phone is told by the page box alone, in view
   // Sonner adds a toast in a timer of its own: one more timer, queued after it, lets it land first.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   // The success toast of the photo may show; no toast repeats the refusal.
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Could not create spot' })).toHaveCount(0);
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Could not share the spot' })).toHaveCount(0);
   await snap(page, testInfo, '1-refused-details-in-view');
   expect(api.count('POST /parking/spots')).toBe(1);
 });
@@ -127,9 +127,9 @@ test('a double submit of a new spot uploads once and creates one spot (en)', asy
   await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Upload & create spot' }).dblclick();
+  await page.getByRole('button', { name: 'Share spot' }).dblclick();
 
-  await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spot shared' })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/spots/${SPOT_ID}$`));
   await snap(page, testInfo, '1-spot-created');
   expect(api.count('POST /media/upload')).toBe(1);
@@ -162,7 +162,7 @@ test('Cancel during the photo upload keeps the draft on a phone, and the next tr
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByLabel('Description (optional)').fill('Near the gate');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+  await page.getByRole('button', { name: 'Share spot' }).click();
 
   const bar = page.getByRole('progressbar', { name: 'Uploading photo…' });
   await expect(bar).toHaveAttribute('aria-valuenow', '0');
@@ -182,15 +182,15 @@ test('Cancel during the photo upload keeps the draft on a phone, and the next tr
   await expect(page.getByTestId('upload-submit-error')).toHaveCount(0);
   await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
   // The button that starts it again has the focus that Cancel had.
-  await expect(page.getByRole('button', { name: 'Upload & create spot' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Share spot' })).toBeFocused();
   await snap(page, testInfo, '2-cancelled');
 
   api.delays.delete('POST /media/upload');
   const created = page.waitForRequest(
     (request) => request.method() === 'POST' && request.url().endsWith('/api/v1/parking/spots'),
   );
-  await page.getByRole('button', { name: 'Upload & create spot' }).click();
-  await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
+  await page.getByRole('button', { name: 'Share spot' }).click();
+  await expect(page.getByRole('heading', { name: 'Spot shared' })).toBeVisible();
   expect((await created).postDataJSON()).toMatchObject({ description: 'Near the gate' });
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);

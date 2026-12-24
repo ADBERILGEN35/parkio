@@ -34,6 +34,12 @@ const DIRECT_HTTP_PACKAGES = [
   'undici',
 ];
 
+/**
+ * The only place in the apps that sends a request past the API client. It asks whether a script or a stylesheet
+ * of the app itself is gone from the server, and the client may be the file that did not load.
+ */
+const FILE_CHECK_OWNER = 'apps/web/src/lib/chunkReload.ts';
+
 const PLATFORM_PACKAGES = [
   '@tanstack/react-query',
   'react',
@@ -49,136 +55,22 @@ function packageMatches(specifier, packageName) {
   return specifier === packageName || specifier.startsWith(`${packageName}/`);
 }
 
+/**
+ * The names, strings and signs of a file, as the compiler tells them from comments, texts and regular
+ * expressions. A `.ts` file may hold `<T>` where a `.tsx` file has an element, so there are two ways to read.
+ */
 function tokenizeModuleSyntax(source) {
-  const tokens = [];
-  let index = 0;
-  let line = 1;
-
-  function scanQuotedString(quote) {
-    const tokenLine = line;
-    let value = '';
-    index += 1;
-    while (index < source.length) {
-      if (source[index] === '\\') {
-        if (source[index + 1] === '\n') {
-          line += 1;
-        }
-        index += 2;
-        continue;
-      }
-      if (source[index] === quote) {
-        index += 1;
-        break;
-      }
-      if (source[index] === '\n') {
-        line += 1;
-      }
-      value += source[index];
-      index += 1;
-    }
-    tokens.push({ kind: 'string', value, line: tokenLine });
+  let tokens;
+  try {
+    ({ tokens } = parse(source, { jsx: true, loc: true, tokens: true }));
+  } catch {
+    ({ tokens } = parse(source, { jsx: false, loc: true, tokens: true }));
   }
-
-  function scanTemplate() {
-    index += 1;
-    while (index < source.length) {
-      if (source[index] === '\\') {
-        if (source[index + 1] === '\n') {
-          line += 1;
-        }
-        index += 2;
-        continue;
-      }
-      if (source[index] === '`') {
-        index += 1;
-        return;
-      }
-      if (source[index] === '$' && source[index + 1] === '{') {
-        index += 2;
-        scanCode(true);
-        continue;
-      }
-      if (source[index] === '\n') {
-        line += 1;
-      }
-      index += 1;
-    }
-  }
-
-  function scanCode(stopAtTemplateExpression) {
-    let nestedBraceDepth = 0;
-
-    while (index < source.length) {
-      const current = source[index];
-      const next = source[index + 1];
-
-      if (/\s/.test(current)) {
-        if (current === '\n') {
-          line += 1;
-        }
-        index += 1;
-        continue;
-      }
-
-      if (current === '/' && next === '/') {
-        index += 2;
-        while (index < source.length && source[index] !== '\n') {
-          index += 1;
-        }
-        continue;
-      }
-
-      if (current === '/' && next === '*') {
-        index += 2;
-        while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) {
-          if (source[index] === '\n') {
-            line += 1;
-          }
-          index += 1;
-        }
-        index += 2;
-        continue;
-      }
-
-      if (current === "'" || current === '"') {
-        scanQuotedString(current);
-        continue;
-      }
-
-      if (current === '`') {
-        scanTemplate();
-        continue;
-      }
-
-      if (stopAtTemplateExpression && current === '}' && nestedBraceDepth === 0) {
-        index += 1;
-        return;
-      }
-
-      if (/[A-Za-z_$]/.test(current)) {
-        const tokenLine = line;
-        let value = current;
-        index += 1;
-        while (index < source.length && /[A-Za-z0-9_$]/.test(source[index])) {
-          value += source[index];
-          index += 1;
-        }
-        tokens.push({ kind: 'identifier', value, line: tokenLine });
-        continue;
-      }
-
-      if (stopAtTemplateExpression && current === '{') {
-        nestedBraceDepth += 1;
-      } else if (stopAtTemplateExpression && current === '}') {
-        nestedBraceDepth -= 1;
-      }
-      tokens.push({ kind: 'punctuation', value: current, line });
-      index += 1;
-    }
-  }
-
-  scanCode(false);
-  return tokens;
+  return tokens.map(({ type, value, loc }) => ({
+    kind: type === 'String' ? 'string' : ['Identifier', 'Keyword'].includes(type) ? 'identifier' : 'punctuation',
+    value: type === 'String' ? value.slice(1, -1) : value,
+    line: loc.start.line,
+  }));
 }
 
 export function extractModuleSpecifiers(source) {
@@ -217,8 +109,7 @@ export function extractModuleSpecifiers(source) {
       continue;
     }
 
-    const searchLimit = Math.min(tokens.length, index + 100);
-    for (let cursor = index + 1; cursor < searchLimit; cursor += 1) {
+    for (let cursor = index + 1; cursor < tokens.length; cursor += 1) {
       if (tokens[cursor].value === ';') {
         break;
       }
@@ -232,7 +123,7 @@ export function extractModuleSpecifiers(source) {
   return matches;
 }
 
-export function findDirectHttpViolations(source) {
+export function findDirectHttpViolations(source, repositoryPath) {
   const violations = [];
 
   for (const moduleImport of extractModuleSpecifiers(source)) {
@@ -249,10 +140,7 @@ export function findDirectHttpViolations(source) {
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (token.kind === 'identifier' && token.value === 'fetch') {
-      let callIndex = index + 1;
-      if (tokens[callIndex]?.value === '?' && tokens[callIndex + 1]?.value === '.') {
-        callIndex += 2;
-      }
+      const callIndex = tokens[index + 1]?.value === '?.' ? index + 2 : index + 1;
       if (tokens[callIndex]?.value === '(') {
         violations.push({
           line: token.line,
@@ -276,7 +164,11 @@ export function findDirectHttpViolations(source) {
     }
   }
 
-  return violations;
+  // The place that may send one request: a second one there is reported, and so is an HTTP package.
+  const calls = violations.filter(({ rule }) => rule === 'no-direct-http-call');
+  return repositoryPath === FILE_CHECK_OWNER && calls.length === 1
+    ? violations.filter((violation) => violation !== calls[0])
+    : violations;
 }
 
 /** Detects attempts to persist access or refresh credentials in browser-managed storage. */

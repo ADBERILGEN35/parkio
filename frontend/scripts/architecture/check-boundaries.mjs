@@ -43,7 +43,9 @@ export async function checkBoundaries() {
       const source = await readFile(file, 'utf8');
       const fileViolations = findDependencyBoundaryViolations(source, scanZone.zone);
       if (scanZone.checkDirectHttp) {
-        fileViolations.push(...findDirectHttpViolations(source));
+        fileViolations.push(
+          ...findDirectHttpViolations(source, normalizeRepositoryPath(path.relative(frontendRoot, file))),
+        );
       }
       if (scanZone.root === 'apps/web/src') {
         fileViolations.push(

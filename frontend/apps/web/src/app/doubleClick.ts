@@ -1,4 +1,5 @@
-const CONTROL = 'a, button, [role="button"]';
+/** A choice card is a label around its box. */
+const CONTROL = 'a, button, [role="button"], label, summary';
 
 /** What browsers take for a double click. */
 const DOUBLE_CLICK_MS = 500;
