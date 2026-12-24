@@ -103,7 +103,7 @@
     "trustScore": "Trust score",
     "trustBand": "Trust band",
     "viewHistory": "View level progress and points history",
-    "note": "Streaks, achievements and activity heatmaps are not available yet — only lifetime points, level and trust are tracked today."
+    "note": "Your trust score starts at 100. A moderator’s decision can lower it; spots of yours that are verified or claimed raise it again. No feature depends on it today."
   },
   "impact": {
     "loading": "Loading your impact…",

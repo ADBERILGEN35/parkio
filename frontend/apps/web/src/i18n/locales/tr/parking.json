@@ -269,6 +269,14 @@
     "levelProgressAria": "Seviye ilerlemesi",
     "atHighestLevel": "En yüksek seviyedesiniz.",
     "pointsTowardNext": "Sonraki seviyeye {{current}} / {{next}} puan.",
+    "earnTitle": "Nasıl puan kazanılır?",
+    "earn": {
+      "share": "Geçerli bir park yeri paylaşın",
+      "verified": "Paylaştığınız yer doğrulansın",
+      "verify": "Başka bir paylaşımı doğrulayın",
+      "taken": "Paylaştığınız yer alınsın",
+      "take": "Aldığınız yeri işaretleyin"
+    },
     "recentActivity": "Son etkinlikler",
     "emptyActivityTitle": "Henüz puan etkinliği yok",
     "emptyActivityDescription": "Puan kazanmak için park yeri paylaşın veya doğrulayın.",

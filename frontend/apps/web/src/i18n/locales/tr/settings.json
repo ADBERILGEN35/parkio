@@ -103,7 +103,7 @@
     "trustScore": "Güven puanı",
     "trustBand": "Güven bandı",
     "viewHistory": "Seviye ilerlemesini ve puan geçmişini gör",
-    "note": "Seriler, başarılar ve aktivite haritaları henüz yok — bugün yalnızca yaşam boyu puan, seviye ve güven izleniyor."
+    "note": "Güven puanı 100 ile başlar. Moderatör kararları düşürebilir; doğrulanan ya da başka sürücülerin aldığı paylaşımlarınız yeniden yükseltir. Şu anda hiçbir özelliği etkilemez."
   },
   "impact": {
     "loading": "Katkılarınız yükleniyor…",

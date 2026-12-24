@@ -832,7 +832,7 @@ describe('ProfilePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Trust & progress' }));
     expect(
       await screen.findByText(
-        'Streaks, achievements and activity heatmaps are not available yet — only lifetime points, level and trust are tracked today.',
+        'Your trust score starts at 100. A moderator’s decision can lower it; spots of yours that are verified or claimed raise it again. No feature depends on it today.',
       ),
     ).toBeInTheDocument();
 

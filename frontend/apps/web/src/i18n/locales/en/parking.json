@@ -269,6 +269,14 @@
     "levelProgressAria": "Level progress",
     "atHighestLevel": "You are at the highest level.",
     "pointsTowardNext": "{{current}} / {{next}} points toward the next level.",
+    "earnTitle": "How to earn points",
+    "earn": {
+      "share": "Share a valid spot",
+      "verified": "Your spot gets verified",
+      "verify": "Verify someone else's spot",
+      "taken": "Someone takes your spot",
+      "take": "Mark that you took a spot"
+    },
     "recentActivity": "Recent activity",
     "emptyActivityTitle": "No point activity yet",
     "emptyActivityDescription": "Share or verify spots to start earning points.",
