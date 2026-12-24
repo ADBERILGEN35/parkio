@@ -489,6 +489,20 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByTestId('municipal-facility-info')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['tr', 'Bilgiler yanlış mı? Bize yazın: info@parkio.dev', 'Otopark bilgisi: Çankaya & Konak'],
+    ['en', 'Is something wrong here? Write to us: info@parkio.dev', 'Car park information: Çankaya & Konak'],
+  ] as const)('leads to a mail that names this car park, %s (PG-22)', async (locale, name, subject) => {
+    await withLocale(locale);
+    stubFacility({ displayName: 'Çankaya & Konak' });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByRole('link', { name })).toHaveAttribute(
+      'href',
+      `mailto:info@parkio.dev?subject=${encodeURIComponent(`${subject} (${FACILITY_ID})`)}`,
+    );
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

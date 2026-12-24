@@ -1,5 +1,5 @@
 import { isParkioApiError } from '@parkio/api-client';
-import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
+import { SUPPORT_CONTACT_EMAIL, type MunicipalFacility, type MunicipalFacilityType } from '@parkio/types';
 import {
   municipalClosedNow,
   municipalOccupancyPresentationKind,
@@ -374,6 +374,16 @@ function FacilityDetailBody({
 
       <FacilityInfoSection facility={facility} closed={municipalClosedNow(facility, freshnessClock)} />
       <FacilitySourceSection facility={facility} />
+      <p className="m-0 px-md text-body-sm">
+        <a
+          href={`mailto:${SUPPORT_CONTACT_EMAIL}?subject=${encodeURIComponent(
+            t('municipal.detail.wrongDataSubject', { name: title, id: facility.id }),
+          )}`}
+          className="break-words font-semibold text-primary hover:underline"
+        >
+          {t('municipal.detail.wrongData', { email: SUPPORT_CONTACT_EMAIL })}
+        </a>
+      </p>
     </article>
   );
 }
