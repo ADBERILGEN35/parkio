@@ -567,7 +567,9 @@ is published changes:
     `parkio_municipal_izum_rejected_records_total{source_key,reason}`, where `reason` is a validator
     code or `ufid_repeated`. A record the database refused is logged as
     `municipal_sync_record_refused sourceKey=… runId=… externalId="…" reason=…` (also capped at 10,
-    then `municipal_sync_records_refused_not_logged`). The same record rejected on every run keeps
+    then `municipal_sync_records_refused_not_logged`). `municipal_sync_unchanged_refused` before it says that
+    the record was among those a run writes together: that run wrote every record on its own instead, which
+    costs a dozen statements a car park. The same record rejected on every run keeps
     the runs at PARTIAL_SUCCESS; once it is the same small set for three runs, removals resume (see
     MunicipalIncompleteSnapshotsRepeated below), while a smaller İZUM list still removes nothing.
   - **Known İZUM absences:** the city's feed can leave a car park out for months (#523). Such a gap is
