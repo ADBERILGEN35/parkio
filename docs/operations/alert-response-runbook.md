@@ -355,9 +355,11 @@ Not covered: the waitlist consumer stopping while the worker runs (its backlog s
 
 ## NrBudgetGateExhausted
 
+The log transport to New Relic is off and its timer disabled ([state](new-relic-log-continuous-operation.md)), so this alert fires only after somebody has switched the transport on. That is a decision of its own.
+
 Textfile probe of NR budget-gate `/health` reported failure (HTTP 507 exhaustion or probe error while the gate container is running). Silent when the NR pilot/gate is absent. Check `/stats`. Host timer: `parkio-nr-gate-probe.timer`.
 
-Install or re-install the probe timer from the NR continuous release tree (review the dry run, then apply):
+With the transport on, install or re-install the probe timer from the NR continuous release tree (review the dry run, then apply):
 
 ```bash
 sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civo/install-gate-probe.sh

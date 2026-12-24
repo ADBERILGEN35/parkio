@@ -112,6 +112,8 @@ systemctl start $units; sleep 20; systemctl is-active $units                    
 ```
 
 - A new setting goes into `docker/.env.azure-hosted-beta` by hand before the preflight. The file stays `600 root:root`.
+- From now on every start of Prometheus loads the alert rules of this commit, a restart of the machine too. They change what
+  the team's channel receives. Is the owner's yes for them still missing, note that nobody may start it before (step 8).
 - Something is wrong: `rsync -ac --delete "/opt/parkio.pre-${pins:0:12}/" /opt/parkio/`, then start the three units again.
 
 ## 6. Fetch the images and rehearse
@@ -151,7 +153,7 @@ First a silence for what the change of a container causes by itself. It ends aft
 am() { docker exec parkio-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 "$@"; }
 q()  { docker exec parkio-prometheus promtool query instant http://127.0.0.1:9090 "$1"; }
 am silence add --author=operator --duration=60m --comment="release" \
-  'alertname=~"GatewayDown|CoreServiceDown|ServiceDown|MunicipalSourceRecovered|MunicipalIsparkRecovered"'
+  'alertname=~"GatewayDown|CoreServiceDown|ServiceDown|Municipal.*Recovered"'
 ```
 
 The usual order: gateway-service, user-service, notification-service, analytics-service, gamification-service,

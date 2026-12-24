@@ -171,9 +171,9 @@ class OperatorDocumentsTest(unittest.TestCase):
         # An alert that was renamed since would be sent although the page calls it quiet.
         known = alert_names()
         for path in sorted(OPERATIONS.rglob("*.md")):
-            for names in re.findall(r'alertname=~?"?(\w+(?:\|\w+)*)', read(path)):
+            for names in re.findall(r'alertname=~?"?([\w.*]+(?:\|[\w.*]+)*)', read(path)):
                 with self.subTest(document=path.name, names=names):
-                    self.assertEqual(set(), set(names.split("|")) - known)
+                    self.assertEqual([], [name for name in names.split("|") if not any(re.fullmatch(name, alert) for alert in known)])
 
     def test_the_link_of_every_alert_leads_to_its_section(self):
         for path in sorted((ROOT / "docker/prometheus").glob("*.yml")):

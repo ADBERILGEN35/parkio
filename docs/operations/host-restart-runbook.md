@@ -42,13 +42,13 @@ ls -1 /boot/vmlinuz-* /boot/initrd.img-* | sort -V # the newest version has both
 df -h / /boot                                      # room on both
 apt-mark showhold                                  # Docker's packages: an upgrade of Docker restarts every container
 uname -r; swapon --show                            # write both down
-systemctl is-enabled parkio-nr-log-source.service parkio-nr-log-continuous.service   # disabled, disabled
+systemctl is-enabled parkio-nr-log-source.service parkio-nr-log-continuous.service \
+  parkio-nr-log-continuous-guard.timer parkio-nr-gate-probe.timer                   # disabled, four times
 ```
 
-The last line is about the log transport to New Relic, which is off
-([record](new-relic-log-continuous-operation.md)). An enabled unit starts with the machine: `sudo systemctl disable` both
-if they are enabled. Their timers `parkio-nr-log-continuous-guard.timer` and `parkio-nr-gate-probe.timer` may stay
-enabled; they do nothing while the two units are off.
+The last line is about the log transport to New Relic. It is off ([record](new-relic-log-continuous-operation.md)), and with
+all four units disabled a restart starts nothing of it. One of them is enabled: a restart would start it, so
+`sudo systemctl disable --now` it first. Switching the transport on is a decision of its own, not a part of a restart.
 
 **3. Every container comes back.** A container that somebody stopped by hand (`docker stop`, `compose stop`) stays off
 after the restart.
@@ -71,11 +71,36 @@ q 'parkio_outbox_deadlettered_count > 0'
 q 'parkio_parking_moderation_pending_count > 0'
 ```
 
-**5. A silence for the alerts that the restart causes.** It ends by itself after an hour:
+**5. What else goes live with the restart.** A container reads its files from the machine when it starts, and keeps them until
+the next start. After a release, or while [step 8 of it](production-release-runbook.md#8-everything-else-only-when-it-changed)
+waits, a file of the checkout can be newer than what runs. This prints each such file; often there is none:
+
+```bash
+sudo bash <<'EOF'
+docker ps --filter label=com.docker.compose.project=parkio --format '{{.Names}}' | while read -r c; do
+  docker inspect --format '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{.Destination}}{{"\n"}}{{end}}{{end}}' "$c" |
+    while read -r file inside; do
+      [ ! -f "$file" ] || docker exec "$c" cat "$inside" 2>/dev/null | cmp -s - "$file" || echo "$c $inside $file"
+    done
+done
+EOF
+```
+
+What is new in a file of that list, here in the alert rules:
+
+```bash
+docker exec parkio-prometheus cat /etc/prometheus/alerts.yml | sudo diff - /opt/parkio/docker/prometheus/alerts.yml
+```
+
+- Only what is meant to go live may be there. Otherwise do not restart before that is settled.
+- New or changed alert rules change what the team's channel receives: that needs the owner's yes.
+- A changed `Caddyfile` goes live before the restart, with the check of step 8. With a wrong one, no address answers.
+
+**6. A silence for the alerts that the restart causes.** It ends by itself after an hour:
 
 ```bash
 am silence add --author=operator --duration=60m --comment="planned restart of the machine" \
-  'alertname=~"GatewayDown|CoreServiceDown|ServiceDown|PublicAddressDown|PostgresDown|RedisDown|MinIODown|KafkaBrokerUnavailable|KafkaExporterDown|ClamAVDown|HostHighCpuUsage|HostHighCpuUsageCritical|MunicipalSourceRecovered|MunicipalIsparkRecovered"'
+  'alertname=~"GatewayDown|CoreServiceDown|ServiceDown|PublicAddressDown|PostgresDown|RedisDown|MinIODown|KafkaBrokerUnavailable|KafkaExporterDown|ClamAVDown|HostHighCpuUsage|HostHighCpuUsageCritical|Municipal.*Recovered"'
 am silence query     # the new silence, with the time when it ends
 ```
 
@@ -85,7 +110,7 @@ am silence query     # the new silence, with the time when it ends
 | `PublicAddressDown` | The address of the API fails for longer than 5 minutes |
 | `PostgresDown`, `RedisDown`, `MinIODown`, `KafkaBrokerUnavailable`, `KafkaExporterDown`, `ClamAVDown` | Only when the start beside ten services takes longer than their 2 minutes (ClamAV: 5) |
 | `HostHighCpuUsage`, `HostHighCpuUsageCritical` | Only when the start keeps both processors busy for more than 10 minutes |
-| `MunicipalSourceRecovered`, `MunicipalIsparkRecovered` | A city update that the stop broke off counts as failed; the next good one is reported as "recovered" |
+| `Municipal…Recovered` | A city update that the stop broke off counts as failed; the next good one is reported as "recovered" |
 
 - Any other alert is real and is sent.
 - What comes and goes under the silence is not sent afterwards. What still fires when the silence ends is sent then.
@@ -138,7 +163,8 @@ uname -r; swapon --show                       # the new kernel; the same swap as
 systemctl --failed --no-legend                # nothing
 systemctl is-active parkio-slack-biz-worker.service parkio-slack-biz-waitlist-consumer.service \
   parkio-slack-biz-textfile-export.timer      # active, active, active
-systemctl is-active parkio-nr-log-source.service parkio-nr-log-continuous.service    # inactive, inactive
+systemctl is-active parkio-nr-log-source.service parkio-nr-log-continuous.service \
+  parkio-nr-log-continuous-guard.timer parkio-nr-gate-probe.timer                   # inactive, four times
 ```
 
 **3. The containers.** Repeat until the first command prints `same as before` and the second prints nothing:

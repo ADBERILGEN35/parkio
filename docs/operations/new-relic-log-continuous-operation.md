@@ -1,7 +1,9 @@
 # New Relic logs — continuous-operation release candidate
 
-> Kept as history: no logs go to New Relic. The two units `parkio-nr-log-source.service` and `parkio-nr-log-continuous.service`
-> have been stopped since 2026-10-13 and disabled since 2026-12-24, so a restart of the machine does not start them either.
+> Kept as history: no logs go to New Relic. The four units of this transport are disabled on the production host, so a restart
+> of the machine starts nothing of it. This prints `disabled` four times:
+> `systemctl is-enabled parkio-nr-log-source.service parkio-nr-log-continuous.service parkio-nr-log-continuous-guard.timer parkio-nr-gate-probe.timer`.
+> Switching it on is a decision of its own.
 
 **Preparation status (2026-09-22):** implementation and isolated acceptance
 only. Production collection is OFF. This package does not authorize installation,
