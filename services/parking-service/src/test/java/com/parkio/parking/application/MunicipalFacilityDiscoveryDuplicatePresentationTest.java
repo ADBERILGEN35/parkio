@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.application.port.MunicipalTwinRepository;
+import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
@@ -131,8 +132,8 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         izelman.setFacilityPublicationEnabled(true);
         MunicipalSourceProperties municipal = props(true);
         var service = new MunicipalFacilityQueryService(
-                facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()), municipal,
-                izelman, CLOCK);
+                facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()),
+                mock(RoadsideDiscoveryQueryPort.class), municipal, izelman, CLOCK);
 
         assertThat(service.nearby(38.4582, 27.0998, 1000, 2))
                 .extracting(MunicipalFacilityQueryService.FacilityView::id).containsExactly(izumId, nextId);
@@ -246,8 +247,8 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
             MunicipalOccupancySnapshotRepository snapshots,
             MunicipalSourceProperties municipal) {
         return new MunicipalFacilityQueryService(
-                facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()), municipal,
-                new IzelmanProperties(), CLOCK);
+                facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()),
+                mock(RoadsideDiscoveryQueryPort.class), municipal, new IzelmanProperties(), CLOCK);
     }
 
     private static void wireBatchDelegation(MunicipalOccupancySnapshotRepository snapshots) {

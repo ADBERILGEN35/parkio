@@ -4,9 +4,7 @@ import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
-import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
-import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
@@ -14,7 +12,6 @@ import com.parkio.parking.externalsource.MunicipalOpenStatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
 import com.parkio.parking.externalsource.PublicExplorePublicationPolicy.ReviewedPublicFamily;
-import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingDataSourceDescriptor;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
@@ -59,6 +56,7 @@ public class PublicExploreQueryService {
     /** Released web versions tell a street by this value, so it stays as it is; clients translate it. */
     public static final String IZELMAN_ROADSIDE_SOURCE_LABEL = "İZELMAN roadside";
     public static final String IZELMAN_ROADSIDE_ATTRIBUTION = ParkingProviderCatalog.IZELMAN_ATTRIBUTION;
+    static final String IZELMAN_ROADSIDE_OPERATOR = "İZELMAN A.Ş.";
 
     public record FacilityView(
             UUID id,
@@ -291,9 +289,8 @@ public class PublicExploreQueryService {
     static FacilityView projectRoadside(RoadsideDiscoveryQueryPort.RoadsideSegment segment) {
         return new FacilityView(
                 segment.id(),
-                MunicipalDisplayNamePolicy.displayName(
-                        IzelmanSourceKeys.ROADSIDE, null, segment.displayName(), segment.addressText()),
-                "İZELMAN A.Ş.",
+                segment.shownName(),
+                IZELMAN_ROADSIDE_OPERATOR,
                 MunicipalFacilityType.ON_STREET,
                 segment.addressText(),
                 segment.latitude(),
@@ -305,8 +302,7 @@ public class PublicExploreQueryService {
                 IZELMAN_ROADSIDE_SOURCE_LABEL,
                 IZELMAN_ROADSIDE_ATTRIBUTION,
                 MunicipalAccessClassification.UNKNOWN,
-                new MunicipalSourceFacts(null,
-                        MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE, segment.contentAt())));
+                segment.facts());
     }
 
     static String resolvePublishingSourceKey(

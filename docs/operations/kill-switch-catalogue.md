@@ -113,7 +113,7 @@ Reimport required after changing policy for existing rows to refresh `display_na
 | parkio.municipal.izelman.roadside-import-enabled | false | Roadside CSV import |
 | parkio.municipal.izelman.tariff-import-enabled | false | Tariff CSV import |
 | parkio.municipal.izelman.facility-publication-enabled | false | Hide IZELMAN-attributed facilities from public discovery |
-| parkio.municipal.izelman.roadside-publication-enabled | false | Disable roadside nearby controller |
+| parkio.municipal.izelman.roadside-publication-enabled | false | Hide the streets: no roadside nearby controller, no street in public Explore, 404 for a street's detail |
 | parkio.municipal.izelman.tariff-publication-enabled | false | Do not expose tariffs as public current prices |
 | parkio.municipal.izelman.scheduler-enabled | false | No scheduled IZELMAN import |
 | parkio.municipal.izelman.candidate-generation-enabled | false | No automatic candidate linking |

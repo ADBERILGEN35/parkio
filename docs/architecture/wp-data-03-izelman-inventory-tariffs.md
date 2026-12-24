@@ -27,6 +27,9 @@ The answers date these rows by the city's list: `sourceListDate` is the day of t
 never the time of the import. A street has no reading time: `updatedAt` of `GET /parking/roadside/nearby` and
 `dataUpdatedAt` of a street in Public Explore are null.
 
+A published street has a detail like a car park: `GET /parking/facilities/{id}` answers for its id under the
+same conditions as the lists, so no row leads to "not found".
+
 Tariff bands preserve decimal amounts and source text. Without explicit validity
 evidence, a tariff is `UNKNOWN`; aged-out material is `HISTORICAL`. Neither may be
 presented as a current guaranteed price.

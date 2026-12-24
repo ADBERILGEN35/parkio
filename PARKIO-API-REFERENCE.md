@@ -150,7 +150,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Call | Endpoint | Notes |
 |---|---|---|
 | Near a point | `GET /parking/facilities/nearby?lat&lng[&radiusMeters=1000][&limit=100]` | → `MunicipalFacility[]`, nearest first; `radiusMeters` 1-50000, `limit` at most 100 |
-| One car park | `GET /parking/facilities/{id}` | → `MunicipalFacility`; 404 without a body for an id that is unknown or not published |
+| One car park or street | `GET /parking/facilities/{id}` | → `MunicipalFacility`; a street with parking places has `facilityType: "ON_STREET"`, no occupancy and no reading time. Every row of the three lists has this detail. 404 without a body for an id that is unknown or not published |
 | Streets with parking places | `GET /parking/roadside/nearby?lat&lng[&radiusMeters=1000][&limit=20]` | → `RoadsideSegment[]`, nearest first; `radiusMeters` 1-5000, `limit` 1-50. 404 while streets are not published: `GET /parking/facilities/nearby` answers with `X-Parkio-Roadside-Published: true` when they are |
 | Near a point, no account | `GET /public/explore/facilities[?lat&lng][&radiusMeters=5000][&limit=6]` | → `{facilities: PublicExploreFacility[], municipalTotalInScope, municipalHiddenCount, communitySpotCountInScope: null, generatedAt}`; `lat` and `lng` together or not at all (then İzmir's centre), `radiusMeters` 1-5000, `limit` 1-6; any other parameter is 400. The nearest rows that tell something (a city's row, or a name of its own, a number of places, a known access) come first, then the nearest of the others: not the order of distance alone |
 

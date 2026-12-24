@@ -136,6 +136,7 @@ public class ParkingInfrastructureConfig {
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             MunicipalTwins twins,
+            com.parkio.parking.application.port.RoadsideDiscoveryQueryPort roadside,
             MunicipalSourceProperties municipalSourceProperties,
             IzelmanProperties izelmanProperties,
             DiscoveryDuplicatePresentationMetrics discoveryDuplicatePresentationMetrics,
@@ -144,6 +145,7 @@ public class ParkingInfrastructureConfig {
                 facilities,
                 snapshots,
                 twins,
+                roadside,
                 municipalSourceProperties,
                 izelmanProperties,
                 discoveryDuplicatePresentationMetrics,
@@ -183,6 +185,11 @@ public class ParkingInfrastructureConfig {
                         double lat, double lng, int radiusMeters, int limit,
                         java.util.Set<java.util.UUID> withheldIds) {
                     return java.util.List.of();
+                }
+
+                @Override
+                public java.util.Optional<RoadsideSegment> published(java.util.UUID id) {
+                    return java.util.Optional.empty();
                 }
             };
 

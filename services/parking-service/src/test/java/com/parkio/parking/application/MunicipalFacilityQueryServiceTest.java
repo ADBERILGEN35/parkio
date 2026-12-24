@@ -12,10 +12,12 @@ import static org.mockito.Mockito.when;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.application.port.MunicipalTwinRepository;
+import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
@@ -36,6 +38,51 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class MunicipalFacilityQueryServiceTest {
+    private static final UUID STREET = UUID.fromString("00000000-0000-0000-0000-00000000abcd");
+
+    private final RoadsideDiscoveryQueryPort streets = mock(RoadsideDiscoveryQueryPort.class);
+
+    /** PG-23: the lists show the street, so its id must not lead to "not found". */
+    @Test
+    void aPublishedStreetHasADetail() {
+        when(streets.published(STREET)).thenReturn(Optional.of(liman3()));
+
+        var street = streetsPublished(true).findStreet(STREET).orElseThrow();
+
+        assertThat(street).isEqualTo(new MunicipalFacilityQueryService.FacilityView(
+                STREET, "Liman - 3", "İZELMAN A.Ş.", MunicipalFacilityType.ON_STREET, "Atatürk Caddesi",
+                38.438, 27.142, 10, null, null, MunicipalOccupancyFreshness.UNAVAILABLE,
+                "İzmir Metropolitan Municipality / İZELMAN A.Ş.", "İZELMAN roadside", null, null,
+                MunicipalAccessClassification.UNKNOWN,
+                new MunicipalSourceFacts(null, LocalDate.parse("2022-11-25"))));
+    }
+
+    @Test
+    void theSwitchThatHidesTheStreetsFromTheListsHidesTheirDetailToo() {
+        when(streets.published(STREET)).thenReturn(Optional.of(liman3()));
+
+        assertThat(streetsPublished(false).findStreet(STREET)).isEmpty();
+    }
+
+    @Test
+    void anUnknownStreetHasNoDetail() {
+        when(streets.published(STREET)).thenReturn(Optional.empty());
+
+        assertThat(streetsPublished(true).findStreet(STREET)).isEmpty();
+    }
+
+    private MunicipalFacilityQueryService streetsPublished(boolean published) {
+        IzelmanProperties izelman = new IzelmanProperties();
+        izelman.setRoadsidePublicationEnabled(published);
+        return service(mock(MunicipalFacilityRepository.class), mock(MunicipalOccupancySnapshotRepository.class),
+                new MunicipalSourceProperties(), izelman);
+    }
+
+    private static RoadsideDiscoveryQueryPort.RoadsideSegment liman3() {
+        return new RoadsideDiscoveryQueryPort.RoadsideSegment(
+                STREET, "LİMAN -3", "Atatürk Caddesi", 38.438, 27.142, 10, Instant.parse("2022-11-25T00:00:00Z"));
+    }
+
     @Test
     void staleOccupancyNeverExposesAvailableSpaces() {
         UUID id = UUID.randomUUID();
@@ -351,7 +398,7 @@ class MunicipalFacilityQueryServiceTest {
                 new IzelmanProperties())).isNull();
     }
 
-    private static LocalDate listDateOf(Set<String> linked, String recordKey, IzelmanProperties izelman) {
+    private LocalDate listDateOf(Set<String> linked, String recordKey, IzelmanProperties izelman) {
         UUID id = UUID.randomUUID();
         var facilities = mock(MunicipalFacilityRepository.class);
         MunicipalSourceProperties municipal = new MunicipalSourceProperties();
@@ -403,7 +450,7 @@ class MunicipalFacilityQueryServiceTest {
                 readSecondsAgo, available, state, freshness);
     }
 
-    private static void assertOpenState(
+    private void assertOpenState(
             String sourceKey, String metadata, long readSecondsAgo, boolean available,
             MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
         UUID id = UUID.randomUUID();
@@ -575,7 +622,7 @@ class MunicipalFacilityQueryServiceTest {
                 MunicipalAccessClassification.PUBLIC, isparkSourceMetadataJson);
     }
 
-    private static MunicipalFacilityQueryService service(
+    private MunicipalFacilityQueryService service(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             MunicipalSourceProperties municipal,
@@ -586,7 +633,7 @@ class MunicipalFacilityQueryServiceTest {
         return new MunicipalFacilityQueryService(
                 facilities, snapshots,
                 new MunicipalTwins(mock(MunicipalTwinRepository.class), municipal.getDiscovery()),
-                municipal, izelman,
+                streets, municipal, izelman,
                 Clock.fixed(Instant.parse("2026-07-30T06:00:00Z"), ZoneOffset.UTC));
     }
 

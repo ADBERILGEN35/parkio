@@ -2,6 +2,7 @@ package com.parkio.parking.application;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
@@ -13,6 +14,7 @@ import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.MunicipalSourcePublicationPolicy;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
 import com.parkio.parking.externalsource.discovery.DiscoveryDuplicatePresentationPolicy;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
@@ -61,6 +63,7 @@ public class MunicipalFacilityQueryService {
     private final MunicipalFacilityRepository facilities;
     private final MunicipalOccupancySnapshotRepository snapshots;
     private final MunicipalTwins twins;
+    private final RoadsideDiscoveryQueryPort roadside;
     private final MunicipalSourcePublicationPolicy publicationPolicy;
     private final MunicipalSourceProperties.Discovery discovery;
     private final DiscoveryDuplicatePresentationMetrics metrics;
@@ -70,16 +73,18 @@ public class MunicipalFacilityQueryService {
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             MunicipalTwins twins,
+            RoadsideDiscoveryQueryPort roadside,
             MunicipalSourceProperties municipalProperties,
             IzelmanProperties izelmanProperties,
             Clock clock) {
-        this(facilities, snapshots, twins, municipalProperties, izelmanProperties, null, clock);
+        this(facilities, snapshots, twins, roadside, municipalProperties, izelmanProperties, null, clock);
     }
 
     public MunicipalFacilityQueryService(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             MunicipalTwins twins,
+            RoadsideDiscoveryQueryPort roadside,
             MunicipalSourceProperties municipalProperties,
             IzelmanProperties izelmanProperties,
             DiscoveryDuplicatePresentationMetrics metrics,
@@ -87,6 +92,7 @@ public class MunicipalFacilityQueryService {
         this.facilities = facilities;
         this.snapshots = snapshots;
         this.twins = twins;
+        this.roadside = roadside;
         this.publicationPolicy = new MunicipalSourcePublicationPolicy(municipalProperties, izelmanProperties);
         this.discovery = municipalProperties.getDiscovery() == null
                 ? new MunicipalSourceProperties.Discovery()
@@ -154,6 +160,31 @@ public class MunicipalFacilityQueryService {
 
     public Optional<FacilityView> findById(UUID id) {
         return facilities.findById(id).filter(this::isDiscoverable).map(f -> project(f, prefetchOccupancy(List.of(f))));
+    }
+
+    /** The detail of a street with parking places: the lists show streets, so their ids must lead somewhere. */
+    public Optional<FacilityView> findStreet(UUID id) {
+        if (!publicationPolicy.isSourceLinkPublishable(IzelmanSourceKeys.ROADSIDE)) {
+            return Optional.empty();
+        }
+        return roadside.published(id).map(street -> new FacilityView(
+                street.id(),
+                street.shownName(),
+                PublicExploreQueryService.IZELMAN_ROADSIDE_OPERATOR,
+                MunicipalFacilityType.ON_STREET,
+                street.addressText(),
+                street.latitude(),
+                street.longitude(),
+                street.capacityTotal(),
+                null,
+                null,
+                MunicipalOccupancyFreshness.UNAVAILABLE,
+                PublicExploreQueryService.IZELMAN_ROADSIDE_ATTRIBUTION,
+                PublicExploreQueryService.IZELMAN_ROADSIDE_SOURCE_LABEL,
+                null,
+                null,
+                MunicipalAccessClassification.UNKNOWN,
+                street.facts()));
     }
 
     private FacilityView project(MunicipalFacilityRepository.Facility facility, OccupancyLookup occupancy) {

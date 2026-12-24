@@ -118,6 +118,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
                 facilities,
                 snapshots,
                 new MunicipalTwins(mock(MunicipalTwinRepository.class), municipal.getDiscovery()),
+                mock(RoadsideDiscoveryQueryPort.class),
                 municipal,
                 new IzelmanProperties(),
                 Clock.fixed(NOW, ZoneOffset.UTC));

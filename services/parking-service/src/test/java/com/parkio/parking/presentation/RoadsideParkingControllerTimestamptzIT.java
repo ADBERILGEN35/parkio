@@ -2,6 +2,11 @@ package com.parkio.parking.presentation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
@@ -14,11 +19,16 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -33,6 +43,7 @@ import org.testcontainers.utility.DockerImageName;
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
+@AutoConfigureMockMvc
 class RoadsideParkingControllerTimestamptzIT {
     private static final DockerImageName POSTGIS = PostgisTestImages.dockerImageName();
     private static final UUID SEGMENT_ID = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeee0001");
@@ -49,6 +60,7 @@ class RoadsideParkingControllerTimestamptzIT {
     @Autowired RoadsideParkingController controller;
     @Autowired RoadsideDiscoveryQueryPort discovery;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mvc;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -123,6 +135,59 @@ class RoadsideParkingControllerTimestamptzIT {
 
         assertThat(discovery.nearby(38.438, 27.142, 5000, 6, Set.of()))
                 .extracting(RoadsideDiscoveryQueryPort.RoadsideSegment::contentAt).containsExactly(LIST_DATED);
+    }
+
+    /** PG-23: the lists show the street, so its id must not lead to "not found". */
+    @Test
+    void theDetailOfAPublishedStreetAnswersLikeACarPark() throws Exception {
+        mvc.perform(throughTheGateway("/api/v1/parking/facilities/" + SEGMENT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(SEGMENT_ID.toString()))
+                .andExpect(jsonPath("$.displayName").value("Liman - 3"))
+                .andExpect(jsonPath("$.facilityType").value("ON_STREET"))
+                .andExpect(jsonPath("$.addressText").value("test roadside"))
+                .andExpect(jsonPath("$.latitude").value(38.438))
+                .andExpect(jsonPath("$.longitude").value(27.142))
+                .andExpect(jsonPath("$.capacityTotal").value(10))
+                .andExpect(jsonPath("$.availableSpaces").value(nullValue()))
+                .andExpect(jsonPath("$.freshness").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.lastUpdatedAt").value(nullValue()))
+                .andExpect(jsonPath("$.accessClassification").value("UNKNOWN"))
+                .andExpect(jsonPath("$.sourceLabel").value("İZELMAN roadside"))
+                .andExpect(jsonPath("$.sourceListDate").value("2022-11-25"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "UPDATE municipal_roadside_segments SET publication_status='UNPUBLISHED'",
+            "UPDATE municipal_roadside_segments SET active=false",
+            "UPDATE municipal_roadside_segments SET latitude=NULL, longitude=NULL",
+            "UPDATE municipal_roadside_source_links SET active=false",
+            "UPDATE municipal_data_sources SET active=false WHERE source_key='izelman-roadside-parking'"})
+    void aStreetThatTheListsDoNotShowHasNoDetail(String hide) throws Exception {
+        jdbc.update(hide);
+        try {
+            assertThat(controller.nearby(38.438, 27.142, 5000, 20)).isEmpty();
+            mvc.perform(throughTheGateway("/api/v1/parking/facilities/" + SEGMENT_ID))
+                    .andExpect(status().isNotFound());
+        } finally {
+            jdbc.update("UPDATE municipal_data_sources SET active=true WHERE source_key=?", IzelmanSourceKeys.ROADSIDE);
+        }
+    }
+
+    /** The phone reads the key as "this row has a detail page", also where the city's list has no date. */
+    @Test
+    void everyStreetCarriesTheKeyOfTheListDate() throws Exception {
+        jdbc.update("UPDATE municipal_roadside_segments SET source_content_at=NULL");
+
+        mvc.perform(throughTheGateway("/api/v1/parking/roadside/nearby?lat=38.438&lng=27.142"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value(hasKey("sourceListDate")))
+                .andExpect(jsonPath("$[0].sourceListDate").value(nullValue()));
+    }
+
+    private static MockHttpServletRequestBuilder throughTheGateway(String path) {
+        return get(path).header("X-Gateway-Auth", "test-only-parkio-gateway-internal-secret-0123456789");
     }
 
     @Test
