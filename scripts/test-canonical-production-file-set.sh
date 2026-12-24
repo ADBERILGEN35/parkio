@@ -372,6 +372,8 @@ pass "the azure-hosted-beta model differs from the hosted-beta model (documented
 python3 - "$work/wrapper.json" "$work/hosted-beta.json" "$work/azure.json" \
   "${deploy_manifests[0]}" "${rollback_manifests[0]}" "$app_services" "${canonical[@]}" <<'PY'
 import json, sys
+sys.path.insert(0, "scripts/slack_biz/deploy/civo")
+from infra_pin_moves import INFRA_PIN_FILE, pin_file_images
 wrapper = json.load(open(sys.argv[1], encoding="utf-8"))["services"]
 renders = {"hosted-beta": json.load(open(sys.argv[2], encoding="utf-8"))["services"],
            "azure-hosted-beta": json.load(open(sys.argv[3], encoding="utf-8"))["services"]}
@@ -408,6 +410,18 @@ for label, services in renders.items():
     for key in registration:
         if auth.get(key) != auth_wrapper[key]:
             problems.append(f"{label}: auth-service {key} {auth.get(key)!r} != production")
+
+# The infrastructure pins stand second in the file list, so an image that a later file names wins. The
+# hosted-beta overlay names Caddy's: a change of the pin alone would leave the old proxy running.
+infra_pins = pin_file_images(open(INFRA_PIN_FILE, encoding="utf-8").read())
+if not infra_pins:
+    problems.append(f"no pin read from {INFRA_PIN_FILE}")
+for name, pin in sorted(infra_pins.items()):
+    if name in _disabled_obs and name not in wrapper:
+        continue
+    got = (wrapper.get(name) or {}).get("image")
+    if got != pin:
+        problems.append(f"production runs {name} from {got!r}, not from its pin {pin!r} in {INFRA_PIN_FILE}")
 
 # U13 (CL-F11): production runs no app service from a mutable tag. Every app service resolves to a
 # digest in the production render, so a clean checkout renders no mutable app tag.
@@ -463,6 +477,7 @@ if problems:
 print(f"PASS: hosted-beta and azure-hosted-beta renders agree with production on {len(pinned)} digest-pinned "
       f"images ({', '.join(pinned)}) and {len(registration)} auth registration settings")
 print(f"PASS: every one of the {len(app_services)} app services is digest-pinned in the production render")
+print(f"PASS: production runs the infrastructure services from the {len(infra_pins)} pins of {INFRA_PIN_FILE}")
 print(f"PASS: deploy and rollback manifests record the canonical files, {len(manifests['deploy']['images'])} "
       f"built images and {len(app_pins)} app pins")
 PY

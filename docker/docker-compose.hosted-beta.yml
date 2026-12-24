@@ -103,7 +103,7 @@ services:
   # Automatic HTTPS (ACME), HTTP->HTTPS redirect, forwarded headers, HTTP/3.   #
   # ------------------------------------------------------------------------- #
   caddy:
-    image: ${CADDY_IMAGE:-caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17}
+    image: ${CADDY_IMAGE:-caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0}
     container_name: parkio-caddy
     restart: unless-stopped
     mem_limit: 256m
@@ -321,6 +321,10 @@ services:
       KAFKA_LOG_RETENTION_HOURS: ${KAFKA_LOG_RETENTION_HOURS:-168}
       KAFKA_LOG_RETENTION_BYTES: ${KAFKA_LOG_RETENTION_BYTES:-2147483648}
       KAFKA_LOG_SEGMENT_BYTES: ${KAFKA_LOG_SEGMENT_BYTES:-268435456}
+      # An outbox counts an event as sent once the broker has answered, and there is no second copy. So the
+      # broker writes each batch to the disk before it answers. By default the kernel does that some seconds
+      # later, and a hard stop of the machine in between loses the event.
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: "1"
   kafka-exporter:
     ports: !override ["127.0.0.1:${KAFKA_EXPORTER_PORT:-9308}:9308"]
     mem_limit: 128m

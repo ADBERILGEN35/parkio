@@ -1155,6 +1155,7 @@ for line in "SERVICE=gateway" "DUMP_FILE=${WORK}/verify-gateway.sql.gz.enc" "KEE
     bad "an env file ${name}= line must stop verify-backup.sh before it creates a database (rc=${rc})"
   fi
 done
+export PARKIO_DRILL_CONFIRM=local-or-ci # everything here runs against stubs
 for line in "TARGET_SERVICE=gateway" "FROM_DIR=${WORK}" "KEEP_BACKUPS=yes" "KEEP_CANARIES=yes" "ALL_SERVICES=auth" \
     "ROOT_DIR=${other_checkout}" "SCRIPT_DIR=${other_checkout}" "ENV_FILE=${WORK}/other.env"; do
   name="${line%%=*}"
@@ -1169,7 +1170,7 @@ for line in "TARGET_SERVICE=gateway" "FROM_DIR=${WORK}" "KEEP_BACKUPS=yes" "KEEP
     bad "an env file ${name}= line must stop restore-drill.sh before it seeds or backs up anything (rc=${rc})"
   fi
 done
-# The other two drills that the backup runbook runs with the production env file. restore-drill-minio.sh
+# The other two drills of the backup runbook. restore-drill-minio.sh
 # sources its library after the env file, so the stand-in checkout gets one that records that it ran.
 mkdir -p "${other_checkout}/scripts/lib"
 printf ': > "${FAKE_LIB_MARKER:?}"\n' > "${other_checkout}/scripts/lib/backup-common.sh"
@@ -1567,6 +1568,31 @@ for line in "DEST=${case_gcs}/pulled-elsewhere" "STAMP=2026-01-01T00-00-00Z" "RO
     bad "an env file ${name}= line must stop backup-offsite-pull.sh before it pulls (rc=${rc})"
   fi
 done
+# The first command after a lost host. A wrong env file name was skipped without a word, and the folder of the
+# failed try stopped the next one.
+rc=0
+BACKUP_OFFSITE_KIND=gcs BACKUP_GCS_DEST="${GCS_DEST}" FAKE_GCS_ROOT="${case_gcs}/gcs" GCLOUD_LOG="${case_gcs}/gcloud-pull-noenv.log" \
+  bash "${ROOT}/scripts/backup-offsite-pull.sh" --env-file "${case_gcs}-no-such.env" --stamp "${name_gcs}" \
+  --dest "${case_gcs}/pulled-again" > "${case_gcs}-pull-noenv.log" 2>&1 || rc=$?
+if [ "${rc}" -eq 2 ] && [ ! -e "${case_gcs}/pulled-again" ] && [ ! -s "${case_gcs}/gcloud-pull-noenv.log" ] \
+  && grep -qF "env file not found: ${case_gcs}-no-such.env" "${case_gcs}-pull-noenv.log"; then
+  ok "backup-offsite-pull.sh stops at an env file that does not exist (exit 2, no folder, no gcloud call)"
+else
+  bad "a missing env file must stop backup-offsite-pull.sh before it makes the folder (rc=${rc})"
+fi
+rc=0 first=0
+for bucket in "${WORK}/no-such-bucket" "${case_gcs}/gcs"; do
+  rc=0
+  BACKUP_OFFSITE_KIND=gcs BACKUP_GCS_DEST="${GCS_DEST}" FAKE_GCS_ROOT="${bucket}" \
+    bash "${ROOT}/scripts/backup-offsite-pull.sh" --stamp "${name_gcs}" --dest "${case_gcs}/pulled-again" \
+    > "${case_gcs}-pull-again.log" 2>&1 || rc=$?
+  [ "${first}" -ne 0 ] || first="${rc}"
+done
+if [ "${first}" -ne 0 ] && [ "${rc}" -eq 0 ] && diff -r "${stamp_gcs}" "${case_gcs}/pulled-again" > /dev/null; then
+  ok "a pull that brought nothing leaves no folder, so the same command works at the second try"
+else
+  bad "a failed pull must not stop the next one with its empty folder (first rc=${first}, second rc=${rc})"
+fi
 # The pull writes new files only: a file already in the destination is kept, and nothing is downloaded.
 pre_pull="${case_gcs}/pre-existing"
 mkdir -p "${pre_pull}"

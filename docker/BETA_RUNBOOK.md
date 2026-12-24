@@ -8,7 +8,7 @@ ports in production.
 
 ## 1. Prerequisites
 
-- **Docker Desktop** (Engine 24+, Compose v2) — running before you start.
+- **Docker Desktop** (Engine 25+, Compose v2) — running before you start.
 - **Node.js ≥ 24.15** and **pnpm** through `corepack enable` (the version is in `frontend/package.json`)
   for the frontend dev server.
 - **Java is NOT required** for the Docker path — each service image builds itself

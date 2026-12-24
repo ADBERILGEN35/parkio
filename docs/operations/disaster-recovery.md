@@ -16,7 +16,7 @@ any isolated copy unexposed).
 | Total parking DB loss | Latest parking pg_dump | **BLOCKED** (`restore-database.sh` / `restore-hosted-beta.sh` exit 3) | Disable authority; disable shadow jobs |
 | Auth DB loss | auth dump | **BLOCKED** (as above) | All auth down; no supported restore |
 | MinIO loss | `backup-minio.sh` mirror | **BLOCKED** (`--only minio` and full restore exit 3) | Uploads fail; no supported restore |
-| Kafka cluster loss | N/A (replay from outbox) | Kafka → restart relays | Consumer lag expected |
+| Kafka cluster loss | N/A | Kafka → restart relays (they send only the outbox rows that are not published yet) | Consumer lag expected |
 | Complete environment loss | Offsite backups if configured | Infra may be rebuilt; data restore **BLOCKED** | All kill switches off; keep apps unexposed |
 | Corrupted migration | Forward fix (restoring a dump is **BLOCKED**) | Stop service → forward fix | See flyway runbook |
 | Compromised secrets | Rotate all `PARKIO_*` secrets | Rolling restart | Session epoch invalidate |
@@ -42,7 +42,7 @@ Reference `docker/docker-compose.yml` + `docker-compose.apps.yml`:
 
 ## Expected Gaps
 
-- Kafka messages within retention may be lost — reconcile via outbox/inbox
+- Kafka messages within retention are lost with the broker's volume — reconcile via outbox/inbox: published outbox rows stay for 7 days, but no script sends them again. A hard stop of the host alone loses none, because the broker writes each batch to the disk before it answers (`KAFKA_LOG_FLUSH_INTERVAL_MESSAGES`)
 - Redis cache empty after rebuild — cold start acceptable
 - RPO/RTO: **not measured** and not offered (production restore is BLOCKED); numbers only after the U02 measured recovery drill. Proposed targets in `backup-restore-readiness.md` §9 are not APPROVED
 
