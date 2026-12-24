@@ -541,9 +541,21 @@ describe('a failure that arrives after its page was left', () => {
     await release();
 
     expect(toast.showError).toHaveBeenCalledExactlyOnceWith(
-      `${about}: We did not hear back, so it may have been saved all the same. Check before you try again.`,
+      `${about}: We did not hear back, so it may have gone through all the same. Check before you try again.`,
     );
     expect(isOutOfDate(check)).toBe(true);
+  });
+
+  it('is told in the words of the form for a report whose spot nobody knows any more', async () => {
+    const report = actions['a report of a spot']!;
+    const release = await pressAndWait(report, report.leftBehind!.refusal);
+    server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, refused(404, 'SPOT_NOT_FOUND')));
+    await act(() => runtime.queryClient.resetQueries({ queryKey: parkingKeys.spot(SPOT_ID) }));
+    expect(await screen.findByText('Spot not found')).toBeInTheDocument();
+    await leave();
+    await release();
+
+    expect(toast.showError).toHaveBeenCalledExactlyOnceWith(`Report this spot: ${report.leftBehind!.says}`);
   });
 
   it.each(cases)('is left to the page while that is open: $name', async ({ action, refusal }) => {

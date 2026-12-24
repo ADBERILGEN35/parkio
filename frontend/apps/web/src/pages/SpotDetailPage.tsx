@@ -602,7 +602,7 @@ function useSpotReport(spotId: string, spot: PublicSpot | undefined) {
   const tellLate = useLateFailure();
   const mutation = useReportSpotMutation(spotId, (error) => {
     tellLate(error, {
-      about: spot ? spotName(spot) : spotId,
+      about: spot ? spotName(spot) : t('spotDetail.reportThisSpot'),
       failed: t('spotDetail.reportError'),
       mapper: mapParkingReportError,
       check: [reportsKeys.all],

@@ -761,7 +761,7 @@ describe('AdminUserDetailPage when the address names another account', () => {
     [
       'a lost connection',
       new Error('offline'),
-      'driver@example.test: We did not hear back, so it may have been saved all the same. Check before you try again.',
+      'driver@example.test: We did not hear back, so it may have gone through all the same. Check before you try again.',
     ],
   ])('tells %s of the account left behind in a message, not on the other one', async (_case, error, says) => {
     let fail!: (error: Error) => void;

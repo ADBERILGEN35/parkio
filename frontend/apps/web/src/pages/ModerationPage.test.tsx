@@ -2789,7 +2789,7 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     requests[1]!();
     await waitFor(() =>
       expect(showError).toHaveBeenCalledExactlyOnceWith(
-        `Case ${CASE_ID.slice(0, 8)}… (Fake photo): We did not hear back, so it may have been saved all the same. Check before you try again.`,
+        `Case ${CASE_ID.slice(0, 8)}… (Fake photo): We did not hear back, so it may have gone through all the same. Check before you try again.`,
       ),
     );
   });

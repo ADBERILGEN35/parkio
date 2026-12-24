@@ -6094,6 +6094,7 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       listed = true,
       held = false,
       byKey = false,
+      radius = '',
       address = '/map?lat=38.42&lng=27.14',
     } = {}) {
       let release: () => void = () => undefined;
@@ -6115,6 +6116,11 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [address] });
       await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.42,27.14'));
       const user = userEvent.setup();
+      if (radius) {
+        await openSearchOptions(user);
+        await user.type(screen.getByLabelText('Search radius (metres)'), radius);
+        await user.click(screen.getByRole('button', { name: 'Close' }));
+      }
       await user.type(field(), 'Favou');
       const option = await screen.findByRole('option', { name: /Favourite Lot|Konak Pier/ });
       await (byKey ? user.keyboard('{ArrowDown}{Enter}') : user.click(option));
@@ -6173,6 +6179,18 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       expect(await screen.findByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
       expect(at).not.toBe(document.body);
       expect(at).toHaveFocus();
+    });
+
+    it('opens nothing while the search around it waits for a radius that can be read', async () => {
+      // The present list holds this one, so its card needs no search to come. One further away would not show it.
+      const inList = { ...carPark, facilityId: nearbyLot.id, lat: nearbyLot.latitude, lng: nearbyLot.longitude };
+      const { router } = await choose({ found: inList, radius: '50.000' });
+
+      expect(await screen.findByText(/type the radius in metres without separators/)).toBeInTheDocument();
+      // Long enough for a card to come.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      expect(card()).not.toBeInTheDocument();
+      expect(router.state.location.search).not.toContain('facility=');
     });
 
     it('opens nothing for a place that is no car park', async () => {

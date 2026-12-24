@@ -203,7 +203,7 @@ describe('a claim that the server refuses (SA-1)', () => {
 
       await waitFor(() =>
         expect(toast.showError).toHaveBeenCalledExactlyOnceWith(
-          'Test Street 1: We did not hear back, so it may have been saved all the same. Check before you try again.',
+          'Test Street 1: We did not hear back, so it may have gone through all the same. Check before you try again.',
         ),
       );
     });
