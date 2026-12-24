@@ -25,18 +25,19 @@ export function HelpMenu() {
   return (
     <details
       ref={menuRef}
-      className="relative"
+      // On a phone the panel is as wide as the window, so it hangs from the header instead of the button.
+      className="md:relative"
       onKeyDown={({ key, currentTarget }) => {
         if (key !== 'Escape' || !currentTarget.open) return;
         currentTarget.open = false;
         currentTarget.querySelector('summary')?.focus();
       }}
     >
-      <summary className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-xs rounded-full px-sm text-label-md font-semibold text-primary marker:content-none hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+      <summary className="flex min-h-11 min-w-11 tight:min-h-touch tight:min-w-touch cursor-pointer list-none items-center justify-center gap-xs rounded-full px-sm tight:px-0 text-label-md font-semibold text-primary marker:content-none hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <Icon name="help" className="text-[1.25rem] leading-none" />
         <span className="sr-only md:not-sr-only">{t('help.title')}</span>
       </summary>
-      <div className="absolute right-0 top-full mt-xs w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-outline-variant/25 bg-surface-container-lowest p-md shadow-deep">
+      <div className="absolute right-md top-full mt-xs w-[min(22rem,calc(100vw-32px))] md:right-0 rounded-2xl border border-outline-variant/25 bg-surface-container-lowest p-md shadow-deep">
         <HelpLinks />
       </div>
     </details>

@@ -431,7 +431,8 @@ export function PublicExplorePage() {
             aria-label={t('navigation:homeAria')}
           >
             <BrandMark size={28} className="select-none" />
-            {t('navigation:brand')}
+            {/* With enlarged text the name would push the way to sign in out of a phone's window. */}
+            <span className="tight:hidden">{t('navigation:brand')}</span>
           </Link>
           <div className="flex items-center gap-sm">
             <HelpMenu />
