@@ -22,6 +22,7 @@ import { FavouriteParkingToggle } from '@/features/smart-parking-assistant/Favou
 import { hasMunicipalSource } from '@/lib/carParkKind';
 import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
+import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
@@ -147,11 +148,7 @@ function FacilityOccupancySection({
                   ? 'neutral'
                   : 'warning'
             }
-            icon={
-              facility.accessClassification === 'PUBLIC' || facility.accessClassification === 'PERMISSIVE'
-                ? 'lock_open'
-                : 'lock'
-            }
+            icon={accessIcon(facility.accessClassification)}
             className="w-fit"
             data-testid="municipal-access-restriction"
           >

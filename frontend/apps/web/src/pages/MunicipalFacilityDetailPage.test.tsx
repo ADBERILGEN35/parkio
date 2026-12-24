@@ -398,6 +398,17 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
   });
 
+  it.each([
+    ['UNKNOWN', 'help'],
+    ['PERMISSIVE', 'lock_open'],
+    ['CUSTOMERS', 'lock'],
+  ] as const)('puts no padlock beside an access that nobody knows: %s (DQ-14)', async (accessClassification, icon) => {
+    stubFacility({ accessClassification });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    const access = await screen.findByTestId('municipal-access-restriction');
+    expect(access.querySelector('[aria-hidden]')?.textContent).toBe(icon);
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

@@ -101,6 +101,22 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByText(heading).closest('div')).toHaveTextContent(source);
   });
 
+  it.each([
+    ['UNKNOWN', 'help', 'Access unknown'],
+    ['PUBLIC', 'lock_open', 'Public access'],
+    ['PRIVATE', 'lock', 'Private'],
+  ] as const)('puts no padlock beside an access that nobody knows: %s (DQ-14)', (accessClassification, icon, text) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ accessClassification })}
+        onClose={() => undefined}
+      />,
+    );
+    const access = screen.getByTestId('municipal-access-restriction');
+    expect(access.querySelector('[aria-hidden]')?.textContent).toBe(icon);
+    expect(access).toHaveTextContent(text);
+  });
+
   it('links to the dedicated municipal facility detail route', () => {
     const facility = makeMunicipalFacility();
     renderWithProviders(

@@ -13,6 +13,7 @@ import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { hasMunicipalSource } from '@/lib/carParkKind';
 import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
+import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { municipalSpacesText } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
@@ -121,15 +122,7 @@ export function SelectedMunicipalFacilityPreview({
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
                 data-testid="municipal-access-restriction"
               >
-                <Icon
-                  name={
-                    facility.accessClassification === 'PUBLIC'
-                    || facility.accessClassification === 'PERMISSIVE'
-                      ? 'lock_open'
-                      : 'lock'
-                  }
-                  className="text-[0.875rem] leading-none"
-                />
+                <Icon name={accessIcon(facility.accessClassification)} className="text-[0.875rem] leading-none" />
                 {t(`municipal.access.${facility.accessClassification}`)}
               </span>
             ) : null}
