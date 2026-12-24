@@ -24,13 +24,19 @@ FOR_IMAGE_BUILDS = "python3 scripts/ci/gradle_ro_dep_cache.py stage "
 
 
 class DistributionTest(unittest.TestCase):
-    def test_the_wrapper_checks_the_distribution_it_downloads(self):
-        text = (ROOT / "gradle" / "wrapper" / "gradle-wrapper.properties").read_text(encoding="utf-8")
-        properties = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
-        self.assertRegex(properties["distributionUrl"],
-                         r"^https\\://services\.gradle\.org/distributions/gradle-[^/]+-bin\.zip$")
-        # Gradle publishes the value beside the archive, as <distributionUrl>.sha256.
-        self.assertRegex(properties.get("distributionSha256Sum", ""), r"^[0-9a-f]{64}$")
+    def test_each_wrapper_checks_the_distribution_it_downloads(self):
+        files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*gradle-wrapper.properties"], check=True,
+                               capture_output=True, text=True).stdout.splitlines()
+        self.assertLessEqual({"gradle/wrapper/gradle-wrapper.properties",
+                              "frontend/apps/mobile-v2/android/gradle/wrapper/gradle-wrapper.properties"}, set(files))
+        for file in files:
+            with self.subTest(file=file):
+                text = (ROOT / file).read_text(encoding="utf-8")
+                properties = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+                self.assertRegex(properties["distributionUrl"],
+                                 r"^https\\://services\.gradle\.org/distributions/gradle-[^/]+-bin\.zip$")
+                # Gradle publishes the value beside the archive, as <distributionUrl>.sha256.
+                self.assertRegex(properties.get("distributionSha256Sum", ""), r"^[0-9a-f]{64}$")
 
 
 @unittest.skipUnless(os.name == "posix", "runs the scripts with the runner's bash")

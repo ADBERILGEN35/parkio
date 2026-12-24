@@ -437,12 +437,13 @@ def pull_request_changes(root: Path = ROOT, run: Optional[GitRunner] = None) -> 
     """Files the pull request's merge commit changes against its base (first parent); None if unknown."""
     def git(*args: str) -> subprocess.CompletedProcess:
         command = ["git", "-C", str(root), *args]
-        return run(command) if run else subprocess.run(command, capture_output=True, text=True)
+        return run(command) if run else subprocess.run(command, capture_output=True, encoding="utf-8")
     parents = git("rev-list", "--parents", "-n", "1", "HEAD")
     if parents.returncode != 0 or len(parents.stdout.split()) != 3:
         return None  # not a two-parent merge commit: the base is unknown
-    # --no-renames lists a moved file under its old path as well, so a move out of an image counts.
-    diff = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
+    # --no-renames lists a moved file under its old path as well, so a move out of an image counts. A name that git
+    # quotes because of its letters would match no rule and select every image.
+    diff = git("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "HEAD^1", "HEAD")
     if diff.returncode != 0:
         return None
     return [line for line in diff.stdout.splitlines() if line]

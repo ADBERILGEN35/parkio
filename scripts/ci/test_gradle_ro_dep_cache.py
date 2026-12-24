@@ -660,6 +660,7 @@ class WorkflowWiringTest(unittest.TestCase):
                     self.assertFalse(str((step.get("with") or {}).get("key", "")).startswith("gradle-"), step.get("name"))
                     if uses(step) == "docker/build-push-action":
                         self.assertNotIn("build-contexts", step.get("with") or {})
+                    self.assertNotIn("--build-context", str(step.get("run", "")), step.get("name"))
 
 
 class GateEvidenceTest(unittest.TestCase):

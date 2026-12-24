@@ -43,6 +43,8 @@ on:
       - "services/auth-service/src/test/java/com/parkio/auth/infrastructure/durable/RecoveryDrillTool.java"
       - "services/media-service/src/main/java/com/parkio/media/infrastructure/storage/**"
       - "services/*/src/main/java/**/AccountErasureHandler.java"
+      # The drill restores the database of every service.
+      - "services/*/src/main/resources/db/migration/**"
       - ".github/workflows/recovery-drill.yml"
   workflow_dispatch:
 

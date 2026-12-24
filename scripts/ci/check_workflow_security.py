@@ -40,13 +40,19 @@
    because it starts nothing.
 8. In a workflow that a pull request triggers, no job or step reads a secret other than GITHUB_TOKEN,
    and no job runs in a deployment environment. Dependabot's pull requests get such a secret empty, so
-   the job can only fail there, and the code of every other pull request could read it. A job or step
-   whose `if:` has the && term `github.event_name == '<another event>'`, or the guard of rule 4, may.
-9. A workflow with more than one job grants no write permission at its top. The jobs that run the build's
-   plugins and tests could use it too; the job that needs it names it.
+   the job can only fail there, and the code of every other pull request could read it. Under
+   `pull_request_target` the run has the secrets for the pull request of a fork as well. A job or step
+   whose `if:` has the && term `github.event_name == '<another event>'`, or the guard of rule 4 with the
+   trigger that the workflow has, may.
+9. Every workflow says what its token may do, in the `permissions:` at its top or in each of its jobs;
+   otherwise a setting of the repository decides. Nothing gets `write-all`. A workflow with more than one
+   job grants no write permission at its top. The jobs that run the build's plugins and tests could use it
+   too; the job that needs it names it.
 
 Rules 6 and 7 read every value of a workflow except names and comment lines in scripts. Scripts called
-from a step are not traced.
+from a step are not traced. Rules 8 and 9 do not see a workflow that `workflow_run` starts after a pull
+request's run, a job under `pull_request_target` that checks out and runs the pull request's code, or a
+right that a job names without needing it.
 
 The composite actions in this repository (.github/actions/**/action.yml and action.yaml) are held to
 every rule except 4, 8 and 9 like a job, and a docker action there to rule 1 for its image. A step may use a
@@ -92,9 +98,6 @@ TRIVY_IMAGE = re.compile(r"\baquasec(?:urity)?/trivy(?![\w-])", re.I)
 TRIVY_PIN = re.compile(r"^aquasec/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
 DOCKER_PULL = re.compile(r"\bdocker\s+(?:image\s+)?pull\b[^;&|\n]*")
 PULL_REQUEST_GUARD = "github.event_name != 'pull_request'"
-# The guard as and_terms() returns it: without blanks and in lower case (GitHub compares strings and
-# context names without regard to case), in either operand order.
-GUARD_TERMS = {"github.event_name!='pull_request'", "'pull_request'!=github.event_name"}
 OTHER_EVENT = re.compile(r"^(?:github\.event_name=='(?!pull_request)\w+'|'(?!pull_request)\w+'==github\.event_name)$")
 SECRET = re.compile(r"(?<![.\w])secrets\b(?!\s*\.\s*github_token\b)", re.I)
 
@@ -131,9 +134,18 @@ def trivy_pin_problem(dockerfile: str) -> str | None:
         f"needs one FROM line, aquasec/trivy:<version>@sha256:<digest>, but has {images or 'none'}")
 
 
-def excludes_pull_requests(condition: object) -> bool:
+def guard_terms(event: str) -> set[str]:
+    """The guard as and_terms() returns it: without blanks and in lower case (GitHub compares strings and
+    context names without regard to case), in either operand order."""
+    return {f"github.event_name!='{event}'", f"'{event}'!=github.event_name"}
+
+
+def let_through(events: set[str], condition: object) -> set[str]:
+    """Those of the events that the `if:` does not exclude."""
     terms = and_terms(condition)
-    return bool(GUARD_TERMS & terms) or any(OTHER_EVENT.match(term) for term in terms)
+    if any(OTHER_EVENT.match(term) for term in terms):
+        return set()
+    return {event for event in events if not guard_terms(event) & terms}
 
 
 def values(part: object) -> list[str]:
@@ -158,8 +170,10 @@ def container_problems(part: dict, without: str = "") -> list[str]:
     return problems
 
 
-def secret_problems(part: dict, without: str = "") -> list[str]:
-    """Rule 8 for the same three parts, where a pull request runs them."""
+def secret_problems(part: dict, events: set[str], without: str = "") -> list[str]:
+    """Rule 8 for the same three parts, when these pull request events run them."""
+    if not events:
+        return []
     expressions = [match.group(1) for text in values({key: item for key, item in part.items() if key != without})
                    for match in EXPRESSION.finditer(text)]
     found = []
@@ -167,19 +181,33 @@ def secret_problems(part: dict, without: str = "") -> list[str]:
         found.append("reads a secret")
     if part.get("environment"):
         found.append("runs in a deployment environment")
-    return [f"{what} on pull requests: Dependabot's get none, and the code of the others could read it; use a "
-            "synthetic value, or keep it to another event with the && term github.event_name == 'workflow_dispatch'"
-            for what in found]
+    where = "on pull_request_target, whose run has the secrets for the pull request of a fork as well" \
+        if "pull_request_target" in events else \
+        "on pull requests: Dependabot's get none, and the code of the others could read it"
+    return [f"{what} {where}; use a synthetic value, or keep it to another event with the && term "
+            "github.event_name == 'workflow_dispatch'" for what in found]
 
 
-def token_problem(workflow: dict) -> str | None:
-    granted, jobs = workflow.get("permissions"), len(workflow.get("jobs") or {})
+def token_problems(workflow: dict) -> list[str]:
+    """Rule 9."""
+    granted = workflow.get("permissions")
+    jobs = {job_id: job for job_id, job in (workflow.get("jobs") or {}).items() if isinstance(job, dict)}
+    problems = [f"{job_id}: gets write-all; name the rights that it needs"
+                for job_id, job in jobs.items() if job.get("permissions") == "write-all"]
+    silent = [job_id for job_id, job in jobs.items() if job.get("permissions") is None]
+    if granted is None and silent:
+        problems.append(f"does not say what the token of {', '.join(silent)} may do, so a setting of the repository "
+                        "decides; add `permissions:` with `contents: read`, or with what the job needs")
     if isinstance(granted, dict):
         granted = ", ".join(f"{scope}: write" for scope, level in granted.items() if level == "write")
     elif granted != "write-all":
         granted = None
-    return f"gives all {jobs} jobs {granted}; name it in the `permissions:` of the job that needs it" \
-        if granted and jobs > 1 else None
+    if granted and len(jobs) > 1:
+        problems.append(f"gives all {len(jobs)} jobs {granted}; name each right in the `permissions:` of the job that "
+                        "needs it")
+    elif granted == "write-all" and jobs:
+        problems.append("gives its job write-all; name the rights that it needs")
+    return problems
 
 
 def script_problems(text: str) -> list[str]:
@@ -200,12 +228,12 @@ def runs_gradle(script: str) -> bool:
     return False
 
 
-def triggered_by_pull_requests(workflow: dict) -> bool:
+def pull_request_events(workflow: dict) -> set[str]:
     # PyYAML reads the key `on` as the boolean true (YAML 1.1).
     on = workflow.get("on", workflow.get(True))
     if isinstance(on, str):
         on = [on]
-    return isinstance(on, (list, dict)) and "pull_request" in on
+    return {event for event in ("pull_request", "pull_request_target") if isinstance(on, (list, dict)) and event in on}
 
 
 def and_terms(condition: object) -> set[str]:
@@ -270,24 +298,21 @@ def default_shell(holder: dict) -> object:
 
 def check_workflow(name: str, workflow: dict) -> list[str]:
     problems = []
-    pull_requests = triggered_by_pull_requests(workflow)
+    events = pull_request_events(workflow)
     if isinstance(default_shell(workflow), str):
         problems.extend(f"{name}: defaults.run.shell: {problem}" for problem in script_problems(default_shell(workflow)))
     problems.extend(f"{name}: {problem}" for problem in container_problems(workflow, without="jobs"))
-    if token_problem(workflow):
-        problems.append(f"{name}: {token_problem(workflow)}")
-    if pull_requests:
-        problems.extend(f"{name}: {problem}" for problem in secret_problems(workflow, without="jobs"))
+    problems.extend(f"{name}: {problem}" for problem in token_problems(workflow))
+    problems.extend(f"{name}: {problem}" for problem in secret_problems(workflow, events, without="jobs"))
     for job_id, job in (workflow.get("jobs") or {}).items():
         if not isinstance(job, dict):
             continue
-        on_pull_requests = pull_requests and not excludes_pull_requests(job.get("if"))
+        job_events = let_through(events, job.get("if"))
         if isinstance(default_shell(job), str):
             problems.extend(f"{name}: {job_id}: defaults.run.shell: {problem}"
                             for problem in script_problems(default_shell(job)))
         problems.extend(f"{name}: {job_id}: {problem}" for problem in container_problems(job, without="steps"))
-        if on_pull_requests:
-            problems.extend(f"{name}: {job_id}: {problem}" for problem in secret_problems(job, without="steps"))
+        problems.extend(f"{name}: {job_id}: {problem}" for problem in secret_problems(job, job_events, without="steps"))
         if isinstance(job.get("uses"), str):
             problem = action_problem(job["uses"], local="./.github/workflows/")
             if problem:
@@ -301,16 +326,16 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
                 java_set_up = java_set_up or step["uses"].split("@")[0].strip().lower() == "actions/setup-java"
             if isinstance(step.get("run"), str) and runs_gradle(step["run"]) and not java_set_up:
                 problems.append(f"{label}: runs gradlew without an earlier actions/setup-java step in this job")
-            saves = gradle_cache_save(step) if pull_requests else None
-            if saves and not GUARD_TERMS & (and_terms(job.get("if")) | and_terms(step.get("if"))):
+            saves = gradle_cache_save(step) if "pull_request" in events else None
+            if saves and not guard_terms("pull_request") & (and_terms(job.get("if")) | and_terms(step.get("if"))):
                 problems.append(f"{label}: {saves}; restore it with actions/cache/restore, and save only under an "
                                 f"if: with the && term {PULL_REQUEST_GUARD}")
             for key in ("run", "shell"):
                 if isinstance(step.get(key), str):
                     problems.extend(f"{label}: {key}: {problem}" for problem in script_problems(step[key]))
             problems.extend(f"{label}: {problem}" for problem in container_problems(step))
-            if on_pull_requests and not excludes_pull_requests(step.get("if")):
-                problems.extend(f"{label}: {problem}" for problem in secret_problems(step))
+            problems.extend(f"{label}: {problem}"
+                            for problem in secret_problems(step, let_through(job_events, step.get("if"))))
             uses = step.get("uses")
             script = (step.get("with") or {}).get("script") if isinstance(step.get("with"), dict) else None
             if isinstance(uses, str) and uses.split("@")[0].strip().lower() == "actions/github-script" \
@@ -327,7 +352,7 @@ def check_action(name: str, action: dict) -> list[str]:
         problem = action_problem(image)
         problems = [f"{name}: runs.image: {problem}"] if problem else []
     problems.extend(f"{name}: {problem}" for problem in container_problems(action, without="runs"))
-    return problems + check_workflow(name, {"jobs": {"runs": runs}})
+    return problems + check_workflow(name, {"permissions": {}, "jobs": {"runs": runs}})
 
 
 def main(argv: list[str]) -> int:
@@ -354,7 +379,8 @@ def main(argv: list[str]) -> int:
     print(f"Workflow security check passed: {len(paths) - actions} workflow(s) and {actions} composite action(s); "
           "third-party actions pinned, no input or event field substituted into a script, Java set up before every "
           "Gradle step, no Gradle cache saved on a pull request, cosign at its pinned version, no container with the "
-          "Docker socket, Trivy from its pin, no secret read on a pull request, write rights by job only.")
+          "Docker socket, Trivy from its pin, no secret read on a pull request, the token's rights named and write "
+          "rights by job only.")
     return 0
 
 

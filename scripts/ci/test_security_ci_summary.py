@@ -122,6 +122,21 @@ class ImageBuildContextTest(unittest.TestCase):
         self.assertEqual([line for line in ignored if line.startswith(f"!{folder}")], [])
 
 
+class ScannerMountsTest(unittest.TestCase):
+    def test_the_scanner_writes_only_its_reports_and_its_database(self):
+        # Trivy is an image of somebody else. With the workspace writable it could change what later steps read.
+        jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+        scans = [step["run"] for job in jobs.values() for step in job["steps"] if '"${TRIVY_IMAGE}" \\\n' in step.get("run", "")]
+        self.assertEqual(len(scans), 5)
+        for scan in scans:
+            with self.subTest(scan=scan[-300:]):
+                mounts = re.findall(r'(?:-v|--volume|--mount)[ =]"?([^" ]+)', scan)
+                self.assertEqual(sorted(mounts), ["${GITHUB_WORKSPACE}/trivy-reports:/work/trivy-reports",
+                                                  "${GITHUB_WORKSPACE}:/work:ro",
+                                                  "${TRIVY_CACHE_DIR}:/root/.cache/trivy"])
+                self.assertRegex(scan, r'--output "?trivy-reports/trivy-')
+
+
 REPORTS = "Require every scan report"
 LIBRARY = "Block on high and critical library findings with a fix"
 CRITICAL = "Block on critical image findings"
@@ -153,11 +168,14 @@ class ContainerScanStepsTest(unittest.TestCase):
     def test_every_report_present_passes_and_a_missing_or_empty_one_fails(self):
         names = ["trivy-image-x.txt", "trivy-image-x.sarif", "trivy-image-x-library.txt", "trivy-image-x-library.sarif"]
 
+        folder = self.dir / "trivy-reports"
+        folder.mkdir()
+
         def leave(present, empty=()):
-            for old in self.dir.glob("trivy-image-*"):
+            for old in folder.glob("trivy-image-*"):
                 old.unlink()
             for name in present:
-                (self.dir / name).write_text("" if name in empty else "report\n")
+                (folder / name).write_text("" if name in empty else "report\n")
             return self.run_step(REPORTS)
 
         self.assertEqual(leave(names), 0)
@@ -185,8 +203,8 @@ class ContainerScanStepsTest(unittest.TestCase):
         code, _ = self.run_library_pass()
 
         self.assertNotEqual(code, 0)
-        self.assertTrue((self.dir / "trivy-image-x-library.txt").is_file())
-        self.assertTrue((self.dir / "trivy-image-x-library.sarif").is_file())
+        self.assertTrue((self.dir / "trivy-reports" / "trivy-image-x-library.txt").is_file())
+        self.assertTrue((self.dir / "trivy-reports" / "trivy-image-x-library.sarif").is_file())
 
     def test_the_library_pass_keeps_the_s1_policy(self):
         """R2-2: library packages only, HIGH and CRITICAL with a fix, the ignore file, and SARIF blocks."""
@@ -236,7 +254,7 @@ class ContainerScanStepsTest(unittest.TestCase):
                 self.assertEqual([call[call.index("image") + 1:call.index("image") + 3] for call in calls],
                                  [["--input", "parkio/x:security-ci"]] * scans)
                 for call in calls:  # the relative path starts at the workspace, where the file was saved
-                    self.assertEqual((call[call.index("-w") + 1], f"{self.dir}:/work" in call), ("/work", True))
+                    self.assertEqual((call[call.index("-w") + 1], f"{self.dir}:/work:ro" in call), ("/work", True))
 
     def test_the_critical_image_gate_applies_only_the_reviewed_ignore_file(self):
         """CVE-2026-47884 (owner decision 2026-10-06): the gate reads .trivyignore.yaml; its threshold is unchanged."""

@@ -3,6 +3,21 @@
 Never edit an applied Flyway migration: every change is a new one, and forward only. The newest one of a service has
 the highest number in `services/<service>/src/main/resources/db/migration`.
 
+A database keeps the checksum of every migration that it has run. After a change to the file, a new name or its
+removal, the service does not start there any more. So the CI gate refuses all three for a migration that `api` has,
+also when no release has brought it to production yet. Line ends and a byte order mark do not count, and a migration
+that only the branch has stays changeable.
+
+Only a file that no database can have run is corrected in place, because no later migration runs before it. Three files
+were like that, in notification-service (V13), user-service (V15) and parking-service (V19): they were UTF-16, and
+PostgreSQL refused them. The change then brings a comment that says so, and the check reads the file like a new one:
+
+```sql
+-- No database has run this: PostgreSQL refused the file, which was UTF-16.
+```
+
+To take such a migration out, keep the file with this comment and `SELECT 1;`.
+
 Expand/contract: nullable columns first; destructive changes require PRR.
 
 Tests: Testcontainers upgrade path. Monotonicity: OperationalReadinessGovernanceTest.
@@ -41,8 +56,8 @@ such as a backup or an operator. `lock_timeout` limits this wait, not the time t
   ([procedure](sql/parking-session-indexes-concurrent.md)); the migration has `CREATE INDEX IF NOT EXISTS` and a `DO`
   block that refuses an index that is INVALID or defined in another way. V23 of notification-service is the model.
 
-`scripts/ci/check_migration_locks.py` refuses a new migration that holds a whole existing table without the limit and the
-comment, and `CONCURRENTLY` in any case. It only looks for words: whoever reviews the migration has to read the comment
-and judge the time. What it does not see stands at the top of the script, among it a change to a migration that `api`
-already has. The CI gate runs it for each pull request; before a push, `python3 scripts/ci/check_migration_locks.py`
-compares with `origin/api`.
+`scripts/ci/check_migration_locks.py` refuses a change to a merged migration, a new one that holds a whole existing table
+without the limit and the comment, and `CONCURRENTLY` in any case. It only looks for words: whoever reviews the migration
+has to read the comments, judge the time, and ask whether really no database has run a corrected file. What it does not
+see stands at the top of the script. The CI gate runs it for each pull request; before a push,
+`python3 scripts/ci/check_migration_locks.py` compares with `origin/api`.

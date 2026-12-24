@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""A new migration does not hold a whole table without a limit and a word about the table's size.
+"""A merged migration stays as it is, and a new one does not hold a whole table without a limit and a word about the
+table's size.
+
+Flyway keeps a checksum of every migration that a database has run. When the file has changed, is gone or has another
+name, the service does not start there any more. So a versioned migration that the base has is refused as soon as it
+differs in more than its line ends and a byte order mark, which the checksum leaves out. A migration that only the
+branch has stays changeable. A file that no database can have run, because PostgreSQL refuses it for example, has to be
+corrected in place, since no later migration runs before it. That passes when the change brings a comment that says
+"No database has run this" and why; the file is then read like a new one.
 
 Flyway runs the migrations while a service starts, after its old container has stopped. As long as a statement reads
 or rewrites a whole table the service is not there, and about four minutes after its start the container counts as
@@ -31,7 +39,7 @@ Not seen:
     ALTER DOMAIN
   - an UPDATE or DELETE without an ALTER TABLE before it: it holds the rows and not the table
   - other long statements after an ALTER TABLE, such as INSERT ... SELECT, and an UPDATE after RENAME TO
-  - a migration of the base that the branch changes. Where it has run, Flyway's checksum stops the next start.
+  - whether a database has run a migration that the branch corrects: the comment is for the reviewer to judge
 
 Usage: check_migration_locks.py [BASE]   (default origin/api; exit 1 lists every finding, 2: it could not look)
 """
@@ -60,6 +68,15 @@ service never starts. After a kill an index that is not valid stays, and IF NOT 
 An operator builds the index before the release; the migration has CREATE INDEX IF NOT EXISTS and a DO block that
 refuses an index that is not valid, as V23 of notification-service. DROP INDEX needs its lock only for a moment and
 does without as well.
+"""
+
+MERGED = "has it already"
+MERGED_HELP = """\
+A database that has run a migration keeps its checksum. After a change to the file, a new name or its removal, the
+service does not start there any more. Leave the file as it is and make the change in a new migration.
+Only a file that no database can have run is corrected in place. Say so in a comment that comes with the change:
+    -- No database has run this: PostgreSQL refused the file, which was UTF-16.
+To take such a migration out, keep the file with this comment and SELECT 1;
 """
 
 FLAGS = re.IGNORECASE | re.DOTALL
@@ -119,6 +136,8 @@ SIZE = re.compile("|".join((
     r"\breads?\s+(?:\w+\s+){0,3}once\b",
     r"\bcatalog(?:ue)?\b|\breads?\s+no(?:thing|\s+rows?)\b|\b(?:not|without)\s+read(?:ing)?\b",
 )), FLAGS)
+
+NEVER_RUN = re.compile(r"\bno\s+database\s+has\s+run\s+(?:this|it)\b", FLAGS)
 
 
 def blank(text: str) -> str:
@@ -257,15 +276,53 @@ def findings(files: dict[str, str]) -> list[str]:
     return problems
 
 
+def git(root: Path, *args: str) -> bytes:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True).stdout
+
+
+def listed(root: Path, *args: str) -> set[str]:
+    """The migrations that this git command names."""
+    return set(git(root, *args, "-z", "--", MIGRATIONS).decode("utf-8").split("\0")[:-1])
+
+
 def added_migrations(root: Path, base: str) -> dict[str, str]:
     """The migrations of the working tree that the base does not have, committed or not."""
-    def git(*args: str) -> list[str]:
-        out = subprocess.run(["git", "-C", str(root), *args, "-z", "--", MIGRATIONS], check=True, capture_output=True)
-        return out.stdout.decode("utf-8").split("\0")[:-1]
-
-    names = git("diff", base, "--name-only", "--no-renames", "--diff-filter=A")
-    names += git("ls-files", "--others", "--exclude-standard")
+    names = listed(root, "diff", base, "--name-only", "--no-renames", "--diff-filter=A")
+    names |= listed(root, "ls-files", "--others", "--exclude-standard")
     return {name: (root / name).read_text(encoding="utf-8") for name in sorted(names)}
+
+
+def checksum_reads(raw: bytes) -> bytes:
+    """What Flyway's checksum is made of: the lines without their ends and without a byte order mark."""
+    return re.sub(rb"[\r\n]", b"", raw.removeprefix(b"\xef\xbb\xbf"))
+
+
+def changed_migrations(root: Path, base: str) -> dict[str, tuple[bytes, bytes | None]]:
+    """The versioned migrations of the base that differ in the working tree: their text before and after.
+
+    A branch that is only behind the base has changed nothing, so the commit where it left the base counts as well.
+    """
+    left = git(root, "merge-base", base, "HEAD").decode().strip()
+    names = listed(root, "diff", base, "--name-only", "--no-renames", "--diff-filter=a")
+    names &= listed(root, "diff", left, "--name-only", "--no-renames")
+    changes = {}
+    for name in sorted(names):
+        before, file = git(root, "show", f"{base}:{name}"), root / name
+        after = file.read_bytes() if file.is_file() else None
+        if file.name.startswith("V") and (after is None or checksum_reads(before) != checksum_reads(after)):
+            changes[name] = before, after
+    return changes
+
+
+def corrected(before: bytes, after: bytes | None) -> bool:
+    """Whether the change brings a comment of its own that no database has run the migration."""
+    said = [len(NEVER_RUN.findall(split((text or b"").decode("utf-8", "replace"))[1])) for text in (before, after)]
+    return said[1] > said[0]
+
+
+def advice(problem: str) -> str:
+    helps = {NO_PLACE: CONCURRENTLY_HELP, MERGED: MERGED_HELP}
+    return next((text for end, text in helps.items() if problem.endswith(end)), HELP)
 
 
 def main(argv: list[str], root: Path = ROOT) -> int:
@@ -274,17 +331,21 @@ def main(argv: list[str], root: Path = ROOT) -> int:
         return 2
     base = argv[0] if argv else "origin/api"
     try:
-        files = added_migrations(root, base)
+        files, changed = added_migrations(root, base), changed_migrations(root, base)
     except subprocess.CalledProcessError as error:
         print(f"Cannot compare with {base}: {error.stderr.decode(errors='replace').strip()}", file=sys.stderr)
         return 2
-    problems = findings(files)
+    corrections = {name: after.decode("utf-8") for name, (before, after) in changed.items() if corrected(before, after)}
+    problems = [f"{name}: {'removed or renamed' if after is None else 'changed'}, and {base} {MERGED}"
+                for name, (_, after) in changed.items() if name not in corrections]
+    problems += findings(files | corrections)
     if problems:
-        advice = dict.fromkeys(CONCURRENTLY_HELP if problem.endswith(NO_PLACE) else HELP for problem in problems)
-        print("Migration lock check FAILED:", *problems, sep="\n  ")
-        print(*advice, "See docs/operations/database-migration-policy.md.", sep="")
+        print("Migration check FAILED:", *problems, sep="\n  ")
+        print(*dict.fromkeys(map(advice, problems)), "See docs/operations/database-migration-policy.md.", sep="")
         return 1
-    print(f"Migration lock check passed: {len(files)} new migration(s) since {base}.")
+    for name in corrections:
+        print(f"{name}: corrected in place; its comment says that no database has run it.")
+    print(f"Migration check passed: {len(files)} new migration(s) since {base}.")
     return 0
 
 
