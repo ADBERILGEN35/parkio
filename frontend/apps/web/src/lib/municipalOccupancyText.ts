@@ -39,6 +39,12 @@ export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): 
     : t('municipal.spacesAvailable', { ns: 'map', available, capacity });
 }
 
+/** "Belediye listesi, Kasım 2022" for a car park that was copied from a dated list of the city. */
+export function municipalListText({ sourceListDate }: MunicipalFacility, t: TFunction): string | null {
+  const month = sourceListDate ? formatMonth(sourceListDate) : null;
+  return month && t('municipal.cityList', { ns: 'map', month });
+}
+
 /**
  * The status badge of the card and the detail page: how far the occupancy can be trusted, or, for a row
  * that was copied from a list of the city, how old that list is.
@@ -49,8 +55,8 @@ export function municipalStatusText(
   t: TFunction,
 ): string {
   const kind = municipalOccupancyPresentationKind(facility, clock);
-  const month = kind === 'static' && facility.sourceListDate ? formatMonth(facility.sourceListDate) : null;
-  if (month) return t('municipal.cityList', { ns: 'map', month });
+  const list = kind === 'static' ? municipalListText(facility, t) : null;
+  if (list) return list;
   const key = municipalReadingsEnded(facility, kind, clock) ? 'ended' : municipalFreshnessCopyKey(kind);
   return t(`municipal.freshness.${key}`, { ns: 'map' });
 }

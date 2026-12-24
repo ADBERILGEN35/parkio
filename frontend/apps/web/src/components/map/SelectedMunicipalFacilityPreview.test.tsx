@@ -1,10 +1,14 @@
 import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SelectedMunicipalFacilityPreview } from './SelectedMunicipalFacilityPreview';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { renderWithProviders, withLocale } from '@/test/utils';
 
 describe('SelectedMunicipalFacilityPreview', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('shows normalized data source without field provenance', () => {
     const onClose = vi.fn();
     renderWithProviders(
@@ -146,6 +150,47 @@ describe('SelectedMunicipalFacilityPreview', () => {
       />,
     );
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(text);
+  });
+
+  it('says when the car park is open and whether it costs something (question a)', () => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ openingHours: { opens: '08:00', closes: '22:00' }, firstFreeMinutes: 15 })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByText('Opening hours').nextElementSibling).toHaveTextContent(/^08:00–22:00$/);
+    expect(screen.getByText('Payment').nextElementSibling).toHaveTextContent('First 15 min free');
+  });
+
+  it('has no line for hours and payment that the city does not give (question a)', () => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility()} onClose={() => undefined} />,
+    );
+    expect(screen.queryByText('Opening hours')).not.toBeInTheDocument();
+    expect(screen.queryByText('Payment')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Open in maps'],
+    ['tr', 'Haritalarda aç'],
+  ] as const)('opens its position on an outside map, without an account, %s (question c)', async (locale, name) => {
+    await withLocale(locale);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility()} onClose={() => undefined} />,
+    );
+    const button = screen.getByTestId('municipal-facility-open-in-maps');
+    expect(button).toHaveTextContent(name);
+    expect(button).toHaveAccessibleName(expect.stringMatching(new RegExp(`^${name}: `)));
+
+    fireEvent.click(button);
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      'https://www.openstreetmap.org/?mlat=38.4237&mlon=27.1428#map=18/38.4237/27.1428',
+      '_blank',
+      'noopener,noreferrer',
+    );
   });
 
   it('leads from the source line to the credits of the data (DQ-13)', () => {
@@ -375,6 +420,18 @@ describe('SelectedMunicipalFacilityPreview', () => {
         expect(screen.queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
         expect(screen.queryByTestId('municipal-occupancy-status')).not.toBeInTheDocument();
         expect(screen.getByTestId('municipal-availability-copy').textContent).toBe(capacity);
+      });
+
+      it('is not called open around the clock at the same time (question a)', () => {
+        renderWithProviders(
+          <SelectedMunicipalFacilityPreview
+            facility={{ ...closed, openAroundTheClock: true }}
+            freshnessClock={clockAt(60_000)}
+            onClose={() => undefined}
+          />,
+        );
+        expect(screen.getByTestId('municipal-closed')).toBeInTheDocument();
+        expect(screen.queryByText('Open 24 hours')).not.toBeInTheDocument();
       });
 
       it('does not say so on the word of an old reading', () => {

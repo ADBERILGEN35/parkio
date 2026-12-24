@@ -4,7 +4,7 @@ import {
   municipalClosedNow,
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
-import { Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
+import { Button, Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
@@ -18,9 +18,15 @@ import {
   municipalStatusText,
 } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
+import { municipalFeeText, municipalHoursText } from '@/lib/municipalTermsText';
+import { openCarParkInMaps } from '@/lib/openCarParkInMaps';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { DataSourceCredits } from './DataSourceCredits';
+
+/** Beside the maps button, and below it where the two do not fit into one row. */
+const DETAILS_CLASS =
+  'inline-flex flex-auto items-center justify-center gap-xs rounded-full bg-secondary px-md py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2';
 
 export interface SelectedMunicipalFacilityPreviewProps {
   facility: MunicipalFacility;
@@ -34,7 +40,7 @@ export interface SelectedMunicipalFacilityPreviewProps {
    * facility detail route (anonymous auth-gate / custom owners).
    */
   onViewDetails?: () => void;
-  /** Hide the facility detail CTA (e.g. roadside has no facility detail route). */
+  /** Hide the link to the detail page: an older server has none for a street. */
   showViewDetails?: boolean;
   /**
    * Page clock and the facility query's receive time (#669): ages cached live occupancy and
@@ -68,6 +74,10 @@ export function SelectedMunicipalFacilityPreview({
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
   const closed = municipalClosedNow(facility, freshnessClock);
   const availability = municipalAvailabilityText(facility, freshnessClock, t);
+  const terms = [
+    ['hours', municipalHoursText(facility, closed, t)],
+    ['fee', municipalFeeText(facility, t)],
+  ] as const;
   const dataSources = municipalSourceTexts(facility, t);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
 
@@ -182,6 +192,14 @@ export function SelectedMunicipalFacilityPreview({
                 </dd>
               </div>
             ) : null}
+            {terms.map(([term, says]) =>
+              says ? (
+                <div key={term} className="flex gap-sm tight:flex-col tight:gap-0">
+                  <dt className="shrink-0 font-medium text-on-surface-variant">{t(`municipal.${term}.label`)}</dt>
+                  <dd className="m-0">{says}</dd>
+                </div>
+              ) : null,
+            )}
             {facility.operatorName ? (
               <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
@@ -196,37 +214,48 @@ export function SelectedMunicipalFacilityPreview({
 
       {parkHere}
 
-      {showViewDetails ? (
-        onViewDetails ? (
-          <button
-            type="button"
-            data-testid="municipal-facility-view-details"
-            onClick={() => {
-              trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
-              onViewDetails();
-            }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
-          >
-            <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
-            {t('municipal.viewFacilityDetails')}
-          </button>
-        ) : (
-          <Link
-            to={`/facilities/${facility.id}`}
-            // In the history entry, not in the URL: a copied link must not show the next
-            // reader this user's distance.
-            state={mapLinkState(mapSearch, distanceMeters)}
-            data-testid="municipal-facility-view-details"
-            onClick={() => {
-              trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
-            }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
-          >
-            <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
-            {t('municipal.viewFacilityDetails')}
-          </Link>
-        )
-      ) : null}
+      <div className="mt-sm flex flex-wrap gap-sm">
+        {/* The position of a car park is public, so this asks nobody to sign in. */}
+        <Button
+          variant="secondary"
+          className="flex-auto gap-xs px-md font-semibold"
+          onClick={() => openCarParkInMaps(facility, t)}
+          aria-label={t('municipal.detail.openInMapsA11y')}
+          data-testid="municipal-facility-open-in-maps"
+        >
+          <Icon name="navigation" className="text-[1.125rem] leading-none" />
+          {t('municipal.detail.openInMaps')}
+        </Button>
+        {showViewDetails ? (
+          onViewDetails ? (
+            <button
+              type="button"
+              data-testid="municipal-facility-view-details"
+              onClick={() => {
+                trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
+                onViewDetails();
+              }}
+              className={DETAILS_CLASS}
+            >
+              {t('municipal.viewFacilityDetails')}
+            </button>
+          ) : (
+            <Link
+              to={`/facilities/${facility.id}`}
+              // In the history entry, not in the URL: a copied link must not show the next
+              // reader this user's distance.
+              state={mapLinkState(mapSearch, distanceMeters)}
+              data-testid="municipal-facility-view-details"
+              onClick={() => {
+                trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
+              }}
+              className={DETAILS_CLASS}
+            >
+              {t('municipal.viewFacilityDetails')}
+            </Link>
+          )
+        ) : null}
+      </div>
     </div>
   );
 }

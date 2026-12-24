@@ -130,7 +130,7 @@ import {
 } from '@/lib/municipalDiscoveryRadius';
 import {
   ROADSIDE_MAX_RADIUS_METERS,
-  isIzelmanRoadsideFacility,
+  hasFacilityPage,
   roadsideRequestAllowed,
   toMunicipalFacilityFromRoadside,
   useRoadsidePublication,
@@ -2552,7 +2552,7 @@ function MapView({
                     parkHere={
                       isAuthenticated &&
                       !activeSession &&
-                      !isIzelmanRoadsideFacility(selectedMunicipalFacility) ? (
+                      hasFacilityPage(selectedMunicipalFacility) ? (
                         <ParkHereAtFacilityButton
                           facilityId={selectedMunicipalFacility.id}
                           latitude={selectedMunicipalFacility.latitude}
@@ -2563,7 +2563,7 @@ function MapView({
                         />
                       ) : null
                     }
-                    showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
+                    showViewDetails={hasFacilityPage(selectedMunicipalFacility)}
                     freshnessClock={municipalFreshnessClock}
                   />
                 ) : null}

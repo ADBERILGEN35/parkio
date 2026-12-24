@@ -35,7 +35,7 @@ import {
   toMunicipalFacilityFromPublicExplore,
 } from '@/lib/publicExploreFacilityAdapter';
 import { municipalOccupancyText } from '@/lib/municipalOccupancyText';
-import { isIzelmanRoadsideFacility } from '@/lib/roadsideInventory';
+import { hasFacilityPage } from '@/lib/roadsideInventory';
 import { useAreaSearchOffer } from '@/lib/useAreaSearchOffer';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -844,12 +844,8 @@ export function PublicExplorePage() {
                   freshnessClock={freshnessClock}
                   onClose={() => closePreview()}
                   onViewDetails={() => {
-                    // Roadside has no facility detail route — gate to authenticated /map.
-                    if (isIzelmanRoadsideFacility(selected)) {
-                      requireAuth('/map', 'facilityDetail');
-                      return;
-                    }
-                    requireAuth(`/facilities/${selected.id}`, 'facilityDetail');
+                    // Without a page of its own the signed-in map shows it.
+                    requireAuth(hasFacilityPage(selected) ? `/facilities/${selected.id}` : '/map', 'facilityDetail');
                   }}
                 />
               </div>

@@ -54,5 +54,13 @@ describe('toMunicipalFacilityFromPublicExplore', () => {
 
     const dated = toMunicipalFacilityFromPublicExplore({ ...input, openState: 'CLOSED', sourceListDate: '2022-11-28' });
     expect(dated).toMatchObject({ openState: 'CLOSED', sourceListDate: '2022-11-28' });
+
+    const terms = {
+      openingHours: { opens: '08:00', closes: '22:00' },
+      openAroundTheClock: false,
+      paid: true,
+      firstFreeMinutes: 15,
+    };
+    expect(toMunicipalFacilityFromPublicExplore({ ...input, ...terms })).toMatchObject(terms);
   });
 });

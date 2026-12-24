@@ -450,15 +450,60 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
   });
 
   it('says how old the list of the city is (DQ-4)', async () => {
-    stubFacility({ sourceListDate: '2022-11-28' });
+    stubFacility({ sourceListDate: '2022-11-28', operatorName: 'İZELMAN A.Ş.' });
     renderDetail(`/facilities/${FACILITY_ID}`);
     expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent('City list, November 2022');
+    // Said again only beside hours or a payment: the operator alone does not grow old.
+    expect(screen.getByTestId('municipal-facility-info')).not.toHaveTextContent('City list');
   });
 
   it('gives the credits of the data beside its sources (DQ-13)', async () => {
     stubFacility();
     renderDetail(`/facilities/${FACILITY_ID}`);
     expect(await screen.findByTestId('municipal-facility-source')).toHaveTextContent('Data sources and licences');
+  });
+
+  it('says when it is open and whether it costs something, with the age of the list it comes from (question a)', async () => {
+    stubFacility({
+      openingHours: { opens: '07:00', closes: '23:00' },
+      paid: false,
+      sourceListDate: '2022-11-28',
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    const info = await screen.findByTestId('municipal-facility-info');
+    expect(within(info).getByText('Opening hours').nextElementSibling).toHaveTextContent(/^07:00–23:00$/);
+    expect(within(info).getByText('Payment').nextElementSibling).toHaveTextContent('Free, according to the city');
+    expect(info).toHaveTextContent('City list, November 2022');
+  });
+
+  it('does not call a closed car park open around the clock (question a)', async () => {
+    const now = new Date().toISOString();
+    stubFacility({
+      openState: 'CLOSED',
+      openAroundTheClock: true,
+      firstFreeMinutes: 0,
+      lastUpdatedAt: now,
+      availabilityObservationTimestamp: now,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-closed')).toHaveTextContent('Closed now');
+    expect(screen.queryByTestId('municipal-facility-info')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['tr', 'Bilgiler yanlış mı? Bize yazın: info@parkio.dev', 'Otopark bilgisi: Çankaya & Konak'],
+    ['en', 'Is something wrong here? Write to us: info@parkio.dev', 'Car park information: Çankaya & Konak'],
+  ] as const)('leads to a mail that names this car park, %s (PG-22)', async (locale, name, subject) => {
+    await withLocale(locale);
+    stubFacility({ displayName: 'Çankaya & Konak' });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByRole('link', { name })).toHaveAttribute(
+      'href',
+      `mailto:info@parkio.dev?subject=${encodeURIComponent(`${subject} (${FACILITY_ID})`)}`,
+    );
   });
 
   it('hides optional facility info and contact when values are absent', async () => {
