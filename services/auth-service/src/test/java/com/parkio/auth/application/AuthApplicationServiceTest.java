@@ -3581,7 +3581,10 @@ class AuthApplicationServiceTest {
             if (failure != null) {
                 throw failure;
             }
-            return Optional.ofNullable(byHash.get(tokenHash));
+            // A copy, as from the database: a change counts only once it is saved.
+            return Optional.ofNullable(byHash.get(tokenHash)).map(token -> new PasswordResetToken(token.id(),
+                    token.userId(), token.tokenHash(), token.expiresAt(), token.consumedAt(), token.createdAt(),
+                    token.version()));
         }
 
         @Override

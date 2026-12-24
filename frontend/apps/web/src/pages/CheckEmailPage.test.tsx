@@ -1,8 +1,10 @@
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
+import type { User } from '@parkio/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { CheckEmailPage } from './CheckEmailPage';
@@ -11,6 +13,13 @@ const CONDITIONAL_RESENT_EN =
   'If this address still needs verification, check your inbox for a link. If you already verified, sign in instead.';
 const CONDITIONAL_RESENT_TR =
   'Bu adres hâlâ doğrulanmayı bekliyorsa gelen kutunuzdaki bağlantıyı kontrol edin. Zaten doğruladıysanız giriş yapın.';
+
+const otherDriver: User = {
+  id: '0b8f6c3a-0000-4000-8000-0000000000e2',
+  email: 'second-driver@parkio.dev',
+  status: 'ACTIVE',
+  roles: ['USER'],
+};
 
 function renderCheckEmail(
   entry: string | { pathname: string; state?: unknown } = {
@@ -216,6 +225,41 @@ describe('CheckEmailPage resend feedback', () => {
 
     expect(await screen.findByText(CONDITIONAL_RESENT_TR)).toBeInTheDocument();
     expect(screen.queryByText(/gönderildi/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('CheckEmailPage left before the answer', () => {
+  it.each([
+    ['a success', 202, false, [CONDITIONAL_RESENT_EN]],
+    ['a failure', 503, false, ['Email cannot be sent right now. Please try again later.']],
+    ['a success', 202, true, []],
+    ['a failure', 503, true, []],
+  ])('tells %s (%i) to its sender, not to somebody who has signed in since (%s)', async (_what, status, signedInSince, told) => {
+    const says: string[] = [];
+    vi.spyOn(toast, 'showSuccess').mockImplementation((message) => void says.push(message));
+    vi.spyOn(toast, 'showError').mockImplementation((message) => void says.push(message));
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/auth/resend-verification`, async () => {
+        await held;
+        return status === 202
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json(apiErrorBody('EMAIL_DELIVERY_UNAVAILABLE', 'No.'), { status });
+      }),
+    );
+    await withLocale('en');
+    const { runtime } = renderCheckEmail();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Resend the email' }));
+
+    await act(async () => {
+      if (signedInSince) runtime.authStore.getState().setSession('other-access-token', otherDriver);
+      await runtime.router.navigate('/login');
+    });
+    answer();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(says).toEqual(told);
   });
 });
 

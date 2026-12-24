@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { doubleClickOneControl } from './app/doubleClick';
 import { pressEnterOnce } from './app/heldEnter';
 import { renderStartupFailure } from './app/startupFailure';
 // Static, unlike the parts below: the module imports nothing, so it cannot keep the failure screen away.
@@ -11,6 +12,7 @@ import './styles/index.css';
 const container = document.getElementById('root')!;
 
 pressEnterOnce();
+doubleClickOneControl();
 
 async function bootstrap() {
   const [

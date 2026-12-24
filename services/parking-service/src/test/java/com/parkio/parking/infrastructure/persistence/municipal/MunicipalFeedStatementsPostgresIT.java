@@ -345,6 +345,21 @@ class MunicipalFeedStatementsPostgresIT {
                 MunicipalOccupancyFreshness.LIVE, "hash-" + i + "-" + free)).toList());
     }
 
+    /** Half a microsecond is rounded up in a parameter and to the even one in the text of the readings together. */
+    @Test
+    void theReadingsOfARunHaveOneTimeHoweverTheyAreWritten() {
+        sync(2);
+        NormalizedMunicipalFacility oneByOne = with(carPark(0), "Başka", MunicipalFacilityType.OFF_STREET, "Otopark 0",
+                "Cadde 0", 41.0, 29.0, 100, MunicipalAccessClassification.PUBLIC);
+        Clock halfAMicrosecond = Clock.fixed(at(run).plusNanos(500), ZoneOffset.UTC);
+
+        new MunicipalFacilitySyncService(List.of(new Feed(List.of(oneByOne, carPark(1)), readings(2))), sources, runs,
+                writer, reconciliation, halfAMicrosecond).sync(SOURCE);
+
+        assertThat(jdbc.queryForList("SELECT fetched_at FROM municipal_occupancy_snapshots WHERE fetched_at >= ?",
+                Timestamp.class, Timestamp.from(at(run)))).hasSize(2).containsOnly(Timestamp.from(at(run)));
+    }
+
     /** Runs the feed five minutes after the run before. */
     private MunicipalSyncResult sync(
             List<NormalizedMunicipalFacility> carParks, List<NormalizedMunicipalOccupancy> readings) {
@@ -435,7 +450,10 @@ class MunicipalFeedStatementsPostgresIT {
 
         @Override
         public List<NormalizedMunicipalOccupancy> normalizeOccupancy(JsonNode payload, Instant fetchedAt) {
-            return readings;
+            return readings.stream().map(reading -> new NormalizedMunicipalOccupancy(reading.externalId(),
+                    reading.sourceObservedAt(), fetchedAt, reading.timestampProvenance(), reading.capacityTotal(),
+                    reading.occupiedSpaces(), reading.availableSpaces(), reading.occupancyStatus(),
+                    reading.rawRecordHash())).toList();
         }
     }
 }
