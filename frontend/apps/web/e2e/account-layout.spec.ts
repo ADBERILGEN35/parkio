@@ -76,6 +76,61 @@ async function mockApi(page: Page, status: 'ACTIVE' | 'SUSPENDED' | null, locale
   });
 }
 
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** An own spot that the automatic check refused. */
+const refusedSpot = () => ({
+  id: '0b8f6c3a-0000-4000-8000-000000000013',
+  mediaId: '0b8f6c3a-0000-4000-9000-000000000013',
+  ownerUserId: USER_ID,
+  viewerOwnsSpot: true,
+  latitude: 38.4237,
+  longitude: 27.1428,
+  addressText: 'Cumhuriyet Bulvarı No: 142',
+  description: null,
+  manualLocationEdited: false,
+  suitableVehicleTypes: ['SEDAN'],
+  parkingContext: 'STREET_PARKING',
+  legalStatus: 'LEGAL',
+  violationReasons: [],
+  status: 'REJECTED',
+  confidenceScore: 50,
+  verificationCount: 0,
+  filledReportCount: 0,
+  communityWarning: null,
+  expiresAt: null,
+  createdAt: minutesAgo(40),
+  updatedAt: minutesAgo(30),
+  rejection: {
+    code: 'IMAGE_TOO_DARK',
+    message: null,
+    source: 'AI_POLICY',
+    rejectedAt: minutesAgo(30),
+    rejectedBy: null,
+    policyVersion: null,
+    moderatorNote: null,
+  },
+});
+
+/** A plan of today whose check came too late to look. */
+const latePlan = () => {
+  const now = new Date();
+  return {
+    enabled: true,
+    homeLatitude: 38.4237,
+    homeLongitude: 27.1428,
+    homeLabel: 'Konak, İzmir',
+    defaultReturnTime: '18:30:00',
+    reminderLeadMinutes: 15,
+    lastPromptDate: null,
+    todayStatus: 'LEFT_BY_CAR',
+    todayExpectedReturnAt: minutesAgo(90),
+    todayReturnCheckCompletedAt: minutesAgo(5),
+    todayNotificationSentAt: null,
+    todayDate: [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-'),
+  };
+};
+
 /** In how many lines a text stands. */
 const linesOf = (el: Element) => {
   const range = document.createRange();
@@ -134,6 +189,53 @@ test.describe('Texts and forms of the account pages on narrow screens', () => {
       await expect(filters).toHaveCount(4);
       const rightEdges = await filters.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().right));
       expect(Math.max(...rightEdges)).toBeLessThanOrEqual(width);
+    });
+  }
+
+  // With text at 200 % (LK-8) a heading and its badge no longer fit into one row of a phone.
+  for (const { of, path, card, heading, badge } of [
+    {
+      of: 'a decision on an own spot',
+      path: `/spots/${refusedSpot().id}`,
+      card: '[data-testid="moderation-decision-card"]',
+      heading: 'header p > span:last-child',
+      badge: '[data-testid^="decision-badge-"]',
+    },
+    {
+      of: "today's Smart Return",
+      path: '/profile?section=smart-return',
+      card: 'section[aria-label*="Akıllı Dönüş"]',
+      heading: 'h3',
+      badge: 'h3 + span',
+    },
+  ]) {
+    test(`the badge of ${of} covers no heading and stays inside its card with text at 200 %`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+      await mockApi(page, 'ACTIVE', 'tr');
+      const json = (data: unknown) => ({ contentType: 'application/json', body: JSON.stringify(data) });
+      await page.route(/\/api\/v1\/parking\/(my-)?spots\/[^/]+$/, (route) => route.fulfill(json(refusedSpot())));
+      await page.route('**/api/v1/users/me/smart-return', (route) => route.fulfill(json(latePlan())));
+      await page.goto(path);
+      const shown = page.locator(card);
+      await expect(shown.locator(badge)).toBeVisible();
+
+      const place = await shown.evaluate(
+        (element, [headingOf, badgeOf]) => {
+          const text = element.querySelector(headingOf)!.getBoundingClientRect();
+          const mark = element.querySelector(badgeOf)!.getBoundingClientRect();
+          const end = element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight);
+          return {
+            coversHeading:
+              Math.min(text.right, mark.right) - Math.max(text.left, mark.left) > 0.5 &&
+              Math.min(text.bottom, mark.bottom) - Math.max(text.top, mark.top) > 0.5,
+            overTheEdge: mark.right > end + 0.5,
+          };
+        },
+        [heading, badge] as const,
+      );
+      expect(place).toEqual({ coversHeading: false, overTheEdge: false });
     });
   }
 

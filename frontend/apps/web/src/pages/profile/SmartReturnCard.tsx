@@ -254,7 +254,7 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
         highlight ? 'animate-pulse-glow border-primary/60' : 'border-outline-variant/40',
       )}
     >
-      <div className="flex items-center justify-between gap-sm">
+      <div className="flex flex-wrap items-center justify-between gap-sm">
         <h3 className="m-0 text-title-md text-on-surface">{t('smartReturn.today')}</h3>
         <TodayStatusBadge settings={settings} />
       </div>
