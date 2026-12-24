@@ -1,8 +1,14 @@
 import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
-import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import {
+  IZELMAN_ROADSIDE_SOURCE_LABEL,
+  type GeocodeResult,
+  type PublicExploreDiscovery,
+  type PublicExploreFacility,
+} from '@parkio/types';
 import { tr } from '@/i18n/translations';
+import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockUseQuery = jest.fn();
@@ -173,6 +179,8 @@ describe('PublicExploreScreen map behaviour', () => {
     mockUseQuery.mockReturnValue(answer([facility]));
   });
 
+  afterEach(() => writeJson('locale', 'tr'));
+
   it('sends markers, the user dot and the destination again after the map document reloads', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -194,6 +202,20 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(mockMap.fitBounds).toHaveBeenCalledTimes(1);
   });
 
+  // DQ-11
+  it("names the source of a street on its pin, in the reader's language", async () => {
+    await writeJson('locale', 'en');
+    const street = { ...facility, facilityType: 'ON_STREET', sourceLabel: 'İZELMAN roadside' } as const;
+    mockUseQuery.mockReturnValue(answer([street]));
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    await waitFor(() =>
+      expect(mockMap.setMunicipalFacilities).toHaveBeenLastCalledWith([
+        expect.objectContaining({ accessibilityLabel: expect.stringContaining('İZELMAN (street parking)') }),
+      ]),
+    );
+  });
+
   it('moves the camera to a picked place that has no facilities nearby', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -205,6 +227,37 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(mockMap.flyTo).toHaveBeenCalledWith(
       expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, zoom: LOCATED_ZOOM }),
     );
+  });
+
+  // Product question (c): the answer that a visitor reads holds the position of the car park.
+  it('opens directions to a car park without an account', async () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    fireEvent.press(screen.getByRole('button', { name: "Google Maps'te aç" }));
+    await waitFor(() =>
+      expect(jest.requireMock('expo-linking').openURL).toHaveBeenCalledWith(
+        expect.stringMatching(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=38\.46/),
+      ),
+    );
+  });
+
+  // PG-23: an older server answers "not found" for the page of a street, after the visitor signed in.
+  it.each([
+    ['has', '2022-11-25', true],
+    ['has not', undefined, false],
+  ])('leads to the details of a street where the server %s its page', (_, sourceListDate, offered) => {
+    const street = {
+      ...facility,
+      facilityType: 'ON_STREET' as const,
+      sourceLabel: IZELMAN_ROADSIDE_SOURCE_LABEL,
+      ...(sourceListDate ? { sourceListDate } : {}),
+    };
+    mockUseQuery.mockReturnValue(answer([street]));
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onMunicipalTap?.(street.id));
+    expect(screen.getByRole('button', { name: tr['map.municipal.openInMaps'] })).toBeOnTheScreen();
+    const details = screen.queryByRole('button', { name: tr['publicExplore.preview.viewDetails'] });
+    expect(details !== null).toBe(offered);
   });
 
   // PG-7: a visitor who looks for Ankara read "none here", and nowhere that data exists for two cities.

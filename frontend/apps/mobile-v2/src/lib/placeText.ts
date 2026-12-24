@@ -2,7 +2,10 @@ import { haversineMeters } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
 
 type PlaceText = Pick<GeocodeResult, 'primary' | 'secondary' | 'province'>;
-type PlaceHit = Pick<GeocodeResult, 'primary' | 'secondary' | 'province' | 'displayName' | 'lat' | 'lng'>;
+type PlaceHit = Pick<
+  GeocodeResult,
+  'primary' | 'secondary' | 'province' | 'displayName' | 'lat' | 'lng' | 'kind'
+>;
 
 /** Turkish lower case by hand, as in upperCase.ts: the engine's Intl data is not relied on. */
 function folded(text: string): string {
@@ -70,8 +73,10 @@ function rowKey(primary: string, line: string): string {
  * Gar" five times): hits that read the same and lie close together are one place, and the first is
  * kept. Hits that read the same but lie apart stay, each with its full address as the line, so the
  * user can tell them apart.
+ *
+ * A car park that Parkio lists says so in front of its line, as on the web: "Otopark · İzmir".
  */
-export function placeRows<T extends PlaceHit>(places: readonly T[]): PlaceRow<T>[] {
+export function placeRows<T extends PlaceHit>(places: readonly T[], carParkWord: string): PlaceRow<T>[] {
   const kept: { place: T; key: string; line: string }[] = [];
   for (const place of places) {
     const line = placeSecondaryLine(place);
@@ -84,9 +89,13 @@ export function placeRows<T extends PlaceHit>(places: readonly T[]): PlaceRow<T>
     );
     if (!repeated) kept.push({ place, key, line });
   }
-  return kept.map(({ place, key, line }) => {
-    if (kept.filter((row) => row.key === key).length < 2) return { place, line };
-    const address = placeSecondaryLine({ primary: place.primary, secondary: place.displayName ?? '' });
-    return { place, line: address || line };
+  const ownLine = ({ place, key, line }: (typeof kept)[number]): string => {
+    if (kept.filter((row) => row.key === key).length < 2) return line;
+    return placeSecondaryLine({ primary: place.primary, secondary: place.displayName ?? '' }) || line;
+  };
+  return kept.map((row) => {
+    const line = ownLine(row);
+    const isCarPark = row.place.kind === 'CAR_PARK';
+    return { place: row.place, line: isCarPark ? [carParkWord, line].filter(Boolean).join(' · ') : line };
   });
 }

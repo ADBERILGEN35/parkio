@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import { DEFAULT_NEARBY_RADIUS_M, haversineMeters, type LatLng } from '@parkio/geo';
-import type { GeocodeResult } from '@parkio/types';
+import type { GeocodeResult, MunicipalFacilityNearbyResult } from '@parkio/types';
 import { appConfig } from '@/config/env';
 import { accessPolicyQueryOptions } from '@/data/query-options/gamification';
 import { placeSearchQueryOptions } from '@/data/query-options/geocoding';
@@ -343,6 +343,8 @@ export function useNearbySpots(
   });
 }
 
+const facilitiesOf = (answer: MunicipalFacilityNearbyResult) => answer.facilities;
+
 /**
  * Nearby municipal facilities for the map layer (MOBILE-MUNI-V2-02 / V2-04).
  * Radius is caller-owned (municipal filter store) and independent of community nearby radius.
@@ -362,6 +364,7 @@ export function useNearbyMunicipalFacilities(
       radiusMeters: resolvedRadius,
       ...(limit !== undefined ? { limit } : {}),
     }),
+    select: facilitiesOf,
     // Foundation queryOptions already gates on the feature flag; center is map-owned.
     enabled: appConfig.features.municipalDiscovery && center !== null && active,
     refetchInterval: appConfig.features.municipalDiscovery && active ? 30_000 : false,

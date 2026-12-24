@@ -210,6 +210,22 @@ describe('MapSearchOverlay place results for screen readers', () => {
     expect(getByLabelText('Alsancak Mahallesi, İzmir')).toBeTruthy();
   });
 
+  // DQ-5: the server puts car parks of its own first; their name does not always say what they are.
+  it('says of a car park among the results that it is one', () => {
+    mockPlaceSearch.mockReturnValue(
+      search({
+        data: [
+          { id: 'car-park:1', primary: 'Bostanlı Katlı', secondary: 'İzmir', lat: 38.4582, lng: 27.0998, kind: 'CAR_PARK' },
+          { id: 'p1', primary: 'Bostanlı', secondary: 'Karşıyaka, İzmir', lat: 38.4599, lng: 27.0967 },
+        ],
+      }),
+    );
+    const { getByText, getByLabelText } = renderOverlay();
+    expect(getByText('Otopark · İzmir')).toBeTruthy();
+    expect(getByLabelText('Bostanlı Katlı, Otopark · İzmir')).toBeTruthy();
+    expect(getByLabelText('Bostanlı, Karşıyaka, İzmir')).toBeTruthy();
+  });
+
   // VM-N3: the provider sent "Alsancak Gar" five times, two neighbourhoods alternating.
   it('shows a place the provider sent several times once', () => {
     const gar = (id: string, secondary: string, lat: number) => ({

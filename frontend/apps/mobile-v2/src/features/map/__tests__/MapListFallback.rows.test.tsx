@@ -107,6 +107,16 @@ describe('MapListFallback rows', () => {
     expect(screen.queryByText(/Canlı/)).toBeNull();
   });
 
+  // DQ-1
+  it('says that a car park is closed in place of who may park there', () => {
+    renderList({
+      facilities: [
+        facility({ openState: 'CLOSED', accessClassification: 'PUBLIC', lastUpdatedAt: new Date().toISOString() }),
+      ],
+    });
+    expect(rowLabels()).toContain('Örnek Otopark, 0 m · Şu anda kapalı');
+  });
+
   it('gives no count for a facility without a current reading', () => {
     renderList({ facilities: [facility({ availableSpaces: 4, freshness: 'STALE', availabilityFreshness: 'STALE' })] });
     expect(screen.queryByText(/4 boş/)).toBeNull();

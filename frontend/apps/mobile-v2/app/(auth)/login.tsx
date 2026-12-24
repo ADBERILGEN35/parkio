@@ -23,7 +23,6 @@ import {
   isRegistrationSignupAllowed,
   useRegistrationMode,
 } from '@/features/auth/useRegistrationMode';
-import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { describeApiError } from '@/lib/apiErrors';
@@ -108,12 +107,6 @@ export default function LoginScreen() {
       await adoptSession(response);
       trackProductEvent('auth_login_api_succeeded');
       clearPendingAuthGateIntent();
-      if (pending?.intent === 'google-maps') {
-        const mapsResult = await openGoogleMapsDirections(pending.latitude, pending.longitude);
-        if (mapsResult !== 'opened') {
-          toast.show(t('map.municipal.openInMapsFailed'), 'error');
-        }
-      }
       router.replace(resolvePostLoginHref(pending));
     } catch (raw) {
       if (raw instanceof AccountNotVerifiedError) {

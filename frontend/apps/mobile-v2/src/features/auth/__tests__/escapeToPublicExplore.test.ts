@@ -32,13 +32,8 @@ describe('escapeToPublicExplore', () => {
     expect(peekPendingAuthGateIntent()).toBeNull();
   });
 
-  it('clears pending google-maps intent on Hesap olmadan keşfet', () => {
-    setPendingAuthGateIntent({
-      intent: 'google-maps',
-      facilityId: 'fac-gm',
-      latitude: 38.4,
-      longitude: 27.1,
-    });
+  it('clears a pending facility-detail intent on Hesap olmadan keşfet', () => {
+    setPendingAuthGateIntent({ intent: 'facility-detail', facilityId: 'fac-1' });
     escapeToPublicExplore({ replace: jest.fn() });
     expect(peekPendingAuthGateIntent()).toBeNull();
   });

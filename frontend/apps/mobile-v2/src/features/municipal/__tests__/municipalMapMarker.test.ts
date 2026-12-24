@@ -12,6 +12,8 @@ const labelOptions = {
     stale_live: 'Out of date',
     static: 'Static information',
     invalid: 'Invalid data',
+    closed: 'Closed now',
+    out_of_service: 'Not in service now',
   },
 } as const;
 

@@ -3,9 +3,8 @@ import type { AuthGateResumeMeta } from '@/features/auth/authGateIntents';
 
 /**
  * Post-login destination from a pending AuthGate intent.
- * Contribute → share wizard; facility-detail / google-maps → authenticated detail (public id);
+ * Contribute → share wizard; facility-detail → authenticated detail (public id);
  * a spot link → that spot; other intents → map.
- * Google Maps URL is opened separately from validated lat/lng (never from stored URL).
  *
  * Facility detail uses pathname+params so Expo Router populates `useLocalSearchParams().id`.
  */
@@ -13,7 +12,7 @@ export function resolvePostLoginHref(pending: AuthGateResumeMeta | null): Href {
   if (pending?.intent === 'contribute') {
     return '/(main)/share';
   }
-  if (pending?.intent === 'facility-detail' || pending?.intent === 'google-maps') {
+  if (pending?.intent === 'facility-detail') {
     const facilityId = pending.facilityId?.trim();
     if (facilityId) {
       // Public municipal id only — already visible anonymously; no private payload in params.

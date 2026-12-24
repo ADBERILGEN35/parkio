@@ -44,6 +44,7 @@ import {
   type MunicipalMarkerBuildOptions,
 } from '@/features/municipal/municipalMapMarker';
 import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import {
   PUBLIC_EXPLORE_LIMIT,
   PUBLIC_EXPLORE_RADIUS_METERS,
@@ -129,8 +130,6 @@ export function PublicExploreScreen() {
   const [authGate, setAuthGate] = useState<{
     intent: AuthGateIntent;
     facilityId?: string;
-    latitude?: number;
-    longitude?: number;
   } | null>(null);
 
   const userLocation = location.position;
@@ -201,6 +200,7 @@ export function PublicExploreScreen() {
       unnamedLabel: t('map.municipal.unnamed'),
       occupancyLabels: municipalOccupancyLabels(t),
       accessLabels: municipalAccessLabels(t),
+      sourceText: (line) => municipalSourceText(line, t),
       clock: freshnessClock,
     }),
     [freshnessClock, t],
@@ -352,32 +352,14 @@ export function PublicExploreScreen() {
     setSelectedId(null);
   }, []);
 
-  const openAuthGate = useCallback(
-    (
-      intent: AuthGateIntent,
-      resume?: { facilityId?: string; latitude?: number; longitude?: number },
-    ) => {
-      setAuthGate({ intent, ...resume });
-    },
-    [],
-  );
+  const openAuthGate = useCallback((intent: AuthGateIntent, resume?: { facilityId?: string }) => {
+    setAuthGate({ intent, ...resume });
+  }, []);
 
   const onOpenFacilityDetailGate = useCallback(
     (facilityId: string) => {
       // AuthGate only — never call private facility detail anonymously.
       openAuthGate('facility-detail', { facilityId });
-    },
-    [openAuthGate],
-  );
-
-  const onRequireAuthForGoogleMaps = useCallback(
-    (facility: Pick<MunicipalFacility, 'id' | 'latitude' | 'longitude'>) => {
-      // AuthGate only — never open external maps anonymously.
-      openAuthGate('google-maps', {
-        facilityId: facility.id,
-        latitude: facility.latitude,
-        longitude: facility.longitude,
-      });
     },
     [openAuthGate],
   );
@@ -593,21 +575,12 @@ export function PublicExploreScreen() {
         parkHereEnabled={false}
         openDetailLabel={t('publicExplore.preview.viewDetails')}
         onOpenDetail={onOpenFacilityDetailGate}
-        onRequireAuthForGoogleMaps={onRequireAuthForGoogleMaps}
       />
 
       <AuthGate
         visible={authGate != null}
         intent={authGate?.intent ?? 'facility-detail'}
-        resume={
-          authGate
-            ? {
-                facilityId: authGate.facilityId,
-                latitude: authGate.latitude,
-                longitude: authGate.longitude,
-              }
-            : undefined
-        }
+        resume={authGate ? { facilityId: authGate.facilityId } : undefined}
         onDismiss={() => setAuthGate(null)}
       />
     </View>
