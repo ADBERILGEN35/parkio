@@ -180,7 +180,7 @@
     "decisionReason": "Reason: {{reason}}.",
     "shareAgainNote": "You can share the same place again with a new photo.",
     "seeDecision": "See the decision",
-    "pendingValidationNote": "Your photo is being checked; your spot appears on the map once it is approved.",
+    "pendingValidationNote": "Your photo is being checked, usually in under a minute. Once approved, your spot appears on the map; you'll get a notification with the result.",
     "pendingReviewNote": "Waiting for a moderator; your spot appears on the map once it is approved.",
     "activeNote": "On the map; other drivers can see it.",
     "verifiedNote": "On the map; another driver confirmed that it is available.",

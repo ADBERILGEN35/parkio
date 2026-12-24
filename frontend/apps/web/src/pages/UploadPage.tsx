@@ -1634,6 +1634,9 @@ function SuccessPanel({ spot }: { spot: Spot }) {
           {t('upload.successTitle')}
         </h2>
         <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} />
+        {spot.status === 'PENDING_VALIDATION' ? (
+          <p className="m-0 max-w-sm text-body-md text-on-surface">{t('parking:mySpots.pendingValidationNote')}</p>
+        ) : null}
         <p className="m-0 max-w-sm text-body-md text-on-surface-variant">
           {t('upload.successRedirect')}
         </p>

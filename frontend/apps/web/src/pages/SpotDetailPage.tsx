@@ -778,7 +778,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               {t('spotDetail.ownSpotTitle')}
             </p>
             <p className="m-0 mt-xs text-body-md text-on-surface-variant">
-              {t('spotDetail.ownSpotBody')}
+              {t(PENDING_NOTES[spot.status] ?? 'spotDetail.ownSpotBody')}
             </p>
             <RejectionFollowUp spot={spot} />
           </div>
@@ -910,6 +910,12 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
     </Surface>
   );
 }
+
+/** What the owner of a spot that is not live yet reads: what happens now, as on My spots (PG-9). */
+const PENDING_NOTES: Partial<Record<PublicSpot['status'], string>> = {
+  PENDING_VALIDATION: 'mySpots.pendingValidationNote',
+  PENDING_REVIEW: 'mySpots.pendingReviewNote',
+};
 
 /** The report form of a spot that ended while the page was open; not for its owner. */
 function EndedSpotReport({ spot, report }: { spot: PublicSpot; report: SpotReport }) {

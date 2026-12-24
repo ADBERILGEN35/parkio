@@ -988,6 +988,18 @@ describe('SpotDetailPage', () => {
     expect(screen.queryByRole('button', { name: /directions/i })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['PENDING_VALIDATION', /^Your photo is being checked, usually in under a minute\./],
+    ['PENDING_REVIEW', /^Waiting for a moderator;/],
+  ] as const)('tells the owner of a %s spot what happens now (PG-9)', async (status, note) => {
+    useSpotHandlers();
+    serveSpotWith({ status, viewerOwnsSpot: true, expiresAt: null });
+    renderSpotDetail();
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/You cannot verify or claim/)).not.toBeInTheDocument();
+  });
 });
 
 /** Serves the spot page's spot with these fields changed. */

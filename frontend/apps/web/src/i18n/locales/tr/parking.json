@@ -180,7 +180,7 @@
     "decisionReason": "Gerekçe: {{reason}}.",
     "shareAgainNote": "Aynı yeri yeni bir fotoğrafla yeniden paylaşabilirsiniz.",
     "seeDecision": "Kararı gör",
-    "pendingValidationNote": "Fotoğrafınız kontrol ediliyor; onaylanınca yeriniz haritada görünür.",
+    "pendingValidationNote": "Fotoğrafınız kontrol ediliyor, genellikle 1 dakikadan kısa sürer. Onaylanınca yeriniz haritada görünür; sonucu bildirim olarak alırsınız.",
     "pendingReviewNote": "Moderatör incelemesi bekleniyor; onaylanınca yeriniz haritada görünür.",
     "activeNote": "Haritada yayında; diğer sürücüler görüyor.",
     "verifiedNote": "Haritada yayında; başka bir sürücü müsait olduğunu doğruladı.",
