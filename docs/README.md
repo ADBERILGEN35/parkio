@@ -1,7 +1,7 @@
 # Parkio Documentation
 
 This directory is the canonical map for Parkio architecture, operations,
-release readiness, startup material, brand guidance, and contributor rules.
+releases, startup material, brand guidance, and contributor rules.
 
 ## First 10 Minutes
 
@@ -26,7 +26,7 @@ Read these in order if you are evaluating the project:
 | Administration | [operations/ADMIN-PANEL.md](operations/ADMIN-PANEL.md) | Admin RBAC, APIs, audit, SUPER_ADMIN bootstrap, web `/admin` |
 | Account deletion by e-mail | [operations/account-deletion-by-email.md](operations/account-deletion-by-email.md) | Checking who asks, the one-shot command, reading its state |
 | Releases | [releases/README.md](releases/README.md) | What ran in production and since when, records of the images |
-| Phone app | [../frontend/apps/mobile-v2/README.md](../frontend/apps/mobile-v2/README.md) | The released app: running it, its architecture, release builds |
+| Phone app | [../frontend/apps/mobile-v2/README.md](../frontend/apps/mobile-v2/README.md) | The current app: running it, its architecture, release builds |
 | Tests | [testing/WEB-EXACT-CANDIDATE-ACCEPTANCE.md](testing/WEB-EXACT-CANDIDATE-ACCEPTANCE.md) | The browser run against the images of a release |
 | Startup | [startup/README.md](startup/README.md) | Executive summary, market, GTM, accelerator packages, roadmap |
 | Brand | [brand/README.md](brand/README.md) | Voice, copy, UI principles. The colours are in [../PARKIO-DESIGN-BRIEF.md](../PARKIO-DESIGN-BRIEF.md) |

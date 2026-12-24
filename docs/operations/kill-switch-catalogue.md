@@ -44,7 +44,7 @@ every on/off setting that the production files pass on is on this page.
 | `PARKIO_MODERATION_APPEAL_WINDOW` | moderation-service, notification-service | `P30D` | `PT0S`: no new appeal is taken |
 | `PARKIO_MODERATION_APPEAL_REVERSAL_ENABLED` | moderation-service | `true` | `false`: an accepted appeal gives no points and no trust back. A suspension is still lifted |
 | `PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS` | parking-service | `true` | `false`: the spots of a suspended person stay until they end by themselves |
-| `PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END` | parking-service | `true` | `false`: a rejection that comes after the spot has ended costs its owner nothing |
+| `PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END` | parking-service | `true` | `false`: when a moderator rejects a published spot that has already ended, its owner loses no points |
 | `PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES` | parking-service | `false` | `true`: one report hides a spot from the map, not only a second one |
 | `PARKIO_SPA_RECOMMENDATIONS_ENABLED` | parking-service | `false` | `false`: suggestions near a destination get 404 `RECOMMENDATIONS_DISABLED` |
 | `PARKIO_SPA_RANKING_ENABLED`, `PARKIO_SPA_RANKING_FAVOURITES_ENABLED` | parking-service | `false`, `true` (the production files: `false`) | Ranking `false`: the suggestions stand in the order of distance. Favourites `false`: they no longer count in the ranking |
@@ -226,7 +226,7 @@ Reimport required after changing policy for existing rows to refresh `display_na
 | `parkio.municipal.izelman.tariff-publication-enabled` | `PARKIO_MUNICIPAL_IZELMAN_TARIFF_PUBLICATION_ENABLED` | false | Do not expose tariffs as public current prices |
 | `parkio.municipal.izelman.scheduler-enabled` | `PARKIO_MUNICIPAL_IZELMAN_SCHEDULER_ENABLED` | false | No scheduled IZELMAN import |
 | `parkio.municipal.izelman.candidate-generation-enabled` | `PARKIO_MUNICIPAL_IZELMAN_CANDIDATE_GENERATION_ENABLED` | false | No automatic candidate linking |
-| `parkio.municipal.izelman.auto-match-enabled` | `PARKIO_MUNICIPAL_IZELMAN_AUTO_MATCH_ENABLED` | false | Unsupported; must remain false |
+| `parkio.municipal.izelman.auto-match-enabled` | `PARKIO_MUNICIPAL_IZELMAN_AUTO_MATCH_ENABLED` | false | Unsupported. Fixed as `false` in the production files, so the env file cannot change it |
 
 ## DATA-WP-04 canonical registry (default OFF)
 
@@ -235,7 +235,7 @@ Reimport required after changing policy for existing rows to refresh `display_na
 | `parkio.municipal.registry.candidate-generation-enabled` | `PARKIO_MUNICIPAL_REGISTRY_CANDIDATE_GENERATION_ENABLED` | `false` | Generate conservative review candidates |
 | `parkio.municipal.registry.review-api-enabled` | `PARKIO_MUNICIPAL_REGISTRY_REVIEW_API_ENABLED` | `false` | Register admin review endpoints; disabled is HTTP 404 |
 | `parkio.municipal.registry.reviewed-linking-enabled` | `PARKIO_MUNICIPAL_REGISTRY_REVIEWED_LINKING_ENABLED` | `false` | Permit explicit ADMIN/SUPER_ADMIN decisions |
-| `parkio.municipal.registry.automatic-linking-enabled` | `PARKIO_MUNICIPAL_REGISTRY_AUTOMATIC_LINKING_ENABLED` | `false` | Prohibited; binding `true` fails startup |
+| `parkio.municipal.registry.automatic-linking-enabled` | `PARKIO_MUNICIPAL_REGISTRY_AUTOMATIC_LINKING_ENABLED` | `false` | Prohibited; binding `true` fails startup. Fixed as `false` in the production files |
 | `parkio.municipal.registry.provenance-publication-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_PUBLICATION_ENABLED` | `true` | Add bounded provenance to public facility responses (DATA-WP-11; kill-switch to `false` restores null fields; on in the running deployment, DATA-WP-11A observation open; the inactive `prod` profile pins false) |
 | `parkio.municipal.registry.provenance-ingest-write-enabled` | `PARKIO_MUNICIPAL_REGISTRY_PROVENANCE_INGEST_WRITE_ENABLED` | `true` | Kill-switch for DATA-WP-10/14 ingest provenance selection **and** same-source stale withdrawal (does not control publication) |
 
