@@ -379,7 +379,7 @@ function FacilityDetailBody({
           href={`mailto:${SUPPORT_CONTACT_EMAIL}?subject=${encodeURIComponent(
             t('municipal.detail.wrongDataSubject', { name: title, id: facility.id }),
           )}`}
-          className="break-words font-semibold text-primary hover:underline"
+          className="inline-block break-words py-1 font-semibold text-primary hover:underline"
         >
           {t('municipal.detail.wrongData', { email: SUPPORT_CONTACT_EMAIL })}
         </a>
