@@ -110,8 +110,9 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
 
     /**
      * Invariant counter for {@code parkio.parking.expired_before_approved.count}: spots that
-     * reached a terminal expiry without ever having been published. Correct behaviour keeps
-     * this at zero — a non-zero reading means a spot's lifetime was consumed by moderation.
+     * reached a terminal expiry without ever having been published. Apart from spots their owner
+     * withdrew, correct behaviour keeps this at zero — more means a spot's lifetime was consumed by
+     * moderation.
      */
     long countByStatusAndActivatedAtIsNull(ParkingSpotStatus status);
 

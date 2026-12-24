@@ -3277,17 +3277,23 @@ class ModerationApplicationServiceTest {
     void spotEndsKeepTheirKindAndAnUndoneClaimIsForgotten() {
         UUID filled = UUID.randomUUID();
         UUID suspended = UUID.randomUUID();
+        UUID withdrawn = UUID.randomUUID();
         UUID claimed = UUID.randomUUID();
         service.handleParkingSpotEnded("ParkingSpotMarkedFilled",
                 new ParkingSpotEndedEvent(UUID.randomUUID(), filled, null, NOW));
         service.handleParkingSpotEnded("ParkingSpotExpired",
                 new ParkingSpotEndedEvent(UUID.randomUUID(), suspended, "OWNER_SUSPENDED", NOW));
+        UUID withdrawnSpotsCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, withdrawn);
+        service.handleParkingSpotEnded("ParkingSpotExpired",
+                new ParkingSpotEndedEvent(UUID.randomUUID(), withdrawn, "WITHDRAWN_BY_OWNER", NOW));
         service.handleParkingSpotEnded("ParkingSpotClaimed",
                 new ParkingSpotEndedEvent(UUID.randomUUID(), claimed, null, NOW));
         service.handleParkingSpotClaimUndone(new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), claimed, NOW));
 
         assertThat(spotEndings.bySpot.get(filled).reason()).isEqualTo("FILLED");
         assertThat(spotEndings.bySpot.get(suspended).reason()).isEqualTo("OWNER_SUSPENDED");
+        assertThat(spotEndings.bySpot.get(withdrawn).reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+        assertThat(cases.byId.get(withdrawnSpotsCase).status()).isEqualTo(ModerationStatus.OPEN);
         assertThat(spotEndings.bySpot).doesNotContainKey(claimed);
         // Only spot cases are looked up.
         ModerationCase userCase = cases.byId.get(openSeriousCase(ModerationTargetType.USER, filled));

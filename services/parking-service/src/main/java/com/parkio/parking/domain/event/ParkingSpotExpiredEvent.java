@@ -2,13 +2,14 @@ package com.parkio.parking.domain.event;
 
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotStatus;
+import com.parkio.parking.domain.SpotEndReason;
 import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Emitted when a spot's validity window elapses and it is marked expired, or when a published spot is
- * ended early for a {@code reason} ({@link #REASON_OWNER_SUSPENDED}). {@code reason} is null for an
- * ordinary expiry.
+ * Emitted when a spot's validity window elapses and it is marked expired, or when a spot is ended early for
+ * a {@code reason}: {@link #REASON_OWNER_SUSPENDED} (a published spot) or {@link #REASON_WITHDRAWN_BY_OWNER}
+ * (a published spot, or one still waiting for its review). {@code reason} is null for an ordinary expiry.
  */
 public record ParkingSpotExpiredEvent(
         UUID eventId,
@@ -22,6 +23,9 @@ public record ParkingSpotExpiredEvent(
 
     /** The owner's account was suspended; nobody is told and nothing is charged for this ending. */
     public static final String REASON_OWNER_SUSPENDED = "OWNER_SUSPENDED";
+
+    /** The owner took the spot back; nobody is told, points already given stay. */
+    public static final String REASON_WITHDRAWN_BY_OWNER = SpotEndReason.WITHDRAWN_BY_OWNER.name();
 
     public ParkingSpotExpiredEvent(UUID eventId, UUID parkingSpotId, UUID ownerUserId,
                                    ParkingSpotStatus status, Instant occurredAt) {

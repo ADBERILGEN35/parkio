@@ -213,6 +213,27 @@ class ParkingEventsKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    /** A spot its owner withdrew ends like any other one, with its own reason for the staff. */
+    @Test
+    void readsTheReasonOfASpotItsOwnerWithdrew() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("status", "EXPIRED");
+        payload.put("occurredAt", "2026-12-24T09:00:00Z");
+        payload.put("reason", "WITHDRAWN_BY_OWNER");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotExpired", payload), "ParkingSpotExpired", ack);
+
+        verify(service).handleParkingSpotEnded("ParkingSpotExpired", new ParkingSpotEndedEvent(
+                eventId, spotId, "WITHDRAWN_BY_OWNER", Instant.parse("2026-12-24T09:00:00Z")));
+        verify(service, never()).handleParkingSpotReviewFailed(any());
+        verify(ack).acknowledge();
+    }
+
     /** A published spot's end is recorded (its case stays open); an undone claim is taken back. */
     @Test
     void dispatchesTheEndsOfASpotAndAnUndoneClaimAndAcks() throws Exception {
