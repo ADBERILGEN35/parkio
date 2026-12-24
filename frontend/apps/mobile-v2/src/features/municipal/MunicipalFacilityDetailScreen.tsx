@@ -29,6 +29,7 @@ import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
 import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
+import { useWriteToSupport } from '@/features/support/useWriteToSupport';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatDistance, formatMonth } from '@/lib/time';
@@ -57,6 +58,7 @@ export function MunicipalFacilityDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const now = useNowTick(60_000);
+  const writeToSupport = useWriteToSupport();
   const params = useLocalSearchParams<{ id?: string | string[]; distanceMeters?: string | string[] }>();
   const { colors } = theme;
   const authStatus = useAuthStore((s) => s.status);
@@ -417,6 +419,19 @@ export function MunicipalFacilityDetailScreen() {
               <DataSourceCredits />
             </Card>
           ) : null}
+          <Button
+            label={t('map.municipal.detail.wrongData')}
+            variant="ghost"
+            size="md"
+            icon="email-outline"
+            block
+            wrapLabel
+            onPress={() =>
+              void writeToSupport(
+                t('map.municipal.detail.wrongDataSubject', { name: fields.title, id: facilityId }),
+              )
+            }
+          />
         </ScrollView>
       ) : null}
     </SafeAreaView>

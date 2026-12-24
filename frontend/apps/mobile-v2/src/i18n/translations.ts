@@ -419,6 +419,9 @@ export const tr = {
   'map.municipal.detail.locationSection': 'Konum',
   'map.municipal.detail.infoSection': 'Tesis bilgisi',
   'map.municipal.detail.sourceSection': 'Kaynak',
+  'map.municipal.detail.wrongData': 'Bilgiler yanlış mı? Bize yazın',
+  // The subject of the mail to us.
+  'map.municipal.detail.wrongDataSubject': 'Otopark bilgisi: {name} ({id})',
   'map.municipal.detail.available': 'Boş yer',
   'map.municipal.detail.occupied': 'Dolu',
   'map.municipal.detail.capacity': 'Toplam kapasite',
@@ -1761,6 +1764,8 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.detail.locationSection': 'Location',
   'map.municipal.detail.infoSection': 'Facility information',
   'map.municipal.detail.sourceSection': 'Source',
+  'map.municipal.detail.wrongData': 'Is something wrong here? Write to us',
+  'map.municipal.detail.wrongDataSubject': 'Car park information: {name} ({id})',
   'map.municipal.detail.available': 'Open spaces',
   'map.municipal.detail.occupied': 'Occupied',
   'map.municipal.detail.capacity': 'Total capacity',

@@ -420,6 +420,23 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByText('İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)')).toBeTruthy();
   });
 
+  // PG-22: only the drivers in front of a car park see that its row is wrong.
+  it('leads to a mail to us with the name and the id of the car park in the subject', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ displayName: 'Çankaya Katlı Otoparkı' }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByRole } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    fireEvent.press(getByRole('button', { name: 'Bilgiler yanlış mı? Bize yazın' }));
+    const subject = `Otopark bilgisi: Çankaya Katlı Otoparkı (${mockFacilityId})`;
+    expect(jest.requireMock('expo-linking').openURL).toHaveBeenCalledWith(
+      `mailto:info@parkio.dev?subject=${encodeURIComponent(subject)}`,
+    );
+  });
+
   // Product question (a). Without a type and an operator the section has nothing else in it.
   it('says when a car park is open and what the city says about paying', () => {
     mockUseQuery.mockReturnValue({
