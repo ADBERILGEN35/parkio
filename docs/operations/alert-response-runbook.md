@@ -43,6 +43,9 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 
 ## Gateway5xx / GatewayHigh5xxRate
 
+- Look at `increase(parkio_media_limited_count_total{limit="parallel"}[15m])` first: a photo that an account sends
+  while another upload of its own is in progress is answered `503` at once, so one account that keeps doing that can
+  raise the rate alone, and then nothing is down.
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
 - Verify Kafka and outbox dashboards if errors mention messaging.
@@ -239,6 +242,8 @@ The waitlist letters of the gateway have no counter of failures; look for `Waitl
 UPDATE waitlist_interest SET confirmation_queued_at = created_at
 WHERE status = 'PENDING' AND verification_sent_at IS NULL AND confirmation_queued_at IS NULL;
 ```
+
+This also queues the made-up addresses again that the statement below has taken out: run that one again afterwards.
 
 Made-up addresses in the queue hold up everybody who signs up after them: one client address can add 60 in an hour, more than a day's letters. Look for one that added many, and take its sign-ups out of the queue. A real person among them signs up again and gets the letter then:
 

@@ -22,6 +22,7 @@ import com.parkio.parking.infrastructure.metrics.ProvenancePublicationMetrics;
 import com.parkio.parking.presentation.dto.MunicipalFacilityResponse;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,23 @@ class MunicipalFacilityControllerProvenanceTest {
     @Test
     void anIdThatIsNeitherACarParkNorAStreetIsNotFound() {
         assertThat(detail(false, true).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    /** The apps look for what they saved by the id they asked for; what is known about the sources is İZUM's. */
+    @Test
+    void aSavedRowThatAnotherOneReplacedAnswersUnderItsOwnId() {
+        UUID saved = view(1).id();
+        MunicipalFacilityQueryService query = mock(MunicipalFacilityQueryService.class);
+        when(query.findById(saved)).thenReturn(Optional.of(view(2)));
+        RegistryPublicationService publication = mock(RegistryPublicationService.class);
+        when(publication.forFacility(view(2).id())).thenReturn(new RegistryPublicationService.Enrichment(
+                List.of("izum-otopark"), Map.of("NAME", "izum-otopark"), null));
+
+        MunicipalFacilityResponse answer = new MunicipalFacilityController(query, publication).byId(saved).getBody();
+
+        assertThat(answer.id()).isEqualTo(saved);
+        assertThat(answer.displayName()).isEqualTo(view(2).displayName());
+        assertThat(answer.contributingSourceKeys()).containsExactly("izum-otopark");
     }
 
     private static ResponseEntity<MunicipalFacilityResponse> detail(boolean street, boolean provenance) {

@@ -1430,7 +1430,7 @@ class NotificationApplicationServiceTest {
                 .satisfies(n -> {
                     assertThat(n.type()).isEqualTo(NotificationType.SMART_RETURN_PROMPT);
                     assertThat(n.title()).contains("araç");
-                    assertThat(n.body()).contains("park kontrolü");
+                    assertThat(n.body()).contains("dönüş saatinizi seçin");
                     assertThat(n.metadata()).containsEntry("action", "SMART_RETURN_TODAY")
                             .containsEntry("messageKey", "smartReturnPrompt")
                             .containsEntry("deeplink", "/profile?section=smart-return");
@@ -1724,6 +1724,7 @@ class NotificationApplicationServiceTest {
             for (ModerationCaseResolvedEvent decision : List.of(a, b)) {
                 assertThat(onlyNoticeOf(decision.targetId())).satisfies(n -> {
                     assertThat(n.type()).isEqualTo(NotificationType.WARNING);
+                    assertThat(n.body()).isEqualTo("Kararı Raporlarım sayfasında görebilirsiniz.");
                     assertThat(n.metadata()).containsEntry("messageKey", "accountSuspended")
                             .containsEntry("caseId", decision.caseId().toString())
                             .containsEntry("deeplink", "/reports");
@@ -1751,7 +1752,8 @@ class NotificationApplicationServiceTest {
 
         /**
          * The admin panel's suspension and restoration have no decision event behind them, so they are still told:
-         * with the case moderation-service records for the suspension (C3), or without one from an older image.
+         * with the case moderation-service records for the suspension (C3), or without one from an older image. Only
+         * a suspension with its case has a decision the user can look up.
          */
         @Test
         void theAdminPanelsSuspensionAndRestorationAreStillTold() {
@@ -1771,8 +1773,14 @@ class NotificationApplicationServiceTest {
                     .containsExactlyInAnyOrder("accountSuspended", "accountRestored");
             assertThat(notifications.findRecentByUserId(olderImage, 10))
                     .allSatisfy(n -> assertThat(n.metadata()).doesNotContainKey("caseId"));
-            assertThat(onlyNoticeOf(withCase).metadata()).containsEntry("messageKey", "accountSuspended")
-                    .containsEntry("caseId", adminCase.toString());
+            assertThat(notifications.findRecentByUserId(olderImage, 10)).extracting(Notification::body)
+                    .containsExactlyInAnyOrder("Hesabınız moderasyon tarafından askıya alındı.",
+                            "Hesabınız yeniden etkinleştirildi.");
+            assertThat(onlyNoticeOf(withCase)).satisfies(n -> {
+                assertThat(n.body()).isEqualTo("Kararı Raporlarım sayfasında görebilirsiniz.");
+                assertThat(n.metadata()).containsEntry("messageKey", "accountSuspended")
+                        .containsEntry("caseId", adminCase.toString());
+            });
         }
 
         /** auth-service's one-off re-emission of an old suspension ends sessions as before and is no news. */

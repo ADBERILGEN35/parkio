@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.lifecycle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -124,7 +125,7 @@ class MunicipalSyncSchedulerIsolationTest {
 
     static ParkingApplicationService parkingApplicationService() {
         ParkingApplicationService parking = mock(ParkingApplicationService.class);
-        when(parking.expireElapsedSpots(anyInt())).thenAnswer(invocation -> {
+        when(parking.expireElapsedSpots(anyInt(), any())).thenAnswer(invocation -> {
             SPOT_EXPIRY.enter();
             SPOT_EXPIRY.exit();
             return 0;

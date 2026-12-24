@@ -219,8 +219,13 @@ class OperatorScriptsTest(unittest.TestCase):
                     first, last = (re.search(rf"DELETE FROM {name}\b", script) for name in (child, parent))
                     self.assertTrue(first, f"{child} refers to {parent} and is not deleted")
                     self.assertLess(first.start(), last.start())
-        # This one names its spot without a foreign key.
-        self.assertTrue(re.search(r"DELETE FROM parking_spot_claims\b", script), "claims are not deleted")
+        # These name a spot or an account without a foreign key.
+        for table in ("parking_spot_claims", "media_object_writes"):
+            self.assertTrue(re.search(rf"DELETE FROM {table}\b", script), f"rows of {table} are not deleted")
+
+    def test_the_cleanup_asks_for_the_claims_where_a_database_may_have_none(self):
+        script = (ROOT / "scripts/cleanup-real-e2e.sh").read_text(encoding="utf-8")
+        self.assertRegex(script, r"\\if :has_claims\nDELETE FROM parking_spot_claims\b[^;]*;\n\\else\n\\echo .+\n\\endif\n")
 
     @staticmethod
     def children(service, parent):

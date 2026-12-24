@@ -790,7 +790,7 @@ All on parking-service `/actuator/prometheus`.
 | `parkio_parking_moderation_retry_count_total` | bounded AI-gate retries, tagged by attempt | sustained non-zero |
 | `parkio_parking_moderation_timeout_count_total` | deadlines breached, tagged by status | sustained non-zero |
 | `parkio_parking_moderation_timeout_job_skipped_count_total` | spots the timeout job could not load or update; each stays pending and the rest of its batch goes on | any increase: find `Moderation timeout skipped` in the log; `ParkioSpotReviewOverdue` fires once such a spot is past the age |
-| `parkio_parking_expiry_job_skipped_count_total` | elapsed spots the expiry job could not load or update; each stays as it was and the rest of its batch goes on. A spot that always fails is skipped, and counted, in every batch, and takes one of its 100 slots each time | any increase: find `Spot expiry skipped` in the log. Do not edit such rows by hand; open an issue with the cause and counts only, never spot ids |
+| `parkio_parking_expiry_job_skipped_count_total` | elapsed spots the expiry job could not load or update; each stays as it was and the rest of its batch goes on. A spot that always fails is skipped, and counted, in every batch, and takes one of its 100 slots each time | any increase: find `Spot expiry skipped` in the log, one line a run for each such spot, with the stack trace in the first of them. Do not edit such rows by hand; open an issue with the cause and counts only, never spot ids |
 | `parkio_parking_expiry_overdue_count` | open spots that ended more than 5m ago, counted from the database whether or not the expiry job runs. The map already leaves them out; their `EXPIRED` status, history row and event are late | above 0 for some minutes: the job is off (`PARKIO_PARKING_EXPIRY_ENABLED`), has stopped, is behind, or cannot expire these spots (`Spot expiry skipped` in the log) |
 | `parkio_parking_moderation_failed_count_total` | spots moved to `REVIEW_FAILED`, tagged by `reason` and `path`: `timeout_job` (the timeout job) or `late_verdict` (a verdict after `max-publishable-age`) | `ParkioSpotReviewExpired`: `STALE_BEFORE_PUBLICATION` from `timeout_job` in the last hour |
 | `parkio_parking_consumer_dlq_count_total` | records dead-lettered to `parkio.dlt.parking` | any non-zero |
@@ -814,7 +814,7 @@ docker logs parkio-parking-service-1 2>&1 | grep 'Moderation failed terminally'
 # Spots the timeout job could not process (WARN, with the spot id and the cause)
 docker logs parkio-parking-service-1 2>&1 | grep 'Moderation timeout skipped'
 
-# Elapsed spots the expiry job could not process (WARN, with the spot id and the cause)
+# Elapsed spots the expiry job could not process (WARN, with the spot id; the first line of a spot has the cause)
 docker logs parkio-parking-service-1 2>&1 | grep 'Spot expiry skipped'
 
 # The re-emission runners (#814, #841) run in a one-off container that is removed at its end, so

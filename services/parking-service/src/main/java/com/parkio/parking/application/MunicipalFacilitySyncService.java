@@ -20,6 +20,7 @@ import com.parkio.parking.externalsource.schema.SchemaFingerprint;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -124,7 +125,9 @@ public class MunicipalFacilitySyncService {
             // filter "non-active" members (e.g. inventory-only feeds where active=false is legitimate).
             int authoritativeValidUniqueExternalIds =
                     adapter.countAuthoritativeValidUniqueFacilityExternalIds(payload);
-            Instant fetchedAt = clock.instant();
+            // Whole microseconds, as the database keeps them. It rounds the time of the readings that are written
+            // together in another way than that of a single one, and a run has to have one time.
+            Instant fetchedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
             List<NormalizedMunicipalFacility> normalized = adapter.normalizeFacilities(payload, fetchedAt);
             Map<String, NormalizedMunicipalOccupancy> occupancy = adapter.normalizeOccupancy(payload, fetchedAt)
                     .stream().collect(Collectors.toMap(

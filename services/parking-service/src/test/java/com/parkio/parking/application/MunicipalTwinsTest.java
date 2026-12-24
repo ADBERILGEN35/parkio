@@ -31,6 +31,7 @@ class MunicipalTwinsTest {
     private static final UUID CITY = UUID.fromString("00000000-0000-0000-0000-000000000a03");
     private static final UUID ON_THE_MAP = UUID.fromString("00000000-0000-0000-0000-000000000a04");
     private static final UUID NEIGHBOUR = UUID.fromString("00000000-0000-0000-0000-000000000a05");
+    private static final UUID SERVED = UUID.fromString("00000000-0000-0000-0000-000000000a06");
 
     private final MunicipalTwinRepository repository = mock(MunicipalTwinRepository.class);
     private final MunicipalSourceProperties.Discovery discovery = new MunicipalSourceProperties().getDiscovery();
@@ -39,7 +40,7 @@ class MunicipalTwinsTest {
     @BeforeEach
     void oneReviewedPairOneStreetAndOneCarParkThatTheMapHasToo() {
         when(repository.reviewedTwins(anyDouble(), anyDouble(), anyInt()))
-                .thenReturn(List.of(new Twin(LISTED, false), new Twin(STREET, true)));
+                .thenReturn(List.of(new Twin(LISTED, false, SERVED), new Twin(STREET, true, SERVED)));
         when(repository.cityCarParksWithNeighbours(anyDouble(), anyDouble(), anyInt(), anyDouble(), any()))
                 .thenReturn(List.of(
                         row(CITY, Family.IZELMAN, "ALSANCAK PUNTA", "İZELMAN A.Ş.", 38.4411148, 27.1457379, 550),
@@ -60,6 +61,23 @@ class MunicipalTwinsTest {
     void theReviewedCarParksAreKnownWithoutAPlace() {
         assertThat(twins.reviewedCarParks(KEYS)).containsExactly(LISTED);
         assertThat(twins.reviewedCarParks(Set.of(IzelmanSourceKeys.CLOSED))).isEmpty();
+    }
+
+    @Test
+    void aRowOfTheListLeadsToTheCarParkThatIzumServesInstead() {
+        assertThat(twins.servedInsteadOf(LISTED, KEYS)).contains(SERVED);
+        assertThat(twins.servedInsteadOf(CITY, KEYS)).as("a row that the lists show").isEmpty();
+        assertThat(twins.servedInsteadOf(LISTED, Set.of(IzelmanSourceKeys.CLOSED))).as("İZUM is not shown").isEmpty();
+        discovery.setDuplicatePresentationEnabled(false);
+        assertThat(twins.servedInsteadOf(LISTED, KEYS)).as("every row is shown").isEmpty();
+    }
+
+    @Test
+    void aRowThatIzumServesTwiceLeadsToNeither() {
+        when(repository.reviewedTwins(anyDouble(), anyDouble(), anyInt()))
+                .thenReturn(List.of(new Twin(LISTED, false, SERVED), new Twin(LISTED, false, CITY)));
+
+        assertThat(twins.servedInsteadOf(LISTED, KEYS)).isEmpty();
     }
 
     /** Where İZUM is not shown, the row of the list is the only one of its car park. */

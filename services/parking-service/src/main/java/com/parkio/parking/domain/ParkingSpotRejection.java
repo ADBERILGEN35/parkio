@@ -9,10 +9,10 @@ import java.util.UUID;
  * Structured rejection metadata persisted on a parking spot when status becomes
  * {@link ParkingSpotStatus#REJECTED}.
  *
- * <p>{@code message} is an immutable audit snapshot (catalog TR text for standard
- * AI/system reasons, or a sanitized moderator-authored note). It is <em>not</em>
- * the canonical localization authority for known product codes — clients should
- * prefer i18n keyed by {@link #code()}.
+ * <p>{@code message} is an immutable audit snapshot: the catalog's Turkish text of the
+ * code, also when a moderator rejected, whose own words do not reach this service. It is
+ * <em>not</em> the canonical localization authority for known product codes — clients
+ * should prefer i18n keyed by {@link #code()}.
  */
 public record ParkingSpotRejection(
         RejectionReasonCode code,

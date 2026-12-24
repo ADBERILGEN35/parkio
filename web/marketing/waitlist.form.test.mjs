@@ -8,12 +8,13 @@ import vm from 'node:vm';
 const root = dirname(fileURLToPath(import.meta.url));
 const scripts = ['i18n.js', 'waitlist.js'].map((file) => readFileSync(resolve(root, file), 'utf8')).join('\n');
 
-/** The waiting-list form of the landing page, as far as waitlist.js touches it. */
-function openForm({ fullName = '', email = '', consent = true, answer = { status: 202 }, hiddenLine = false } = {}) {
+/** The waiting-list form of the landing page (or another form by its id), as far as waitlist.js touches it. */
+function openForm({ id = 'waitlist-form', fullName = '', email = '', consent = true, answer = { status: 202 }, hiddenLine = false } = {}) {
   const page = { requests: 0, focused: null, everDisabled: false };
   const element = (extra = {}) => {
     const attributes = {};
-    return {
+    // With the descriptors: a spread would read a getter once and lose the setter.
+    return Object.defineProperties({
       textContent: '',
       hidden: true,
       dataset: {},
@@ -21,8 +22,7 @@ function openForm({ fullName = '', email = '', consent = true, answer = { status
       setAttribute: (name, value) => { attributes[name] = value; },
       removeAttribute: (name) => { delete attributes[name]; },
       focus() { page.focused = this; },
-      ...extra,
-    };
+    }, Object.getOwnPropertyDescriptors(extra));
   };
   const parts = {
     '#waitlist-full-name': element({ value: fullName }),
@@ -31,8 +31,11 @@ function openForm({ fullName = '', email = '', consent = true, answer = { status
     '[data-waitlist-feedback]': element({ hidden: hiddenLine }),
     '[data-waitlist-full-name-error]': element(),
     '[data-waitlist-email-error]': element(),
+    // Switched off, as in the pages.
     '[type="submit"]': element({
-      set disabled(value) { page.everDisabled ||= value; },
+      off: true,
+      get disabled() { return this.off; },
+      set disabled(value) { this.off = value; page.everDisabled ||= value; },
     }),
   };
   const all = {
@@ -55,7 +58,7 @@ function openForm({ fullName = '', email = '', consent = true, answer = { status
       documentElement: { lang: 'tr', dataset: {} },
       querySelector: (selector) => (selector.includes('parkio-waitlist-mode') ? { content: 'api' } : null),
       querySelectorAll: (selector) => all[selector]?.() ?? [],
-      getElementById: (id) => (id === 'waitlist-form' ? form : null),
+      getElementById: (wanted) => (wanted === id ? form : null),
       addEventListener: (type, listener) => { (documentListeners[type] ??= []).push(listener); },
       dispatchEvent: (event) => { (documentListeners[event.type] ?? []).forEach((listener) => listener(event)); },
     },
@@ -82,6 +85,12 @@ function openForm({ fullName = '', email = '', consent = true, answer = { status
     send: () => listeners.submit({ preventDefault() {} }),
     /** Everything the form tells the reader at this moment. */
     said: () => Object.values(parts).filter((part) => part !== parts['[type="submit"]']).map((part) => part.textContent).filter(Boolean),
+  });
+}
+
+for (const id of ['waitlist-form', 'waitlist-confirm-form', 'waitlist-withdraw-form']) {
+  test(`the script switches the button of ${id} on`, () => {
+    assert.equal(openForm({ id }).parts['[type="submit"]'].disabled, false);
   });
 }
 
