@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { AccessibilityInfo } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ForbiddenError, type NotificationListOptions } from '@parkio/api-client';
 import type { AppNotification } from '@parkio/types';
@@ -12,6 +11,7 @@ import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { createMobileQueryClient } from '@/providers/query-client';
 import { notificationsApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
+import { listenOnIos } from '@/test/screenReader';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import NotificationsScreen from '../../../../app/(main)/notifications';
 
@@ -118,12 +118,12 @@ const statusOf = (id: string) => loaded().flat().find((item) => item.id === id)?
 
 /** Past the server's 50 most recent, the list goes on (E2E-WC-19). */
 describe('older notifications', () => {
-  let announce: jest.SpyInstance;
+  let said: () => string[];
   let clock: jest.SpyInstance | undefined;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    said = listenOnIos();
     useAuthStore.getState().setSession({
       id: 'user-a',
       email: 'a@parkio.dev',
@@ -134,7 +134,7 @@ describe('older notifications', () => {
   });
 
   afterEach(() => {
-    announce.mockRestore();
+    jest.restoreAllMocks();
     clock?.mockRestore();
     client.clear();
     act(() => useAuthStore.getState().clearSession());
@@ -152,7 +152,7 @@ describe('older notifications', () => {
     await waitFor(() => expect(loaded()).toHaveLength(3));
 
     // Nothing older is left. The pages start where the one before ended, though all are of one instant.
-    await waitFor(() => expect(screen.queryByText(SHOW_OLDER)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(SHOW_OLDER)).not.toBeOnTheScreen());
     expect(getMyNotifications.mock.calls.map(([options]) => options.before?.id)).toEqual([undefined, 'n-49', 'n-99']);
     expect(screen.getByLabelText('Profil, 20 okunmamış bildirim')).toBeTruthy();
     fireEvent.press(screen.getByText('Okunmamış'));
@@ -288,14 +288,14 @@ describe('older notifications', () => {
 
     const failure = await screen.findByText('Daha eski bildirimleriniz yüklenemedi.');
     expect(failure.props.accessibilityLiveRegion).toBe('polite');
-    expect(announce).toHaveBeenLastCalledWith('Daha eski bildirimleriniz yüklenemedi.');
+    expect(said()).toEqual(['Daha eski bildirimleriniz yüklenemedi.']);
     expect(screen.getByLabelText('Bildirim 0. Parkio')).toBeTruthy();
 
     fireEvent.press(screen.getByText(SHOW_OLDER));
 
     // The last page takes the button away; a screen reader hears that it is there.
     expect(await screen.findByText('En son 60 bildiriminiz yüklendi.')).toBeTruthy();
-    await waitFor(() => expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.'));
+    await waitFor(() => expect(said().at(-1)).toBe('En son 60 bildiriminiz yüklendi.'));
     expect(screen.queryByText('Daha eski bildirimleriniz yüklenemedi.')).toBeNull();
     expect(screen.queryByText(SHOW_OLDER)).toBeNull();
   });
@@ -312,7 +312,7 @@ describe('older notifications', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: SHOW_OLDER })).toBeEnabled());
     expect(loaded()).toHaveLength(1);
-    expect(announce).not.toHaveBeenCalled();
+    expect(said()).toEqual([]);
   });
 
   it('says how many are loaded after a press only, and not under an empty filter', async () => {
@@ -321,14 +321,14 @@ describe('older notifications', () => {
     renderScreen();
     expect(await screen.findByLabelText('Bildirim 0. Parkio')).toBeTruthy();
     fireEvent.press(await screen.findByText(SHOW_OLDER));
-    await waitFor(() => expect(announce).toHaveBeenLastCalledWith('En son 60 bildiriminiz yüklendi.'));
-    announce.mockClear();
+    await waitFor(() => expect(said().at(-1)).toBe('En son 60 bildiriminiz yüklendi.'));
+    const before = said();
 
     all.unshift({ ...all[0]!, id: 'arrival', title: 'Yeni' });
     await act(() => client.refetchQueries({ queryKey: notificationsKeys.all }));
 
     expect(await screen.findByText('En son 61 bildiriminiz yüklendi.')).toBeTruthy();
-    expect(announce).not.toHaveBeenCalled();
+    expect(said()).toEqual(before);
 
     fireEvent.press(screen.getByText('Katkı'));
 

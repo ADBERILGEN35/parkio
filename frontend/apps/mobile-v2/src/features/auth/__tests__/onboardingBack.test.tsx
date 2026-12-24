@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { BackHandler, FlatList } from 'react-native';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import PermissionsScreen from '../../../../app/(onboarding)/permissions';
 import SlidesScreen from '../../../../app/(onboarding)/slides';
 
@@ -52,12 +53,16 @@ describe('onboarding system back', () => {
   });
 
   it('returns from the second slide to the first, not to the language screen', () => {
+    const said = listenOnIos();
     const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => undefined);
     renderWithProviders(<SlidesScreen />);
+    // AY-16: only what changes under a reader that stays on the button.
+    expect(said()).toEqual([]);
     const list = screen.UNSAFE_getByType(FlatList);
     act(() => {
       fireEvent(list, 'momentumScrollEnd', { nativeEvent: { contentOffset: { x: 750 } } });
     });
+    expect(said()).toEqual([expect.stringMatching(/2.*3/)]);
 
     expect(pressHardwareBack()).toBe(true);
     expect(scrollToIndex).toHaveBeenLastCalledWith({ index: 0, animated: true });

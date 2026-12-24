@@ -1,5 +1,4 @@
 import React from 'react';
-import { AccessibilityInfo } from 'react-native';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { onlineManager } from '@tanstack/react-query';
 import { NetworkError } from '@parkio/api-client';
@@ -10,6 +9,7 @@ import { parkingApi } from '@/services/api';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import TabsLayout from '../../../../app/(main)/(tabs)/_layout';
 import MapScreen from '../../../../app/(main)/(tabs)/map';
 import { usePlaceJustLeftStore } from '../placeJustLeftStore';
@@ -212,16 +212,16 @@ async function parkingCardGone() {
 
 /** Product question (b): the place just left is what a driver knows best, and nobody asked for it. */
 describe('the place just left', () => {
-  let said: jest.SpyInstance;
+  let said: () => string[];
   /** What VoiceOver was told of the offer. */
-  const offersSaid = () => said.mock.calls.flat().filter((words) => words.startsWith(TITLE));
+  const offersSaid = () => said().filter((words) => words.startsWith(TITLE));
 
   beforeEach(async () => {
     jest.clearAllMocks();
     mockFocusEffects.clear();
     mockPhotoExists.mockReturnValue(true);
     jest.useFakeTimers({ now: NOW });
-    said = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    said = listenOnIos();
     await writeJson('locale', 'tr');
     act(() => {
       usePlaceJustLeftStore.getState().forget();
@@ -239,7 +239,7 @@ describe('the place just left', () => {
   afterEach(() => {
     cleanup();
     onlineManager.setOnline(true);
-    said.mockRestore();
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 

@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from '@/components/ui/AppText';
 import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { SpokenText } from '@/components/ui/Spoken';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface AuthScreenProps {
@@ -39,9 +40,10 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
                 style={styles.logo}
                 accessibilityLabel="Parkio"
               />
-              <AppText variant="headlineLg" accessibilityRole="header">
+              {/* A page that becomes another one in its place, as after the link of a mail, says so. */}
+              <SpokenText variant="headlineLg" accessibilityRole="header" onlyChanges>
                 {title}
-              </AppText>
+              </SpokenText>
               {subtitle ? (
                 <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
                   {subtitle}

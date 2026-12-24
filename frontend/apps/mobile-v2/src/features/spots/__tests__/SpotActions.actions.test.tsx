@@ -89,7 +89,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
@@ -101,7 +101,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
@@ -133,7 +133,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(claimSpot).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();
     });
@@ -172,7 +172,7 @@ describe('SpotActions', () => {
       getActive.mockResolvedValue(null);
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       // Only the reading taken before the claim was sent.
       expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();

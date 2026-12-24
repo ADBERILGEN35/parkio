@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useIsMutating, useQuery } from '@tanstack/react-query';
 import {
   DEFAULT_MAP_CENTER,
@@ -37,6 +38,8 @@ import {
   ViewLimitCard,
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
+import { MapListToggle, useListButtonRoom } from '@/features/map/MapListToggle';
+import { MapListTopEdge } from '@/features/map/MapListTopEdge';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { LOCATION_FIX_CURRENT_MS, LOCATION_REREAD_AFTER_MS } from '@/features/map/locationFreshness';
 import {
@@ -46,7 +49,11 @@ import {
   WIDER_SEARCH_ZOOM,
 } from '@/features/map/searchLimits';
 import { isFarFromCoveredCities } from '@/features/map/coveredCities';
-import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
+import {
+  discoveryFailureCopyKey,
+  failureOf,
+  isCommonFailure,
+} from '@/features/map/discoveryQueryState';
 import {
   areaStatusKey,
   MapAreaStatusSheet,
@@ -62,7 +69,9 @@ import {
 } from '@/features/map/hooks';
 import { toMapSpotMarkers } from '@/features/map/spotMarkers';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
+import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
+import { useSteadyLoad } from '@/features/map/useSteadyLoad';
 import {
   MunicipalFilterEntry,
   MunicipalFilterSheet,
@@ -108,7 +117,6 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PlaceJustLeftCard } from '@/features/share/PlaceJustLeftCard';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import { apiErrorCode } from '@/lib/apiErrors';
 import { formatClock, formatRadius } from '@/lib/time';
 import { readJson, writeJson } from '@/services/jsonStore';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -133,7 +141,10 @@ function mapBridgeErrorToCode(
   return 'bridge_error';
 }
 
-/** The locate button over the empty sheet, until the sheet has said how high it is. */
+/** The buttons over the bottom of the map: how far up, and how high. */
+const BUTTONS_BOTTOM = 24;
+const BUTTONS_HEIGHT = 48;
+/** The same over the empty sheet, until the sheet has said how high it is. */
 const FAB_ABOVE_EMPTY = 128;
 
 function isViewLimitCode(code: string | null): boolean {
@@ -269,10 +280,13 @@ export default function MapScreen() {
   const [approximateNoticeDismissed, setApproximateNoticeDismissed] = useState(false);
   // The map could not render (no WebGL2, load failure): results are listed instead (#683).
   const [mapFailed, setMapFailed] = useState(false);
+  // Or because the person asked for them as a list.
+  const [listOpen, setListOpen] = useState(false);
   // Bumped on every map ready: a reloaded map document starts empty, so the marker effects
   // below send everything again (#683 review).
   const [mapRevision, setMapRevision] = useState(0);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  const listButton = useListButtonRoom(insets.top + 8 + topOverlayHeight);
   // The search results panel closes as a place is picked: it is not space the cards keep.
   const [searchPanelSpace, setSearchPanelSpace] = useState(0);
   // Kept in the layout phase, so a camera move in the same commit's effects already uses it.
@@ -508,6 +522,7 @@ export default function MapScreen() {
     }
     trackReturnToCarStarted();
     const car = { lat: session.latitude, lng: session.longitude };
+    setListOpen(false);
     stayHere();
     moveCamera({ ...car, zoom: LOCATED_ZOOM });
     setViewCenter(car);
@@ -873,18 +888,22 @@ export default function MapScreen() {
     haversineMeters(viewCenter, searchCenter) >
       searchAreaThresholdMeters(viewCenter.lat, viewZoom, windowWidth);
 
-  const nearbyErrorCode = nearby.isError ? apiErrorCode(nearby.error) : null;
-  const viewLimited = isViewLimitCode(nearbyErrorCode);
   // Until a nearby query has data, loading, errors, rate limits and offline are told apart from
   // "nothing here" (#683). A view-limit error keeps its own card.
-  const communityState = discoveryLoadState(nearby);
+  const communityLoad = useSteadyLoad(nearby, spotSearchKey);
+  const carParkLoad = useSteadyLoad(
+    municipalNearby,
+    `${areaStatusKey(municipalSearch.center)}/${municipalSearch.radiusMeters}`,
+  );
+  const viewLimited = isViewLimitCode(communityLoad.code);
+  const communityState = communityLoad.state;
   const communityLoadFailed =
     effectiveSearchCenter !== null &&
     !viewLimited &&
     communityState !== 'ready' &&
     communityState !== 'loading';
   // An empty list says "none here" only once the streets have answered too.
-  const carParkState = discoveryLoadState(municipalNearby);
+  const carParkState = carParkLoad.state;
   const waitsForStreets =
     carParkState === 'ready' && municipalFacilitiesRaw.length === 0 && !roadside.settled;
   const municipalState = !waitsForStreets ? carParkState : roadside.paused ? 'offline' : 'loading';
@@ -1001,12 +1020,33 @@ export default function MapScreen() {
   const showRecommendations =
     spaEnabled && assistant.destination != null && !assistant.searchOpen;
 
+  // Offline and too many requests read the same for both searches: one notice stands for both.
+  const communityFailure = communityLoadFailed ? failureOf(communityState) : null;
+  const municipalFailure =
+    municipalLayerActive && effectiveSearchCenter !== null ? failureOf(municipalState) : null;
+  const commonFailure = [communityFailure, municipalFailure].find(isCommonFailure) ?? null;
+  const retryFailed = () => {
+    if (communityFailure) communityLoad.retry();
+    if (municipalFailure) carParkLoad.retry();
+  };
+
+  const listChosen = listOpen && !mapFailed && !showRecommendations;
+  const listShown = mapFailed || listChosen;
+  useCloseOnBack(listChosen && focused, () => setListOpen(false));
+  // The cards over the list scroll away with it; over the map they stay.
+  const listScroll = useSharedValue(0);
+  const withList = useAnimatedStyle(() => ({ transform: [{ translateY: -listScroll.value }] }));
+  const buttonsBottom = areaStatusShown
+    ? Math.max(FAB_ABOVE_EMPTY, areaStatusReach + 12)
+    : BUTTONS_BOTTOM;
+
   return (
     <View style={styles.container}>
       <MapSurface
         ref={mapRef}
         initialCenter={DEFAULT_MAP_CENTER}
         initialZoom={DEFAULT_MAP_ZOOM}
+        covered={listShown}
         onReady={(info) => {
           // Every new document starts at the default view: put back the camera the user had,
           // including a move that was queued for a document that died before it booted. A
@@ -1036,21 +1076,23 @@ export default function MapScreen() {
         style={styles.map}
       />
 
-      {mapFailed ? (
+      {listShown ? (
         <MapListFallback
+          chosen={listChosen}
           facilities={municipalFacilities}
           freshnessClock={municipalFreshnessClock}
           spots={spots}
           distanceFrom={distanceFrom}
           topInset={insets.top + 16 + topOverlayHeight}
+          bottomInset={buttonsBottom + BUTTONS_HEIGHT + 16}
+          scroll={listScroll}
           searched={effectiveSearchCenter !== null}
           communityState={communityState}
           viewLimited={viewLimited}
           municipalState={municipalLayerActive ? municipalState : null}
-          onRetryLoad={() => {
-            void nearby.refetch();
-            if (municipalLayerActive) void municipalNearby.refetch();
-          }}
+          stateSaid={communityLoadFailed || municipalLayerActive}
+          viewLimitSaid={policy.data !== undefined}
+          onRetryLoad={retryFailed}
           onRetryMap={() => mapRef.current?.retry()}
           onOpenSpot={(spotId) =>
             router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })
@@ -1073,8 +1115,8 @@ export default function MapScreen() {
         />
       ) : null}
 
-      <View
-        style={[styles.topOverlay, { top: insets.top + 8 }]}
+      <Animated.View
+        style={[styles.topOverlay, { top: insets.top + 8 }, withList]}
         pointerEvents="box-none"
         testID="map-top-overlay"
         onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
@@ -1117,13 +1159,16 @@ export default function MapScreen() {
               onPress={() => setMunicipalFilterSheetOpen(true)}
             />
             <MunicipalSummaryBanner
-              visible={showMunicipalSummary}
+              visible={
+                showMunicipalSummary &&
+                (municipalFailure === null || municipalFailure !== commonFailure)
+              }
               summary={municipalPipeline.summary}
               emptyReason={municipalPipeline.emptyReason}
               resultLimitReached={municipalPipeline.resultLimitReached}
               resultLimit={municipalResultLimit}
               state={municipalState}
-              onRetry={() => void municipalNearby.refetch()}
+              onRetry={carParkLoad.retry}
               showReset={hasActiveMunicipalMapFilters(municipalFilters)}
               onResetFilters={resetMunicipalFilters}
             />
@@ -1188,11 +1233,19 @@ export default function MapScreen() {
             onDismiss={() => setSpotGoneIn(null)}
           />
         ) : null}
-        {communityLoadFailed ? (
+        {commonFailure ? (
           <DiscoveryErrorCard
-            message={t(discoveryFailureCopyKey(communityState, 'map.community.loadError'))}
+            key="common"
+            message={t(discoveryFailureCopyKey(commonFailure, 'map.list.error'))}
+            onRetry={retryFailed}
+          />
+        ) : null}
+        {communityFailure && communityFailure !== commonFailure ? (
+          <DiscoveryErrorCard
+            key="community"
+            message={t(discoveryFailureCopyKey(communityFailure, 'map.community.loadError'))}
             retryAccessibilityLabel={t('map.community.retryA11y')}
-            onRetry={() => void nearby.refetch()}
+            onRetry={communityLoad.retry}
           />
         ) : null}
         {spotsRefreshFailed || municipalRefreshFailed ? (
@@ -1205,20 +1258,26 @@ export default function MapScreen() {
             onLevelUp={() => router.push('/(main)/impact')}
           />
         ) : null}
-      </View>
+      </Animated.View>
+      {listShown ? <MapListTopEdge /> : null}
 
       {!sheetOpen && !showRecommendations ? (
         <View
-          style={[
-            styles.fabColumn,
-            areaStatusShown && { bottom: Math.max(FAB_ABOVE_EMPTY, areaStatusReach + 12) },
-          ]}
+          style={[styles.buttons, { bottom: buttonsBottom }]}
           pointerEvents="box-none"
           testID="map-locate-column"
+          onLayout={listButton.onRowLayout}
         >
+          {mapFailed ? null : (
+            <MapListToggle
+              open={listOpen}
+              fits={listButton.fits}
+              onPress={() => setListOpen((open) => !open)}
+            />
+          )}
           <IconButton
             icon="crosshairs-gps"
-            size={48}
+            size={BUTTONS_HEIGHT}
             variant="surface"
             elevated
             // Also while the first position is on its way.
@@ -1359,5 +1418,5 @@ const styles = StyleSheet.create({
   map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   topOverlay: { position: 'absolute', left: 12, right: 12, maxWidth: PAGE_MAX_WIDTH, gap: 8 },
   municipalChrome: { gap: 8 },
-  fabColumn: { position: 'absolute', right: 14, bottom: 24 },
+  buttons: { position: 'absolute', right: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
 });

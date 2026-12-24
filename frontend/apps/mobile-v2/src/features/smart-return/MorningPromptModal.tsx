@@ -5,6 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -68,6 +69,7 @@ export function MorningPromptModal({
 
   const minutesTotal = picked ?? initialReturnMinutes(defaultTime, new Date());
   const timeLabel = minutesTotal === null ? '--:--' : formatReturnMinutes(minutesTotal);
+  const estimated = t('smartReturn.morning.estimated', { time: timeLabel });
 
   const step = (delta: number) => {
     if (minutesTotal !== null) {
@@ -109,9 +111,12 @@ export function MorningPromptModal({
     >
       <View style={styles.host}>
         <Animated.View entering={FadeIn.duration(180)} style={StyleSheet.absoluteFill}>
+          {/* The only way to close the question without an answer. */}
           <Pressable
             style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.scrim }]}
             onPress={dismiss}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
           />
         </Animated.View>
         <Animated.View
@@ -121,7 +126,7 @@ export function MorningPromptModal({
           <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
             <MaterialCommunityIcons name="car-outline" size={24} color={colors.primaryInk} />
           </View>
-          <AppText variant="titleLg" align="center">
+          <AppText variant="titleLg" align="center" accessibilityRole="header">
             {t('smartReturn.morning.title')}
           </AppText>
 
@@ -130,12 +135,13 @@ export function MorningPromptModal({
             // Drawn 32 dp high.
             hitSlop={6}
             accessibilityRole="button"
-            accessibilityLabel={t('smartReturn.today.editTime')}
+            accessibilityLabel={`${estimated}, ${t('smartReturn.today.editTime')}`}
+            accessibilityState={{ expanded: editing }}
             style={[styles.timeChip, { backgroundColor: colors.surfaceContainer2 }]}
           >
             <MaterialCommunityIcons name="clock-outline" size={15} color={colors.onSurfaceVariant} />
             <AppText variant="bodySm" tabular>
-              {t('smartReturn.morning.estimated', { time: timeLabel })}
+              {estimated}
             </AppText>
             <MaterialCommunityIcons name="pencil-outline" size={14} color={colors.primaryInk} />
           </Pressable>
@@ -150,9 +156,9 @@ export function MorningPromptModal({
                 accessibilityLabel={t('smartReturn.stepEarlier', { minutes: 15 })}
                 onPress={() => step(-15)}
               />
-              <AppText variant="countdownLg" tabular>
+              <SpokenText variant="countdownLg" tabular onlyChanges>
                 {timeLabel}
-              </AppText>
+              </SpokenText>
               <IconButton
                 icon="plus"
                 size={38}
@@ -165,14 +171,14 @@ export function MorningPromptModal({
           )}
 
           {minutesTotal === null ? (
-            <AppText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
+            <SpokenText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
               {t('smartReturn.answer.noTimeLeft')}
-            </AppText>
+            </SpokenText>
           ) : null}
           {error ? (
-            <AppText variant="bodySm" align="center" color={colors.error} accessibilityRole="alert">
+            <SpokenText variant="bodySm" align="center" color={colors.error} accessibilityRole="alert">
               {error}
-            </AppText>
+            </SpokenText>
           ) : null}
 
           <View style={styles.actions}>

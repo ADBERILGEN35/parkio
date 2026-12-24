@@ -39,7 +39,7 @@ async function claim() {
   fireEvent.press(screen.getByRole('button', { name: tr['spot.claim'] }));
   fireEvent.press(screen.getAllByText(tr['spot.claim.confirmCta'])[1]);
   await waitFor(() => expect(claimSpot).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.queryByText(tr['spot.claim.confirmTitle'])).toBeNull());
+  await waitFor(() => expect(screen.queryByText(tr['spot.claim.confirmTitle'])).not.toBeOnTheScreen());
 }
 
 /** SA-1: a claim that the server refuses for good, and one that it refuses for a while. */

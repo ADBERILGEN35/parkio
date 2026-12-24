@@ -171,6 +171,21 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(queryByText('Unknown')).toBeNull();
   });
 
+  // AY-19: the name stood on a box that is no stop of its own; a reader went through label and number apart.
+  it('reads every number and every fact as one, with what it is', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ operatorName: 'Örnek İşletme' }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByLabelText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    for (const name of ['Boş yer: 1', 'Dolu: 58', 'Toplam kapasite: 59', 'İşletmeci: Örnek İşletme']) {
+      expect(getByLabelText(name).props.accessible).toBe(true);
+    }
+  });
+
   // M-D4: a second map on the stack, with the first one still working under it.
   it.each([
     ['goes back to the map it was opened from', true],

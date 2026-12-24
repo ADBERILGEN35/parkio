@@ -6,6 +6,7 @@ import { loginSchema } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { TextField } from '@/components/ui/TextField';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { knownAuthEmail } from '@/features/auth/knownEmail';
@@ -45,12 +46,12 @@ export function SuspendedAppeal({ onSignIn }: SuspendedAppealProps) {
   if (controls.end === 'notSuspended' || controls.end === 'statusChanged') {
     return (
       <View style={styles.section}>
-        <AppText variant="bodyMd" accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <SpokenText variant="bodyMd" accessibilityRole="alert">
           {controls.end === 'notSuspended'
             ? // The shared catalogue's text for 409 ACCOUNT_NOT_SUSPENDED (#988).
               t('apiError.ACCOUNT_NOT_SUSPENDED')
             : t('auth.suspended.appeal.statusChanged')}
-        </AppText>
+        </SpokenText>
         <Button label={t('auth.login.cta')} onPress={onSignIn} />
       </View>
     );
@@ -117,9 +118,9 @@ function AppealSessionForm({ controls }: { controls: AppealSessionControls }) {
         {t('auth.suspended.appeal.prompt')}
       </AppText>
       {notice ? (
-        <AppText variant="bodyMd" accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <SpokenText variant="bodyMd" accessibilityRole="alert">
           {notice}
-        </AppText>
+        </SpokenText>
       ) : null}
       <TextField
         label={t('auth.email')}
@@ -232,8 +233,10 @@ function SessionDecisions({
   };
 
   const failedRead = decisions.error ? (
-    <View style={styles.readFailure} accessibilityRole="alert" accessibilityLiveRegion="polite">
-      <AppText variant="bodyMd">{describeApiError(decisions.error, t).message}</AppText>
+    <View style={styles.readFailure}>
+      <SpokenText variant="bodyMd" accessibilityRole="alert">
+        {describeApiError(decisions.error, t).message}
+      </SpokenText>
       <Button
         label={t('common.retry')}
         variant="tonal"
@@ -274,11 +277,11 @@ function SessionDecisions({
         </>
       )}
       {submitted ? (
-        <View style={styles.submitted} accessibilityLiveRegion="polite">
+        <View style={styles.submitted}>
           <MaterialCommunityIcons name="check-circle-outline" size={16} color={colors.secondary} />
-          <AppText variant="labelMd" color={colors.onSurfaceVariant}>
+          <SpokenText variant="labelMd" color={colors.onSurfaceVariant}>
             {t('reports.appeal.submitted')}
-          </AppText>
+          </SpokenText>
         </View>
       ) : null}
       <AppealSheet

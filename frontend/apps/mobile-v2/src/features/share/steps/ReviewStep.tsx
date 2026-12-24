@@ -6,10 +6,11 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { SpokenText } from '@/components/ui/Spoken';
 import { SpotCard } from '@/components/spots/SpotCard';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
+import { isPhotoRefused, useShareDraftStore } from '../state/shareDraftStore';
 import { uploadFailureLabel } from '../uploadFailureLabel';
 
 export interface ReviewStepProps {
@@ -51,15 +52,18 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
   const uploadPending = draft.uploadPhase === 'uploading' || draft.uploadPhase === 'scanning';
   const uploadFailed = draft.uploadPhase === 'failed';
   const failureCode = uploadFailed ? draft.uploadErrorCode : null;
-  // A refused picture needs another one; at the daily limit a retry later is what helps.
-  const refusedCode = failureCode === PHOTO_QUOTA_CODE ? null : failureCode;
+  const { uploadRetryAt } = draft;
+  // Holds the wait it names: a redraw a minute later would be a new sentence, and said again.
+  const failure = useMemo(() => uploadFailureLabel(failureCode, uploadRetryAt, t), [failureCode, uploadRetryAt, t]);
   const uploadCancelled = draft.uploadPhase === 'cancelled';
   const uploadDuplicate = draft.uploadPhase === 'duplicate';
   const uploadOffline = draft.uploadPhase === 'offline';
 
   return (
     <View style={styles.container}>
-      <AppText variant="titleMd">{t('share.review.title')}</AppText>
+      <AppText variant="titleMd" accessibilityRole="header">
+        {t('share.review.title')}
+      </AppText>
       <SpotCard
         spot={previewSpot}
         photoUri={draft.photo?.uri ?? null}
@@ -92,28 +96,35 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
       {uploadPending && (
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="progress-upload" size={16} color={colors.onSurfaceVariant} />
-          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+          <SpokenText
+            variant="bodySm"
+            color={colors.onSurfaceVariant}
+            style={styles.uploadText}
+            onlyChanges
+            spoken={draft.uploadPhase === 'scanning'}
+          >
             {draft.uploadPhase === 'scanning'
               ? t('share.upload.scanning')
               : t('share.upload.uploading', { percent: Math.round(draft.uploadProgress * 100) })}
-          </AppText>
+          </SpokenText>
         </View>
       )}
       {uploadOffline && (
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="wifi-off" size={16} color={colors.tertiary} />
-          <AppText variant="bodySm" color={colors.tertiary} style={styles.hintText}>
+          <SpokenText variant="bodySm" color={colors.tertiary} style={styles.uploadText}>
             {t('share.upload.offline')}
-          </AppText>
+          </SpokenText>
         </View>
       )}
       {uploadFailed && (
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
-          <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
-            {uploadFailureLabel(failureCode, draft.uploadRetryAt, t)}
-          </AppText>
-          {refusedCode ? (
+          <SpokenText variant="bodySm" color={colors.error} style={styles.uploadText}>
+            {failure}
+          </SpokenText>
+          {/* A refused picture needs another one; at a limit a retry later is what helps. */}
+          {isPhotoRefused(failureCode) ? (
             <Button
               label={t('share.review.changePhoto')}
               variant="tonal"
@@ -129,9 +140,9 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
       {uploadDuplicate && (
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
-          <AppText variant="bodySm" color={colors.error} style={styles.hintText}>
+          <SpokenText variant="bodySm" color={colors.error} style={styles.uploadText}>
             {t('share.upload.duplicate')}
-          </AppText>
+          </SpokenText>
           <Button
             label={t('share.review.changePhoto')}
             variant="tonal"
@@ -144,9 +155,9 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
       {uploadCancelled && (
         <View style={styles.uploadRow}>
           <MaterialCommunityIcons name="close-circle-outline" size={16} color={colors.onSurfaceVariant} />
-          <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.hintText}>
+          <SpokenText variant="bodySm" color={colors.onSurfaceVariant} style={styles.uploadText}>
             {t('share.upload.cancelled')}
-          </AppText>
+          </SpokenText>
           <Button label={t('common.retry')} variant="tonal" size="sm" block={false} onPress={onRetryUpload} />
         </View>
       )}
@@ -158,6 +169,8 @@ const styles = StyleSheet.create({
   container: { gap: 12 },
   hintRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   hintText: { flex: 1 },
-  uploadRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // With large text the button goes below the words, which would be left a few letters wide beside it.
+  uploadRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  uploadText: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
   reasonChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

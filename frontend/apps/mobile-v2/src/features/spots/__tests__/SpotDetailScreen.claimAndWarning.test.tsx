@@ -2,6 +2,7 @@ import { fireEvent } from '@testing-library/react-native';
 import type { ParkingSessionResponse, PublicSpot } from '@parkio/types';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { liveRegionOf } from '@/test/screenReader';
 
 const mockSpotId = '0b8f6c3a-0000-4000-8000-000000000001';
 const mockRecordId = '0b8f6c3a-0000-4000-8000-0000000000c1';
@@ -226,8 +227,9 @@ describe('SpotDetailScreen for the driver who claimed the spot', () => {
     mockSpot.mockReturnValue(claimed());
     mockActive.mockReturnValue({ data: undefined, isPending: false, isError: true, refetch });
     const { getByTestId, getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
-    expect(getByTestId('spot-claimed-record-failed')).toBeTruthy();
-    getByText(tr['spot.claimed.recordFailed']);
+    expect(liveRegionOf(getByTestId('spot-claimed-record-failed'))).toHaveTextContent(
+      tr['spot.claimed.recordFailed'],
+    );
     expect(queryByText(tr['spot.claimed.ended'])).toBeNull();
     expect(queryByText(tr['spot.claimed.historyCta'])).toBeNull();
     fireEvent.press(getByText(tr['common.retry']));

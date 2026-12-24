@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -256,9 +257,9 @@ function LoadMore({
   return (
     <View style={styles.more}>
       {reports.isFetchNextPageError ? (
-        <AppText variant="bodySm" color={theme.colors.error} accessibilityRole="alert">
+        <SpokenText variant="bodySm" color={theme.colors.error} accessibilityRole="alert">
           {t('mod.reports.loadError')}
-        </AppText>
+        </SpokenText>
       ) : null}
       <Button
         label={t('mod.reports.loadMore')}

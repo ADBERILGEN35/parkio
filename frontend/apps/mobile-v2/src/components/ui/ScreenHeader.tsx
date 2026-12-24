@@ -6,6 +6,7 @@ import { IconButton } from './IconButton';
 import { useT } from '@/i18n/LocaleProvider';
 
 export interface ScreenHeaderProps {
+  /** Empty where the page has its title further down. */
   title: string;
   /** Right-side accessory (chip, action). */
   trailing?: ReactNode;
@@ -30,7 +31,12 @@ export function ScreenHeader({ title, trailing, onBack, showBack = true }: Scree
       ) : (
         <View style={styles.spacer} />
       )}
-      <AppText variant="titleLg" style={styles.title} numberOfLines={1} accessibilityRole="header">
+      <AppText
+        variant="titleLg"
+        style={styles.title}
+        numberOfLines={1}
+        accessibilityRole={title ? 'header' : undefined}
+      >
         {title}
       </AppText>
       <View style={styles.trailing}>{trailing ?? <View style={styles.spacer} />}</View>

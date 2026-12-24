@@ -138,7 +138,7 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
 
     await waitFor(() => {
       expect(api.parkingApi.completeParkingSession).toHaveBeenCalledTimes(1);
-      expect(screen.queryByTestId('active-parking-session')).toBeNull();
+      expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen();
     });
     expect(client.getQueryData(parkingKeys.activeSession())).toBeNull();
     const [id, key] = (api.parkingApi.completeParkingSession as jest.Mock).mock.calls[0];
@@ -172,7 +172,7 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
     await waitFor(() => {
       expect(api.parkingApi.cancelParkingSession).toHaveBeenCalledTimes(1);
       expect(api.parkingApi.completeParkingSession).not.toHaveBeenCalled();
-      expect(screen.queryByTestId('active-parking-session')).toBeNull();
+      expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen();
     });
   });
 

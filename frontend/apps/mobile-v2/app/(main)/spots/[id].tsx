@@ -16,6 +16,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
@@ -143,6 +144,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
         <EmptyState
+          heading
           title={t('spot.claimed.title')}
           body={t('spot.claimed.body')}
           ctaLabel={t('spot.claimed.cta')}
@@ -174,6 +176,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
       return (
         <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
           <EmptyState
+            heading
             title={t(loadState === 'invalid_link' ? 'spot.invalidLink' : 'spot.notFound')}
             ctaLabel={t('common.back')}
             onCtaPress={backToMap}
@@ -187,6 +190,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
         {/* The CTA retries; this is the way back (#683 review). */}
         <ScreenHeader title="" onBack={backToMap} />
         <EmptyState
+          heading
           title={t(discoveryFailureCopyKey(loadState, 'spot.loadError'))}
           ctaLabel={t('map.state.retry')}
           onCtaPress={() => void spotQuery.refetch()}
@@ -364,13 +368,13 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               </AppText>
               {claimRecordUnknown ? (
                 <>
-                  <AppText
+                  <SpokenText
                     variant="bodySm"
                     color={colors.error}
                     testID="spot-claimed-record-failed"
                   >
                     {t('spot.claimed.recordFailed')}
-                  </AppText>
+                  </SpokenText>
                   <Button
                     label={t('common.retry')}
                     variant="tonal"

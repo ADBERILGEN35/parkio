@@ -865,6 +865,18 @@ describe('MapScreen opened from the running record on another tab (D-P18)', () =
     expect(mockMap.flyTo).toHaveBeenCalledTimes(1);
   });
 
+  // AY-21: the car is on the map, not in the list.
+  it('takes away the list that stands in the place of the map', () => {
+    mockParams.current = {};
+    const view = renderWithProviders(<MapScreen />);
+    fireEvent.press(view.getByRole('button', { name: 'Liste' }));
+    expect(view.getByTestId('map-list-fallback')).toBeOnTheScreen();
+
+    mockParams.current = { parkedCar: '1' };
+    view.rerender(<MapScreen />);
+    expect(view.queryByTestId('map-list-fallback')).not.toBeOnTheScreen();
+  });
+
   it('keeps the places around the driver when the map has them already', () => {
     mockParams.current = {};
     mockLocation.mockReturnValue(location());

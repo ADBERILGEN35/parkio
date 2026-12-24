@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import { LocationStep } from '../steps/LocationStep';
 
@@ -43,10 +44,14 @@ describe('LocationStep without a position', () => {
   });
 
   it('says that none came and what to do instead', async () => {
+    const said = listenOnIos();
     renderWithProviders(<LocationStep />);
+    // AY-16: that it searches is on the page from the start, what comes of it is news.
+    expect(said()).toEqual([]);
     expect(await screen.findByText(tr['share.gps.unavailable'])).toBeOnTheScreen();
     expect(screen.getByText(tr['share.gps.byHand'])).toBeOnTheScreen();
     expect(screen.queryByText(tr['share.gps.searching'])).toBeNull();
+    expect(said()).toEqual([tr['share.gps.unavailable']]);
   });
 
   it('says so while the phone goes on searching, and still takes a late fix', async () => {

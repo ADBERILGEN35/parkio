@@ -92,6 +92,9 @@ export default function ChangePasswordScreen() {
         } catch (error) {
           if (answerLost(error)) {
             useAuthStore.getState().notePasswordOutcomeUnknown(sessionGeneration);
+          } else if (sessionsSince() > 0) {
+            // This page is gone with the session: that end is what there is to say.
+            throw new SessionEndedError();
           }
           if (released && sessionsSince() === 0) {
             void registerForPushNotifications();
@@ -111,6 +114,15 @@ export default function ChangePasswordScreen() {
       router.replace('/(auth)/login');
     },
     onError: (raw) => {
+      if (raw instanceof SessionEndedError) {
+        // It ended by itself, inside the person's own sign-out, where no reason is noted: the main layout would open
+        // the welcome page without a word. Somebody else who has signed in since gets neither page nor message.
+        if (useAuthStore.getState().status === 'anonymous') {
+          useAuthStore.setState({ sessionEndReason: 'expired' });
+          router.replace('/(auth)/login');
+        }
+        return;
+      }
       if (answerLost(raw)) {
         // "Try again" alone could lock the driver out: every session is closed after a change.
         setError({ message: t('profile.password.outcomeUnknown'), traceId: null, field: null });

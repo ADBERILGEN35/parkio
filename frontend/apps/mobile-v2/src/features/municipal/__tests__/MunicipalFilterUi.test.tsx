@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet } from 'react-native';
 import { fireEvent, screen, within } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos, liveRegionOf } from '@/test/screenReader';
 import { DEFAULT_MUNICIPAL_MAP_FILTERS } from '../municipalFilterModel';
 import { MunicipalFilterEntry, MunicipalFilterSheet } from '../MunicipalFilterSheet';
 import { MunicipalSummaryBanner } from '../MunicipalSummaryBanner';
@@ -87,6 +88,54 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     expect(screen.getByText(/1 canlı|1 with live/)).toBeTruthy();
     expect(screen.getByText('47 canlı bilgi vermiyor')).toBeTruthy();
     expect(screen.getByText('2 şu anda kapalı')).toBeTruthy();
+  });
+
+  // AY-16: iOS was told nothing, and Android read all of it again whenever a reading grew old.
+  it('says how many car parks there are, and nothing when only their readings move or a sheet goes', () => {
+    const said = listenOnIos();
+    const banner = (numbers: object, visible = true) => (
+      <MunicipalSummaryBanner
+        visible={visible}
+        summary={{ total: 4, live: 2, staticOnly: 2, staleLive: 0, closed: 0, ...numbers }}
+        emptyReason={null}
+        resultLimitReached={false}
+        resultLimit={50}
+      />
+    );
+    const view = renderWithProviders(banner({}));
+    expect(liveRegionOf(screen.getByText('4 belediye otoparkı'))).not.toBeNull();
+    expect(liveRegionOf(screen.getByText('2 canlı doluluk'))).toBeNull();
+
+    view.rerender(banner({ live: 1, staleLive: 1 }));
+    view.rerender(banner({ live: 1, staleLive: 1 }, false));
+    view.rerender(banner({ live: 1, staleLive: 1 }));
+    expect(liveRegionOf(screen.getByText('4 belediye otoparkı'))).toBeNull();
+    expect(said()).toEqual(['4 belediye otoparkı']);
+
+    view.rerender(banner({ total: 5 }));
+    expect(said()).toEqual(['4 belediye otoparkı', '5 belediye otoparkı']);
+    jest.restoreAllMocks();
+  });
+
+  // AY-19: the row was called a switch as well as the switch in it, and only one of the two could be pressed.
+  it('has one switch for the layer', () => {
+    const onLayerEnabledChange = jest.fn();
+    renderWithProviders(
+      <MunicipalFilterSheet
+        visible
+        onClose={jest.fn()}
+        filters={DEFAULT_MUNICIPAL_MAP_FILTERS}
+        onLayerEnabledChange={onLayerEnabledChange}
+        onSourceChange={jest.fn()}
+        onOccupancyChange={jest.fn()}
+        onRadiusChange={jest.fn()}
+        onReset={jest.fn()}
+      />,
+    );
+    const layer = screen.getByRole('switch');
+    expect(layer).toHaveAccessibleName('Belediye katmanı');
+    fireEvent(layer, 'valueChange', false);
+    expect(onLayerEnabledChange).toHaveBeenCalledWith(false);
   });
 
   it('renders filtered empty with reset', () => {

@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { createIdempotencyKey, isParkioApiError, type MediaFilePart } from '@parkio/api-client';
+import {
+  RateLimitError,
+  createIdempotencyKey,
+  isParkioApiError,
+  type MediaFilePart,
+  type ParkioApiError,
+} from '@parkio/api-client';
 import { isValidClaimedRegion } from '@parkio/types';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { retryAfterMs } from '@/lib/retryAfter';
 import {
   PHOTO_ALREADY_USED_CODES,
+  PHOTO_PACE_CODE,
   PHOTO_QUOTA_CODE,
   PHOTO_REFUSED_CODES,
   useShareDraftStore,
@@ -15,6 +22,35 @@ interface UploadRun {
   photoKey: string;
   abort: AbortController;
   cancelledByUser: boolean;
+}
+
+/** The server names seconds. A longer wait belongs to the driver, who can press "try again". */
+const BUSY_WAIT_MAX_MS = 60_000;
+
+/** How long the server asked to wait because it had no room for a photo (503); null for any other failure. */
+function busyForMs(error: unknown): number | null {
+  if (!isParkioApiError(error) || error.status !== 503) return null;
+  const waitMs = retryAfterMs(error);
+  return waitMs !== null && waitMs <= BUSY_WAIT_MAX_MS ? waitMs : null;
+}
+
+/** Ends early when the upload is stopped. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+}
+
+/** When the server takes a photo again; null when it did not say. */
+function retryAt(error: ParkioApiError): number | null {
+  const waitMs = retryAfterMs(error);
+  return waitMs === null ? null : Date.now() + waitMs;
 }
 
 /** One picked photo. A retry keeps it; another pick, also into the same file, changes it. */
@@ -82,9 +118,9 @@ export function useDraftUpload() {
     activeRef.current = upload;
     // False once the photo is replaced or removed: a late result must not touch the new one.
     const isCurrent = () => activeRef.current === upload && draftPhotoKey() === photoKey;
-    state.setUpload('uploading', 0);
-    try {
-      const response = await uploadDraftPhoto(filePart, uploadKey, {
+    const send = () => {
+      useShareDraftStore.getState().setUpload('uploading', 0);
+      return uploadDraftPhoto(filePart, uploadKey, {
         signal: abort.signal,
         claimedRegion: optionalRegion,
         onUploadProgress: (event) => {
@@ -93,6 +129,17 @@ export function useDraftUpload() {
             useShareDraftStore.getState().setUpload('uploading', event.loaded / total);
           }
         },
+      });
+    };
+    try {
+      const response = await send().catch(async (error: unknown) => {
+        const waitMs = busyForMs(error);
+        if (waitMs === null || !isCurrent()) throw error;
+        // The server had no room for a moment, often because it still worked on the photo before this one. Once more
+        // by itself, under the same key; then it is the driver's turn.
+        await pause(waitMs, abort.signal);
+        if (abort.signal.aborted || !isCurrent()) throw error;
+        return send();
       });
       if (!isCurrent()) {
         return;
@@ -113,8 +160,9 @@ export function useDraftUpload() {
       } else if (isParkioApiError(error) && PHOTO_ALREADY_USED_CODES.includes(error.code)) {
         store.setUpload('duplicate');
       } else if (isParkioApiError(error) && error.code === PHOTO_QUOTA_CODE) {
-        const waitMs = retryAfterMs(error);
-        store.setUpload('failed', undefined, PHOTO_QUOTA_CODE, waitMs === null ? null : Date.now() + waitMs);
+        store.setUpload('failed', undefined, PHOTO_QUOTA_CODE, retryAt(error));
+      } else if (error instanceof RateLimitError) {
+        store.setUpload('failed', undefined, PHOTO_PACE_CODE, retryAt(error));
       } else {
         console.warn('[share] upload failed', error);
         // Only a refusal of the picture itself says why and asks for another one. A file found

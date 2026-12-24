@@ -3,6 +3,7 @@ import { Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
@@ -17,6 +18,8 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
+import { SpokenText } from '@/components/ui/Spoken';
+import { useNews } from '@/components/ui/announce';
 import {
   OPEN_DISCOVERY_REFRESH_MS,
   publicExploreQueryOptions,
@@ -25,10 +28,12 @@ import { AuthGate } from '@/features/auth/AuthGate';
 import type { AuthGateIntent } from '@/features/auth/authGateIntents';
 import {
   discoveryFailureKind,
-  discoveryLoadState,
+  failureOf,
   type DiscoveryFailureKind,
 } from '@/features/map/discoveryQueryState';
 import { MapListFallback } from '@/features/map/MapListFallback';
+import { MapListToggle, useListButtonRoom } from '@/features/map/MapListToggle';
+import { MapListTopEdge } from '@/features/map/MapListTopEdge';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { isFarFromCoveredCities } from '@/features/map/coveredCities';
@@ -37,7 +42,9 @@ import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
 import { SearchAreaChip } from '@/features/map/SearchAreaChip';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
+import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
+import { useSteadyLoad } from '@/features/map/useSteadyLoad';
 import {
   municipalAccessLabels,
   toMapMunicipalMarkers,
@@ -67,6 +74,8 @@ import { useTheme } from '@/theme/ThemeProvider';
 /** Results count as "near you" while their origin is this close to the user's position. */
 const NEAR_USER_ORIGIN_METERS = 250;
 const LOCATION_FIX_TIMEOUT_MS = 10_000;
+/** The buttons over the bottom of the map. */
+const BUTTONS_HEIGHT = 48;
 
 /**
  * Anonymous public Explore — municipal facilities from public explore +
@@ -99,8 +108,10 @@ export function PublicExploreScreen() {
   // the effects below send everything again. Zero until the first document is ready.
   const [mapRevision, setMapRevision] = useState(0);
   const mapReady = mapRevision > 0;
-  // Without a map the car parks show as a list in its place, as on the signed-in map (#683).
+  // Without a map the car parks show as a list in its place, as on the signed-in map (#683), and so
+  // they do for a visitor who asks for the list.
   const [mapFailed, setMapFailed] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const {
     failed: locateFailed,
     searching: locating,
@@ -108,6 +119,7 @@ export function PublicExploreScreen() {
     locate: findMe,
   } = useGoToMyLocation(location);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
+  const listButton = useListButtonRoom(insets.top + 8 + topOverlayHeight);
   // The cards over the top of the map must not hide pins (CSS px equal dp in the WebView); a
   // centred place goes in the free part below them, like the fitted frame.
   const frameTopPadding = insets.top + 8 + topOverlayHeight + 16;
@@ -173,12 +185,10 @@ export function PublicExploreScreen() {
   );
 
   // A read that waits for a connection is neither loading nor an empty area.
-  const exploreState = discoveryLoadState(exploreQuery);
+  const exploreLoad = useSteadyLoad(exploreQuery, `${discoveryOrigin.lat}/${discoveryOrigin.lng}`);
   const exploreFailure: DiscoveryFailureKind | null = exploreQuery.isError
     ? discoveryFailureKind(exploreQuery.error)
-    : exploreState === 'offline'
-      ? 'offline'
-      : null;
+    : failureOf(exploreLoad.state);
 
   const envelope = exploreQuery.data;
   const municipalHiddenCount = envelope?.municipalHiddenCount ?? 0;
@@ -390,6 +400,7 @@ export function PublicExploreScreen() {
         : locationHint === 'unavailable'
           ? t('publicExplore.location.unavailable')
           : t('publicExplore.location.prompt');
+  const hintIsNews = useNews(locationHint === null ? null : locationHintText, searchActive);
   const settingsOnly = location.status === 'denied' && !location.canAskAgain;
 
   // Truthful summary origin: "near you" only while the results are around the user's position.
@@ -405,6 +416,14 @@ export function PublicExploreScreen() {
       ? 'user-location'
       : 'area';
 
+  const listShown = mapFailed || listOpen;
+  const listChosen = listOpen && !mapFailed;
+  useCloseOnBack(listChosen && focused, () => setListOpen(false));
+  // The cards over the list scroll away with it; over the map they stay.
+  const listScroll = useSharedValue(0);
+  const withList = useAnimatedStyle(() => ({ transform: [{ translateY: -listScroll.value }] }));
+  const buttonsBottom = insets.bottom + 24;
+
   // The server does not offer anonymous Explore (#679): say so rather than offer a retry.
   if (serverOff || serverOffNow) {
     return <PublicExploreUnavailable />;
@@ -417,6 +436,7 @@ export function PublicExploreScreen() {
         initialCenter={mapCenter}
         initialZoom={mapZoom ?? DEFAULT_MAP_ZOOM}
         interactiveSpots
+        covered={listShown}
         onReady={() => {
           framedRevisionRef.current = null;
           // Dragged away before the reload: the new document opens there and is not framed.
@@ -438,25 +458,30 @@ export function PublicExploreScreen() {
         style={styles.map}
       />
 
-      {mapFailed ? (
+      {listShown ? (
         <MapListFallback
+          chosen={listChosen}
           facilities={municipalFacilities}
           freshnessClock={freshnessClock}
           spots={[]}
           distanceFrom={userLocation}
           topInset={insets.top + 16 + topOverlayHeight}
+          bottomInset={buttonsBottom + BUTTONS_HEIGHT + 16}
+          scroll={listScroll}
           searched
           communityState={null}
-          municipalState={exploreState}
-          onRetryLoad={() => void exploreQuery.refetch()}
+          municipalState={exploreLoad.state}
+          // The summary above the list says where the read stands.
+          stateSaid
+          onRetryLoad={exploreLoad.retry}
           onRetryMap={() => mapRef.current?.retry()}
           onOpenFacility={(facility) => onMunicipalTap(facility.id)}
           onOpenSpot={() => undefined}
         />
       ) : null}
 
-      <View
-        style={[styles.topOverlay, { top: insets.top + 8 }]}
+      <Animated.View
+        style={[styles.topOverlay, { top: insets.top + 8 }, withList]}
         pointerEvents="box-none"
         testID="explore-top-overlay"
         onLayout={(event) => setTopOverlayHeight(event.nativeEvent.layout.height)}
@@ -492,7 +517,11 @@ export function PublicExploreScreen() {
 
         <PublicExploreSummary
           visible={showDiscoveryChrome}
-          loading={exploreQuery.isFetching}
+          // The same question again, once a minute, is no loading.
+          loading={
+            exploreLoad.state === 'loading' ||
+            (exploreQuery.isFetching && exploreQuery.isPlaceholderData)
+          }
           error={exploreFailure}
           visibleCount={markers.length}
           origin={summaryOrigin}
@@ -500,7 +529,7 @@ export function PublicExploreScreen() {
           municipalHiddenCount={municipalHiddenCount}
           onMunicipalHiddenPress={() => openAuthGate('municipal-hidden')}
           onCommunityPress={() => openAuthGate('community-teaser')}
-          onRetry={() => void exploreQuery.refetch()}
+          onRetry={exploreLoad.retry}
           onShowCity={isFarFromCoveredCities(discoveryOrigin) ? showCoveredCity : undefined}
         />
 
@@ -517,14 +546,14 @@ export function PublicExploreScreen() {
 
         {locationHint ? (
           <Glass radius={16} style={styles.locationHint} contentStyle={styles.locationHintContent}>
-            <AppText
+            <SpokenText
               variant="bodySm"
               color={theme.colors.onSurfaceVariant}
               style={styles.locationHintText}
-              accessibilityLiveRegion="polite"
+              spoken={hintIsNews}
             >
               {locationHintText}
-            </AppText>
+            </SpokenText>
             {settingsOnly ? (
               <Button
                 label={t('map.permission.openSettings')}
@@ -542,16 +571,26 @@ export function PublicExploreScreen() {
             ) : null}
           </Glass>
         ) : null}
-      </View>
+      </Animated.View>
+      {listShown ? <MapListTopEdge /> : null}
 
       {!sheetOpen && !searchActive ? (
         <View
-          style={[styles.fabColumn, { bottom: insets.bottom + 24 }]}
+          style={[styles.buttons, { bottom: buttonsBottom }]}
           pointerEvents="box-none"
+          testID="explore-buttons"
+          onLayout={listButton.onRowLayout}
         >
+          {mapFailed ? null : (
+            <MapListToggle
+              open={listOpen}
+              fits={listButton.fits}
+              onPress={() => setListOpen((open) => !open)}
+            />
+          )}
           <IconButton
             icon="crosshairs-gps"
-            size={48}
+            size={BUTTONS_HEIGHT}
             variant="surface"
             elevated
             // Also while the first position is on its way.
@@ -617,9 +656,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  fabColumn: {
+  buttons: {
     position: 'absolute',
     right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     zIndex: 2,
   },
 });

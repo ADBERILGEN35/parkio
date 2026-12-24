@@ -43,7 +43,9 @@ export default function AboutScreen() {
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}>
         <View style={styles.hero}>
           <Image source={require('../../../assets/images/icon.png')} style={styles.logo} />
-          <AppText variant="headlineMd">Parkio</AppText>
+          <AppText variant="headlineMd" accessibilityRole="text">
+            Parkio
+          </AppText>
           {appConfig.appEnv !== 'production' ? <Chip label={t('profile.about.stage')} size="sm" /> : null}
         </View>
 

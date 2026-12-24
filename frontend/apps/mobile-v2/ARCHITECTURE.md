@@ -98,6 +98,21 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   with a retry, and a paused query also reloads by itself when the connection returns.
   A cold start waits at most 5 s for the session refresh (`START_REFRESH_WAIT_MS`), then shows
   `session-restore`; the answer still counts when it comes, and no second refresh runs beside it.
+- **Screen readers:** news that appears without a change of page is shown with `SpokenText`, or
+  `Spoken` for several texts at once (`src/components/ui/Spoken.tsx`): a live region on Android,
+  which iOS does not have, and an announcement there. Neither speaks from a page that another one
+  covers. Countdowns, ages and percentages stay outside. A page that takes the place of another
+  one without a route, as the end of sharing does, moves the reader to its title
+  (`useReaderFocus`). Every page has a heading: the three largest variants of `AppText` are one by
+  themselves. A sheet over the map is made with `DragSheet`, the only file that may open
+  `@gorhom/bottom-sheet`: the library names its sheets in English and hides what is in them on an
+  iPhone. A `View` with children gets a name only together with `accessible`. The tests
+  `readerSources` and `pageHeadings` read the sources and the routes for these rules.
+- **List of the map:** "Liste" on both maps opens the results by distance in the map's place
+  (`MapListFallback`), with the filters in use; the same button or Back returns to the map. Where
+  the cards over the map reach down to the button, as on a small screen with large text, only a
+  screen reader gets it (`useListButtonRoom`, `useScreenReaderOn`). The same list stands in for a
+  map that cannot be drawn.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.

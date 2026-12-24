@@ -1,8 +1,9 @@
 import { act, fireEvent, renderHook, screen } from '@testing-library/react-native';
 import { ConflictError, ParkioApiError, RateLimitError, ServerError, ValidationError } from '@parkio/api-client';
 import type { Translator } from '@/i18n/LocaleProvider';
-import { tr } from '@/i18n/translations';
+import { en, tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { draftPhotoExists } from '../prepareImage';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import { PhotoStep } from '../steps/PhotoStep';
@@ -177,6 +178,56 @@ describe('a photo the server refuses', () => {
     await flush();
     renderPhotoStep();
     expect(screen.getByText(tr['share.upload.quotaExceeded'])).toBeTruthy();
+  });
+
+  // A photo is counted per hour as well as per day; that limit read "upload failed", and every "try again" missed.
+  it('says when to go on after too many uploads in a short time, and keeps the photo', async () => {
+    const cause = { response: { headers: { 'retry-after': String(9 * 60 + 5) } } };
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('RATE_LIMITED'), { cause }));
+    renderHook(() => useDraftUpload());
+    await flush();
+    const handlers = renderPhotoStep();
+    expect(
+      screen.getByText(
+        'Kısa sürede çok fazla yükleme denediniz. Yaklaşık 10 dakika sonra yeniden yükleyebilirsiniz.',
+      ),
+    ).toBeTruthy();
+    expect(en['share.upload.tooManyMinutes']).toBe(
+      'Too many upload attempts in a short time. You can upload again in about {minutes} minutes.',
+    );
+    // Another picture would be refused too.
+    expect(screen.queryByText('Başka fotoğraf seç')).toBeNull();
+    fireEvent.press(screen.getByText('Tekrar dene'));
+    expect(handlers.onRetryUpload).toHaveBeenCalledTimes(1);
+    expect(useShareDraftStore.getState().photo?.uri).toBe('file://draft/photo.jpg');
+  });
+
+  it('asks to wait a little when no time is sent', async () => {
+    uploadDraftPhoto.mockRejectedValue(new RateLimitError(envelope('RATE_LIMITED')));
+    renderHook(() => useDraftUpload());
+    await flush();
+    renderPhotoStep();
+    expect(screen.getByText(tr['apiError.RATE_LIMITED'])).toBeTruthy();
+    expect(screen.getByText('Tekrar dene')).toBeTruthy();
+  });
+
+  it('keeps the minutes that it has named, and does not say new ones as they pass', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-24T09:00:00Z') });
+    try {
+      const said = listenOnIos();
+      const step = () => (
+        <PhotoStep onRetake={jest.fn()} onPickGallery={jest.fn()} onCancelUpload={jest.fn()} onRetryUpload={jest.fn()} />
+      );
+      const view = renderWithProviders(step());
+      act(() => useShareDraftStore.getState().setUpload('failed', undefined, 'RATE_LIMITED', Date.now() + 10 * 60_000));
+      jest.setSystemTime(Date.now() + 3 * 60_000);
+      view.rerender(step());
+      expect(screen.getByText(/Yaklaşık 10 dakika sonra/)).toBeTruthy();
+      expect(said()).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    }
   });
 
   it.each([

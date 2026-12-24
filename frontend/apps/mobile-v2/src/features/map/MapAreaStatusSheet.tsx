@@ -16,7 +16,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
-import { useAnnounceOnIos } from '@/components/ui/announce';
+import { useAnnounceOnIos, useNews } from '@/components/ui/announce';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatClock, formatRadius } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -103,9 +103,11 @@ export function MapAreaStatusSheet({
   const widerFoundNothing =
     wider === 'empty' ? t('map.empty.widerNone', { radius: widerRadius }) : null;
   // The answer to the driver's press: said on both platforms, like every answer to an action.
-  useAnnounceOnIos(visible && !dismissed ? widerFoundNothing : null);
+  const shown = visible && !dismissed;
+  const news = useNews(widerFoundNothing, !shown);
+  useAnnounceOnIos(shown && news ? widerFoundNothing : null);
 
-  if (!visible || dismissed) {
+  if (!shown) {
     return null;
   }
 
@@ -159,10 +161,12 @@ export function MapAreaStatusSheet({
           expanded ? { maxHeight: maxExpanded } : styles.collapsed,
         ]}
       >
+        {/* For a finger only: a screen reader has the arrow, which says and does the same. */}
         <Pressable
           onPress={toggle}
-          accessibilityRole="button"
-          accessibilityLabel={expanded ? t('map.empty.collapse') : t('map.empty.expand')}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          testID="map-area-status-grip"
           style={styles.handleRow}
         >
           <View style={[styles.handle, { backgroundColor: theme.colors.outlineVariant }]} />
@@ -173,7 +177,7 @@ export function MapAreaStatusSheet({
           <AppText
             variant="bodySm"
             numberOfLines={expanded ? 3 : 2}
-            accessibilityLiveRegion={widerFoundNothing ? 'polite' : 'none'}
+            accessibilityLiveRegion={widerFoundNothing && news ? 'polite' : 'none'}
             style={styles.message}
           >
             {widerFoundNothing ?? t('map.empty.title')}

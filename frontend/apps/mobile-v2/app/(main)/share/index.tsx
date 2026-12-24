@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
 import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
+import { SpokenText } from '@/components/ui/Spoken';
 import { WizardProgress } from '@/components/ui/WizardProgress';
 import { DetailsStep } from '@/features/share/steps/DetailsStep';
 import { LocationStep } from '@/features/share/steps/LocationStep';
@@ -251,7 +252,7 @@ export default function ShareWizardScreen() {
           disabled={publishPhase !== 'idle'}
           onPress={handleShareBack}
         />
-        <AppText variant="titleLg" style={styles.headerTitle}>
+        <AppText variant="titleLg" accessibilityRole="header" style={styles.headerTitle}>
           {t('share.title')}
         </AppText>
         <AppText variant="bodySm" tabular color={colors.onSurfaceVariant}>
@@ -285,14 +286,9 @@ export default function ShareWizardScreen() {
 
         <View style={styles.footer}>
           {missingChoice ? (
-            <AppText
-              variant="bodySm"
-              align="center"
-              color={colors.onSurfaceVariant}
-              accessibilityLiveRegion="polite"
-            >
+            <SpokenText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
               {t(missingChoice)}
-            </AppText>
+            </SpokenText>
           ) : null}
           <Button
             label={step === 'review' ? publishLabel : t('common.continue')}

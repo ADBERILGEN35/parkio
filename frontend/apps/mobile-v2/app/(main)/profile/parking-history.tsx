@@ -2,12 +2,12 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
-import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { ParkingSessionHistoryRow } from '@/features/parking/ParkingSessionHistoryRow';
 import { useParkingPlaceActions } from '@/features/parking/useParkingPlaceActions';
 import { useDeleteParkingSessionActions } from '@/features/parking/useParkingSessionHistory';
@@ -129,12 +129,12 @@ export default function ParkingHistoryScreen() {
       )}
 
       {history.phase === 'deletingAll' || history.phase === 'deletingRow' ? (
-        <View style={styles.busyBanner} accessibilityLiveRegion="polite">
-          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+        <View style={styles.busyBanner}>
+          <SpokenText variant="labelSm" color={colors.onSurfaceVariant}>
             {history.phase === 'deletingAll'
               ? t('parkingSession.history.deleteAll.busy')
               : t('parkingSession.history.delete.busy')}
-          </AppText>
+          </SpokenText>
         </View>
       ) : null}
 

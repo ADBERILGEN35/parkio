@@ -2,6 +2,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
+import { SpokenText } from '@/components/ui/Spoken';
+import { useNews } from '@/components/ui/announce';
 import { discoveryFailureCopyKey, type DiscoveryFailureKind } from '@/features/map/discoveryQueryState';
 import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
@@ -54,14 +56,25 @@ export function PublicExploreSummary({
   const theme = useTheme();
   const { colors } = theme;
 
+  const primaryKey =
+    origin === 'user-location'
+      ? 'publicExplore.summary.nearYou'
+      : 'publicExplore.summary.inArea';
+  const line = error
+    ? t(discoveryFailureCopyKey(error, 'publicExplore.summary.error'))
+    : visibleCount > 0
+      ? countLabel(t, primaryKey, visibleCount)
+      : t(loading ? 'publicExplore.summary.loading' : 'publicExplore.summary.empty');
+  const news = useNews(line, !visible);
+
   if (!visible) return null;
 
   if (loading && visibleCount === 0 && !error) {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
-          {t('publicExplore.summary.loading')}
-        </AppText>
+        <SpokenText variant="bodySm" color={colors.onSurfaceVariant} spoken={news}>
+          {line}
+        </SpokenText>
       </Glass>
     );
   }
@@ -69,9 +82,9 @@ export function PublicExploreSummary({
   if (error) {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText variant="bodySm" color={colors.onSurface} accessibilityLiveRegion="polite">
-          {t(discoveryFailureCopyKey(error, 'publicExplore.summary.error'))}
-        </AppText>
+        <SpokenText variant="bodySm" color={colors.onSurface} spoken={news}>
+          {line}
+        </SpokenText>
         {onRetry ? (
           <Button label={t('common.retry')} variant="ghost" size="md" onPress={onRetry} />
         ) : null}
@@ -82,9 +95,9 @@ export function PublicExploreSummary({
   if (visibleCount === 0) {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
-          {t('publicExplore.summary.empty')}
-        </AppText>
+        <SpokenText variant="bodySm" color={colors.onSurfaceVariant} spoken={news}>
+          {line}
+        </SpokenText>
         {onShowCity ? (
           <>
             <AppText variant="bodySm" color={colors.onSurfaceVariant}>
@@ -97,12 +110,6 @@ export function PublicExploreSummary({
     );
   }
 
-  const primaryKey =
-    origin === 'user-location'
-      ? 'publicExplore.summary.nearYou'
-      : 'publicExplore.summary.inArea';
-  const primaryLabel = countLabel(t, primaryKey, visibleCount);
-
   const showCommunity = communitySpotCountInScope != null;
   const communityLabel = showCommunity
     ? countLabel(t, 'publicExplore.summary.communitySupport', communitySpotCountInScope)
@@ -113,16 +120,12 @@ export function PublicExploreSummary({
     ? countLabel(t, 'publicExplore.teaser.municipalHidden', municipalHiddenCount)
     : null;
 
-  const a11yParts = [primaryLabel];
-  if (communityLabel) a11yParts.push(communityLabel);
-  if (hiddenLabel) a11yParts.push(hiddenLabel);
-
   return (
     <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-      <View accessibilityLiveRegion="polite" accessibilityRole="summary" accessibilityLabel={a11yParts.join('. ')}>
-        <AppText variant="bodySm" color={colors.onSurface}>
-          {primaryLabel}
-        </AppText>
+      <View>
+        <SpokenText variant="bodySm" color={colors.onSurface} spoken={news}>
+          {line}
+        </SpokenText>
 
         {showCommunity && communityLabel ? (
           onCommunityPress ? (

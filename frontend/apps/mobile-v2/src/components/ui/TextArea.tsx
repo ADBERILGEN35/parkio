@@ -7,6 +7,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 export interface TextAreaProps extends Omit<TextInputProps, 'style'> {
   label?: string;
+  helper?: string;
   maxLength?: number;
   error?: string | null;
   minHeight?: number;
@@ -18,6 +19,7 @@ const MAX_HEIGHT = 8 * 21;
 /** Multiline input with the live "n / max" counter from the pen kit. */
 export function TextArea({
   label,
+  helper,
   maxLength = 1000,
   error,
   minHeight = 108,
@@ -81,6 +83,10 @@ export function TextArea({
       {error ? (
         <AppText variant="bodySm" color={colors.error} accessibilityLiveRegion="polite" accessibilityRole="alert">
           {error}
+        </AppText>
+      ) : helper ? (
+        <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+          {helper}
         </AppText>
       ) : null}
     </View>

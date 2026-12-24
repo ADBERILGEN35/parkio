@@ -232,6 +232,13 @@ describe('change password and the sign-out window', () => {
 describe('change password and another account', () => {
   const person = (id: string) => ({ id, email: `${id}@example.test`, roles: ['USER'] }) as never;
 
+  const expired = {
+    code: 'UNAUTHORIZED',
+    message: 'Session ended',
+    traceId: 'trace-test',
+    timestamp: '2026-12-24T10:00:00Z',
+  };
+
   function anotherSignsIn() {
     act(() => {
       useAuthStore.getState().clearSession();
@@ -303,6 +310,28 @@ describe('change password and another account', () => {
 
     expect(mockChangePassword).not.toHaveBeenCalled();
     expect(mockCalls).toEqual([]);
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+  });
+
+  // The page went with the session and nothing was said: the driver could take the old password for the new one.
+  it.each([
+    ['during the first step', false],
+    ['before the change was refused', true],
+  ])('says that the session has ended when it does so %s, and leads to the sign-in', async (_when, sent) => {
+    const step = held(sent ? mockChangePassword : mockUnregisterPushToken);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(sent ? mockChangePassword : mockUnregisterPushToken).toHaveBeenCalledTimes(1));
+
+    // A refresh was refused. Inside this sign-out of the person's own the store notes no reason.
+    act(() => useAuthStore.getState().clearSession('expired'));
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+    await (sent ? step.fails(new UnauthorizedError(expired)) : step.ends());
+
+    expect(mockChangePassword).toHaveBeenCalledTimes(sent ? 1 : 0);
+    expect(useAuthStore.getState().sessionEndReason).toBe('expired');
+    expect(mockCalls).toEqual(['replace /(auth)/login']);
+    expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
   });
 
   // The change closes every session: another request can be refused before the answer is here.
