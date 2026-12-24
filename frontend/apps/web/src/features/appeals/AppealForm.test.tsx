@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import * as toast from '@/lib/toast';
 import { apiErrorBody } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, signInAs } from '@/test/utils';
 import { AppealForm } from './AppealForm';
 
 const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d5';
@@ -26,11 +26,12 @@ function appealFor(request: CreateAppealRequest): ModerationAppeal {
   };
 }
 
-function renderForm(props: Partial<Parameters<typeof AppealForm>[0]> = {}) {
+function renderForm(props: Partial<Parameters<typeof AppealForm>[0]> = {}, runtime = createTestAppRuntime()) {
   const submit = vi.fn(async (request: CreateAppealRequest) => appealFor(request));
   const onSubmitted = vi.fn();
   const { unmount } = renderWithProviders(
     <AppealForm caseId={CASE_ID} submit={submit} onSubmitted={onSubmitted} {...props} />,
+    { runtime },
   );
   return { submit, onSubmitted, unmount };
 }
@@ -148,6 +149,25 @@ describe('AppealForm', () => {
     unmount();
     await act(async () => lose());
     expect(showError).toHaveBeenCalledExactlyOnceWith('Could not submit appeal.');
+  });
+
+  it('still tells the outcome when the app session has ended while the appeal was on its way', async () => {
+    // A suspended person appeals with a session of its own; the app's can end in another tab meanwhile.
+    const user = userEvent.setup();
+    const runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    let answer!: (appeal: ModerationAppeal) => void;
+    const submit = vi.fn(() => new Promise<ModerationAppeal>((resolve) => (answer = resolve)));
+    const { onSubmitted } = renderForm({ submit }, runtime);
+    await user.type(screen.getByLabelText(NOTE_LABEL), 'The photo is mine');
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+
+    act(() => runtime.authStore.getState().clearSession());
+    const appeal = appealFor({ caseId: CASE_ID });
+    answer(appeal);
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(appeal));
   });
 
   it('leaves a failure of its session to the owner of the form', async () => {

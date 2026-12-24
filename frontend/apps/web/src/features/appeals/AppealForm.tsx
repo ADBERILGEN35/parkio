@@ -7,6 +7,8 @@ import { useId, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { accountMutationKey, useSignedInAccount } from '@/data/hooks/useAccountMutation';
+import { reportsKeys } from '@/data/keys';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
 import { useOnPage } from '@/lib/useOnPage';
@@ -62,7 +64,11 @@ export function AppealForm({
   // Set before the request goes: two presses in one moment, before the busy button shows, send one.
   const inFlight = useRef(false);
   const onPage = useOnPage();
+  // Not `useAccountMutation`: a suspended person's app session can end before the answer, and the
+  // outcome is told all the same.
+  const { accountId, isAnotherSignedIn } = useSignedInAccount();
   const appealMutation = useMutation({
+    mutationKey: accountMutationKey(reportsKeys.casesAboutMe(), accountId),
     mutationFn: (values: CreateAppealFormValues) =>
       submit({ caseId: values.caseId, note: values.note === '' ? null : values.note }),
     // Its result is read only by this form: nothing of it stays in the client once the form is gone.
@@ -71,10 +77,12 @@ export function AppealForm({
       inFlight.current = false;
     },
     onSuccess: (appeal) => {
+      if (isAnotherSignedIn()) return;
       showSuccess(t('parking:reports.appealSuccess'));
       onSubmitted(appeal);
     },
     onError: (error) => {
+      if (isAnotherSignedIn()) return;
       if (onSessionError?.(error)) {
         setFailureLeftToOwner(true);
         return;
