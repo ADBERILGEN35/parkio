@@ -42,6 +42,10 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
   A photo chosen more than 30 minutes ago is not published: it is dropped with its GPS fix,
   and the wizard asks for a new one (`isDraftPhotoTooOld`).
+- **Parked car:** "Park ettim" starts a record at the phone's position. When that is refused, missing,
+  late or too rough, the driver marks the car on a map instead (`ParkHerePinPicker`), online only.
+  While a record runs, the map shows it in a card and every other tab in a bar above the tab bar
+  (`ParkedCarBar`), with the way back to the car.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
   staff targets. It looks up own entries only, so a payload such as `constructor` falls
@@ -77,7 +81,10 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   `@parkio/api-client`'s `notification-pages.ts`). A refresh fetches every loaded page
   again. Against a server without paging the button is not offered.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
-  (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
+  (expo-file-system Files under `parkio-store/`); secrets only in SecureStore. The read-only copy of
+  the running parking record is there too (`src/features/parking/parkedCarCopy.ts`): it is shown when
+  the server cannot be reached, and goes at the end of the record and with the session (addition of
+  2026-12-24 to PARKIO-ADR-PARKING-SESSION-OFFLINE-001).
 - **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
   tells loading, offline, error and data apart for the query behind a screen. A query
   that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
