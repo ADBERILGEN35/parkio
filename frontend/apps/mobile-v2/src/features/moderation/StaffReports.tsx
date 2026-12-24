@@ -101,6 +101,8 @@ function ReportTarget({ report }: { report: StaffReport }) {
         <PressableScale
           scaleTo={0.98}
           onPress={() => router.push({ pathname: '/(main)/spots/[id]', params: { id: report.targetId } })}
+          // Drawn 32 dp high.
+          hitSlop={6}
           accessibilityRole="link"
           accessibilityLabel={t('reports.viewSpot')}
           style={styles.spotLink}

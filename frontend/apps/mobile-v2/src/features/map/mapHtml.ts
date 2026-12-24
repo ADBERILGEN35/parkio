@@ -167,6 +167,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       border: 2.5px solid #ffffff;
       box-shadow: 0 4px 14px rgba(0,0,0,0.16);
     }
+    /* The pins are 34px: a clear edge takes presses on 44px, the least a finger needs. */
+    .pk-spot-pin::before, .pk-muni-pin::before { content: ''; position: absolute; inset: -5px; }
     .pk-spot-p {
       font: 700 15px/1 -apple-system, 'Inter', system-ui, sans-serif;
       letter-spacing: -0.02em;
@@ -260,6 +262,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       --muni-accent: ${colors.municipal};
     }
     .pk-muni-pin {
+      position: relative;
       width: 34px; height: 34px; border-radius: 10px;
       display: flex; align-items: center; justify-content: center;
       background: var(--muni-accent); color: var(--muni-glyph);

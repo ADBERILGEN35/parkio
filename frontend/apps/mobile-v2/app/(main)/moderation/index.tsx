@@ -314,7 +314,7 @@ function AppealRow({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   sectionTabs: { paddingHorizontal: 20, paddingBottom: 8 },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 8 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingBottom: 8 },
   loading: { padding: 20, gap: 12 },
   list: { padding: 20, paddingTop: 4, gap: 10 },
   caseCard: { gap: 8 },

@@ -367,7 +367,7 @@ export default function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 6 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingBottom: 6 },
   markAll: { alignItems: 'flex-end', paddingHorizontal: 14 },
   markAllError: { paddingHorizontal: 6, paddingBottom: 4, textAlign: 'right' },
   // As the sign-in form shows a trace id (TextField).

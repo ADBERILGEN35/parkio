@@ -1,5 +1,6 @@
 import { forwardRef, useState } from 'react';
 import {
+  Pressable,
   StyleSheet,
   TextInput,
   View,
@@ -95,15 +96,19 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
           accessibilityHint={error || rest.accessibilityHint}
         />
         {password && (
-          <MaterialCommunityIcons
-            name={hidden ? 'eye-outline' : 'eye-off-outline'}
-            size={20}
-            color={colors.onSurfaceVariant}
+          <Pressable
             onPress={() => setHidden((value) => !value)}
+            // The eye is drawn at 20 dp.
+            hitSlop={12}
             accessibilityRole="button"
             accessibilityLabel={hidden ? t('auth.passwordShow') : t('auth.passwordHide')}
-            suppressHighlighting
-          />
+          >
+            <MaterialCommunityIcons
+              name={hidden ? 'eye-outline' : 'eye-off-outline'}
+              size={20}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
         )}
       </View>
       {error ? (
