@@ -53,7 +53,7 @@ import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
-import { isFocusLost, moveLostFocus } from '@/components/routeFocus';
+import { focusPageContent, isFocusLost, moveLostFocus } from '@/components/routeFocus';
 import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
@@ -65,6 +65,7 @@ import {
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import {
@@ -81,7 +82,14 @@ import {
   ReportsWithoutCaseCard,
   type OwnCase,
 } from './ModerationPage.reports';
+import { useScrollToNamedSection, useSectionHeading } from './ModerationPage.sections';
 import { AdminConfirmDialog } from './admin/AdminConfirmDialog';
+import {
+  OpenSharerCaseButton,
+  SharerCaseDialog,
+  SharerCasesSection,
+  type SharerCaseOrigin,
+} from './ModerationPage.sharer';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -119,10 +127,14 @@ const SPOT_REVIEW_FINAL_STRETCH_MS = 2 * 60_000;
 /** Below this, `formatRemaining` (whole minutes) would already say "expired". */
 const MINUTE_MS = 60_000;
 
+/** The heading of a list that a link can name: scrolled to, it stands clear of the fixed navigation. */
+const SECTION_HEADING_CLASS =
+  'm-0 scroll-mt-[calc(var(--parkio-desktop-nav-height)+1rem)] text-title-lg text-on-surface';
+
 const SELECT_CLASS =
-  'max-w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary';
+  'max-w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 const TEXTAREA_CLASS =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm placeholder:text-outline focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 function moderationLabel(t: TFunction<'moderation'>, group: string, value: string): string {
   const key = `${group}.${value}`;
@@ -146,6 +158,7 @@ export function ModerationPage() {
   const selectCase = (caseId: string) => setSelected({ caseId });
   const detailRef = useRef<HTMLDivElement>(null);
   const detailLabelId = useId();
+  useScrollToNamedSection();
 
   // The detail sits beside a long list on a wide screen and after it on a phone: bring it into
   // view and move focus there, so the selection visibly (and audibly) opens the case.
@@ -156,10 +169,20 @@ export function ModerationPage() {
     detail.focus({ preventScroll: true });
   }, [selected]);
 
+  // Held by the page, not by the row it was asked from: a colleague's decision can take that row away.
+  const [sharerStep, setSharerStep] = useState<SharerCaseOrigin | null>(null);
+  // Closed without a case, and the button that asked for it has gone: the keyboard starts at the top.
+  useEffect(() => {
+    if (!sharerStep) return undefined;
+    return () => {
+      if (isFocusLost()) focusPageContent();
+    };
+  }, [sharerStep]);
+
   return (
     <PageShell title={t('title')}>
       <div className="flex flex-col gap-lg">
-        <SpotReviewQueueCard />
+        <SpotReviewQueueCard onAskSharerCase={setSharerStep} />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-3 lg:items-start">
           <div className="lg:col-span-1">
             <CasesCard selectedCaseId={selectedCaseId} onSelect={selectCase} />
@@ -176,7 +199,12 @@ export function ModerationPage() {
             </span>
             {selectedCaseId ? (
               // Keyed by case: the form, a typed note and the last result belong to one case only.
-              <CaseDetailCard key={selectedCaseId} caseId={selectedCaseId} />
+              <CaseDetailCard
+                key={selectedCaseId}
+                caseId={selectedCaseId}
+                onOpenCase={selectCase}
+                onAskSharerCase={setSharerStep}
+              />
             ) : (
               <Card title={t('detail.title')}>
                 <EmptyState
@@ -191,6 +219,9 @@ export function ModerationPage() {
         <AppealsCard onOpenCase={selectCase} />
         <ReportsWithoutCaseCard />
       </div>
+      {sharerStep ? (
+        <SharerCaseDialog from={sharerStep} onClose={() => setSharerStep(null)} onOpenCase={selectCase} />
+      ) : null}
     </PageShell>
   );
 }
@@ -256,10 +287,14 @@ function useReviewTimeLeft({ item, receivedAt }: QueuedReview): {
  * with its real age (time since it was submitted) and the time left before an approval stops
  * publishing it. A decision is recorded on a moderation case, so it is audited like any other.
  */
-function SpotReviewQueueCard() {
+function SpotReviewQueueCard({
+  onAskSharerCase,
+}: {
+  onAskSharerCase: (from: SharerCaseOrigin) => void;
+}) {
   const { parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
-  const headingId = useId();
+  const heading = useSectionHeading('spot-reviews');
   // parking-service applies a decision asynchronously, so a decided spot can come back in the
   // next fetch for a moment: it stays hidden here instead of offering a second decision.
   const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -307,7 +342,7 @@ function SpotReviewQueueCard() {
   return (
     <Card>
       <div className="mb-md flex flex-col gap-xs">
-        <h2 ref={headingRef} id={headingId} className="m-0 text-title-lg text-on-surface">
+        <h2 ref={headingRef} {...heading} className={SECTION_HEADING_CLASS}>
           {t('spotReviews.title')}
         </h2>
         <p className="m-0 text-body-md text-on-surface-variant">{t('spotReviews.description')}</p>
@@ -338,13 +373,14 @@ function SpotReviewQueueCard() {
               description={t('spotReviews.emptyDescription')}
             />
           ) : (
-            <ul ref={listRef} aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
+            <ul ref={listRef} aria-labelledby={heading.id} className="m-0 flex list-none flex-col gap-sm p-0">
               {waiting.map((queued) => (
                 <SpotReviewItem
                   key={queued.item.id}
                   queued={queued}
                   onDecided={() => hideDecided(queued.item.id)}
                   onReviewOver={() => updateConflicted((next) => next.set(queued.item.id, queued))}
+                  onAskSharerCase={() => onAskSharerCase({ spotId: queued.item.id })}
                   onDismiss={() => {
                     updateConflicted((next) => next.delete(queued.item.id));
                     hideDecided(queued.item.id);
@@ -387,11 +423,13 @@ function SpotReviewItem({
   queued,
   onDecided,
   onReviewOver,
+  onAskSharerCase,
   onDismiss,
 }: {
   queued: QueuedReview;
   onDecided: () => void;
   onReviewOver: () => void;
+  onAskSharerCase: () => void;
   onDismiss: () => void;
 }) {
   const { item } = queued;
@@ -429,6 +467,7 @@ function SpotReviewItem({
   const inFlight = useRef(false);
   // A moderator may not decide on a spot they shared (#808); moderation-service refuses it too.
   const ownSpot = item.submittedByYou;
+  const onPage = useOnPage();
 
   const decideMutation = useMutation({
     mutationFn: (decision: SpotReviewDecision) =>
@@ -454,7 +493,7 @@ function SpotReviewItem({
       // The next fetch leaves the spot out. The row stays, with the reason and the note, until the
       // moderator removes it.
       if (isReviewOver(error)) onReviewOver();
-      if (decidedByOther(error)) showError(t('spotReviews.decidedByOther'));
+      if (!onPage.current && decidedByOther(error)) showError(t('spotReviews.decidedByOther'));
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
     onSettled: () => {
@@ -463,7 +502,7 @@ function SpotReviewItem({
   });
 
   const reviewOver = decideMutation.isError && isReviewOver(decideMutation.error);
-  // The pressed button is disabled now, and a browser takes the focus from it.
+  // The pressed button is disabled from now on, and a browser takes the focus from it.
   const dismissRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (reviewOver && isFocusLost()) dismissRef.current?.focus();
@@ -478,8 +517,8 @@ function SpotReviewItem({
     decideMutation.mutate(decision);
   };
 
-  const disabled = decideMutation.isPending || !windowOpen || ownSpot || reviewOver;
-  const publishBlockedByPhoto = !disabled && (mediaQuery.isError || imageFailed);
+  const closed = !windowOpen || ownSpot || reviewOver;
+  const publishBlockedByPhoto = !closed && (mediaQuery.isError || imageFailed);
   const describedBy = ownSpot ? ownSpotId : undefined;
 
   return (
@@ -586,8 +625,8 @@ function SpotReviewItem({
           value={note}
           onChange={(event) => setNote(event.target.value)}
           // Refused because the review is over: the note stays readable, to copy elsewhere.
-          readOnly={reviewOver}
-          disabled={disabled && !reviewOver}
+          readOnly={reviewOver || decideMutation.isPending}
+          disabled={closed && !reviewOver}
           aria-describedby={describedBy}
           className={TEXTAREA_CLASS}
         />
@@ -599,7 +638,8 @@ function SpotReviewItem({
         <div className="flex flex-wrap gap-sm">
           <Button
             onClick={() => decide('APPROVE')}
-            disabled={disabled || !photoShown}
+            disabled={closed || !photoShown}
+            busy={decideMutation.isPending}
             aria-describedby={publishBlockedByPhoto ? photoRequiredId : describedBy}
           >
             <Icon name="check_circle" className="text-[1rem] leading-none" />
@@ -608,19 +648,21 @@ function SpotReviewItem({
           <Button
             variant="destructive-soft"
             onClick={() => decide('REJECT')}
-            disabled={disabled}
+            disabled={closed}
+            busy={decideMutation.isPending}
             aria-describedby={describedBy}
           >
             <Icon name="cancel" className="text-[1rem] leading-none" />
             {t('spotReviews.reject')}
           </Button>
+          {ownSpot ? null : <OpenSharerCaseButton onClick={onAskSharerCase} />}
         </div>
         {decideMutation.isError ? (
           <FriendlyApiErrorMessage
             error={decideMutation.error}
             mapper={(error) =>
               decidedByOther(error)
-                ? t('spotReviews.alreadyDecided')
+                ? t('spotReviews.decidedByOther')
                 : mapModerationError(t, error)
             }
           />
@@ -761,7 +803,7 @@ function SpotReviewPhoto({
             {failed ? t('spotReviews.photoUnavailable') : t('spotReviews.photoLoading')}
           </p>
           {failed ? (
-            <Button variant="ghost" onClick={onRetry} disabled={query.isFetching}>
+            <Button variant="ghost" onClick={onRetry} busy={query.isFetching}>
               <Icon name="refresh" className="text-[1rem] leading-none" />
               {t('spotReviews.photoRetry')}
             </Button>
@@ -790,11 +832,14 @@ function CasesCard({
     (paging, signal) => moderationApi.getModerationCases(statusFilter || undefined, paging, { signal }),
   );
   const { query, rows } = list;
+  const heading = useSectionHeading('cases');
 
   return (
     <Card>
       <div className="mb-md flex flex-col gap-sm">
-        <h2 className="m-0 text-title-lg text-on-surface">{t('cases.title')}</h2>
+        <h2 {...heading} className={SECTION_HEADING_CLASS}>
+          {t('cases.title')}
+        </h2>
         <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
           {t('cases.filterByStatus')}
           <select
@@ -928,7 +973,15 @@ function CaseListItem({
   );
 }
 
-function CaseDetailCard({ caseId }: { caseId: string }) {
+function CaseDetailCard({
+  caseId,
+  onOpenCase,
+  onAskSharerCase,
+}: {
+  caseId: string;
+  onOpenCase: (caseId: string) => void;
+  onAskSharerCase: (from: SharerCaseOrigin) => void;
+}) {
   const { moderationApi, parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
@@ -999,6 +1052,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       checkingHolder.current = false;
     }
   };
+  const onPage = useOnPage();
   const assignMutation = useMutation({
     mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
@@ -1006,7 +1060,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       void invalidateCases();
     },
     onError: (error) => {
-      showError(t('detail.assignError'));
+      if (!onPage.current) showError(t('detail.assignError'));
       refreshAfterRefusal(error);
     },
     onSettled: () => setTakeOverFrom(null),
@@ -1046,7 +1100,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       showSuccess(t('detail.resolveSuccess'));
     },
     onError: (error) => {
-      showError(t('detail.resolveError'));
+      if (!onPage.current) showError(t('detail.resolveError'));
       refreshAfterRefusal(error);
     },
     onSettled: () => setConfirming(null),
@@ -1124,7 +1178,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const mapCaseError = (error: ParkioApiError, needs?: 'staff' | 'admin') =>
     error.code === 'INVALID_CASE_STATE' && !terminal ? null : mapModerationError(t, error, needs);
   const assignError = assignMutation.isError ? (
-    <FriendlyApiErrorMessage error={assignMutation.error} mapper={(error) => mapCaseError(error)} />
+    <FriendlyApiErrorMessage
+      error={assignMutation.error}
+      mapper={(error) => mapCaseError(error)}
+      fallback={t('detail.assignError')}
+    />
   ) : null;
   // The case was already closed when the caller tried to assign it, rather than closed later on.
   const assignCameTooLate =
@@ -1206,6 +1264,14 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
         <CaseReportsSection caseId={moderationCase.id} onOwnCase={noteOwnCase} />
 
+        {hasAdminRole(roles) && ownCase === null ? (
+          <SharerCasesSection
+            moderationCase={moderationCase}
+            onAsk={() => onAskSharerCase({ caseId })}
+            onOpenCase={onOpenCase}
+          />
+        ) : null}
+
         <SpotRejectionPanel rejection={spotQuery.data?.rejection} status={spotQuery.data?.status} />
 
         {terminal ? (
@@ -1262,7 +1328,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                     if (otherHolder !== null) void askToTakeOver(otherHolder);
                     else assignMutation.mutate(false);
                   }}
-                  disabled={pending || ownSpot}
+                  disabled={resolveMutation.isPending || ownSpot}
+                  busy={assignMutation.isPending}
                   aria-describedby={resolveDescribedBy}
                 >
                   <Icon name="assignment_ind" className="text-[1rem] leading-none" />
@@ -1297,7 +1364,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   <span>{ownCase === 'account' ? t('detail.ownAccount') : t('detail.ownSpot')}</span>
                 </p>
               ) : null}
-              <fieldset disabled={pending || ownSpot} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+              <fieldset disabled={ownSpot} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.resolveWithAction')}
                   <span className="text-label-sm font-normal text-on-surface-variant">
@@ -1335,11 +1402,15 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.noteOptional')}
+                  <span className="text-label-sm font-normal text-on-surface-variant">
+                    {t('detail.noteHint')}
+                  </span>
                   <textarea
                     rows={3}
                     maxLength={DECISION_NOTE_MAX_LENGTH}
                     className={TEXTAREA_CLASS}
                     aria-describedby={resolveDescribedBy}
+                    readOnly={resolveMutation.isPending}
                     {...register('note')}
                   />
                 </label>
@@ -1355,7 +1426,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
                 <Button
                   type="submit"
-                  disabled={pending || ownSpot}
+                  disabled={ownSpot}
+                  busy={pending}
                   aria-describedby={resolveDescribedBy}
                   className="self-start"
                 >
@@ -1391,6 +1463,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   : 'staff',
               )
             }
+            fallback={t('detail.resolveError')}
           />
         ) : null}
         {resolveMutation.isSuccess ? (
@@ -1415,6 +1488,7 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
       moderationApi.getModerationAppeals({ status: statusFilter || undefined, ...paging }, { signal }),
   );
   const { query, rows } = list;
+  const heading = useSectionHeading('appeals');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const followAnswered = useAnsweredRowFocus(
     (rows ?? []).map((appeal) => appeal.id),
@@ -1425,7 +1499,7 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
 
   return (
     <Card>
-      <h2 ref={headingRef} className="m-0 mb-md text-title-lg text-on-surface">
+      <h2 ref={headingRef} {...heading} className={`${SECTION_HEADING_CLASS} mb-md`}>
         {t('appeals.title')}
       </h2>
       <label className="mb-md flex max-w-xs flex-col gap-xs text-label-sm text-on-surface-variant">
@@ -1658,6 +1732,7 @@ function ResolveAppealForm({
 
   // Either answer is final: the admin confirms it, with what accepting gives back in view.
   const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
+  const onPage = useOnPage();
   const resolveMutation = useMutation({
     mutationFn: (values: ResolveAppealFormValues) =>
       moderationApi.resolveModerationAppeal(appealId, {
@@ -1670,15 +1745,14 @@ function ResolveAppealForm({
       refresh();
     },
     onError: (error) => {
-      if (!isRefusal(error)) {
+      if (isAppealOver(error)) {
+        // The next read takes this form away, and a message in it would go along.
+        showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
+        onAnswered();
+      } else if (!onPage.current) {
         showError(t('appeals.resolveError'));
-        return;
       }
-      // Answered by a colleague, for example, or gone: the next read can take this form away, so the
-      // reason is not only shown in it.
-      showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
-      if (error.code === 'INVALID_APPEAL_STATE' || error.code === 'APPEAL_NOT_FOUND') onAnswered();
-      refresh();
+      if (isRefusal(error)) refresh();
     },
     onSettled: () => setConfirming(null),
   });
@@ -1690,7 +1764,7 @@ function ResolveAppealForm({
       <p className="m-0 mb-sm text-label-md text-on-surface-variant">
         <span className="font-semibold text-on-surface">{t('appeals.ifAccepted')}</span> {givesBack}
       </p>
-      <fieldset disabled={resolveMutation.isPending} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
         <div
           role="radiogroup"
           aria-label={t('appeals.decisionFieldLabel')}
@@ -1716,8 +1790,9 @@ function ResolveAppealForm({
           </p>
         ) : null}
 
-        <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
+        <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
           {t('appeals.resolutionNoteOptional')}
+          <span className="text-label-sm font-normal text-on-surface-variant">{t('appeals.noteHint')}</span>
           <textarea
             rows={2}
             maxLength={DECISION_NOTE_MAX_LENGTH}
@@ -1735,7 +1810,7 @@ function ResolveAppealForm({
           </p>
         ) : null}
 
-        <Button type="submit" disabled={resolveMutation.isPending} className="self-start">
+        <Button type="submit" busy={resolveMutation.isPending} className="self-start">
           {resolveMutation.isPending ? t('appeals.resolving') : t('appeals.resolveAppeal')}
         </Button>
       </fieldset>
@@ -1751,11 +1826,12 @@ function ResolveAppealForm({
           onConfirm={() => resolveMutation.mutate(confirming)}
         />
       ) : null}
-      {resolveMutation.isError ? (
+      {resolveMutation.isError && !isAppealOver(resolveMutation.error) ? (
         <div className="mt-sm">
           <FriendlyApiErrorMessage
             error={resolveMutation.error}
             mapper={(error) => mapModerationError(t, error, 'admin')}
+            fallback={t('appeals.resolveError')}
           />
         </div>
       ) : null}
@@ -1769,6 +1845,11 @@ function ResolveAppealForm({
  */
 function isRefusal(error: unknown): error is ParkioApiError {
   return isParkioApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 429;
+}
+
+/** Answered by a colleague, for example, or gone. */
+function isAppealOver(error: unknown): error is ParkioApiError {
+  return isParkioApiError(error) && (error.code === 'INVALID_APPEAL_STATE' || error.code === 'APPEAL_NOT_FOUND');
 }
 
 /** How much of a decision note's limit is used. */

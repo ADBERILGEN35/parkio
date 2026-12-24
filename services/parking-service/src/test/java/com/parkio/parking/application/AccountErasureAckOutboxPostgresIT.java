@@ -623,6 +623,8 @@ class AccountErasureAckOutboxPostgresIT {
                 VALUES (?, ?, 'COMPLETED', 'MANUAL', now() - interval '1 hour', now(), 41.0, 29.0,
                     ST_SetSRID(ST_MakePoint(29.0, 41.0), 4326)::geography, now(), now(), 'MANUAL', 'MANUAL')
                 """, UUID.randomUUID(), user);
+        jdbc.update("INSERT INTO parking_spot_claims (id, user_id, spot_id, claimed_at) VALUES (?, ?, ?, now())",
+                UUID.randomUUID(), user, otherSpot);
         jdbc.update("""
                 INSERT INTO parking_spot_search_logs (id, searcher_user_id, latitude, longitude, radius_meters, result_count)
                 VALUES (?, ?, 41.0, 29.0, 500, 3)
@@ -713,6 +715,7 @@ class AccountErasureAckOutboxPostgresIT {
     private Map<String, Long> userRows(UUID user) {
         Map<String, Long> counts = new LinkedHashMap<>();
         counts.put("parking_sessions.user_id", count("SELECT COUNT(*) FROM parking_sessions WHERE user_id = ?", user));
+        counts.put("parking_spot_claims.user_id", count("SELECT COUNT(*) FROM parking_spot_claims WHERE user_id = ?", user));
         counts.put("parking_spot_search_logs.searcher_user_id", count("SELECT COUNT(*) FROM parking_spot_search_logs WHERE searcher_user_id = ?", user));
         counts.put("parking_spot_view_logs.viewer_user_id", count("SELECT COUNT(*) FROM parking_spot_view_logs WHERE viewer_user_id = ?", user));
         counts.put("parking_spot_verifications.verifier_user_id", count("SELECT COUNT(*) FROM parking_spot_verifications WHERE verifier_user_id = ?", user));

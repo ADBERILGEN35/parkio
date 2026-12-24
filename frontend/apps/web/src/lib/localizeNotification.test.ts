@@ -452,4 +452,11 @@ describe('localizeNotification', () => {
     );
     expect(copy.title).toBe('Park oturumu yarın sonlanacak');
   });
+
+  it('speaks of the home area in the words of the push, with its ending in Turkish (AY-24)', async () => {
+    await initI18n('tr');
+    expect(localizeNotification(stored('SMART_RETURN_AVAILABLE', {})).body).toBe(
+      'Kayıtlı ev alanınızın yakınında park yeri şu an müsait olabilir.',
+    );
+  });
 });

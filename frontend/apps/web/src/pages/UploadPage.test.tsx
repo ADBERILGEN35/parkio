@@ -271,6 +271,23 @@ describe('UploadPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('goes on with the photo that takes the place of the drop zone and says that it is ready, and back', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+    const dropZone = () => screen.getByRole('button', { name: /^Drag & drop a photo/ });
+    dropZone().focus();
+    // As the browser's file window leaves it: the focus still on the drop zone.
+    fireEvent.change(screen.getByLabelText('Spot photo'), { target: { files: [imageFile()] } });
+
+    const ready = await screen.findByText('Ready to upload');
+    expect(ready.closest('[role="status"]')).toHaveTextContent('Ready to upload');
+    expect(screen.queryByRole('button', { name: /^Drag & drop a photo/ })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(dropZone()).toHaveFocus());
+  });
+
   it('requires a photo before advancing past the first step, and says so', async () => {
     renderUpload();
     const user = userEvent.setup();
@@ -1482,7 +1499,10 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
     expect(await screen.findByText(/did not finish uploading.*slow connection/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Upload & create spot' })).toBeEnabled();
+    // It was busy, not `disabled`: the keyboard is still on it.
+    const again = screen.getByRole('button', { name: 'Upload & create spot' });
+    expect(again).not.toHaveAttribute('aria-disabled');
+    expect(again).toHaveFocus();
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -2061,7 +2081,7 @@ describe('UploadPage', () => {
       await screen.findByTestId('upload-submit-error');
       await user.click(submit());
       await waitFor(() => expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(submit()).toBeEnabled());
+      await waitFor(() => expect(submit()).not.toHaveAttribute('aria-busy'));
       await clickBack(user);
       await clickBack(user);
       await clickBack(user);

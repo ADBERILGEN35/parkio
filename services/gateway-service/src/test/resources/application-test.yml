@@ -26,6 +26,9 @@ parkio:
     email-rate-limit:
       max-attempts: 2
       window: PT1H
+    # No limit: the tests share one database, and its count, within a JVM.
+    mail:
+      daily-limit: 0
     email:
       provider: logging
       allow-logging-provider: true

@@ -16,7 +16,7 @@ export const MUNICIPAL_CANONICAL_LABEL_KONYA = 'Konya Büyükşehir Belediyesi';
 export const MUNICIPAL_CANONICAL_LABEL_KAYSERI = 'Kayseri Büyükşehir Belediyesi';
 export const MUNICIPAL_CANONICAL_LABEL_OSM = 'OpenStreetMap';
 export const MUNICIPAL_CANONICAL_LABEL_IZELMAN = 'İzmir Büyükşehir Belediyesi / İZELMAN';
-export const MUNICIPAL_CANONICAL_LABEL_IZELMAN_ROADSIDE = 'İZELMAN roadside';
+export const MUNICIPAL_CANONICAL_LABEL_IZELMAN_ROADSIDE = `${MUNICIPAL_CANONICAL_LABEL_IZELMAN} (yol kenarı)`;
 
 const SOURCE_KEY_SORT_ORDER: Record<string, number> = {
   [MUNICIPAL_SOURCE_KEY_IZUM]: 0,
@@ -89,7 +89,8 @@ export function canonicalLabelForSourceKey(sourceKey: string): string | null {
  */
 export function canonicalLabelForSourceLabel(sourceLabel: string | null | undefined): string | null {
   if (sourceLabel == null || !sourceLabel.trim()) return null;
-  const folded = sourceLabel.trim().toUpperCase();
+  // The server writes these names with and without the Turkish İ.
+  const folded = sourceLabel.trim().toUpperCase().replace(/İ/g, 'I');
   if (folded.includes('IZELMAN') && folded.includes('ROADSIDE')) {
     return MUNICIPAL_CANONICAL_LABEL_IZELMAN_ROADSIDE;
   }

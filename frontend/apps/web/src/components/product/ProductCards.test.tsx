@@ -145,7 +145,7 @@ describe('product card components', () => {
       </div>,
     );
 
-    expect(screen.getByText('Fits your Sedan')).toBeInTheDocument();
+    expect(screen.getByText('Fits your vehicle')).toBeInTheDocument();
     expect(screen.getByText('Not listed for Sedan')).toBeInTheDocument();
   });
 
@@ -169,9 +169,9 @@ describe('product card components', () => {
       </div>,
     );
 
-    expect(screen.getByText('Fits your Small car')).toBeInTheDocument();
-    expect(screen.getByText('Not listed for Truck')).toBeInTheDocument();
-    expect(screen.getByText('Fits your Truck')).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/^(Fits your vehicle|Not listed for .+)$/).map((badge) => badge.lastChild?.textContent),
+    ).toEqual(['Fits your vehicle', 'Not listed for Truck', 'Fits your vehicle']);
   });
 
   it('ticks the remaining time from the clock it is given (#669)', () => {
@@ -280,7 +280,7 @@ describe('product card components', () => {
     );
 
     expect(screen.getByText('You earned points').closest('li')).toHaveClass('border-l-4');
-    expect(screen.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mark as read' })).not.toHaveAttribute('aria-disabled');
     const readRow = screen.getByText('Welcome to Parkio').closest('li');
     expect(readRow).not.toHaveClass('border-l-4');
     // formatInstant shows local time; assert via the same helper so the

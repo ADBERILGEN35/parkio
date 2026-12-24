@@ -41,7 +41,7 @@ Offsite pull (preferred over scp from the VM):
 ```bash
 PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
   ./scripts/backup-offsite-pull.sh --stamp <BACKUP_STAMP> --dest /tmp/parkio-restore-<BACKUP_STAMP>
-sha256sum -c /tmp/parkio-restore-<BACKUP_STAMP>/SHA256SUMS
+(cd /tmp/parkio-restore-<BACKUP_STAMP> && sha256sum -c SHA256SUMS --strict)
 ```
 
 Optional extra copy from the operator machine (does not replace Blob offsite):
@@ -54,12 +54,8 @@ scp <SSH_USER>@<PUBLIC_IP>:/opt/parkio/backup-artifacts/backup-current.json \
   <LOCAL_ENCRYPTED_BACKUP_ROOT>/<YYYY-MM-DD>/
 ```
 
-Verify local file sizes/hashes without decrypting into an unprotected location. Weekly and before exit:
-
-```bash
-PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta \
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/restore-drill.sh --keep-backups
-```
+Verify local file sizes/hashes without decrypting into an unprotected location. Before the exit, prove one copy on a separate,
+disposable machine: [restore-drill-01-isolated-database.md](../operations/restore-drill-01-isolated-database.md).
 
 ## Migration mapping
 

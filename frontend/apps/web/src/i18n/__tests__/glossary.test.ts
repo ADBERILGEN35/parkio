@@ -97,6 +97,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['analytics:title', 'Analitik'],
     ['settings:impact.trustScore', 'Güven puanı'],
     ['settings:trust.trustScore', 'Güven puanı'],
+    ['common:enums.UNTRUSTED', 'Çok düşük güven'],
     ['common:spotStatus.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['common:spotStatus.FILLED', 'Dolu'],
     ['common:freshness.recent', 'Az önce'],
@@ -122,6 +123,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['auth:authGate.contributeTitle', 'Share a spot'],
     ['auth:login.registerLink', 'Create account'],
     ['auth:authGate.register', 'Create account'],
+    ['common:enums.UNTRUSTED', 'Very low trust'],
     ['common:enums.SUPER_ADMIN', 'Super admin'],
     ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
     ['admin:roles.SUPER_ADMIN', 'Super admin'],
@@ -135,9 +137,9 @@ describe('Turkish voice and glossary (#680)', () => {
 
   it('uses none of the retired names or typos', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)|[Aa]rabayla/u;
+      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)|[Aa]rabayla|^Yeniden dene$|Güvenilmez|^Yasak$/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
-    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|\b[Ll]og(?:ged|ging)? out\b/u;
+    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|\b[Ll]og(?:ged|ging)? out\b|Untrusted|^Forbidden$/u;
     expect(strings('en').filter(([, value]) => retiredEn.test(value))).toEqual([]);
   });
 

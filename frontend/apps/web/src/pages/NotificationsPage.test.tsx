@@ -797,7 +797,7 @@ describe('NotificationsPage and the nav badge', () => {
     await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
 
     expect(await screen.findByText(/An unexpected error occurred/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mark all as read' })).not.toHaveAttribute('aria-disabled');
     expect(within(desktopHeader()).getByText('2')).toBeInTheDocument();
   });
 });

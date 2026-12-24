@@ -87,7 +87,8 @@ Everything else (primary, surfaces, error, outline, radii, base spacing) is iden
 | `on-surface` / `on-background` | `#0b1c30` | Primary text |
 | `on-surface-variant` | `#424656` | Secondary text, inactive nav, labels |
 | `outline` | `#676b7c` | Tertiary/placeholder text, timestamps, locked-achievement tint, scrollbar hover |
-| `outline-variant` | `#c2c6d8` | Borders (often at `/10`–`/50` opacity), dividers, scrollbar thumb, dashed dropzone, drag handle |
+| `outline-variant` | `#c2c6d8` | Borders that divide or decorate (often at `/10`–`/50` opacity), dividers, scrollbar thumb, dashed dropzone, drag handle |
+| `control-border` | `#7f8496` | The edge of every field (input, select, textarea): 3:1 on the surfaces up to `surface-container-high` (WCAG 1.4.11). The phone's `controlBorder` |
 | `inverse-surface` | `#213145` | Dark footer (landing), photo gradient overlay, chart tooltip bg |
 | `inverse-on-surface` | `#eaf1ff` | Text on inverse-surface |
 
@@ -237,9 +238,9 @@ border: 1px solid rgba(255, 255, 255, 0.3);  /* optional */
 
 | Pattern | As built |
 |---|---|
-| **Text input, v1 (bordered)** | `bg-surface border border-outline-variant rounded-lg`, leading icon absolutely positioned (`left-md`, `text-outline-variant`, turns `text-primary` via `group-focus-within`), `pl-[48px] pr-md py-md`. Focus: `ring-2 ring-primary border-primary`. Placeholder `text-outline`. |
-| **Text input, V2 (borderless / Level-1 elevation)** | `bg-surface shadow-sm rounded-lg px-md py-sm border-none focus:ring-2 focus:ring-primary` — shadow instead of border, per spec. Big variant for price: `font-headline-md` text with absolute `$` prefix and ambient shadow. |
-| **Search input (pill)** | `rounded-full bg-surface-container(-low) border-none` with leading `search` icon; inside nav pill: `focus-within:border-primary/30`. |
+| **Text input, v1 (bordered)** | `bg-surface border border-outline-variant rounded-lg`, leading icon absolutely positioned (`left-md`, `text-outline-variant`, turns `text-primary` via `group-focus-within`), `pl-[48px] pr-md py-md`. Focus: `ring-2 ring-primary border-primary`. Placeholder `text-outline`. The app draws the border in `control-border`. |
+| **Text input, V2 (Level-1 elevation)** | `bg-surface shadow-sm rounded-lg px-md py-sm border border-control-border focus:border-primary focus:ring-1 focus:ring-primary` (`Input` in `packages/ui`). The spec has a shadow instead of the border; the app keeps the border, because the fill is the colour of the page and a contrast theme draws no shadows. Big variant for price: `font-headline-md` text with absolute `$` prefix and ambient shadow. |
+| **Search input (pill)** | `rounded-full bg-surface-container(-low) border border-control-border` with leading `search` icon. |
 | **Field label** | v1 login: `label-caps uppercase tracking-wider text-on-surface-variant`; v1 register: `status-label text-on-surface`; V2: `label-sm` or `label-md text-on-surface-variant`, above field, `mb-xs/sm`. |
 | **Password row** | Label row with right-aligned "Forgot Password?" link; trailing visibility-toggle icon button inside the field. |
 | **Checkbox / radio** | Native, `h-4 w-4 text-primary focus:ring-primary border-outline-variant rounded`. Radio group rendered as a bordered list card: rows `p-md` separated by `border-b border-surface-container-low`, `hover:bg-surface-bright`. |
@@ -264,6 +265,10 @@ border: 1px solid rgba(255, 255, 255, 0.3);  /* optional */
 | Destructive | `bg-error text-on-error rounded-full/xl hover:opacity-90` (Suspend Listing); soft variant `bg-error-container/50 text-error hover:bg-error-container` (Sign Out Everywhere) |
 | Icon button | `w-10 h-10 rounded-full` — translucent on imagery (`bg-surface-container-lowest/90 backdrop-blur-md shadow-sm`), tinted on panels (`bg-surface-container hover:bg-surface-container-high`), ghost in nav (`hover:bg-surface-container`) |
 | Inverted (on gradients) | `bg-white text-[#1e3a8a] rounded-full font-bold` (View Rewards) |
+| Focus (every control) | `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`, always in the full colour: at `/30` the ring has 1.6:1 and 3:1 is needed (WCAG 1.4.11). `focus-visible:ring-offset-2` around a filled control and over the map, `ring-inset` where the parent cuts it off, `secondary` or `tertiary` for a control of that colour. |
+| Waiting (every button that is being answered) | `busy` on `Button`: `aria-busy`, `aria-disabled` and `opacity-60`, not `disabled`. A focused button that becomes `disabled` drops the keyboard to the page; a busy one keeps it, and swallows the next press, also Enter in a field of its form. For the same reason a form does not disable its `<fieldset>` while it is being saved. `disabled` stays for what cannot be used at all. |
+| Held Enter | One press does one thing, however long the key is held (`app/heldEnter.ts`, at the root of the page): the keyboard may already be on the next control. A control that is meant to go on while Enter is held has `data-hold-enter`, as the map's zoom buttons; a text area goes on writing lines. |
+| Windows contrast themes (`forced-colors`) | The theme sets every background and border colour, and no shadow or ring is drawn. A field shows by its border, the focus by an outline, and what is chosen by a 3 px edge in `Highlight`. `styles/index.css` finds the chosen ones by `aria-pressed`, `aria-checked`, `aria-selected`, `aria-current` or a checked `.peer`; a control that says it in another way has to be added there. |
 
 ### 2.4 Card patterns
 
@@ -525,7 +530,7 @@ Token bridge (semantic shadcn variables ← Parkio tokens):
 | `--destructive` | `error` `#ba1a1a` |
 | `--destructive-foreground` | `on-error` `#ffffff` |
 | `--border` | `outline-variant` `#c2c6d8` (usually at 10–50% alpha) |
-| `--input` | `outline-variant` `#c2c6d8` |
+| `--input` | `control-border` `#7f8496` |
 | `--radius` | `0.5rem` (standard UI radius) |
 | extra: `--success` | `secondary` `#006c49` |
 | extra: `--warning` | `tertiary` `#7f4f00` |

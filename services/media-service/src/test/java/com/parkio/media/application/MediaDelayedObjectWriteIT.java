@@ -44,7 +44,7 @@ class MediaDelayedObjectWriteIT extends DelayedObjectWriteITSupport {
     @Test
     void aDelayedUploadPutNeverCoexistsWithMediaSuccess() throws Exception {
         UUID owner = UUID.randomUUID();
-        relay().holdNext("PUT", namespaceFragment(owner));
+        relay().holdNext("PUT", photoFragment());
 
         Throwable uploadFailure = upload(owner);
         boolean putInFlight = relay().awaitMatched(10);
@@ -54,7 +54,7 @@ class MediaDelayedObjectWriteIT extends DelayedObjectWriteITSupport {
         long acksWhileInFlight = ackRows(event);
 
         String lateReply = relay().release();
-        List<String> afterLateWrite = storedVersions(owner);
+        List<String> afterLateWrite = stored.added();
         retry(event, 5);
 
         SoftAssertions softly = new SoftAssertions();
@@ -65,7 +65,7 @@ class MediaDelayedObjectWriteIT extends DelayedObjectWriteITSupport {
         softly.assertThat(afterLateWrite).as("the late object exists once the PUT completed").hasSize(1);
         String diagnostics = diagnostics(event);
         softly.assertThat(ackRows(event)).as("media SUCCESS after the late object was erased" + diagnostics).isEqualTo(1);
-        softly.assertThat(storedVersions(owner)).as("stored versions of the erased user after SUCCESS").isEmpty();
+        softly.assertThat(stored.added()).as("stored versions of the erased user after SUCCESS").isEmpty();
         softly.assertThat(count("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", owner)).isZero();
         softly.assertAll();
     }
@@ -77,16 +77,16 @@ class MediaDelayedObjectWriteIT extends DelayedObjectWriteITSupport {
      */
     @Test
     void aPutWhoseConnectionBreaksAfterSendingIsSentExactlyOnce() throws Exception {
-        UUID owner = UUID.randomUUID();
-        relay().dropNext("PUT", namespaceFragment(owner));
+        long putsBefore = relay().count("PUT", photoFragment());
+        relay().dropNext("PUT", photoFragment());
 
-        Throwable uploadFailure = upload(owner);
+        Throwable uploadFailure = upload(UUID.randomUUID());
 
         SoftAssertions softly = new SoftAssertions();
         softly.assertThat(relay().awaitMatched(10)).as("the PUT reached the relay " + relay().diagnostics()
                 + " upload failure: " + uploadFailure).isTrue();
         softly.assertThat(uploadFailure).as("upload failed with a broken connection").isNotNull();
-        softly.assertThat(relay().count("PUT", namespaceFragment(owner))).as("PUT requests sent for the upload")
+        softly.assertThat(relay().count("PUT", photoFragment()) - putsBefore).as("PUT requests sent for the upload")
                 .isEqualTo(1);
         softly.assertAll();
     }

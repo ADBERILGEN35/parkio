@@ -103,7 +103,7 @@ services:
   # parking-service needs PostGIS for geospatial spot search (ai-context/05).
   postgres-parking:
     <<: *postgres-common
-    image: ${POSTGIS_IMAGE:-postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5}
+    image: ${POSTGIS_IMAGE:-postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf}
     container_name: parkio-postgres-parking
     environment:
       POSTGRES_DB: ${POSTGRES_PARKING_DB:-parkio_parking}
@@ -264,11 +264,16 @@ services:
     volumes: ["kafka-data:/var/lib/kafka/data"]
     networks: [parkio-backend]
     healthcheck:
-      test: ["CMD", "bash", "-c", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
-      interval: 15s
+      # The tool is a JVM of its own in the broker's container. With the broker's settings it would take the
+      # broker's heap size and move the broker's GC log away.
+      test: ["CMD", "bash", "-c", "KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS= kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      # Each check costs seconds of processor time, so once a minute. Until the first success within
+      # start_period Docker checks every start_interval, so a start is still seen within seconds.
+      interval: 60s
       timeout: 10s
-      retries: 10
-      start_period: 20s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
 
   kafka-exporter:
     <<: *hardening
@@ -410,7 +415,7 @@ services:
     # 12 MB) and its size-capped logs in /var/log/clamav.
     read_only: true
     tmpfs: ["/tmp:size=128m", "/run/clamav:size=1m", "/run/lock:size=1m", "/var/log/clamav:size=16m"]
-    image: ${CLAMAV_IMAGE:-clamav/clamav@sha256:b5b910ce43d595bf8a2fe401e34db56434602b2c755b7c2b07f00c917d04d469}
+    image: ${CLAMAV_IMAGE:-clamav/clamav@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b}
     container_name: parkio-clamav
     restart: unless-stopped
     logging: *default-logging

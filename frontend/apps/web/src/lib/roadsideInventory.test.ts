@@ -37,6 +37,13 @@ describe('roadsideInventory', () => {
     expect(facility.freshness).toBe('UNAVAILABLE');
     expect(isIzelmanRoadsideFacility(facility)).toBe(true);
   });
+
+  it('carries the day of the list, and never the time of an import as a reading of the street (DQ-4)', () => {
+    const facility = toMunicipalFacilityFromRoadside({ ...sample, sourceListDate: '2022-11-25' });
+    expect(facility.sourceListDate).toBe('2022-11-25');
+    expect(facility.lastUpdatedAt).toBeNull();
+    expect(facility.availabilityObservationTimestamp).toBeNull();
+  });
 });
 
 describe('roadside publication of this tab', () => {

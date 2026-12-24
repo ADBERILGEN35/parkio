@@ -325,7 +325,7 @@ export function QuickActionsBar({
           ) : null}
         </>
       ) : null}
-      <p role="status" className="m-0 mt-xs text-label-sm text-on-surface-variant empty:hidden">
+      <p role="status" className="m-0 mt-xs text-label-sm text-on-surface-variant empty:sr-only">
         {savedNotice ?? ''}
       </p>
 

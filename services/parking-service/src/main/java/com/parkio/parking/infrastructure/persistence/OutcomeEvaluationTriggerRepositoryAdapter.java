@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -40,24 +39,22 @@ public class OutcomeEvaluationTriggerRepositoryAdapter implements OutcomeEvaluat
 
     @Override
     public void enqueue(OutcomeEvaluationTriggerRequest trigger) {
-        try {
-            jpa.save(new OutcomeEvaluationTriggerEntity(
-                    UUID.nameUUIDFromBytes(("outcome-trigger|" + trigger.evaluationId()).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                    trigger.evaluationId(),
-                    trigger.parkingSpotId(),
-                    trigger.triggerType().name(),
-                    trigger.triggerReference(),
-                    trigger.evidenceCutoffAt(),
-                    false,
-                    null,
-                    0,
-                    null,
-                    null,
-                    false,
-                    trigger.createdAt()));
-        } catch (DataIntegrityViolationException ex) {
-            // Deterministic duplicate trigger append; safe no-op.
-        }
+        // Every trigger names a verification or a status change that was recorded in the same transaction, so its
+        // id is new: the row is added without looking for an older one.
+        jpa.save(new OutcomeEvaluationTriggerEntity(
+                UUID.nameUUIDFromBytes(("outcome-trigger|" + trigger.evaluationId()).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                trigger.evaluationId(),
+                trigger.parkingSpotId(),
+                trigger.triggerType().name(),
+                trigger.triggerReference(),
+                trigger.evidenceCutoffAt(),
+                false,
+                null,
+                0,
+                null,
+                null,
+                false,
+                trigger.createdAt()));
     }
 
     @Override

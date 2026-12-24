@@ -2,14 +2,16 @@ package com.parkio.parking.externalsource.discovery;
 
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.externalsource.osm.ConflationPolicy;
 import com.parkio.parking.externalsource.registry.LinkCandidatePolicy;
 import com.parkio.parking.externalsource.registry.LinkCandidateScore;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -23,9 +25,13 @@ import java.util.UUID;
 public final class DiscoveryDuplicatePresentationPolicy {
     public static final String POLICY_VERSION = "discovery-duplicate-presentation-v1";
     public static final String PAIR_IZUM_OSM = "IZUM_OSM";
+    public static final String PAIR_IZELMAN_OSM = "IZELMAN_OSM";
+    /** Counted only: the reviewed list pairs these two, the rule never compares them. */
+    public static final String PAIR_IZELMAN_IZUM = "IZELMAN_IZUM";
 
     public enum Family {
         IZUM,
+        IZELMAN,
         OSM,
         OTHER
     }
@@ -58,15 +64,31 @@ public final class DiscoveryDuplicatePresentationPolicy {
 
     public record PairDecision(Outcome outcome, String reasonCategory, String sourceFamilyPair) {}
 
+    public enum Event {
+        STRONG_DUPLICATE,
+        SUPPRESSED,
+        HARD_CONFLICT,
+        DISTANCE_ONLY,
+        NAME_ONLY
+    }
+
+    public record Count(String sourceFamilyPair, Event event) {}
+
     public record ApplyResult<T>(
-            List<T> kept,
-            int considered,
-            int strongDuplicates,
-            int suppressed,
-            int hardConflictVetoes,
-            int distanceOnlyRejected,
-            int nameOnlyRejected,
-            boolean overfetchExhausted) {}
+            List<T> kept, int considered, Map<Count, Integer> counts, boolean overfetchExhausted) {
+        public int strongDuplicates() {
+            return total(Event.STRONG_DUPLICATE);
+        }
+
+        public int suppressed() {
+            return total(Event.SUPPRESSED);
+        }
+
+        private int total(Event event) {
+            return counts.entrySet().stream()
+                    .filter(count -> count.getKey().event() == event).mapToInt(Map.Entry::getValue).sum();
+        }
+    }
 
     private final double comparisonRadiusMeters;
     private final Set<String> supportedPairs;
@@ -100,11 +122,18 @@ public final class DiscoveryDuplicatePresentationPolicy {
         if (keys.stream().anyMatch(MunicipalSourceIdentity::isOsm)) {
             return Family.OSM;
         }
+        if (keys.stream().anyMatch(MunicipalSourceIdentity::isIzelmanFacilityInventory)) {
+            return Family.IZELMAN;
+        }
         return Family.OTHER;
     }
 
     public static boolean supportedPair(Family a, Family b) {
-        return (a == Family.IZUM && b == Family.OSM) || (a == Family.OSM && b == Family.IZUM);
+        return (a == Family.OSM && ofTheCity(b)) || (b == Family.OSM && ofTheCity(a));
+    }
+
+    private static boolean ofTheCity(Family family) {
+        return family == Family.IZUM || family == Family.IZELMAN;
     }
 
     public PairDecision classify(Candidate left, Candidate right) {
@@ -114,33 +143,35 @@ public final class DiscoveryDuplicatePresentationPolicy {
         if (!supportedPair(left.family(), right.family()) || !this.supportedPairs.contains(pair)) {
             return new PairDecision(Outcome.SKIP_UNSUPPORTED_PAIR, "unsupported_pair", pair);
         }
-        var evidence = DiscoveryPresentationEvidenceFactory.fromCandidates(left, right);
-        if (evidence.distanceMeters() > comparisonRadiusMeters) {
-            return new PairDecision(Outcome.OUTSIDE_RADIUS, "outside_radius", PAIR_IZUM_OSM);
+        // Before the names are compared: nearly every pair of a list is far apart.
+        if (ConflationPolicy.haversineMeters(left.latitude(), left.longitude(), right.latitude(), right.longitude())
+                > comparisonRadiusMeters) {
+            return new PairDecision(Outcome.OUTSIDE_RADIUS, "outside_radius", pair);
         }
-        LinkCandidateScore score = LinkCandidatePolicy.evaluate(evidence);
+        LinkCandidateScore score = LinkCandidatePolicy.evaluate(
+                DiscoveryPresentationEvidenceFactory.fromCandidates(left, right));
         if (!score.hardConflicts().isEmpty()) {
-            return new PairDecision(Outcome.HARD_CONFLICT, "hard_conflict", PAIR_IZUM_OSM);
+            return new PairDecision(Outcome.HARD_CONFLICT, "hard_conflict", pair);
         }
         String reason = score.reasonCategory();
         if ("distance_only".equals(reason)) {
-            return new PairDecision(Outcome.DISTANCE_ONLY, reason, PAIR_IZUM_OSM);
+            return new PairDecision(Outcome.DISTANCE_ONLY, reason, pair);
         }
         if ("name_only".equals(reason)) {
-            return new PairDecision(Outcome.NAME_ONLY, reason, PAIR_IZUM_OSM);
+            return new PairDecision(Outcome.NAME_ONLY, reason, pair);
         }
         if (score.candidate()) {
-            return new PairDecision(Outcome.SUPPRESS, "presentation_duplicate", PAIR_IZUM_OSM);
+            return new PairDecision(Outcome.SUPPRESS, "presentation_duplicate", pair);
         }
         if ("insufficient_signals".equals(reason)) {
-            return new PairDecision(Outcome.INSUFFICIENT_SIGNALS, reason, PAIR_IZUM_OSM);
+            return new PairDecision(Outcome.INSUFFICIENT_SIGNALS, reason, pair);
         }
-        return new PairDecision(Outcome.BELOW_THRESHOLD, reason, PAIR_IZUM_OSM);
+        return new PairDecision(Outcome.BELOW_THRESHOLD, reason, pair);
     }
 
     /**
-     * Prefer publishable IZUM with LIVE/AGING occupancy, then STALE/missing IZUM, then OSM,
-     * then stable facility-ID order.
+     * Prefer publishable IZUM with LIVE/AGING occupancy, then STALE/missing IZUM, then the city's lists,
+     * then OSM, then stable facility-ID order.
      */
     public static Candidate selectWinner(Candidate a, Candidate b) {
         int rankA = winnerRank(a);
@@ -160,23 +191,26 @@ public final class DiscoveryDuplicatePresentationPolicy {
             }
             return 2;
         }
-        if (candidate.family() == Family.OSM) {
+        if (candidate.family() == Family.IZELMAN) {
             return 3;
         }
-        return 4;
+        if (candidate.family() == Family.OSM) {
+            return 4;
+        }
+        return 5;
     }
 
     public <T> ApplyResult<T> apply(List<Candidate> ordered, int requestedLimit) {
+        return apply(ordered, Set.of(), requestedLimit);
+    }
+
+    /** The {@code withheld} rows are compared like the others and then left out: they still hide their OSM row. */
+    public <T> ApplyResult<T> apply(List<Candidate> ordered, Set<UUID> withheld, int requestedLimit) {
         Objects.requireNonNull(ordered, "ordered");
         if (requestedLimit <= 0) {
             throw new IllegalArgumentException("requestedLimit must be positive");
         }
-        int strongDuplicates = 0;
-        int suppressedCount = 0;
-        int hardConflictVetoes = 0;
-        int distanceOnlyRejected = 0;
-        int nameOnlyRejected = 0;
-
+        Map<Count, Integer> counts = new HashMap<>();
         List<Candidate> kept = new ArrayList<>();
         Set<UUID> suppressed = new HashSet<>();
 
@@ -189,16 +223,17 @@ public final class DiscoveryDuplicatePresentationPolicy {
             List<Candidate> replaced = new ArrayList<>();
             for (Candidate existing : kept) {
                 PairDecision decision = classify(existing, candidate);
+                String pair = decision.sourceFamilyPair();
                 switch (decision.outcome()) {
-                    case HARD_CONFLICT -> hardConflictVetoes++;
-                    case DISTANCE_ONLY -> distanceOnlyRejected++;
-                    case NAME_ONLY -> nameOnlyRejected++;
+                    case HARD_CONFLICT -> count(counts, pair, Event.HARD_CONFLICT);
+                    case DISTANCE_ONLY -> count(counts, pair, Event.DISTANCE_ONLY);
+                    case NAME_ONLY -> count(counts, pair, Event.NAME_ONLY);
                     case SUPPRESS -> {
-                        strongDuplicates++;
+                        count(counts, pair, Event.STRONG_DUPLICATE);
                         Candidate winner = selectWinner(existing, candidate);
                         if (winner.id().equals(existing.id())) {
                             suppressed.add(candidate.id());
-                            suppressedCount++;
+                            count(counts, pair, Event.SUPPRESSED);
                             dropped = true;
                         } else {
                             replaced.add(existing);
@@ -222,8 +257,18 @@ public final class DiscoveryDuplicatePresentationPolicy {
             // The winner takes the place of the nearest entry it replaces.
             kept.set(kept.indexOf(replaced.getFirst()), candidate);
             kept.removeAll(replaced);
-            replaced.forEach(loser -> suppressed.add(loser.id()));
-            suppressedCount += replaced.size();
+            for (Candidate loser : replaced) {
+                suppressed.add(loser.id());
+                count(counts, pairLabel(loser, candidate), Event.SUPPRESSED);
+            }
+        }
+
+        for (Candidate candidate : List.copyOf(kept)) {
+            if (withheld.contains(candidate.id())) {
+                kept.remove(candidate);
+                suppressed.add(candidate.id());
+                count(counts, PAIR_IZELMAN_IZUM, Event.SUPPRESSED);
+            }
         }
 
         List<T> page = new ArrayList<>(Math.min(requestedLimit, kept.size()));
@@ -239,12 +284,12 @@ public final class DiscoveryDuplicatePresentationPolicy {
         return new ApplyResult<>(
                 page,
                 ordered.size(),
-                strongDuplicates,
-                suppressedCount,
-                hardConflictVetoes,
-                distanceOnlyRejected,
-                nameOnlyRejected,
-                exhausted && suppressedCount > 0 && page.size() < requestedLimit);
+                counts,
+                exhausted && !suppressed.isEmpty() && page.size() < requestedLimit);
+    }
+
+    private static void count(Map<Count, Integer> counts, String pair, Event event) {
+        counts.merge(new Count(pair, event), 1, Integer::sum);
     }
 
     public static int boundedFetchLimit(int requestedLimit, int overfetchFactor, int absoluteMax) {
@@ -264,7 +309,7 @@ public final class DiscoveryDuplicatePresentationPolicy {
     }
 
     public static Set<String> supportedPairsDefault() {
-        return Set.copyOf(new LinkedHashSet<>(List.of(PAIR_IZUM_OSM)));
+        return Set.of(PAIR_IZUM_OSM, PAIR_IZELMAN_OSM);
     }
 
     public static boolean allowlistContains(Set<String> allowlist, String pair) {
