@@ -24,9 +24,11 @@ function exploreListPreload(env: Readonly<Record<string, unknown>>): HtmlTagDesc
   return [
     {
       tag: 'link',
-      // `crossorigin` as the page's own request has it: no cookies for another origin. Without it the
-      // browser would not take the answer for that request, and ask twice.
-      attrs: { rel: 'preload', as: 'fetch', crossorigin: true, href: exploreListAddress(apiBaseUrl) },
+      // No `crossorigin`: a release asks its own origin. With it Safari would send an `Origin` header, which
+      // the page's own request does not have, and ask again, because the gateway's answers vary by that
+      // header. As it is, the page takes the answer from the browser's cache, where a list may stay for 30
+      // seconds; that Chromium then notes in its console that the preload "is not used" is expected.
+      attrs: { rel: 'preload', as: 'fetch', href: exploreListAddress(apiBaseUrl) },
       injectTo: 'head-prepend',
     },
   ];

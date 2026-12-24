@@ -52,14 +52,13 @@ describe('the first list of car parks on Explore, asked for by the page itself',
     expect(asked[0]).toBe(exploreListAddress(API_BASE));
   });
 
-  it('is preloaded by the Explore page of a release, as a request without cookies', () => {
+  it('is preloaded by the Explore page of a release, without `crossorigin`, or Safari would ask for it twice', () => {
     expect(tagsOf('/explore/index.html', RELEASE)).toEqual([
       {
         tag: 'link',
         attrs: {
           rel: 'preload',
           as: 'fetch',
-          crossorigin: true,
           href: 'https://app.parkio.dev/api/v1/public/explore/facilities?lat=38.4237&lng=27.1428&radiusMeters=5000&limit=6',
         },
         injectTo: 'head-prepend',
