@@ -413,7 +413,7 @@ limits. Defaults come from compose files.
 | `MINIO_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b` | No |
 | `MINIO_MC_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51` | No |
 | `CLAMAV_IMAGE` | Optional | compose default | No |
-| `CADDY_IMAGE` | Optional | `caddy:2.8-alpine` | No |
+| `CADDY_IMAGE` | Optional | `caddy:2.11.9-alpine` by digest; leave it unset in production, a value would win over the pin ([edge-proxy-upgrade.md](docs/operations/edge-proxy-upgrade.md)) | No |
 | `PROMETHEUS_IMAGE` | Optional | compose default | No |
 | `ALERTMANAGER_IMAGE` | Optional | `prom/alertmanager:v0.27.0` | No |
 | `GRAFANA_IMAGE` | Optional | compose default | No |

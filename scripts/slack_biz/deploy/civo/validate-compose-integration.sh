@@ -25,6 +25,8 @@
 #      that key is then left out of the comparison.
 #      Also accepted once (media_storage_account_move.py): media-service goes from MinIO's root
 #      account to the account minio-setup creates for it.
+#      Also accepted once (edge_memory_move.py): the memory limit of caddy goes from 96 MiB to
+#      exactly 256 MiB; only that key is then left out of the comparison.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -358,9 +360,12 @@ YAML_PINNED = {
     # NOTIF-07 / D-P1: notification and delivery-attempt retention (dry run by default); the appeal window is
     # moderation-service's variable, mapped into notification-service under a name of its own to keep a notice
     # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
-    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent.
+    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent. FL-7: how long after the
+    # planned return the evening check still looks for spots. DB-11: how long one push tick goes on with a long queue.
     "notification-service": (
         "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
+        "PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE",
+        "PARKIO_PUSH_DELIVERY_MAX_RUN",
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -527,8 +532,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
-                 "ai-validation-service", "analytics-service"):
+for svc_name in ("auth-service", "user-service", "media-service", "gamification-service", "notification-service",
+                 "moderation-service", "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
@@ -681,6 +686,7 @@ from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_mov
 # #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
 # that exact move, and only that key, is compared away; any other healthcheck change still fails.
 from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
+import edge_memory_move
 import media_storage_account_move
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
@@ -706,6 +712,9 @@ for svc, (old, new) in sorted(start_period_moves.items()):
 media_account_move = media_storage_account_move.accepted(base["services"], dis["services"])
 if media_account_move:
     print("      accepted media storage account: media-service root -> the account minio-setup creates")
+edge_memory_moved = edge_memory_move.accepted(base["services"], dis["services"])
+if edge_memory_moved:
+    print("      accepted memory limit: caddy 96 MiB -> 256 MiB")
 
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
@@ -721,6 +730,9 @@ dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_mov
 if media_account_move:
     base_cmp["services"] = media_storage_account_move.without_move(base_cmp["services"])
     dis_cmp["services"] = media_storage_account_move.without_move(dis_cmp["services"])
+if edge_memory_moved:
+    base_cmp["services"] = edge_memory_move.without_limit(base_cmp["services"])
+    dis_cmp["services"] = edge_memory_move.without_limit(dis_cmp["services"])
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):

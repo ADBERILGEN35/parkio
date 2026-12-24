@@ -358,6 +358,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/${POSTGRES_USER_DB:-parkio_user}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER_USER:-parkio_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USER_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
       # The zone of the Smart Return day; the same variable as notification-service's scheduler.
       PARKIO_SMART_RETURN_SCHEDULER_ZONE: ${PARKIO_SMART_RETURN_SCHEDULER_ZONE:-Europe/Istanbul}
@@ -637,10 +639,14 @@ services:
       PARKIO_SMART_RETURN_MORNING_PROMPT_CRON: "${PARKIO_SMART_RETURN_MORNING_PROMPT_CRON:-0 */5 8-10 * * *}"
       PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES: ${PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES:-10}
       PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET: ${PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET:-60s}
+      # A return check later than this after the planned return ends without a notice.
+      PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE: ${PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE:-60m}
       PARKIO_USER_SERVICE_URI: http://user-service:8082
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
       PARKIO_PUSH_DELIVERY_ENABLED: ${PARKIO_PUSH_DELIVERY_ENABLED:-true}
       PARKIO_PUSH_DELIVERY_PROVIDER: ${PARKIO_PUSH_DELIVERY_PROVIDER:-noop}
+      # How long one tick goes on sending while the queue is long; the default matches application.yml.
+      PARKIO_PUSH_DELIVERY_MAX_RUN: ${PARKIO_PUSH_DELIVERY_MAX_RUN:-5m}
       PARKIO_EXPO_ACCESS_TOKEN: ${PARKIO_EXPO_ACCESS_TOKEN:-}
       # Bounds of one Expo send (#595); the defaults match application.yml. Connect must stay shorter than read.
       PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:-2s}
