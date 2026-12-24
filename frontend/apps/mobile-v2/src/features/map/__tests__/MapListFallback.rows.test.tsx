@@ -98,6 +98,13 @@ describe('MapListFallback rows', () => {
     expect(screen.getByText(new RegExp(expected))).toBeTruthy();
   });
 
+  // With text at 200 % the end of the line, where the free places stand, was cut off.
+  it('shows a row in full, however large the text', () => {
+    renderList({ facilities: [facility()], spots: [spot()] });
+    const lines = ['Örnek Otopark', 'Örnek sokak', /^0 m · /].flatMap((words) => screen.getAllByText(words));
+    expect(lines.map((line) => line.props.numberOfLines)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   // MM-10
   it('calls a car park without a free place full, not live', () => {
     renderList({

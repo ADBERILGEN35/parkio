@@ -220,7 +220,7 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
     await openCancelConfirm();
     fireEvent.press(screen.getByText(tr['parkingSession.cancel.confirmCta']));
     await waitFor(() => expect(api.parkingApi.cancelParkingSession).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen());
     expect(mockToast).not.toHaveBeenCalledWith(
       expect.stringContaining('Park yeri'),
       expect.anything(),
@@ -334,7 +334,7 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
         jest.advanceTimersByTime(4 * MINUTE);
       });
 
-      await waitFor(() => expect(screen.queryByTestId('active-parking-claim-undo')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('active-parking-claim-undo')).not.toBeOnTheScreen());
       await openCancelConfirm();
       expect(screen.getByText(tr['parkingSession.cancel.confirmBodyStaysTaken'])).toBeTruthy();
     });

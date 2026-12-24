@@ -142,7 +142,7 @@ describe('QuickActionsRow saving home and work', () => {
     fireEvent.press(screen.getByText('pick place'));
 
     expect(await screen.findByText('Kaydedilemedi. Lütfen tekrar deneyin.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByTestId('place-picker')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('place-picker')).not.toBeOnTheScreen());
   });
   // MMAP-20 (d): a second tap before the first answer used to save twice.
   it('saves once for two quick taps on the same pick', async () => {

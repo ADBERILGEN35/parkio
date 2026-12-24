@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { SpokenText } from '@/components/ui/Spoken';
 import { appConfig } from '@/config/env';
 import { placesKeys } from '@/data/keys';
 import { useT } from '@/i18n/LocaleProvider';
@@ -50,9 +50,9 @@ export function FavouriteParkingToggle({
         onPress={() => mutation.mutate(facilityId)}
       />
       {failure === 'favouriteLimit' || failure === 'failed' ? (
-        <AppText variant="bodySm" color={colors.error} accessibilityRole="alert">
+        <SpokenText variant="bodySm" color={colors.error} accessibilityRole="alert">
           {t(failure === 'favouriteLimit' ? 'favouriteParking.limit' : 'favouriteParking.failed')}
-        </AppText>
+        </SpokenText>
       ) : null}
     </View>
   );

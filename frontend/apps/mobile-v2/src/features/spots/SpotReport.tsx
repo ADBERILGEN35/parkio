@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Sheet } from '@/components/ui/Sheet';
+import { SpokenText } from '@/components/ui/Spoken';
 import { TextArea } from '@/components/ui/TextArea';
 import { parkingKeys, reportsKeys } from '@/data/keys';
 import { useSessionMutation } from '@/data/useSessionMutation';
@@ -119,9 +120,9 @@ export function SpotReportSheets({ report }: { report: SpotReport }) {
           minHeight={88}
         />
         {report.error ? (
-          <AppText variant="bodySm" color={theme.colors.error} accessibilityLiveRegion="polite">
+          <SpokenText variant="bodySm" color={theme.colors.error}>
             {describeApiError(report.error, t).message}
-          </AppText>
+          </SpokenText>
         ) : null}
         <Button
           label={t('spot.report.submit')}

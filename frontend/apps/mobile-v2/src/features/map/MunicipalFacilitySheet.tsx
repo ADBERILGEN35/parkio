@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { municipalObservationAgeMs, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
@@ -8,6 +7,12 @@ import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import {
+  DragSheet,
+  DragSheetScrollView,
+  DragSheetTitle,
+  type DragSheetMethods,
+} from '@/components/ui/DragSheet';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
@@ -22,7 +27,6 @@ import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
 import { trackNavigationStarted } from '@/services/spaTelemetry';
 import { formatDistance, formatMonth } from '@/lib/time';
-import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
@@ -78,7 +82,7 @@ export function MunicipalFacilitySheet({
   const t = useT();
   const toast = useToast();
   const { locale } = useLocale();
-  const sheetRef = useRef<BottomSheet>(null);
+  const sheetRef = useRef<DragSheetMethods>(null);
   const { colors } = theme;
   const parkHere = useParkHereAtTarget();
 
@@ -169,29 +173,16 @@ export function MunicipalFacilitySheet({
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
   const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
 
-  const a11ySummary = [
-    presented.displayName?.trim() || t('map.municipal.unnamed'),
-    occupancyLabel,
-    sourceLine ?? '',
-  ]
-    .filter(Boolean)
-    .join('. ');
-
   return (
-    <BottomSheet
+    <DragSheet
+      title={presented.displayName?.trim() || t('map.municipal.unnamed')}
       style={styles.sheet}
       ref={sheetRef}
       snapPoints={snapPoints}
       enablePanDownToClose
       onChange={handleChange}
-      backgroundStyle={[
-        { backgroundColor: colors.surface, borderRadius: radiusTokens.sheet },
-        shadows.ambientDeep,
-      ]}
-      handleIndicatorStyle={{ backgroundColor: colors.outlineVariant, width: 36 }}
-      accessibilityLabel={a11ySummary}
     >
-      <BottomSheetScrollView contentContainerStyle={styles.content}>
+      <DragSheetScrollView contentContainerStyle={styles.content}>
         <View style={styles.peekRow}>
           <View
             style={[
@@ -208,9 +199,7 @@ export function MunicipalFacilitySheet({
             />
           </View>
           <View style={styles.peekLabels}>
-            <AppText variant="titleMd" numberOfLines={2} accessibilityRole="header">
-              {presented.displayName?.trim() || t('map.municipal.unnamed')}
-            </AppText>
+            <DragSheetTitle />
             <View style={styles.metaRow}>
               {sourceLine ? (
                 <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
@@ -337,8 +326,8 @@ export function MunicipalFacilitySheet({
         ) : null}
 
         {sourceLine ? <DataSourceCredits /> : null}
-      </BottomSheetScrollView>
-    </BottomSheet>
+      </DragSheetScrollView>
+    </DragSheet>
   );
 }
 

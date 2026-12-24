@@ -10,6 +10,7 @@ import {
 import { tr } from '@/i18n/translations';
 import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 
 const mockUseQuery = jest.fn();
 const mockMap = {
@@ -23,6 +24,7 @@ const mockMap = {
   retry: jest.fn(),
 };
 let mockMapProps: {
+  covered?: boolean;
   onReady?: () => void;
   onError?: (code: string) => void;
   initialCenter?: { lat: number; lng: number };
@@ -31,7 +33,11 @@ let mockMapProps: {
   onMoveEnd?: (event: { lat: number; lng: number; zoom: number; byGesture: boolean }) => void;
 } = {};
 const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
-let mockOverlayProps: { onPickPlace?: (place: GeocodeResult) => void; near?: object | null } = {};
+let mockOverlayProps: {
+  onPickPlace?: (place: GeocodeResult) => void;
+  onSearchActiveChange?: (active: boolean) => void;
+  near?: object | null;
+} = {};
 let mockLocation: Record<string, unknown> = {};
 
 jest.mock('@tanstack/react-query', () => {
@@ -405,6 +411,68 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(screen.getByRole('button', { name: tr['common.retry'] })).toBeOnTheScreen();
   });
 
+  // AY-21: as on the signed-in map.
+  it('lists the car parks for whoever asks for it, over a map that is in order', () => {
+    const back: (() => boolean | null | undefined)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      back.push(handler);
+      return { remove: () => void back.splice(back.indexOf(handler), 1) };
+    });
+    const pressBack = () => act(() => void back.at(-1)?.());
+    renderWithProviders(<PublicExploreScreen />);
+    focusScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Liste' }));
+    expect(screen.getByRole('header', { name: 'Yakındaki park yerleri' })).toBeOnTheScreen();
+    expect(screen.queryByText(tr['map.list.body'])).not.toBeOnTheScreen();
+    expect(mockMapProps.covered).toBe(true);
+
+    // A row opens the same card as its pin, without an account; Back closes that first.
+    fireEvent.press(screen.getByRole('button', { name: /^Sentetik Otopark, / }));
+    expect(screen.getByText(tr['publicExplore.preview.viewDetails'])).toBeOnTheScreen();
+    pressBack();
+    expect(screen.queryByText(tr['publicExplore.preview.viewDetails'])).not.toBeOnTheScreen();
+    expect(screen.getByText('Yakındaki park yerleri')).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Harita' }));
+    expect(screen.queryByText('Yakındaki park yerleri')).not.toBeOnTheScreen();
+    expect(mockMapProps.covered).toBe(false);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Liste' }));
+    pressBack();
+    expect(screen.queryByText('Yakındaki park yerleri')).not.toBeOnTheScreen();
+    jest.restoreAllMocks();
+  });
+
+  it('offers the list only where the cards leave room for its button', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    focusScreen();
+    const lay = (testID: string, y: number, height: number) =>
+      fireEvent(screen.getByTestId(testID), 'layout', { nativeEvent: { layout: { x: 0, y, width: 300, height } } });
+    lay('explore-buttons', 400, 48);
+    lay('explore-top-overlay', 0, 300);
+    expect(screen.getByRole('button', { name: 'Liste' })).toBeOnTheScreen();
+    lay('explore-top-overlay', 0, 400);
+    expect(screen.queryByRole('button', { name: 'Liste' })).not.toBeOnTheScreen();
+  });
+
+  // The search is asked again once a minute; an empty place must not be told each time.
+  it('says once that there is nothing here, also while it asks again', () => {
+    const said = listenOnIos();
+    const empty = tr['publicExplore.summary.empty'];
+    mockUseQuery.mockReturnValue(answer([]));
+    const view = renderWithProviders(<PublicExploreScreen />);
+    for (const isFetching of [true, false, true, false]) {
+      mockUseQuery.mockReturnValue(answer([], { isFetching }));
+      view.rerender(<PublicExploreScreen />);
+      expect(screen.getByText(empty)).toBeOnTheScreen();
+    }
+    // The list has a sentence of its own for it, which stands below that one.
+    fireEvent.press(screen.getByRole('button', { name: 'Liste' }));
+    expect(screen.getByText(tr['map.list.empty'])).toBeOnTheScreen();
+    expect(said()).toEqual([empty]);
+    jest.restoreAllMocks();
+  });
+
   // MB-27: the signed-in map lists its results when it cannot be drawn; here nothing was left.
   it('lists the car parks when the map cannot start, until it is back', () => {
     renderWithProviders(<PublicExploreScreen />);
@@ -515,6 +583,20 @@ describe('PublicExploreScreen map behaviour', () => {
     act(() => mockOverlayProps.onPickPlace?.(farPlace));
 
     expect(screen.queryByText('Konum kapalı — İzmir civarı gösteriliyor')).toBeNull();
+  });
+
+  // AY-16: the open search takes the place of the hint; closing it is no news.
+  it('says once that the position is off', () => {
+    const said = listenOnIos();
+    const hint = 'Konum kapalı — İzmir civarı gösteriliyor';
+    mockLocation = location({ status: 'denied', canAskAgain: true, position: null });
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockOverlayProps.onSearchActiveChange?.(true));
+    expect(screen.queryByText(hint)).not.toBeOnTheScreen();
+    act(() => mockOverlayProps.onSearchActiveChange?.(false));
+    expect(screen.getByText(hint)).toBeOnTheScreen();
+    expect(said().filter((message) => message === hint)).toHaveLength(1);
+    jest.restoreAllMocks();
   });
 
   // MMAP-13: an open Explore never read the counts again; they only aged until hidden.

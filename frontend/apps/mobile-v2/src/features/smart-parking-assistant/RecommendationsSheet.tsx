@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import BottomSheet, { BottomSheetFlatList } from '@gorhom/bottom-sheet';
 import type { Destination, ParkingCandidate, RecommendationResponse } from '@parkio/types';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import {
+  DragSheet,
+  DragSheetFlatList,
+  DragSheetTitle,
+  type DragSheetMethods,
+} from '@/components/ui/DragSheet';
+import { SpokenText } from '@/components/ui/Spoken';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { useCloseOnBack } from '@/features/map/useCloseOnBack';
 import { useT } from '@/i18n/LocaleProvider';
-import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { RecommendationCard } from './RecommendationCard';
 
@@ -45,7 +50,7 @@ export function RecommendationsSheet({
   const t = useT();
   const theme = useTheme();
   const { colors } = theme;
-  const sheetRef = useRef<BottomSheet>(null);
+  const sheetRef = useRef<DragSheetMethods>(null);
   const snapPoints = useMemo(() => [PEEK, '58%'], []);
 
   // Screen clock (#669): the cards age cached live occupancy from the time the answer arrived.
@@ -92,32 +97,25 @@ export function RecommendationsSheet({
   }
 
   return (
-    <BottomSheet
+    <DragSheet
+      title={t('assistant.recommendationsHeader', { destination: destination.label })}
       ref={sheetRef}
       snapPoints={snapPoints}
-      index={0}
-      enablePanDownToClose={false}
       onChange={handleChange}
-      backgroundStyle={[
-        { backgroundColor: colors.surface, borderRadius: radiusTokens.sheet },
-        shadows.ambientDeep,
-      ]}
-      handleIndicatorStyle={{ backgroundColor: colors.outlineVariant, width: 36 }}
     >
       <View style={styles.header}>
-        <AppText
-          variant="titleMd"
-          numberOfLines={2}
-          accessibilityRole="header"
-          testID="assistant-recommendations-heading"
+        <DragSheetTitle testID="assistant-recommendations-heading" />
+        {/* The sheet says its title as it opens; the number is news once the answer is there. */}
+        <SpokenText
+          variant="bodySm"
+          color={colors.onSurfaceVariant}
+          onlyChanges
+          spoken={!loading && !error}
         >
-          {t('assistant.recommendationsHeader', { destination: destination.label })}
-        </AppText>
-        <AppText variant="bodySm" color={colors.onSurfaceVariant}>
           {loading
             ? t('common.loading')
             : t('assistant.resultCount', { count: candidates.length })}
-        </AppText>
+        </SpokenText>
         <View style={styles.actions}>
           <Pressable
             onPress={onChangeDestination}
@@ -147,9 +145,9 @@ export function RecommendationsSheet({
         ) : null}
         {refreshFailed ? (
           <View style={styles.refreshFailed} testID="assistant-recommendations-refresh-failed">
-            <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.refreshText}>
+            <SpokenText variant="bodySm" color={colors.onSurfaceVariant} style={styles.refreshText}>
               {t('assistant.refreshFailed')}
-            </AppText>
+            </SpokenText>
             <Pressable
               onPress={() => void recommendations.refetch()}
               accessibilityRole="button"
@@ -172,9 +170,9 @@ export function RecommendationsSheet({
 
       {error ? (
         <View style={styles.centerBlock}>
-          <AppText variant="bodyMd" color={colors.onSurface}>
+          <SpokenText variant="bodyMd" color={colors.onSurface}>
             {t('assistant.recommendError')}
-          </AppText>
+          </SpokenText>
           <Button label={t('common.retry')} onPress={() => void recommendations.refetch()} />
         </View>
       ) : null}
@@ -189,7 +187,7 @@ export function RecommendationsSheet({
       ) : null}
 
       {!error && candidates.length > 0 ? (
-        <BottomSheetFlatList
+        <DragSheetFlatList
           data={candidates}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
@@ -206,7 +204,7 @@ export function RecommendationsSheet({
           )}
         />
       ) : null}
-    </BottomSheet>
+    </DragSheet>
   );
 }
 

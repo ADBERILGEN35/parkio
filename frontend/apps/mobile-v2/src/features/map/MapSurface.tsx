@@ -12,6 +12,8 @@ import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle }
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { LatLng } from '@parkio/geo';
 import { AppText } from '@/components/ui/AppText';
+import { Spoken } from '@/components/ui/Spoken';
+import { sentences } from '@/components/ui/announce';
 import { useLocale } from '@/i18n/LocaleProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { serverTimeAt } from '@/services/serverClock';
@@ -108,6 +110,8 @@ export interface MapSurfaceProps {
   interactiveSpots?: boolean;
   /** False for a map that only shows a place: a drag would move it away from the pin drawn over it. */
   interactive?: boolean;
+  /** The page's list stands in the map's place: a screen reader finds nothing of the map behind it. */
+  covered?: boolean;
   /**
    * The map document can take markers and camera commands (it booted). `cameraCommandsFlushed`:
    * a camera move queued for this document ran at boot.
@@ -139,6 +143,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
     initialZoom,
     interactiveSpots = true,
     interactive = true,
+    covered = false,
     onReady,
     onLoad,
     onError,
@@ -421,7 +426,11 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       : t('map.initError.body');
 
   return (
-    <View style={[styles.container, style]}>
+    <View
+      style={[styles.container, style]}
+      accessibilityElementsHidden={covered}
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+    >
       <WebView
         key={webViewEpoch}
         ref={webViewRef}
@@ -459,18 +468,23 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
             }
           : {})}
       />
-      {mapErrorCode ? (
+      {mapErrorCode && !covered ? (
         <View
           style={[styles.errorOverlay, { backgroundColor: theme.colors.background }]}
-          accessibilityRole="alert"
           testID="map-init-error"
         >
-          <AppText variant="titleMd" style={styles.errorTitle}>
-            {errorTitle}
-          </AppText>
-          <AppText variant="bodySm" color={theme.colors.onSurfaceVariant} style={styles.errorBody}>
-            {errorBody}
-          </AppText>
+          <Spoken
+            message={sentences(errorTitle, errorBody)}
+            accessibilityRole="alert"
+            style={styles.errorText}
+          >
+            <AppText variant="titleMd" style={styles.errorTitle}>
+              {errorTitle}
+            </AppText>
+            <AppText variant="bodySm" color={theme.colors.onSurfaceVariant} style={styles.errorBody}>
+              {errorBody}
+            </AppText>
+          </Spoken>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('map.initError.retry')}
@@ -498,6 +512,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     gap: 12,
   },
+  errorText: { alignItems: 'center', gap: 12 },
   errorTitle: { textAlign: 'center' },
   errorBody: { textAlign: 'center', maxWidth: 320 },
   retryButton: {

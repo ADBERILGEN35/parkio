@@ -16,7 +16,7 @@ export function ModeratorNote({ note }: { note: string | null | undefined }) {
   }
 
   return (
-    <View testID="moderator-note" accessibilityLabel={t('decision.moderatorNote.aria')}>
+    <View testID="moderator-note">
       <Card
         tone={1}
         padding={12}

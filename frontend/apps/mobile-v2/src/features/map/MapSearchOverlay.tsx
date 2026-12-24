@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Spoken, SpokenText } from '@/components/ui/Spoken';
+import { sentences } from '@/components/ui/announce';
 import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useT } from '@/i18n/LocaleProvider';
 import { placeRows, placeSecondaryLine } from '@/lib/placeText';
@@ -171,10 +173,10 @@ export function MapSearchOverlay({
                 <Skeleton height={18} width="60%" />
               </View>
             ) : searchFailed ? (
-              <View style={styles.errorBlock} accessibilityLiveRegion="polite">
-                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+              <View style={styles.errorBlock}>
+                <SpokenText variant="bodySm" color={colors.onSurfaceVariant}>
                   {t(discoveryFailureCopyKey(searchState, 'map.search.error'))}
-                </AppText>
+                </SpokenText>
                 <Button
                   label={t('map.state.retry')}
                   size="sm"
@@ -188,15 +190,15 @@ export function MapSearchOverlay({
               </AppText>
             ) : results.length === 0 ? (
               // The server also answers "nothing" while its place provider is down: let the user ask again.
-              <View style={styles.errorBlock} accessibilityLiveRegion="polite">
-                <View>
+              <View style={styles.errorBlock}>
+                <Spoken message={sentences(t('map.noPlaceResults'), t('map.search.checkSpelling'))}>
                   <AppText variant="bodySm" color={colors.onSurface}>
                     {t('map.noPlaceResults')}
                   </AppText>
                   <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                     {t('map.search.checkSpelling')}
                   </AppText>
-                </View>
+                </Spoken>
                 <Button
                   label={t('map.state.retry')}
                   size="sm"

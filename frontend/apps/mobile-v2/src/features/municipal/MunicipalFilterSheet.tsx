@@ -81,9 +81,6 @@ export function MunicipalFilterSheet({
       <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.scrollInner}>
         <View
           style={[styles.layerRow, { backgroundColor: colors.surfaceContainer1, borderRadius: radius.input + 4 }]}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: filters.layerEnabled }}
-          accessibilityLabel={t('map.municipal.filters.layerLabel')}
         >
           <View style={styles.layerCopy}>
             <AppText variant="bodyLg" color={colors.onSurface}>

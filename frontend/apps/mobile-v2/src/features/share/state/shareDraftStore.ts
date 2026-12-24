@@ -65,6 +65,14 @@ export const PHOTO_REFUSED_CODES: readonly string[] = [
  */
 export const PHOTO_QUOTA_CODE = 'MEDIA_QUOTA_EXCEEDED';
 
+/** Too many attempts in a short time, whatever became of them; it passes like the daily limit, only sooner. */
+export const PHOTO_PACE_CODE = 'RATE_LIMITED';
+
+/** The server refused the picture itself, so that only another one can go on; at a limit a retry later does. */
+export function isPhotoRefused(errorCode: string | null): boolean {
+  return errorCode !== null && errorCode !== PHOTO_QUOTA_CODE && errorCode !== PHOTO_PACE_CODE;
+}
+
 export interface DraftPhoto {
   /** Local uri of the prepared (resized/compressed) JPEG, inside the app sandbox. */
   uri: string;

@@ -137,7 +137,7 @@ export default function ShareCameraScreen() {
     return (
       <SafeAreaView style={styles.root}>
         <ScrollView contentContainerStyle={styles.permissionWrap}>
-          <AppText variant="titleLg" color="#E7ECF7" align="center">
+          <AppText variant="titleLg" color="#E7ECF7" align="center" accessibilityRole="header">
             {t('share.camera.permissionTitle')}
           </AppText>
           <AppText variant="bodyMd" color="#A7B0C4" align="center">
@@ -197,7 +197,7 @@ export default function ShareCameraScreen() {
               <View style={[styles.corner, styles.cornerBL]} />
               <View style={[styles.corner, styles.cornerBR]} />
               <View style={styles.hintChip}>
-                <AppText variant="bodySm" color="#FFFFFF">
+                <AppText variant="bodySm" color="#FFFFFF" accessibilityRole="header">
                   {t('share.camera.hint')}
                 </AppText>
               </View>

@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
+import { SpokenText } from '@/components/ui/Spoken';
 import { TextArea } from '@/components/ui/TextArea';
 import { useT } from '@/i18n/LocaleProvider';
 import type { FriendlyApiError } from '@/lib/apiErrors';
@@ -67,10 +68,10 @@ export function AppealSheet({
         minHeight={88}
       />
       {error ? (
-        <View style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
-          <AppText variant="bodySm" color={colors.error}>
+        <View style={styles.error}>
+          <SpokenText variant="bodySm" color={colors.error} accessibilityRole="alert">
             {error.message}
-          </AppText>
+          </SpokenText>
           {error.traceId ? (
             <AppText variant="labelSm" color={colors.outline} numberOfLines={1}>
               {t('common.error.trace', { id: error.traceId })}

@@ -5,6 +5,7 @@ import type { ParkingCandidate, RecommendationResponse } from '@parkio/types';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 
 const mockSheetChange: { current?: (index: number) => void } = {};
 const mockSnapToIndex = jest.fn();
@@ -109,6 +110,28 @@ describe('RecommendationsSheet load states', () => {
     expect(screen.getByText(tr['assistant.refreshFailed'])).toBeTruthy();
     fireEvent.press(screen.getByLabelText(tr['common.retry']));
     expect(recommendations.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  // AY-16: one waited in silence, and the answer came without a word.
+  it('says how many places there are once the answer is here, and not at every refresh', () => {
+    const said = listenOnIos();
+    const sheet = (recommendations: UseQueryResult<RecommendationResponse, Error>) => (
+      <RecommendationsSheet
+        destination={destination}
+        recommendations={recommendations}
+        selectedCandidateId={null}
+        onSelectCandidate={jest.fn()}
+        onChangeDestination={jest.fn()}
+        onClearDestination={jest.fn()}
+      />
+    );
+    const view = renderWithProviders(sheet(query({ isFetching: true })));
+    expect(said()).toEqual(['Konak için park seçenekleri']);
+    for (const isFetching of [false, true, false]) {
+      view.rerender(sheet(query({ data: answer, isSuccess: true, isFetching })));
+    }
+    expect(said()).toEqual(['Konak için park seçenekleri', '1 seçenek']);
+    jest.restoreAllMocks();
   });
 
   it('shows the error when there is no list at all', () => {

@@ -245,8 +245,27 @@ function CaseRow({
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
+  const reason = t(`report.${moderationCase.reason}`);
+  const severity = t(`mod.severity.${moderationCase.severity}`);
+  const target = t(`reports.target.${moderationCase.targetType}`);
+  const reports = t('mod.case.reports', { count: moderationCase.reportCount });
+  const age = formatRelative(moderationCase.openedAt, now, locale);
   return (
-    <PressableScale scaleTo={0.98} onPress={onPress} accessibilityRole="button" accessibilityLabel={t(`report.${moderationCase.reason}`)}>
+    <PressableScale
+      scaleTo={0.98}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[
+        reason,
+        severity,
+        target,
+        reports,
+        age,
+        moderationCase.assignedModeratorId ? t('mod.case.assigned') : '',
+      ]
+        .filter((part) => part.length > 0)
+        .join(', ')}
+    >
       <Card padding={14} style={styles.caseCard}>
         <View style={styles.caseHeader}>
           <View
@@ -257,16 +276,16 @@ function CaseRow({
             ]}
           />
           <AppText variant="bodyMd" style={styles.caseReason} numberOfLines={1}>
-            {t(`report.${moderationCase.reason}`)}
+            {reason}
           </AppText>
           <AppText variant="labelSm" color={colors.outline}>
-            {formatRelative(moderationCase.openedAt, now, locale)}
+            {age}
           </AppText>
         </View>
         <View style={styles.caseMeta}>
-          <Chip label={t(`reports.target.${moderationCase.targetType}`)} size="sm" />
-          <Chip label={t(`mod.severity.${moderationCase.severity}`)} size="sm" />
-          <Chip icon="flag-outline" label={t('mod.case.reports', { count: moderationCase.reportCount })} size="sm" />
+          <Chip label={target} size="sm" />
+          <Chip label={severity} size="sm" />
+          <Chip icon="flag-outline" label={reports} size="sm" />
           {moderationCase.assignedModeratorId ? (
             <MaterialCommunityIcons name="account-check-outline" size={16} color={colors.secondary} />
           ) : null}

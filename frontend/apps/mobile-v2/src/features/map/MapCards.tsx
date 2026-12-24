@@ -4,7 +4,8 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { PulseMotif } from '@/components/ui/PulseMotif';
-import { useAnnounceOnIos } from '@/components/ui/announce';
+import { Spoken } from '@/components/ui/Spoken';
+import { sentences } from '@/components/ui/announce';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -73,17 +74,21 @@ export function ViewLimitCard({
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
+  const title = t('map.viewLimit.title');
+  const body = t('map.viewLimit.body', { level, limit });
   return (
     <Glass radius={20} contentStyle={styles.cardContent}>
       <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer2 }]}>
         <MaterialCommunityIcons name="eye-off-outline" size={22} color={colors.tertiary} />
       </View>
-      <AppText variant="titleMd" align="center">
-        {t('map.viewLimit.title')}
-      </AppText>
-      <AppText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
-        {t('map.viewLimit.body', { level, limit })}
-      </AppText>
+      <Spoken message={sentences(title, body)} style={styles.cardText}>
+        <AppText variant="titleMd" align="center">
+          {title}
+        </AppText>
+        <AppText variant="bodySm" align="center" color={colors.onSurfaceVariant}>
+          {body}
+        </AppText>
+      </Spoken>
       <Button
         label={t('map.viewLimit.cta')}
         size="md"
@@ -112,20 +117,21 @@ export function LocationUnavailableCard({
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
+  const message = t(
+    reason === 'denied'
+      ? 'map.location.denied'
+      : reason === 'approximate'
+        ? 'map.location.approximate'
+        : 'map.location.unavailable',
+  );
   return (
     <Glass radius={16} contentStyle={styles.noticeContent}>
-      <View accessible accessibilityRole="alert" style={styles.noticeText}>
+      <Spoken message={message} accessibilityRole="alert" style={styles.noticeText}>
         <MaterialCommunityIcons name="map-marker-off-outline" size={20} color={colors.tertiary} />
         <AppText variant="bodySm" style={styles.noticeBody}>
-          {t(
-            reason === 'denied'
-              ? 'map.location.denied'
-              : reason === 'approximate'
-                ? 'map.location.approximate'
-                : 'map.location.unavailable',
-          )}
+          {message}
         </AppText>
-      </View>
+      </Spoken>
       <View style={styles.noticeActions}>
         {onOpenSettings ? (
           <Button
@@ -151,7 +157,8 @@ export function DiscoveryErrorCard({
   onRetry,
 }: {
   message: string;
-  retryAccessibilityLabel: string;
+  /** Names the search that is asked again when the visible words do not. */
+  retryAccessibilityLabel?: string;
   onRetry: () => void;
 }) {
   const theme = useTheme();
@@ -159,12 +166,12 @@ export function DiscoveryErrorCard({
   const { colors } = theme;
   return (
     <Glass radius={16} contentStyle={styles.noticeContent}>
-      <View accessible accessibilityRole="alert" style={styles.noticeText}>
+      <Spoken message={message} accessibilityRole="alert" style={styles.noticeText}>
         <MaterialCommunityIcons name="alert-circle-outline" size={20} color={colors.error} />
         <AppText variant="bodySm" style={styles.noticeBody}>
           {message}
         </AppText>
-      </View>
+      </Spoken>
       <Button
         label={t('map.state.retry')}
         size="sm"
@@ -184,14 +191,15 @@ export function MapRefreshFailedCard({ onRetry }: { onRetry: () => void }) {
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
+  const message = t('map.refreshFailed.body');
   return (
     <Glass radius={16} contentStyle={styles.noticeContent}>
-      <View accessible accessibilityRole="alert" style={styles.noticeText}>
+      <Spoken message={message} accessibilityRole="alert" style={styles.noticeText}>
         <MaterialCommunityIcons name="sync-alert" size={20} color={colors.tertiary} />
         <AppText variant="bodySm" style={styles.noticeBody}>
-          {t('map.refreshFailed.body')}
+          {message}
         </AppText>
-      </View>
+      </Spoken>
       <Button label={t('map.refreshFailed.retry')} size="sm" variant="tonal" onPress={onRetry} />
     </Glass>
   );
@@ -216,20 +224,14 @@ export function SpotGoneCard({
   const { locale } = useLocale();
   const { colors } = theme;
   const message = t('map.spotGone');
-  useAnnounceOnIos(message);
   return (
     <Glass radius={16} contentStyle={styles.noticeContent}>
-      <View
-        accessible
-        accessibilityRole="alert"
-        accessibilityLiveRegion="polite"
-        style={styles.noticeText}
-      >
+      <Spoken message={message} accessibilityRole="alert" style={styles.noticeText}>
         <MaterialCommunityIcons name="map-marker-remove-outline" size={20} color={colors.tertiary} />
         <AppText variant="bodySm" style={styles.noticeBody}>
           {message}
         </AppText>
-      </View>
+      </Spoken>
       <View style={[styles.noticeActions, styles.wrap]}>
         {nearestMeters !== null ? (
           <Button
@@ -248,6 +250,7 @@ export function SpotGoneCard({
 
 const styles = StyleSheet.create({
   cardContent: { padding: 18, gap: 8, alignItems: 'center' },
+  cardText: { gap: 8 },
   noticeContent: { paddingVertical: 10, paddingHorizontal: 14, gap: 8 },
   noticeText: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   noticeBody: { flex: 1 },

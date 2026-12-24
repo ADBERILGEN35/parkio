@@ -72,9 +72,7 @@ export function ConfirmModal({
         <Animated.View
           testID="confirm-card"
           entering={ZoomIn.springify().damping(18).stiffness(220)}
-          accessibilityRole="summary"
           accessibilityViewIsModal
-          accessibilityLabel={title}
           style={[
             styles.card,
             { backgroundColor: theme.colors.surface, borderRadius: radius.modal },
@@ -88,7 +86,9 @@ export function ConfirmModal({
             contentContainerStyle={styles.textContent}
             alwaysBounceVertical={false}
           >
-            <AppText variant="titleLg">{title}</AppText>
+            <AppText variant="titleLg" accessibilityRole="header">
+              {title}
+            </AppText>
             {body ? (
               <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
                 {body}

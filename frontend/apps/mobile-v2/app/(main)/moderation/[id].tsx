@@ -352,6 +352,7 @@ export default function ModerationCaseScreen() {
                   <TextArea
                     label={t('mod.case.noteLabel')}
                     placeholder={t('mod.case.notePlaceholder')}
+                    helper={t('mod.case.noteHint')}
                     value={note}
                     onChangeText={setNote}
                     maxLength={MODERATION_NOTE_MAX_LENGTH}

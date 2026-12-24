@@ -135,6 +135,33 @@ describe('staff report lists', () => {
     act(() => useAuthStore.getState().clearSession());
   });
 
+  // AY-9: a case was read as its reason alone; how urgent it is and who has it were left to the eye.
+  it('says everything about a case in the list that its row shows', async () => {
+    const openedAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    (moderationApi.getModerationCases as jest.Mock).mockResolvedValue([
+      { ...userCase, openedAt },
+      {
+        ...userCase,
+        id: '0b8f6c3a-0000-4000-8000-0000000000c2',
+        targetType: 'PARKING_SPOT',
+        reason: 'WRONG_LOCATION',
+        severity: 'LOW',
+        reportCount: 1,
+        assignedModeratorId: '0b8f6c3a-0000-4000-8000-0000000000m1',
+        openedAt,
+      },
+    ]);
+    renderScreen(<ModerationQueueScreen />);
+
+    const row = await screen.findByRole('button', { name: /^Spam/ });
+    expect(row).toHaveAccessibleName('Spam, Yüksek, Kullanıcı, 2 rapor, 3 sa önce');
+    expect(screen.getByRole('button', { name: /^Yanlış konum/ })).toHaveAccessibleName(
+      'Yanlış konum, Düşük, Park yeri, 1 rapor, 3 sa önce, Üstlenildi',
+    );
+    fireEvent.press(row);
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(main)/moderation/[id]', params: { id: CASE_ID } });
+  });
+
   it('lists the reports behind a case, with their text', async () => {
     get.mockResolvedValue({ data: [report(1), report(2, { reason: 'ABUSE_REPORT', description: null })] });
     renderScreen(<ModerationCaseScreen />);

@@ -28,5 +28,9 @@ module.exports = {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   testPathIgnorePatterns: ['/node_modules/', '/.expo/'],
-  transformIgnorePatterns: [`node_modules/.pnpm/(?!(${transformAllowList}))`],
+  transformIgnorePatterns: [
+    `node_modules/.pnpm/(?!(${transformAllowList}))`,
+    // Plain Node code of 9 MB, which a test reads the sources with: half a minute in Babel.
+    '/node_modules/typescript/',
+  ],
 };

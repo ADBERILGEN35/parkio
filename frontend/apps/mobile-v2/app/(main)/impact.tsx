@@ -89,7 +89,7 @@ export default function ImpactScreen() {
             {/* Level hero */}
             <View style={styles.hero}>
               <View style={styles.heroRow}>
-                <AppText variant="headlineMd">
+                <AppText variant="headlineMd" accessibilityRole="text">
                   {t('common.level')} {currentLevel}
                 </AppText>
                 {level.data ? (

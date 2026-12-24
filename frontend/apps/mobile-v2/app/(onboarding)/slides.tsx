@@ -6,6 +6,7 @@ import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { PulseMotif } from '@/components/ui/PulseMotif';
+import { Spoken } from '@/components/ui/Spoken';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -32,6 +33,9 @@ export default function SlidesScreen() {
   const listRef = useRef<FlatList<Slide>>(null);
   const [index, setIndex] = useState(0);
   const { colors } = theme;
+  // The slides change under a reader that stays on the button, and dots say nothing.
+  const titleKey = SLIDES[index]?.titleKey;
+  const position = `${t('share.stepCount', { step: index + 1, total: SLIDES.length })}, ${titleKey ? t(titleKey) : ''}`;
 
   // System Back goes one slide back, like a swipe; from the first slide it leaves the screen.
   useFocusEffect(
@@ -90,7 +94,7 @@ export default function SlidesScreen() {
         )}
       />
       <View style={styles.footer}>
-        <View style={styles.dots}>
+        <Spoken message={position} wordless onlyChanges style={styles.dots}>
           {SLIDES.map((slide, dotIndex) => (
             <View
               key={slide.key}
@@ -103,7 +107,7 @@ export default function SlidesScreen() {
               ]}
             />
           ))}
-        </View>
+        </Spoken>
         <Button label={t('common.next')} onPress={next} />
       </View>
     </SafeAreaView>

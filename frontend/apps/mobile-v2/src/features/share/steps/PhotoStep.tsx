@@ -1,13 +1,15 @@
+import { useMemo } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { SpokenText } from '@/components/ui/Spoken';
 import { FreshnessRing } from '@/components/spots/FreshnessRing';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { PhotoNotes } from '../components/PhotoNotes';
-import { PHOTO_QUOTA_CODE, useShareDraftStore } from '../state/shareDraftStore';
+import { isPhotoRefused, useShareDraftStore } from '../state/shareDraftStore';
 import { uploadFailureLabel } from '../uploadFailureLabel';
 
 export interface PhotoStepProps {
@@ -29,10 +31,11 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
   const progress = useShareDraftStore((s) => s.uploadProgress);
   const errorCode = useShareDraftStore((s) => s.uploadErrorCode);
   const retryAt = useShareDraftStore((s) => s.uploadRetryAt);
-  const quotaReached = phase === 'failed' && errorCode === PHOTO_QUOTA_CODE;
   // The server refused this picture: a retry gets the same answer, another picture may not. At
   // the daily limit another picture is refused too; a retry later works.
-  const refused = phase === 'duplicate' || (phase === 'failed' && errorCode !== null && !quotaReached);
+  const refused = phase === 'duplicate' || (phase === 'failed' && isPhotoRefused(errorCode));
+  // Holds the wait it names: a redraw a minute later would be a new sentence, and said again.
+  const failure = useMemo(() => uploadFailureLabel(errorCode, retryAt, t), [errorCode, retryAt, t]);
 
   const status = (() => {
     switch (phase) {
@@ -49,7 +52,7 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
       case 'failed':
         return {
           icon: 'alert-circle-outline' as const,
-          label: uploadFailureLabel(errorCode, retryAt, t),
+          label: failure,
           tone: colors.error,
         };
       case 'duplicate':
@@ -92,9 +95,16 @@ export function PhotoStep({ onRetake, onPickGallery, onCancelUpload, onRetryUplo
             ) : status.icon ? (
               <MaterialCommunityIcons name={status.icon} size={22} color={status.tone} />
             ) : null}
-            <AppText variant="bodySm" color={status.tone} style={styles.statusLabel}>
+            <SpokenText
+              variant="bodySm"
+              color={status.tone}
+              style={styles.statusLabel}
+              onlyChanges
+              // A percentage on its way is no news.
+              spoken={phase !== 'uploading'}
+            >
               {status.label}
-            </AppText>
+            </SpokenText>
             {phase === 'uploading' && (
               <Button label={t('common.cancel')} variant="ghost" size="sm" block={false} onPress={onCancelUpload} />
             )}
@@ -141,7 +151,8 @@ const styles = StyleSheet.create({
   photo: { width: '100%', height: '100%' },
   photoFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   statusCard: {},
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  statusLabel: { flex: 1 },
+  // With large text the button goes below the words, which would be left a few letters wide beside it.
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+  statusLabel: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
   actions: { gap: 8 },
 });

@@ -1,8 +1,9 @@
-import { AccessibilityInfo, Platform, Pressable, Text } from 'react-native';
+import { Platform, Pressable, Text } from 'react-native';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { ToastProvider, toastIconColor, useToast } from '@/providers/ToastProvider';
 import { darkTheme, lightTheme } from '@/theme/tokens';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { TextArea } from '../TextArea';
 import { TextField } from '../TextField';
 
@@ -44,21 +45,20 @@ describe('field errors', () => {
 
   it('says a new field error out loud on iOS', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
-    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const said = listenOnIos();
 
     renderWithProviders(<TextField label="Mevcut şifre" value="" error={ERROR} />);
 
-    expect(announce).toHaveBeenCalledWith(ERROR);
+    expect(said()).toEqual([ERROR]);
   });
 
   it('leaves it to the live region on Android', () => {
     jest.replaceProperty(Platform, 'OS', 'android');
-    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
-    announce.mockClear();
+    const said = listenOnIos();
 
     renderWithProviders(<TextField label="Mevcut şifre" value="" error={ERROR} />);
 
-    expect(announce).not.toHaveBeenCalled();
+    expect(said()).toEqual([]);
   });
 });
 
@@ -76,7 +76,7 @@ describe('toasts', () => {
 
   it('says a toast out loud on iOS', () => {
     jest.replaceProperty(Platform, 'OS', 'ios');
-    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const said = listenOnIos();
     renderWithProviders(
       <ToastProvider>
         <Trigger />
@@ -85,7 +85,7 @@ describe('toasts', () => {
 
     fireEvent.press(screen.getByText('show'));
 
-    expect(announce).toHaveBeenCalledWith('Profil kaydedildi.');
+    expect(said()).toEqual(['Profil kaydedildi.']);
   });
 
   it.each([lightTheme, darkTheme])('keeps the tone icons visible on the $mode pill', (theme) => {

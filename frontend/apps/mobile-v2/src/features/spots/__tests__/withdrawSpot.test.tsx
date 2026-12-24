@@ -108,7 +108,7 @@ describe.each(SCREENS)('withdrawing an own spot in %s', (_name, Screen) => {
     show();
     fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
     fireEvent.press(screen.getByRole('button', { name: 'Vazgeç' }));
-    await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(QUESTION)).not.toBeOnTheScreen());
     expect(withdrawSpot).not.toHaveBeenCalled();
   });
 
@@ -125,6 +125,29 @@ describe.each(SCREENS)('withdrawing an own spot in %s', (_name, Screen) => {
       expect(screen.queryByText(/haritadan kalkar|sizde kalır/)).toBeNull();
     },
   );
+
+  // Reports have taken it off the map: it cannot be "removed from the map" once more.
+  it('says of a spot that is not on the map that withdrawing ends it for good', async () => {
+    serve(ownSpot({ status: 'SUSPICIOUS', communityWarning: null }));
+    show();
+    fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
+    const window = within(screen.getByTestId('confirm-card'));
+    expect(window.getByText(/^Park yeri şu anda haritada gösterilmiyor;/)).toHaveTextContent(
+      /geri çektiğinizde paylaşım tamamen sona erer.*puanlar sizde kalır.*yeni bir fotoğraf gerekir/,
+    );
+    expect(window.queryByText(/haritadan kalkar/)).toBeNull();
+  });
+
+  it.each<[string, Partial<Spot>]>([
+    ['with a warning', { communityWarning: 'POSSIBLY_FILLED' }],
+    ['from a server that says nothing of warnings', {}],
+  ])('says of a doubted spot %s that it leaves the map', async (_name, change) => {
+    serve(ownSpot({ status: 'SUSPICIOUS', ...change }));
+    show();
+    fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
+    expect(screen.getByText(/^Park yeri haritadan kalkar/)).toBeOnTheScreen();
+    expect(screen.queryByText(/haritada gösterilmiyor/)).toBeNull();
+  });
 
   it.each<ParkingStatus>(['VERIFIED', 'SUSPICIOUS'])('offers it for a listed spot (%s)', async (status) => {
     serve(ownSpot({ status }));
@@ -176,6 +199,17 @@ describe.each(SCREENS)('withdrawing an own spot in %s', (_name, Screen) => {
     expect(screen.getByText('Withdraw this listing?')).toBeTruthy();
     expect(screen.getByText(/^The spot leaves the map/)).toHaveTextContent(/You keep the points/);
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeTruthy();
+  });
+
+  it('says in English of a spot that is not on the map that this ends it', async () => {
+    await writeJson('locale', 'en');
+    serve(ownSpot({ status: 'SUSPICIOUS', communityWarning: null }));
+    show();
+    fireEvent.press(await screen.findByRole('button', { name: /^Withdraw listing/ }));
+    expect(screen.getByText(/^The spot is not on the map now;/)).toHaveTextContent(
+      /withdrawing ends the listing for good.*You keep the points/,
+    );
+    expect(screen.queryByText(/^The spot leaves the map/)).toBeNull();
   });
 
   it('says in English that a waiting share earns nothing', async () => {

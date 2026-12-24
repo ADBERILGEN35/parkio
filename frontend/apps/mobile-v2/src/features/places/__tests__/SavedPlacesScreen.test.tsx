@@ -91,7 +91,9 @@ describe('SavedPlacesScreen', () => {
 
   /** ConfirmModal labels its card with the title. */
   function confirmDialog(title: string) {
-    return within(screen.getByLabelText(title));
+    const dialog = within(screen.getByTestId('confirm-card'));
+    expect(dialog.getByRole('header')).toHaveTextContent(title);
+    return dialog;
   }
 
   it('sets work from a picked place', async () => {
@@ -161,7 +163,7 @@ describe('SavedPlacesScreen', () => {
     expect(screen.queryByText('Ev adresinizi kaldırırsanız Akıllı Dönüş de kapanır.')).toBeNull();
     fireEvent.press(confirmDialog('Ev adresiniz kaldırılsın mı?').getByText('Vazgeçin'));
 
-    expect(screen.queryByLabelText('Ev adresiniz kaldırılsın mı?')).toBeNull();
+    expect(screen.queryByText('Ev adresiniz kaldırılsın mı?')).not.toBeOnTheScreen();
     expect(mockPlacesApi.deleteSavedPlace).not.toHaveBeenCalled();
   });
 
@@ -250,7 +252,7 @@ describe('SavedPlacesScreen', () => {
     fireEvent.press(await screen.findByLabelText('Kordon adlı yeri favorilerden kaldırın'));
 
     expect(await screen.findByText('Bu kayıt zaten kaldırılmış; liste yenilendi.')).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText('Kordon')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Kordon')).not.toBeOnTheScreen());
     expect(mockPlacesApi.listFavouriteDestinations).toHaveBeenCalledTimes(2);
   });
 

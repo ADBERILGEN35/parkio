@@ -2,6 +2,7 @@ import { fireEvent, screen } from '@testing-library/react-native';
 import { ParkioApiError } from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import CheckEmailScreen from '../../../../app/(auth)/check-email';
 import ForgotPasswordScreen from '../../../../app/(auth)/forgot-password';
 import ResetPasswordScreen from '../../../../app/(auth)/reset-password';
@@ -117,6 +118,19 @@ describe('email link screens', () => {
 
     fireEvent.press(screen.getByRole('button', { name: tr['onboarding.welcome.signIn'] }));
     expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+  });
+
+  // AY-16: the page becomes another one in its place, and nothing said that the address is confirmed.
+  it('verify email says it when the address is confirmed', async () => {
+    const said = listenOnIos();
+    mockParams.mockReturnValue({ token: 'link-token' });
+    mockVerifyEmail.mockResolvedValue(undefined);
+    renderWithProviders(<VerifyEmailScreen />);
+    expect(said()).toEqual([]);
+
+    expect(await screen.findByText(tr['auth.verify.successBody'])).toBeOnTheScreen();
+    expect(said()).toEqual([tr['auth.verify.successTitle']]);
+    jest.restoreAllMocks();
   });
 
   it('verify email from a spent link offers sign-in and a new link, but no code field', async () => {

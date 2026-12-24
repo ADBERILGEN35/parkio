@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { notificationsKeys } from '@/data/keys';
 import {
   NOTIFICATIONS_REFRESH_MS,
@@ -271,14 +272,14 @@ export default function NotificationsScreen() {
           />
           {markAllReadFailure ? (
             <>
-              <AppText
+              <SpokenText
                 variant="bodySm"
                 color={colors.error}
                 accessibilityRole="alert"
                 style={styles.markAllError}
               >
                 {`${t('notifications.markAllReadError')} ${markAllReadFailure.message}`.trim()}
-              </AppText>
+              </SpokenText>
               {markAllReadFailure.traceId ? (
                 <AppText
                   variant="labelSm"

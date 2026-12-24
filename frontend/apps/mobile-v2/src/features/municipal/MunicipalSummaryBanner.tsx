@@ -2,6 +2,8 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
+import { SpokenText } from '@/components/ui/Spoken';
+import { useNews } from '@/components/ui/announce';
 import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -46,14 +48,30 @@ export function MunicipalSummaryBanner({
   const theme = useTheme();
   const { colors } = theme;
 
+  const filteredEmpty = emptyReason === 'filtered';
+  const noneNearby = emptyReason === 'none_nearby' || summary.total === 0;
+  const line =
+    state === 'loading'
+      ? t('map.municipal.summary.loading')
+      : state !== 'ready'
+        ? t(discoveryFailureCopyKey(state, 'map.municipal.summary.error'))
+        : filteredEmpty
+          ? t('map.municipal.summary.filteredEmpty')
+          : noneNearby
+            ? t('map.municipal.summary.noneNearby')
+            : resultLimitReached
+              ? t('map.municipal.summary.totalCapped', { count: resultLimit })
+              : countLabel(t, 'map.municipal.summary.total', summary.total);
+  const news = useNews(line, !visible);
+
   if (!visible) return null;
 
   if (state === 'loading') {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
-          {t('map.municipal.summary.loading')}
-        </AppText>
+        <SpokenText variant="bodySm" color={colors.onSurfaceVariant} spoken={news}>
+          {line}
+        </SpokenText>
       </Glass>
     );
   }
@@ -61,9 +79,9 @@ export function MunicipalSummaryBanner({
   if (state !== 'ready') {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText variant="bodySm" color={colors.onSurface} accessibilityLiveRegion="polite">
-          {t(discoveryFailureCopyKey(state, 'map.municipal.summary.error'))}
-        </AppText>
+        <SpokenText variant="bodySm" color={colors.onSurface} spoken={news}>
+          {line}
+        </SpokenText>
         {onRetry ? (
           <Button
             label={t('map.state.retry')}
@@ -77,17 +95,17 @@ export function MunicipalSummaryBanner({
     );
   }
 
-  if (emptyReason === 'filtered') {
+  if (filteredEmpty) {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText
+        <SpokenText
           variant="bodySm"
           color={colors.onSurface}
-          accessibilityLiveRegion="polite"
           accessibilityLabel={t('map.municipal.summary.filteredEmptyA11y')}
+          spoken={news}
         >
-          {t('map.municipal.summary.filteredEmpty')}
-        </AppText>
+          {line}
+        </SpokenText>
         {showReset && onResetFilters ? (
           <Button
             label={t('map.municipal.filters.reset')}
@@ -100,48 +118,45 @@ export function MunicipalSummaryBanner({
     );
   }
 
-  if (emptyReason === 'none_nearby' || summary.total === 0) {
+  if (noneNearby) {
     return (
       <Glass radius={16} style={styles.host} contentStyle={styles.content}>
-        <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
-          {t('map.municipal.summary.noneNearby')}
-        </AppText>
+        <SpokenText variant="bodySm" color={colors.onSurfaceVariant} spoken={news}>
+          {line}
+        </SpokenText>
       </Glass>
     );
   }
 
-  const totalLabel = resultLimitReached
-    ? t('map.municipal.summary.totalCapped', { count: resultLimit })
-    : countLabel(t, 'map.municipal.summary.total', summary.total);
-
-  const lines: string[] = [totalLabel];
+  // These numbers move by themselves as readings come in and grow old: read with the box, never said.
+  const details: string[] = [];
   if (summary.live > 0) {
-    lines.push(t('map.municipal.summary.live', { count: summary.live }));
+    details.push(t('map.municipal.summary.live', { count: summary.live }));
   }
   if (summary.staticOnly > 0) {
-    lines.push(t('map.municipal.summary.static', { count: summary.staticOnly }));
+    details.push(t('map.municipal.summary.static', { count: summary.staticOnly }));
   }
   if (summary.staleLive > 0) {
-    lines.push(t('map.municipal.summary.staleLive', { count: summary.staleLive }));
+    details.push(t('map.municipal.summary.staleLive', { count: summary.staleLive }));
   }
   if (summary.closed > 0) {
-    lines.push(t('map.municipal.summary.closed', { count: summary.closed }));
+    details.push(t('map.municipal.summary.closed', { count: summary.closed }));
   }
-
-  const a11y = lines.join('. ');
 
   return (
     <Glass radius={16} style={styles.host} contentStyle={styles.content}>
       <View
         accessible
         accessibilityRole="summary"
-        accessibilityLabel={a11y}
-        accessibilityLiveRegion="polite"
+        accessibilityLabel={[line, ...details].join('. ')}
         style={styles.lines}
       >
-        {lines.map((line) => (
-          <AppText key={line} variant="bodySm" color={colors.onSurface} numberOfLines={2}>
-            {line}
+        <SpokenText variant="bodySm" color={colors.onSurface} numberOfLines={2} spoken={news}>
+          {line}
+        </SpokenText>
+        {details.map((detail) => (
+          <AppText key={detail} variant="bodySm" color={colors.onSurface} numberOfLines={2}>
+            {detail}
           </AppText>
         ))}
       </View>

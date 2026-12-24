@@ -2,6 +2,7 @@ import { BackHandler, StyleSheet } from 'react-native';
 import { act, fireEvent } from '@testing-library/react-native';
 import { en, tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { areaStatusKey, MapAreaStatusSheet, useAreaStatusDismissal } from '../MapAreaStatusSheet';
 
 describe('MapAreaStatusSheet', () => {
@@ -112,6 +113,45 @@ describe('MapAreaStatusSheet', () => {
 
     fireEvent.press(getAllByLabelText('Daralt')[0]);
     expect(queryByText('Bölge durumu')).toBeNull();
+  });
+
+  // AY-9: the grip and the arrow beside the text were two stops with one name.
+  it('opens and closes at one place for a screen reader, and by the grip for a finger', () => {
+    const view = renderWithProviders(
+      <MapAreaStatusSheet visible radiusLabel="1 km" lastRefreshedAt={null} onShare={() => undefined} />,
+    );
+    expect(view.getAllByRole('button', { name: 'Genişlet' })).toHaveLength(1);
+    expect(view.queryByTestId('map-area-status-grip')).not.toBeOnTheScreen();
+
+    fireEvent.press(view.getByTestId('map-area-status-grip', { includeHiddenElements: true }));
+    expect(view.getByText('Bölge durumu')).toBeOnTheScreen();
+    expect(view.getAllByRole('button', { name: 'Daralt' })).toHaveLength(1);
+  });
+
+  // AY-16: the button for a wider search goes with the answer, and nobody said what the answer was.
+  it('says once that there is nothing further out either', () => {
+    const said = listenOnIos();
+    const sheet = (visible: boolean, wider: 'searching' | 'empty') => (
+      <MapAreaStatusSheet
+        visible={visible}
+        radiusLabel="1 km"
+        lastRefreshedAt={null}
+        onShare={() => undefined}
+        wider={wider}
+        onSearchWider={() => undefined}
+      />
+    );
+    const view = renderWithProviders(sheet(true, 'searching'));
+    expect(said()).toEqual([]);
+    view.rerender(sheet(true, 'empty'));
+    const [answer] = said();
+    expect(answer).toMatch(/ içinde de güncel boş yer bildirimi yok\.$/);
+    // A pin was opened and closed again: the sheet comes back with an old answer.
+    view.rerender(sheet(false, 'empty'));
+    view.rerender(sheet(true, 'empty'));
+    expect(view.getByText(answer!)).toBeOnTheScreen();
+    expect(said()).toEqual([answer]);
+    jest.restoreAllMocks();
   });
 
   it('respects session dismissal and stays hidden while remounted visible', () => {
