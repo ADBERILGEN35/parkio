@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { toParkioError } from '@parkio/api-client';
@@ -76,6 +76,7 @@ describe('S1-P0-11 ParkingHistoryScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    onlineManager.setOnline(true);
     client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
@@ -124,6 +125,20 @@ describe('S1-P0-11 ParkingHistoryScreen', () => {
     expect(screen.getByText(new RegExp(tr['apiError.SERVICE_UNAVAILABLE']))).toBeTruthy();
     expect(screen.queryByText(/Bağlantınızı/)).toBeNull();
     expect(screen.getByText('Tekrar dene')).toBeTruthy();
+  });
+
+  // MB-11: without a connection the first read waits; the grey boxes would stand there for ever.
+  it('says that there is no connection, and loads when it is back', async () => {
+    onlineManager.setOnline(false);
+    try {
+      renderScreen(client);
+      await waitFor(() => expect(screen.getByText('Bağlantı yok')).toBeTruthy());
+      expect(screen.queryByLabelText(tr['parkingSession.history.loading'])).toBeNull();
+      expect(api.parkingApi.getParkingSessionHistory).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await waitFor(() => expect(screen.getByTestId('parking-history-list')).toBeTruthy());
   });
 
   it('opens individual delete confirmation and calls delete once on confirm', async () => {

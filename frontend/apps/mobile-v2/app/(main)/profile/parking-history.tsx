@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QueryFailureState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -48,8 +48,8 @@ export default function ParkingHistoryScreen() {
   }, [history]);
 
   const { query, items } = history;
-  const showInitialLoading = query.isPending && items.length === 0;
-  const showError = query.isError && items.length === 0;
+  // Offline, the first page waits without an answer: grey boxes would never end (MB-11).
+  const listState = queryScreenState(query);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -68,15 +68,15 @@ export default function ParkingHistoryScreen() {
         </View>
       ) : null}
 
-      {showInitialLoading ? (
+      {listState === 'loading' ? (
         <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel={t('parkingSession.history.loading')}>
           <Skeleton height={64} radius={14} />
           <Skeleton height={64} radius={14} />
           <Skeleton height={64} radius={14} />
         </View>
-      ) : showError ? (
+      ) : listState !== 'ready' ? (
         <QueryFailureState
-          state="error"
+          state={listState}
           error={query.error}
           title={t('parkingSession.history.error')}
           onRetry={() => void history.refetch()}

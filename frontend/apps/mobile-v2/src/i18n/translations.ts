@@ -733,8 +733,7 @@ export const tr = {
   'leaderboard.row': '{rank}. sıra, {name}, Seviye {level}, {points} puan',
   'leaderboard.rowUnranked': '{name}, sıralamada değil, Seviye {level}, {points} puan',
   'leaderboard.empty': 'Henüz sıralama yok — ilk katkıyı siz yapın.',
-  'leaderboard.error': 'Sıralama yüklenemedi. Yeniden deneyin.',
-  'leaderboard.retry': 'Yeniden dene',
+  'leaderboard.error': 'Sıralama yüklenemedi.',
   'leaderboard.solo.selfTitle': 'İlk sıradasınız',
   'leaderboard.solo.selfBody': 'Henüz sizi takip eden başka bir katkıcı yok.',
   'leaderboard.solo.selfCta': 'Yeni bir park yeri paylaşarak liderliğinizi koruyun.',
@@ -753,6 +752,8 @@ export const tr = {
 
   // ── Impact (gamification) ────────────────────────────────────────────────
   'impact.title': 'Katkılarım',
+  'impact.error': 'Katkılarınız yüklenemedi.',
+  'impact.recent.error': 'Puan hareketleriniz yüklenemedi.',
   'impact.progressLabel': '{points} / {nextMin} puan',
   'impact.maxLevel': 'En üst seviyedesiniz',
   // The web's words (gamification.limitsNotApplied).
@@ -2033,8 +2034,7 @@ export const en: Record<TranslationKey, string> = {
   'leaderboard.row': 'Rank {rank}, {name}, level {level}, {points} points',
   'leaderboard.rowUnranked': '{name}, not ranked, level {level}, {points} points',
   'leaderboard.empty': 'No rankings yet — make the first contribution.',
-  'leaderboard.error': 'Could not load the leaderboard. Try again.',
-  'leaderboard.retry': 'Retry',
+  'leaderboard.error': 'Could not load the leaderboard.',
   'leaderboard.solo.selfTitle': "You're in first place",
   'leaderboard.solo.selfBody': 'No other contributors are on the board yet.',
   'leaderboard.solo.selfCta': 'Share a new spot to keep the lead.',
@@ -2051,6 +2051,8 @@ export const en: Record<TranslationKey, string> = {
   'leaderboard.contributeCta': 'Share a spot',
 
   'impact.title': 'Your impact',
+  'impact.error': 'Could not load your impact.',
+  'impact.recent.error': 'Could not load your point activity.',
   'impact.progressLabel': '{points} / {nextMin} points',
   'impact.maxLevel': "You're at the top level",
   'impact.limitsNotApplied':
