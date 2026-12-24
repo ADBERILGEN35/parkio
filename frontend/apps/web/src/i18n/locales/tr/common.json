@@ -51,6 +51,10 @@
     "goToMap": "Haritaya git",
     "goToLogin": "Giriş yap"
   },
+  "help": {
+    "title": "Yardım ve iletişim",
+    "contact": "Sorularınız, karşılaştığınız sorunlar ve hesap silme talepleriniz için bize yazın:"
+  },
   "errorBoundary": {
     "reloading": "Uygulama yenileniyor…",
     "title": "Bir şeyler ters gitti",

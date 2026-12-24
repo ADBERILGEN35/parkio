@@ -1,10 +1,11 @@
-import type {
-  GeocodeResult,
-  Profile,
-  SmartReturnSettings,
-  UserPreference,
-  UserStats,
-  VehicleProfile,
+import {
+  SUPPORT_CONTACT_EMAIL,
+  type GeocodeResult,
+  type Profile,
+  type SmartReturnSettings,
+  type UserPreference,
+  type UserStats,
+  type VehicleProfile,
 } from '@parkio/types';
 import { delay, http, HttpResponse } from 'msw';
 import { act, screen, waitFor, within } from '@testing-library/react';
@@ -1464,6 +1465,28 @@ describe('ProfilePage', () => {
     expect(group).toHaveAttribute('aria-invalid', 'true');
     expect(group).toHaveAccessibleDescription('Vehicle type: check this value.');
     expect(sent).toEqual([]);
+  });
+
+  // A photo that the automatic check refused has no appeal, and a deletion can be asked for by e-mail only.
+  it('says where to write for help and links the terms and the privacy policy (PG-10)', async () => {
+    useProfileHandlers();
+    renderProfile();
+
+    expect(await screen.findByRole('heading', { name: 'Help and contact' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: SUPPORT_CONTACT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${SUPPORT_CONTACT_EMAIL}`,
+    );
+    for (const [name, href] of [
+      ['Terms', 'https://parkio.dev/terms/'],
+      ['Privacy Policy', 'https://parkio.dev/privacy/'],
+    ] as const) {
+      const link = screen.getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('hreflang', 'en');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    }
   });
 
   it('offers no profile save while nothing was changed', async () => {

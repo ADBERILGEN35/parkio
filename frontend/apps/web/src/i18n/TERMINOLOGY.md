@@ -81,6 +81,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Email | E-posta | Email | |
 | Password | Şifre | Password | |
 | Change password | Şifreyi değiştir | Change password | |
+| Help and contact | Yardım ve iletişim | Help and contact | The address people can write to, with the terms and the privacy policy. |
 | Terms of use | Kullanım Koşulları | Terms of use | Document title. |
 | Privacy policy | Gizlilik Politikası | Privacy policy | Document title. |
 

@@ -51,6 +51,10 @@
     "goToMap": "Go to map",
     "goToLogin": "Go to login"
   },
+  "help": {
+    "title": "Help and contact",
+    "contact": "For questions, problems and requests to delete your account, write to us:"
+  },
   "errorBoundary": {
     "reloading": "Reloading app…",
     "title": "Something went wrong",
