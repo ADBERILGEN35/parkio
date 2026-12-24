@@ -123,6 +123,19 @@ describe('MunicipalFacilitySheet', () => {
     expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
   });
 
+  // Name, sign and map say "car park" already; only a street is something else.
+  it.each(['OFF_STREET', 'ON_STREET'] as const)('shows the kind of a street only (%s)', (facilityType) => {
+    const { queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ facilityType })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(queryByText('Otopark')).toBeNull();
+    expect(queryByText('Cadde üzeri') !== null).toBe(facilityType === 'ON_STREET');
+  });
+
   it('shows OSM static copy', () => {
     const { getByText } = renderWithProviders(
       <MunicipalFacilitySheet
@@ -344,7 +357,7 @@ describe('MunicipalFacilitySheet of a car park that is closed now', () => {
     expect(getByText(words)).toBeTruthy();
     expect(getByText('120 kapasite')).toBeTruthy();
     expect(queryByText('Herkese açık')).toBeNull();
-    expect(queryByText('Statik bilgi')).toBeNull();
+    expect(queryByText('Boş yer sayısı bilinmiyor')).toBeNull();
     expect(queryByText('Canlı doluluk paylaşılmıyor')).toBeNull();
   });
 
@@ -359,7 +372,7 @@ describe('MunicipalFacilitySheet of a car park that is closed now', () => {
   it('says nothing about it with a server that does not send it', () => {
     const { getByText, queryByText } = renderAt(1, { ...closed, openState: undefined });
     expect(queryByText(/kapalı/)).toBeNull();
-    expect(getByText('Statik bilgi')).toBeTruthy();
+    expect(getByText('Boş yer sayısı bilinmiyor')).toBeTruthy();
     expect(getByText('Herkese açık')).toBeTruthy();
   });
 });

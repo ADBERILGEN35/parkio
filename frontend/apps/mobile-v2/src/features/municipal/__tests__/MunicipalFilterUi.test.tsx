@@ -41,6 +41,8 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     expect(screen.queryByText(/ankara-anpark/)).toBeNull();
     expect(screen.queryByText(/osm-geofabrik/)).toBeNull();
     expect(screen.getByText(/Canlı doluluk|Live occupancy/)).toBeTruthy();
+    expect(screen.getByText('Canlı bilgi yok')).toBeTruthy();
+    expect(screen.getByText(/^İZUM ve İSPARK boş yer sayısını paylaşır/)).toBeTruthy();
     expect(screen.getByText('500 m')).toBeTruthy();
     fireEvent.press(screen.getByLabelText(/Filtreleri sıfırla|Reset filters/));
     expect(onReset).toHaveBeenCalled();
@@ -66,7 +68,7 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
 
     const list = within(screen.UNSAFE_getByType(ScrollView));
     expect(list.getByLabelText(/Filtreleri sıfırla|Reset filters/)).toBeOnTheScreen();
-    for (const label of [/İSPARK/, /^Canlı doluluk$|^Live occupancy$/, /^500 m$/]) {
+    for (const label of [/İSPARK$/, /^Canlı doluluk$|^Live occupancy$/, /^500 m$/]) {
       expect(list.getByText(label).props.numberOfLines).toBe(0);
     }
   });
@@ -83,7 +85,7 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     );
     expect(screen.getByText(/İlk 50|First 50/)).toBeTruthy();
     expect(screen.getByText(/1 canlı|1 with live/)).toBeTruthy();
-    expect(screen.getByText(/47 yalnızca|47 with static/)).toBeTruthy();
+    expect(screen.getByText('47 canlı bilgi vermiyor')).toBeTruthy();
     expect(screen.getByText('2 şu anda kapalı')).toBeTruthy();
   });
 

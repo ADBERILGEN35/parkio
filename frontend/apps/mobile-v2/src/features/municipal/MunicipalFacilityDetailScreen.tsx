@@ -260,13 +260,9 @@ export function MunicipalFacilityDetailScreen() {
                 size="sm"
               />
               <MunicipalAccessBadge access={fields.accessClassification} />
-              {fields.facilityTypeKey ? (
+              {fields.facilityTypeKey === 'onStreet' ? (
                 <Badge
-                  label={t(
-                    fields.facilityTypeKey === 'onStreet'
-                      ? 'map.municipal.type.onStreet'
-                      : 'map.municipal.type.offStreet',
-                  )}
+                  label={t('map.municipal.type.onStreet')}
                   icon="road-variant"
                   fg={colors.onSurfaceVariant}
                   bg={colors.surfaceContainer2}

@@ -156,8 +156,6 @@ export function MunicipalFacilitySheet({
   const sourceLine = municipalSourceText(presented.sourceLine, t);
   const listMonth = formatMonth(presented.sourceListDate ?? '', locale);
   const terms = municipalTermsText(presented.terms, t);
-  const showType =
-    presented.facilityType === 'ON_STREET' || presented.facilityType === 'OFF_STREET';
   const isLiveMetrics =
     (presented.occupancyKind === 'live' || presented.occupancyKind === 'aging') &&
     presented.availableSpaces != null;
@@ -237,13 +235,9 @@ export function MunicipalFacilitySheet({
             size="sm"
           />
           <MunicipalAccessBadge access={presented.accessClassification} />
-          {showType ? (
+          {presented.facilityType === 'ON_STREET' ? (
             <Badge
-              label={t(
-                presented.facilityType === 'ON_STREET'
-                  ? 'map.municipal.type.onStreet'
-                  : 'map.municipal.type.offStreet',
-              )}
+              label={t('map.municipal.type.onStreet')}
               icon="road-variant"
               fg={colors.onSurfaceVariant}
               bg={colors.surfaceContainer2}

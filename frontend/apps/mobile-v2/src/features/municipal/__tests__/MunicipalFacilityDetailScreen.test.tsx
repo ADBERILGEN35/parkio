@@ -393,6 +393,22 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
   });
 
+  it.each([
+    ['OFF_STREET', 'Otopark', 1],
+    ['ON_STREET', 'Cadde üzeri', 2],
+  ] as const)('says the kind under its label, and at the top only for a street (%s)', (facilityType, kind, times) => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ facilityType }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText, getByLabelText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByLabelText(`Tür: ${kind}`)).toBeTruthy();
+    expect(getAllByText(kind)).toHaveLength(times);
+  });
+
   // DQ-11
   it('names the source of a street in Turkish', () => {
     mockUseQuery.mockReturnValue({
