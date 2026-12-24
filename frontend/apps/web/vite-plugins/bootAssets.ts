@@ -142,11 +142,12 @@ export const ENGLISH_CATALOGUE: readonly RegExp[] = [
 
 /**
  * Small parts of pages behind the sign-in that the build keeps out of small-chunk folding as well
- * (vite-plugins/staffOnDemand.ts). Rollup folded the first into a file of the signed-out Explore page,
- * and a piece of that page into the file of the second: every visitor downloaded both.
+ * (vite-plugins/staffOnDemand.ts). Rollup folded the first two into files of the signed-out Explore
+ * page, and a piece of that page into the file of the third: every visitor downloaded them.
  */
 export const SIGNED_IN_PARTS: readonly RegExp[] = [
   /\/src\/components\/parking\/InlineConfirmPanel\.tsx$/,
+  /\/src\/components\/ConfirmDialog\.tsx$/,
   /\/packages\/validation\/src\/quick-actions\.ts$/,
 ];
 
