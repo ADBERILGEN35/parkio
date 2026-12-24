@@ -527,8 +527,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
-                 "ai-validation-service", "analytics-service"):
+for svc_name in ("auth-service", "user-service", "media-service", "gamification-service", "notification-service",
+                 "moderation-service", "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 

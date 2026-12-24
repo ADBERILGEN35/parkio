@@ -358,6 +358,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-user:5432/${POSTGRES_USER_DB:-parkio_user}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER_USER:-parkio_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USER_PASSWORD}
+      # Longest clean-up of the outbox and of the inbox per run; default equals application.yml.
+      PARKIO_RETENTION_MAX_RUN_PER_TABLE: ${PARKIO_RETENTION_MAX_RUN_PER_TABLE:-PT2M}
       PARKIO_SMART_RETURN_ENABLED: ${PARKIO_SMART_RETURN_ENABLED:-false}
       # The zone of the Smart Return day; the same variable as notification-service's scheduler.
       PARKIO_SMART_RETURN_SCHEDULER_ZONE: ${PARKIO_SMART_RETURN_SCHEDULER_ZONE:-Europe/Istanbul}
