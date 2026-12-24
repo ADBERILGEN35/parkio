@@ -648,7 +648,10 @@ export const tr = {
   'share.location.adjustHint': 'Haritayı kaydırarak pini tam yerin üzerine getirin.',
   'share.location.address': 'Adres',
   'share.location.addressPlaceholder': 'Cadde, mahalle veya yer adı',
-  'share.location.addressHelper': 'Adres yazın veya aşağıdan arayın — pin de güncellenir.',
+  'share.location.addressHelper': 'Adres yazın ve çıkan önerilerden birini seçin; pin oraya taşınır.',
+  'share.location.pinNotMoved':
+    'Pin yazdığınız adrese taşınmadı. Çıkan önerilerden birini seçin ya da pini haritada siz yerleştirin.',
+  'share.location.addressNotFound': 'Adres bulunamadı; pini haritada siz yerleştirin.',
   'share.location.useMyLocation': 'Konumuma git',
   'share.location.manualEdited': 'Pin elle düzeltildi',
   'share.location.addressPicked': 'Pin seçtiğiniz adrese taşındı',
@@ -1957,7 +1960,10 @@ export const en: Record<TranslationKey, string> = {
   'share.location.adjustHint': 'Move the map to place the pin exactly on the spot.',
   'share.location.address': 'Address',
   'share.location.addressPlaceholder': 'Street, neighborhood or place name',
-  'share.location.addressHelper': 'Type an address or search below — the pin follows.',
+  'share.location.addressHelper': 'Type an address and pick a suggestion; the pin moves there.',
+  'share.location.pinNotMoved':
+    'The pin has not moved to the address you typed. Pick one of the suggestions, or place the pin on the map yourself.',
+  'share.location.addressNotFound': 'No address found; place the pin on the map yourself.',
   'share.location.useMyLocation': 'Go to my location',
   'share.location.manualEdited': 'Pin adjusted manually',
   'share.location.addressPicked': 'Pin moved to the address you picked',
