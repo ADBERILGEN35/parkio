@@ -1049,6 +1049,8 @@ export const tr = {
   'profile.account.saved': 'Profil güncellendi.',
   'profile.account.loadError': 'Hesap bilgileriniz yüklenemedi.',
   'profile.stats.trust': 'Güven puanı',
+  'profile.stats.trustNote':
+    'Güven puanı 100 ile başlar. Moderatör kararları düşürebilir; doğrulanan ya da başka sürücülerin aldığı paylaşımlarınız yeniden yükseltir. Şu anda hiçbir özelliği etkilemez.',
   'profile.stats.loadError': 'Puanlarınız yüklenemedi.',
   'profile.vehicle.title': 'Araç',
   'profile.vehicle.hint': 'Araç tipiniz, size uygun yerleri öne çıkarmamıza yardım eder.',
@@ -2344,6 +2346,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.account.saved': 'Profile updated.',
   'profile.account.loadError': 'Your account details could not be loaded.',
   'profile.stats.trust': 'Trust score',
+  'profile.stats.trustNote':
+    'Your trust score starts at 100. A moderator’s decision can lower it; spots of yours that are verified or claimed raise it again. No feature depends on it today.',
   'profile.stats.loadError': 'Your scores could not be loaded.',
   'profile.vehicle.title': 'Vehicle',
   'profile.vehicle.hint': 'Your vehicle type helps surface spots that fit you.',
