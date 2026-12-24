@@ -22,6 +22,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import LoginScreen from '../../../../app/(auth)/login';
 import PreferencesScreen from '../../../../app/(main)/profile/preferences';
 import VehicleScreen from '../../../../app/(main)/profile/vehicle';
+import SmartReturnScreen from '../../../../app/(main)/smart-return';
 
 const mockKeystore = new Map<string, string>();
 const mockToast = jest.fn();
@@ -39,6 +40,10 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/providers/ToastProvider', () => ({
   useToast: () => ({ show: (message: string) => mockToast(message) }),
+}));
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+jest.mock('@/features/map/hooks', () => ({
+  useLocation: () => ({ status: 'granted', position: null, accuracy: null, request: jest.fn(), refresh: jest.fn() }),
 }));
 
 type Person = 'user-a' | 'user-b';
@@ -201,12 +206,19 @@ describe('an answer to the first person, when the second is signed in', () => {
       return null;
     }
 
-    const homeOfA: Partial<SmartReturnSettings> = {
+    const settingsOf = (person: Person): SmartReturnSettings => ({
       enabled: true,
-      homeLatitude: 38.4237,
-      homeLongitude: 27.1428,
-      homeLabel: 'Ev',
-    };
+      homeLatitude: person === 'user-a' ? 38.4237 : 38.46,
+      homeLongitude: person === 'user-a' ? 27.1428 : 27.22,
+      homeLabel: person === 'user-a' ? 'Ev A' : 'Ev B',
+      defaultReturnTime: '18:30:00',
+      reminderLeadMinutes: 15,
+      lastPromptDate: null,
+      todayStatus: 'UNKNOWN',
+      todayExpectedReturnAt: null,
+      todayReturnCheckCompletedAt: null,
+      todayNotificationSentAt: null,
+    });
 
     it.each<[string, string, (current: Mutations) => Promise<unknown>]>([
       [
@@ -244,10 +256,38 @@ describe('an answer to the first person, when the second is signed in', () => {
       await waitFor(() => expect(sent(call)).toHaveLength(1));
 
       await changeAccount();
-      await save.arrives({ status: 200, data: homeOfA });
+      await save.arrives({ status: 200, data: settingsOf('user-a') });
 
       expect(client.getQueryData(meKeys.smartReturn())).toBeUndefined();
       expect(follows).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, GatewayReply]>([
+      ['it was saved', { status: 200, data: settingsOf('user-a') }],
+      ['a failure', refused],
+    ])('says nothing about the home that the first person chose on the map: %s', async (_case, late) => {
+      const save = lateAnswer();
+      serve({
+        'GET /users/me/smart-return': (request) => ({ status: 200, data: settingsOf(senderOf(request)) }),
+        'GET /users/me/preferences': () => ({
+          status: 200,
+          data: { notificationsEnabled: true, preferredRadiusMeters: 1000, preferredLocale: 'tr' },
+        }),
+        'PUT /users/me/smart-return/settings': save.route,
+      });
+      renderApp(<SignedIn page={SmartReturnScreen} />);
+      fireEvent.press(await screen.findByText('Haritadan seç'));
+      // The page under the picker has a button of this name too.
+      const saveButtons = screen.getAllByRole('button', { name: 'Kaydet' });
+      fireEvent.press(saveButtons[saveButtons.length - 1]);
+      await waitFor(() => expect(sent('PUT /users/me/smart-return/settings')).toHaveLength(1));
+
+      await changeAccount();
+      await screen.findByText('Ev B');
+      await save.arrives(late);
+
+      expect(screen.getByText('Ev B')).toBeOnTheScreen();
+      expect(mockToast).not.toHaveBeenCalled();
     });
   });
 

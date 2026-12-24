@@ -21,7 +21,8 @@ export class SessionEndedError extends Error {
  * sign-out cancels the queries, not the mutations, and these callbacks run even when their page is
  * gone. A late answer would reach the cache, the forms and the messages of the person who signed in
  * next. Here it is dropped: none of these callbacks runs, and whoever waits for the mutation gets a
- * {@link SessionEndedError}. (Callbacks given to `mutate` end with their page.)
+ * {@link SessionEndedError}, which is no failure to tell anybody. (Callbacks given to `mutate` end
+ * with their page.)
  */
 export function useSessionMutation<
   TData = unknown,

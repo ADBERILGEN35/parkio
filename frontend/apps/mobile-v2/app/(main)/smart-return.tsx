@@ -24,6 +24,7 @@ import { SmartReturnDistanceCard } from '@/features/smart-return/SmartReturnDist
 import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCard';
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { appConfig } from '@/config/env';
+import { SessionEndedError } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { parseTimeOfDay } from '@/lib/time';
@@ -370,6 +371,8 @@ function HomePicker({
       // A save that ends after "Geri" must not close the picker that was opened since.
       if (openRef.current) onClose();
     } catch (error) {
+      // Somebody else may be signed in by now: this is not theirs to hear.
+      if (error instanceof SessionEndedError) return;
       const { message } = describeApiError(error, t);
       if (openRef.current) {
         setSaveError(message);

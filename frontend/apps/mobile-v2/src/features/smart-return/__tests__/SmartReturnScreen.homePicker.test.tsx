@@ -75,7 +75,8 @@ jest.mock('@/features/map/hooks', () => ({
   }),
 }));
 
-jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: jest.fn() }) }));
+const mockToast = jest.fn();
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: mockToast }) }));
 
 const usersApi = api.usersApi as unknown as Record<string, jest.Mock>;
 
@@ -215,6 +216,20 @@ describe('Smart Return home picker (S-D8)', () => {
     save(view);
     await waitFor(() => expect(view.queryByTestId('map-surface')).toBeNull());
     expect(usersApi.updateSmartReturnSettings.mock.calls[1]).toEqual(usersApi.updateSmartReturnSettings.mock.calls[0]);
+  });
+
+  it('still says that the save failed when the driver has closed the picker', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    usersApi.updateSmartReturnSettings.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const view = await openPicker(HOME);
+    save(view);
+    const back = view.getAllByLabelText('Geri');
+    fireEvent.press(back[back.length - 1]);
+    expect(view.queryByTestId('map-surface')).toBeNull();
+
+    await act(async () => fail(new NetworkError()));
+
+    expect(mockToast.mock.calls).toEqual([[tr['common.error.network'], 'error']]);
   });
 
   // MM-18
