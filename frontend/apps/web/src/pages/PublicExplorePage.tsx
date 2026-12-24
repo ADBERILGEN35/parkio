@@ -151,11 +151,12 @@ export function PublicExplorePage() {
   /**
    * CL-F20: the outcome of the last Retry the user pressed, with the update time of the data or error
    * it produced. It is announced only while the page still shows that outcome, so a later load never
-   * repeats it (review R2-N3).
+   * repeats it (review R2-N3). `revision` is the search it belongs to.
    */
   const [retryOutcome, setRetryOutcome] = useState<{
     kind: 'succeeded' | 'failed';
     at: number;
+    revision: string;
   } | null>(null);
   /**
    * CL-F20: incremented when a Retry the user pressed succeeds, or the map loads after all; the
@@ -313,16 +314,22 @@ export function PublicExplorePage() {
       : retryOutcome?.kind === 'failed' && queryFailed && query.errorUpdatedAt === retryOutcome.at
         ? t('explore:retryFailed')
         : '';
+  // The number of car parks, once for each answer. Not where a Retry brought it, which says so itself.
+  const answeredByRetry = retryOutcome?.kind === 'succeeded' && retryOutcome.revision === searchRevision;
+  const resultsStatus =
+    municipalFacilities.length > 0 && !answeredByRetry
+      ? t('explore:municipalVisible', { count: municipalFacilities.length })
+      : '';
 
   const retryQuery = () => {
     if (query.isFetching) return;
     setRetryOutcome(null);
     void query.refetch().then((result) => {
       if (result.isSuccess) {
-        setRetryOutcome({ kind: 'succeeded', at: result.dataUpdatedAt });
+        setRetryOutcome({ kind: 'succeeded', at: result.dataUpdatedAt, revision: searchRevision });
         setResultsFocusRequest((count) => count + 1);
       } else if (result.isError) {
-        setRetryOutcome({ kind: 'failed', at: result.errorUpdatedAt });
+        setRetryOutcome({ kind: 'failed', at: result.errorUpdatedAt, revision: searchRevision });
       }
     });
   };
@@ -562,6 +569,9 @@ export function PublicExplorePage() {
               ) : null}
               <p role="status" data-testid="public-explore-retry-status" className="sr-only">
                 {retryStatus}
+              </p>
+              <p role="status" data-testid="public-explore-results-status" className="sr-only">
+                {resultsStatus}
               </p>
 
               <div

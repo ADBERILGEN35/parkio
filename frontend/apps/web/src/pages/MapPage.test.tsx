@@ -5871,6 +5871,21 @@ describe('MapPage panels, order and keyboard', () => {
     expect(follows(list, map)).toBe(true);
   });
 
+  it.each([
+    ['a phone, on the grip of the sheet', 390, 844, ['Community spots: 1 · Municipal facilities: 1']],
+    ['a desktop, in each list', 1280, 800, ['1 spot', '1 municipal facility shown after filters']],
+  ])('tells the numbers of an answer once on %s (AY-5)', async (_, width, height, said) => {
+    renderAt(width, height);
+    await screen.findByText('Municipal Lot');
+    await screen.findByText('Stub Address 7');
+
+    const spoken = () =>
+      [...document.querySelectorAll('[role="status"], [aria-live="polite"]')]
+        .map((region) => region.textContent)
+        .filter((text) => /\d/.test(text ?? ''));
+    await waitFor(() => expect(spoken()).toEqual(said));
+  });
+
   it("lists the drivers' own spots before the municipal car parks", async () => {
     renderAt(390, 844);
 

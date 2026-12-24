@@ -156,6 +156,44 @@ describe('DiscoveryResults', () => {
     expect(screen.getAllByText('Fits your Sedan')).toHaveLength(2);
   });
 
+  it('tells the number of spots of each answer in one status, which was there before the answer (AY-5)', async () => {
+    function Page() {
+      const [data, setData] = useState<PublicSpot[]>();
+      const found = withDistance(data ?? [], center);
+      return (
+        <>
+          <button type="button" onClick={() => setData(spots)}>answer</button>
+          <button type="button" onClick={() => setData([])}>nothing</button>
+          <DiscoveryResults
+            search={{ isPending: !data, isError: false, error: null, data } as unknown as UseQueryResult<PublicSpot[], Error>}
+            params={{ lat: center.lat, lng: center.lng }}
+            spots={found}
+            totalCount={found.length}
+            filters={EMPTY_FILTERS}
+            onFiltersChange={() => undefined}
+            availableStatuses={availableStatuses(found)}
+            sort="nearest"
+            onSortChange={() => undefined}
+            sortOptions={availableSorts(true)}
+            selectedId={null}
+            onSelect={() => undefined}
+          />
+        </>
+      );
+    }
+    renderWithProviders(<Page />);
+    const user = userEvent.setup();
+    const waiting = screen.getAllByRole('status');
+    const speaking = () => screen.getAllByRole('status').filter((status) => status.textContent);
+
+    await user.click(screen.getByRole('button', { name: 'answer' }));
+    expect(speaking().map((status) => status.textContent)).toEqual(['2 spots']);
+    expect(waiting).toContain(speaking()[0]);
+
+    await user.click(screen.getByRole('button', { name: 'nothing' }));
+    expect(speaking().map((status) => status.textContent)).toEqual(['No spots nearby']);
+  });
+
   it('keeps the filter row from being squeezed by the scrolling column around it', () => {
     renderWithProviders(<Harness />);
     // No layout in jsdom: as a scroll container the row may shrink to nothing unless it opts out.

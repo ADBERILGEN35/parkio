@@ -147,6 +147,29 @@ describe('MunicipalFacilityResults', () => {
     expect(names[1]).toMatch(new RegExp(`^${kind}: ${nameless}, `));
   });
 
+  it('tells the number of car parks of an answer once, and that there are none once (AY-5)', () => {
+    const speaking = (container: HTMLElement) =>
+      [...container.querySelectorAll('[role="status"], [aria-live="polite"]')]
+        .map((region) => region.textContent)
+        .filter(Boolean);
+
+    const waiting = renderResults({ search: queryResult({ isPending: true }), facilities: [], totalCount: 0 });
+    // Already there and still silent: a status that comes with its text is not read out everywhere.
+    expect(waiting.container.querySelector('[aria-live="polite"]')).toBeEmptyDOMElement();
+    waiting.unmount();
+
+    const found = renderResults();
+    expect(speaking(found.container)).toEqual(['1 municipal facility shown after filters']);
+    found.unmount();
+
+    const none = renderResults({
+      search: queryResult({ isSuccess: true, status: 'success', data: [] }),
+      facilities: [],
+      totalCount: 0,
+    });
+    expect(speaking(none.container)).toEqual([expect.stringMatching(/^No municipal facilities nearby/)]);
+  });
+
   it('names the source of a street in its row and on its filter, in Turkish (DQ-11)', async () => {
     await withLocale('tr');
     const street = makeMunicipalFacility({

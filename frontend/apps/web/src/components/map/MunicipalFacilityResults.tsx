@@ -73,6 +73,8 @@ export interface MunicipalFacilityResultsProps {
    * the sheet instead, where a collapsed sheet cannot hide it.
    */
   showRefreshFailedNotice?: boolean;
+  /** Say the number of results to a screen reader. The phone map leaves that to the grip of its sheet. */
+  announceCount?: boolean;
 }
 
 function facilityTypeLabelKey(type: MunicipalFacilityType): string {
@@ -110,6 +112,7 @@ export function MunicipalFacilityResults({
   selectionFromMap = false,
   freshnessClock,
   showRefreshFailedNotice = true,
+  announceCount = true,
 }: MunicipalFacilityResultsProps) {
   const { t } = useTranslation('map');
   const filtersActive = hasActiveMunicipalFilters(filters);
@@ -139,6 +142,7 @@ export function MunicipalFacilityResults({
   )
     ? String(activeRadius)
     : String(DEFAULT_MUNICIPAL_RADIUS_METERS);
+  const emptyDescription = t('municipal.emptyDescriptionWithRadius', { radius: radiusLabel });
   // Each list is cut at its own limit: the merged total says nothing about either.
   const showCapped = resultsCapped;
 
@@ -154,6 +158,14 @@ export function MunicipalFacilityResults({
       data-testid="municipal-facility-results"
       className="flex flex-col gap-sm border-b border-outline-variant/30 pb-md focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
     >
+      {/* One status, there before the answer: a text that comes together with its status is not read out everywhere. */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {!announceCount || !hasResults
+          ? ''
+          : totalCount === 0
+            ? `${t('municipal.emptyTitle')}. ${emptyDescription}`
+            : t('municipal.filterStateAria', { count: facilities.length })}
+      </span>
       <div className="flex items-center gap-sm">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
           <Icon name="garage" className="text-[1.125rem] leading-none" filled />
@@ -233,7 +245,7 @@ export function MunicipalFacilityResults({
           <EmptyState
             icon="garage"
             title={t('municipal.emptyTitle')}
-            description={t('municipal.emptyDescriptionWithRadius', { radius: radiusLabel })}
+            description={emptyDescription}
           />
           {expandTo != null && onRadiusMetersChange ? (
             <div className="mt-sm">
@@ -262,7 +274,6 @@ export function MunicipalFacilityResults({
           <p
             className="m-0 text-label-sm font-semibold text-on-surface"
             data-testid="municipal-facility-count"
-            aria-live="polite"
           >
             {filtersActive
               ? t('municipal.resultsOf', { visible: facilities.length, total: totalCount })
@@ -340,10 +351,6 @@ export function MunicipalFacilityResults({
             availableSourceLabels={availableSourceLabels}
             availableFacilityTypes={availableFacilityTypes}
           />
-
-          <span className="sr-only" role="status" aria-live="polite">
-            {t('municipal.filterStateAria', { count: facilities.length })}
-          </span>
 
           {facilities.length === 0 ? (
             <div data-testid="municipal-facility-filtered-empty">

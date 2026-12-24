@@ -3,7 +3,7 @@ import { EmptyState, Icon, SpotCardSkeleton, cn, getSpotStatusVisual } from '@pa
 import { spotStatusLabel } from '@/lib/localized-status';
 import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -47,6 +47,8 @@ export interface DiscoveryResultsProps {
    * the sheet instead, where a collapsed sheet cannot hide it.
    */
   showRefreshFailedNotice?: boolean;
+  /** Say the number of results to a screen reader. The phone map leaves that to the grip of its sheet. */
+  announceCount?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ export function DiscoveryResults({
   siblingInventoryHasResults = false,
   nowMs,
   showRefreshFailedNotice = true,
+  announceCount = true,
 }: DiscoveryResultsProps) {
   const { t } = useTranslation('map');
   // Read here once for every card: the spot page links back to this map search.
@@ -98,8 +101,26 @@ export function DiscoveryResults({
     );
   }
 
+  const filtersActive = hasActiveFilters(filters);
+  const emptyTitle = t(
+    siblingInventoryHasResults ? 'discovery.emptyWithMunicipalTitle' : 'discovery.emptyTitle',
+  );
+  const countText = filtersActive
+    ? t('discovery.resultsOf', { visible: spots.length, total: totalCount })
+    : t('discovery.resultsCount', { count: totalCount });
+  /** Every state of the list stands below one status, so the status is there before its text comes into it. */
+  const withStatus = (status: string, content: ReactNode) => (
+    <div className="flex flex-col gap-sm">
+      <span role="status" className="sr-only">
+        {announceCount ? status : ''}
+      </span>
+      {content}
+    </div>
+  );
+
   if (awaitsFirstRows(search, totalCount)) {
-    return (
+    return withStatus(
+      '',
       <>
         <div>
           <h2 className="m-0 text-title-lg text-on-surface">{t('discovery.searchingTitle')}</h2>
@@ -112,51 +133,44 @@ export function DiscoveryResults({
           <SpotCardSkeleton />
           <SpotCardSkeleton />
         </div>
-      </>
+      </>,
     );
   }
 
   if (search.isError && !refreshFailed) {
-    return (
+    return withStatus(
+      '',
       <FriendlyApiErrorMessage
         error={search.error}
         onRetry={() => search.refetch()}
         retrying={search.isFetching}
-      />
+      />,
     );
   }
 
   if (totalCount === 0) {
-    return (
+    return withStatus(
+      emptyTitle,
       <>
         {refreshFailedNotice}
         <EmptyState
           icon="location_off"
-          title={
+          title={emptyTitle}
+          description={t(
             siblingInventoryHasResults
-              ? t('discovery.emptyWithMunicipalTitle')
-              : t('discovery.emptyTitle')
-          }
-          description={
-            siblingInventoryHasResults
-              ? t('discovery.emptyWithMunicipalDescription')
-              : t('discovery.emptyDescription')
-          }
+              ? 'discovery.emptyWithMunicipalDescription'
+              : 'discovery.emptyDescription',
+          )}
         />
-      </>
+      </>,
     );
   }
 
-  const filtersActive = hasActiveFilters(filters);
-
-  return (
+  return withStatus(
+    countText,
     <>
       <div className="flex items-center justify-between gap-sm">
-        <h2 className="m-0 text-title-lg text-on-surface">
-          {filtersActive
-            ? t('discovery.resultsOf', { visible: spots.length, total: totalCount })
-            : t('discovery.resultsCount', { count: totalCount })}
-        </h2>
+        <h2 className="m-0 text-title-lg text-on-surface">{countText}</h2>
         <SortControl sort={sort} onSortChange={onSortChange} options={sortOptions} />
       </div>
 
@@ -190,7 +204,7 @@ export function DiscoveryResults({
           ))}
         </ul>
       )}
-    </>
+    </>,
   );
 }
 

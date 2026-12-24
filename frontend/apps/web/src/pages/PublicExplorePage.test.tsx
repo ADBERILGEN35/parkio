@@ -309,6 +309,61 @@ describe('PublicExplorePage', () => {
     expect(screen.getByRole('banner')).toBeInTheDocument();
   });
 
+  describe('the number of car parks of an answer (AY-5)', () => {
+    const speaking = () => screen.getAllByRole('status').filter((status) => status.textContent);
+
+    it('is told once, by a status that was there before the answer', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse({ facilities: [facility, farFacility], municipalTotalInScope: 2 }));
+        }),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('public-explore-loading');
+      const waiting = screen.getAllByRole('status');
+
+      answer();
+      await screen.findAllByTestId('municipal-facility-marker');
+      expect(speaking().map((status) => status.textContent)).toEqual(['2 parking facilities']);
+      expect(waiting).toContain(speaking()[0]);
+    });
+
+    it('is left to the words that say that there are none', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse({ facilities: [], municipalTotalInScope: 0 })),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const empty = await screen.findByTestId('public-explore-empty');
+      expect(speaking()).toEqual([empty]);
+    });
+
+    it('is not added to the news that a Retry has loaded them', async () => {
+      let available = false;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          available
+            ? HttpResponse.json(discoveryResponse())
+            : HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      available = true;
+      await userEvent.setup().click(retry);
+      await screen.findByTestId('municipal-facility-marker');
+      await waitFor(() =>
+        expect(speaking().map((status) => status.textContent)).toEqual(['Parking data loaded.']),
+      );
+    });
+  });
+
   describe('choosing a car park with the keyboard (AY-6)', () => {
     async function explore() {
       server.use(

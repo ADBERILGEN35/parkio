@@ -1825,6 +1825,7 @@ function MapView({
         selectionFromMap={selectionOrigin === 'map'}
         freshnessClock={municipalFreshnessClock}
         showRefreshFailedNotice={isDesktop}
+        announceCount={isDesktop}
       />
     ) : null;
   const communityResults = communityLayerVisible ? (
@@ -1852,6 +1853,7 @@ function MapView({
       siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate && !communityFirst}
       nowMs={nowMs}
       showRefreshFailedNotice={isDesktop}
+      announceCount={isDesktop}
     />
   ) : null;
 
