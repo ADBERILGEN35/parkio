@@ -55,7 +55,7 @@ injects a verified `X-User-Id` (and `X-User-Roles`). Requests without a valid
 
 | Method & path                                | Purpose                                              |
 |----------------------------------------------|------------------------------------------------------|
-| `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); a JPEG stored in several scans over the decoder limits → `422 PROGRESSIVE_IMAGE_TOO_LARGE`; no upload slot or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; daily limit reached → `429 MEDIA_QUOTA_EXCEEDED` with `Retry-After`. |
+| `POST /api/v1/media/upload`                  | Multipart `file` plus required `Idempotency-Key`. Validates mime/size/magic-bytes, **scans the original bytes for malware**, decodes and re-encodes the image to metadata-stripped JPEG, computes SHA-256 over the normalized bytes, stores the normalized object and answers `201` with `{ mediaId, status, contentType, fileSize }` and `status=READY`. A photo the owner already has is not stored again: the answer is `200` with that media. Infected → `422 MEDIA_INFECTED`; scan unavailable → `503 MEDIA_SCAN_UNAVAILABLE`; corrupt/oversized image → `422 INVALID_IMAGE` (fail-closed, nothing stored); a JPEG stored in several scans over the decoder limits → `422 PROGRESSIVE_IMAGE_TOO_LARGE`; no upload slot, another upload of the account in progress, or storage unavailable → `503 SERVICE_UNAVAILABLE` with `Retry-After`; too many attempts within an hour → `429 RATE_LIMITED`, daily limit reached → `429 MEDIA_QUOTA_EXCEEDED`, both with `Retry-After`. |
 | `GET /api/v1/media/{mediaId}`                | Metadata — **owner or MODERATOR/ADMIN only**.        |
 | `GET /api/v1/media/{mediaId}/access-url`     | Short-lived presigned GET URL — **owner or MODERATOR/ADMIN only**. `?variant=small` asks for the small copy (see Signed access URLs). |
 | `DELETE /api/v1/media/{mediaId}`             | Soft-delete (**owner only**, `404 MEDIA_NOT_FOUND` otherwise); best-effort object removal once the soft delete has committed. `409 MEDIA_IN_USE` while a spot uses the photo (known from spot events, or parking-service says so); `503 SERVICE_UNAVAILABLE` when parking-service cannot be asked: nothing is deleted. Account erasure does not use this endpoint. |
@@ -208,8 +208,9 @@ internal endpoint. See the parking-service README for the full flow.
   original upload bytes, so deduplication matches what is actually persisted.
 - An upload whose normalized bytes match a file of the same owner that is not deleted
   returns that file in its current state (`200`, same `mediaId`) instead of storing a
-  copy; a claimed region sent with it replaces the stored one. Two such uploads at once
-  take turns, so both get the same media. Another owner's identical file and a deleted
+  copy; a claimed region sent with it replaces the stored one. Should two such uploads run
+  at once, on two instances, they take turns, so both get the same media (one instance runs
+  one upload of an account at a time). Another owner's identical file and a deleted
   file do not count (CL-F38c). A match with a file in state `REJECTED` (no upload path
   stores one today) is still refused with `409 DUPLICATE_MEDIA`.
 - **Malware scan** and **image normalization** (see below) are blocking checks before
@@ -229,6 +230,24 @@ An upload takes an upload slot before its file is read into memory and before it
 transaction starts, and gives it back when the request ends. A request that gets no slot
 within `max-wait` answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 5`: nothing was
 read or stored, and the clients offer a retry. `parkio.media.busy.count` counts these.
+
+The slots serve every account from one queue, so what one account may take of them is limited:
+
+- **One upload at a time.** An account has at most one upload in a slot or in the queue. A
+  second one is answered `503 SERVICE_UNAVAILABLE` with `Retry-After: 5` at once, and the
+  other slots stay open to everybody else. A spot has one photo, so no client needs two
+  uploads at once; one that gave up waiting for an answer and sends its photo again gets
+  this 503 until the first upload has ended.
+- **`hourly-attempts` in any hour.** An attempt counts when it gets its slot, whatever
+  becomes of it: a photo that is refused, one the account already has and a repeat with the
+  same `Idempotency-Key` take a slot as well. An upload that got no slot does not count. The
+  next attempt is answered `429 RATE_LIMITED` before its photo is read, and `Retry-After`
+  gives the seconds until the oldest counted attempt is an hour old.
+
+`parkio.media.limited.count` counts both, by `limit` (`parallel`, `hourly`); neither is a
+rejected photo (`parkio.media.rejected.count`). Both limits live in the memory of the
+instance: a restart starts the hour anew, a further instance would count on its own, and
+an account's attempts are dropped once they are an hour old.
 
 The number of slots is the smallest of:
 
@@ -263,9 +282,10 @@ slots below configured, or headroom below required, catches an undersized contai
 
 `max-wait` is 20 s. A waiting request holds a servlet thread and its file, already
 written to a temporary file on disk by the multipart parser, not in the heap; only the
-servlet thread pool bounds how many wait. A typical upload holds its slot for a second or
-two, so 20 s rides out a queue of ten or more uploads instead of answering 503 when a few
-phones upload at once. Once it has its slot an upload takes about 45 s at worst (scan 2 s
+servlet thread pool bounds how many accounts wait. A typical upload holds its slot for a
+second or two, so 20 s rides out a queue of ten or more uploads instead of answering 503
+when a few phones upload at once; refusing a JPEG stored in very many scans took close to
+four. Once it has its slot an upload takes about 45 s at worst (scan 2 s
 connect and 10 s read, decode, two storage PUTs of up to 15 s: the photo and its small
 copy), so the wait and the slowest upload end within 65 s, inside the gateway's 120 s
 response timeout on the media route (gateway pull request #904; with the gateway's earlier
@@ -276,17 +296,19 @@ One account may store `daily-limit` new files in any 24 hours; the next new phot
 answers `429 MEDIA_QUOTA_EXCEEDED` and stores nothing. Its `Retry-After` gives the
 seconds until a place comes free: when the oldest counted upload is 24 hours old, or,
 with more uploads in the window than the limit, when enough of them are. The code is
-not the gateway's `RATE_LIMITED`, which passes within seconds. Deleted uploads count. An
-upload that returned a photo the owner already had does not count and is answered at
-the limit too: the limit is checked where a new file would be stored. New uploads of
-one account are checked one at a time, so two at once cannot both take the last place.
-Refused uploads store nothing and do not count; the gateway's rate limit bounds those.
+not the `RATE_LIMITED` of the hourly attempts, which passes within the hour. Deleted
+uploads count. An upload that returned a photo the owner already had does not count and
+is answered at the limit too: the limit is checked where a new file would be stored. New
+uploads of one account are checked one at a time, so two at once cannot both take the
+last place.
+Refused uploads store nothing and do not count; the hourly attempts bound those.
 
 | Property | Env | Default |
 |----------|-----|---------|
 | `parkio.media.upload.max-concurrent` | `PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT` | `2` |
 | `parkio.media.upload.max-wait` | `PARKIO_MEDIA_UPLOAD_MAX_WAIT` | `20s` |
 | `parkio.media.upload.daily-limit` | `PARKIO_MEDIA_UPLOAD_DAILY_LIMIT` | `50` (`0` = off) |
+| `parkio.media.upload.hourly-attempts` | `PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS` | `30` (`0` = off) |
 
 ### Media lifecycle & malware scanning
 

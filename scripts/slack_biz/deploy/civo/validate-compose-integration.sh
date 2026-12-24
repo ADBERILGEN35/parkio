@@ -340,10 +340,11 @@ YAML_PINNED = {
         "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
-        # #914: upload slots, the wait for one, and the per-account daily limit.
+        # #914: upload slots, the wait for one, and per account the daily limit and the attempts an hour.
         "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
+        "PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS",
         # D-H7: the minimum shorter side of a photo. D-E1: the unattached-photo clean-up (dry run by default).
         "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE",
         "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED",

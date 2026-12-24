@@ -460,12 +460,14 @@ No email, user id, or other PII is ever used as a tag.
 |---|---|---|
 | `parkio.media.upload.count` | counter | Uploads accepted and stored (idempotent replays are not re-counted). |
 | `parkio.media.rejected.count` | counter | Uploads rejected by validation. |
+| `parkio.media.busy.count` | counter | Uploads answered `503` because every upload slot stayed taken; the photo was not looked at. |
+| `parkio.media.limited.count` | counter | Uploads held back because of the account's own other uploads, by `limit`: `parallel` (`503`, another one in progress) or `hourly` (`429`, no attempt left within the hour). |
 
 ### Gateway (gateway-service)
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `parkio.gateway.rate.limit.rejected.count` | counter | Requests answered `429` at the edge (the Redis `RequestRateLimiter`). Backend services never return 429 themselves. |
+| `parkio.gateway.rate.limit.rejected.count` | counter | Routed requests answered `429`: mostly by the edge limiter (the Redis `RequestRateLimiter`), but a service's own `429` counts too, such as media-service's upload limits. |
 
 Spring Cloud Gateway's built-in `spring.cloud.gateway.requests` timer (per route/status)
 is also exported.
