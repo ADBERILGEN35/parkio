@@ -266,6 +266,7 @@ border: 1px solid rgba(255, 255, 255, 0.3);  /* optional */
 | Icon button | `w-10 h-10 rounded-full` — translucent on imagery (`bg-surface-container-lowest/90 backdrop-blur-md shadow-sm`), tinted on panels (`bg-surface-container hover:bg-surface-container-high`), ghost in nav (`hover:bg-surface-container`) |
 | Inverted (on gradients) | `bg-white text-[#1e3a8a] rounded-full font-bold` (View Rewards) |
 | Focus (every control) | `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`, always in the full colour: at `/30` the ring has 1.6:1 and 3:1 is needed (WCAG 1.4.11). `focus-visible:ring-offset-2` around a filled control and over the map, `ring-inset` where the parent cuts it off, `secondary` or `tertiary` for a control of that colour. |
+| Waiting (every button that is being answered) | `busy` on `Button`: `aria-busy`, `aria-disabled` and `opacity-60`, not `disabled`. A focused button that becomes `disabled` drops the keyboard to the page; a busy one keeps it, and swallows the next press, also Enter in a field of its form. For the same reason a form does not disable its `<fieldset>` while it is being saved. `disabled` stays for what cannot be used at all. |
 
 ### 2.4 Card patterns
 
