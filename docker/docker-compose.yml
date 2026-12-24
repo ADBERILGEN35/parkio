@@ -264,11 +264,16 @@ services:
     volumes: ["kafka-data:/var/lib/kafka/data"]
     networks: [parkio-backend]
     healthcheck:
-      test: ["CMD", "bash", "-c", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
-      interval: 15s
+      # The tool is a JVM of its own in the broker's container. With the broker's settings it would take the
+      # broker's heap size and move the broker's GC log away.
+      test: ["CMD", "bash", "-c", "KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS= kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      # Each check costs seconds of processor time, so once a minute. Until the first success within
+      # start_period Docker checks every start_interval, so a start is still seen within seconds.
+      interval: 60s
       timeout: 10s
-      retries: 10
-      start_period: 20s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
 
   kafka-exporter:
     <<: *hardening
@@ -314,7 +319,7 @@ services:
     <<: *hardening
     read_only: true
     tmpfs: ["/tmp:size=16m"]
-    image: ${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c}
+    image: ${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b}
     container_name: parkio-minio
     restart: unless-stopped
     logging: *default-logging
@@ -341,7 +346,7 @@ services:
     <<: *hardening
     read_only: true
     tmpfs: ["/tmp:size=8m"]
-    image: ${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}
+    image: ${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}
     container_name: parkio-minio-setup
     depends_on:
       minio:

@@ -46,8 +46,9 @@ public class ParkingSessionStaleRowProcessor {
         this.stalePolicy = Objects.requireNonNull(stalePolicy, "stalePolicy");
     }
 
+    /** @param remindersOn see {@link ParkingSessionStalePolicy#isEligibleForAutoComplete} */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean tryAutoComplete(UUID sessionId, Instant now) {
+    public boolean tryAutoComplete(UUID sessionId, boolean remindersOn, Instant now) {
         Objects.requireNonNull(sessionId, "sessionId");
         Objects.requireNonNull(now, "now");
         Optional<ParkingSession> loaded = sessions.findById(sessionId);
@@ -55,7 +56,7 @@ public class ParkingSessionStaleRowProcessor {
             return false;
         }
         ParkingSession candidate = loaded.get();
-        if (!stalePolicy.isEligibleForAutoComplete(candidate, now)) {
+        if (!stalePolicy.isEligibleForAutoComplete(candidate, remindersOn, now)) {
             return false;
         }
         try {

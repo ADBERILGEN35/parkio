@@ -112,8 +112,10 @@ configuration, which is outside this tool.
 to `postgres` before it drops privileges, so plan reports `COMPLIANT` for volumes it created.
 
 **Caddy keeps `NET_BIND_SERVICE` for its exec, not for its bind.**
-- `/usr/bin/caddy` carries the file capability `cap_net_bind_service=ep`. When that capability is
+- `/usr/bin/caddy` of 2.8.4 carries the file capability `cap_net_bind_service=ep`. When that capability is
   missing from the bounding set, the kernel refuses to exec the binary ("operation not permitted").
+  2.11.9 has it as `=p` and starts without any capability, but `cap_add` stays as long as 2.8.4 is the way
+  back ([edge-proxy-upgrade.md](edge-proxy-upgrade.md)).
 - The bind itself needs no capability: Docker sets `net.ipv4.ip_unprivileged_port_start=0` in every
   container network namespace (Docker 29.8.1 here).
 
@@ -154,7 +156,8 @@ enforces that ordering for mutating wrapper commands once the overlay is on the 
 
 1. `plan` for the service, and keep the output.
 2. Take a backup as the backup runbooks describe.
-3. Stop the service and everything that mounts its volumes (`docker compose stop <service>`). Do
+3. In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), so that step 6 is not
+   refused: stop the service and everything that mounts its volumes (`scripts/parkio-prod-compose.sh stop <service>`). Do
    not start it again until step 6. The running-container check cannot see a start that happens
    during apply.
 4. `apply` with `--confirm-project` and a new `--evidence-dir`, then keep the directory with the

@@ -962,7 +962,7 @@ parkio_backup_mc_docker() {
   local action="$1"
   local src="$2"
   local dest="$3"
-  local mc_image="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}"
+  local mc_image="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}"
   local network="${BACKUP_MC_DOCKER_NETWORK:-}"
   if [ -z "${network}" ]; then
     network="$(parkio_backup_backend_network "${BACKUP_OFFSITE_MINIO_CONTAINER:-parkio-offsite-minio}")"

@@ -99,7 +99,9 @@ name, coordinates, or address. Future fusion is an explicit later boundary.
 1. fetch
 2. validate contract
 3. normalize facilities + occupancy
-4. persist/upsert (`persistLiveAdapterFacility`)
+4. persist: the records whose car park shows their values already are written together, in a fixed number of
+   statements however long the feed is (`persistUnchangedFacilities`); every other record is written on its own
+   (`persistLiveAdapterFacility`)
 5. occupancy snapshots
 6. authoritative reconciliation (policy-gated)
 7. sync run result + metrics

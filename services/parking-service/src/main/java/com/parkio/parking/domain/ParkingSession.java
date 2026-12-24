@@ -440,6 +440,14 @@ public class ParkingSession {
         return ParkingSessionReminderStage.fromWire(reminderStage);
     }
 
+    /**
+     * When the second reminder went out; null when it has not. It needs no column of its own: on an active
+     * record only a confirmation can follow the second reminder, and that takes the stage back.
+     */
+    public Instant getSecondReminderAt() {
+        return isActive() && getReminderStage() == ParkingSessionReminderStage.SECOND ? updatedAt : null;
+    }
+
     public UUID getCommunitySpotId() {
         return communitySpotId;
     }

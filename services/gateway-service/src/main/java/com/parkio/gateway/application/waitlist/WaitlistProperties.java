@@ -110,6 +110,10 @@ public class WaitlistProperties {
 
     @Valid
     @NotNull
+    private Mail mail = new Mail();
+
+    @Valid
+    @NotNull
     private Email email = new Email();
 
     @Valid
@@ -252,6 +256,14 @@ public class WaitlistProperties {
         this.emailRateLimit = emailRateLimit;
     }
 
+    public Mail getMail() {
+        return mail;
+    }
+
+    public void setMail(Mail mail) {
+        this.mail = mail;
+    }
+
     public Email getEmail() {
         return email;
     }
@@ -266,6 +278,25 @@ public class WaitlistProperties {
 
     public void setExport(Export export) {
         this.export = export;
+    }
+
+    /** The waitlist's mails to all addresses together. */
+    public static class Mail {
+
+        /**
+         * Mails a day (UTC, like the provider's daily quota): confirmations and withdrawal notices. A sign-up above
+         * it is stored and gets its mail on a later day. 0 means no limit.
+         */
+        @Min(0)
+        private int dailyLimit = 40;
+
+        public int getDailyLimit() {
+            return dailyLimit;
+        }
+
+        public void setDailyLimit(int dailyLimit) {
+            this.dailyLimit = dailyLimit;
+        }
     }
 
     /** The confirmed CSV export (CL-F34). */

@@ -14,16 +14,11 @@ import com.parkio.media.infrastructure.idempotency.IdempotentResponse;
 import com.parkio.media.infrastructure.persistence.MediaErasureJobStore;
 import com.parkio.media.infrastructure.storage.MinioMediaStorageAdapter;
 import io.minio.BucketExistsArgs;
-import io.minio.ListObjectsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
-import io.minio.Result;
-import io.minio.messages.Item;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -82,13 +77,13 @@ class MediaUploadErasureRaceIT {
     @Container
     static final GenericContainer<?> MINIO =
             new GenericContainer<>(DockerImageName.parse(
-                    // RELEASE.2024-09-13T20-26-02Z; same publisher digest as CI Compose.
-                    "ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c"))
+                    // RELEASE.2026-12-21T00-09-29Z; same publisher digest as CI Compose.
+                    "ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b"))
                     .withEnv("MINIO_ROOT_USER", ACCESS_KEY)
                     .withEnv("MINIO_ROOT_PASSWORD", SECRET_KEY)
                     .withCommand("server", "/data")
                     .withExposedPorts(9000)
-                    .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000));
+                    .waitingFor(Wait.forHttp("/minio/health/cluster").forPort(9000));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -119,12 +114,15 @@ class MediaUploadErasureRaceIT {
 
     private final MinioClient minio = MediaErasureFixture.minioClient(minioEndpoint(), ACCESS_KEY, SECRET_KEY);
     private final ExecutorService pool = Executors.newCachedThreadPool();
+    /** What this test's uploads stored. */
+    private BucketWatch stored;
 
     @BeforeEach
     void bucket() throws Exception {
         if (!minio.bucketExists(BucketExistsArgs.builder().bucket(BUCKET).build())) {
             minio.makeBucket(MakeBucketArgs.builder().bucket(BUCKET).build());
         }
+        stored = BucketWatch.start(minio, BUCKET);
     }
 
     @AfterEach
@@ -133,7 +131,7 @@ class MediaUploadErasureRaceIT {
     }
 
     /**
-     * The re-review interleaving: the worker has confirmed the namespace empty and its final
+     * The re-review interleaving: the worker has confirmed every object gone and its final
      * check found no row; an upload admitted before the erasure then runs through the production
      * transaction before the ACK decision commits.
      */
@@ -185,7 +183,7 @@ class MediaUploadErasureRaceIT {
         SoftAssertions softly = new SoftAssertions();
         softly.assertThat(errorCode(uploadFailure)).as("upload of an erased owner refused").isEqualTo("ACCOUNT_ERASED");
         softly.assertThat(count("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", owner)).as("media rows").isZero();
-        softly.assertThat(namespaceVersions(owner)).as("stored objects").isEmpty();
+        softly.assertThat(stored.added()).as("stored objects").isEmpty();
         softly.assertThat(count("SELECT COUNT(*) FROM idempotency_records WHERE user_id = ?", owner))
                 .as("idempotency records").isZero();
         softly.assertThat(count("SELECT COUNT(*) FROM outbox_events WHERE strpos(payload, ?) > 0", owner.toString()))
@@ -201,20 +199,17 @@ class MediaUploadErasureRaceIT {
     @Test
     void uploadInFlightWhenTheErasureStartsIsErasedBeforeSuccess() throws Exception {
         UUID owner = UUID.randomUUID();
-        String namespace = MediaApplicationService.objectKeyPrefix(owner);
-        CountDownLatch stored = new CountDownLatch(1);
+        CountDownLatch objectWritten = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         doAnswer(invocation -> {
             Object result = invocation.callRealMethod();
-            if (((String) invocation.getArgument(0)).startsWith(namespace)) {
-                stored.countDown();
-                release.await(60, TimeUnit.SECONDS);
-            }
+            objectWritten.countDown();
+            release.await(60, TimeUnit.SECONDS);
             return result;
         }).when(storage).store(anyString(), any(), anyString());
         CompletableFuture<MediaUploadResult> upload = new CompletableFuture<>();
         pool.submit(() -> runUpload(owner, upload));
-        assertThat(stored.await(30, TimeUnit.SECONDS)).as("upload reached its object write").isTrue();
+        assertThat(objectWritten.await(30, TimeUnit.SECONDS)).as("upload reached its object write").isTrue();
 
         UserErasureRequestedEvent event = new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), owner,
                 Instant.now());
@@ -276,7 +271,11 @@ class MediaUploadErasureRaceIT {
         softly.assertThat(fencedUploadStillWaiting).as("fenced owner's upload still waiting meanwhile").isTrue();
         softly.assertThat(count("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", other))
                 .as("other owner's media rows").isEqualTo(1);
-        softly.assertThat(namespaceVersions(other)).as("other owner's stored objects").hasSize(1);
+        // The fenced upload may have stored its object by now, too.
+        String otherKey = jdbc.queryForObject("SELECT object_key FROM media_files WHERE owner_user_id = ?",
+                String.class, other);
+        softly.assertThat(stored.added()).as("other owner's stored object")
+                .filteredOn(version -> version.startsWith(otherKey)).hasSize(1);
         // No tombstone was committed, so the waiting upload is admitted once the fence is released.
         softly.assertThat(outcomeOf(fencedUpload)).as("fenced upload after release").isNull();
         softly.assertAll();
@@ -303,8 +302,7 @@ class MediaUploadErasureRaceIT {
         softly.assertThat(count(
                 "SELECT COUNT(*) FROM media_validation_results WHERE media_id IN (SELECT id FROM media_files WHERE owner_user_id = ?)",
                 owner)).as("validation rows of the erased owner next to SUCCESS").isZero();
-        softly.assertThat(namespaceVersions(owner)).as("stored object versions of the erased owner next to SUCCESS")
-                .isEmpty();
+        softly.assertThat(stored.added()).as("stored object versions of the erased owner next to SUCCESS").isEmpty();
     }
 
     private void runUpload(UUID owner, CompletableFuture<MediaUploadResult> outcome) {
@@ -330,15 +328,6 @@ class MediaUploadErasureRaceIT {
 
     private static String errorCode(Throwable failure) {
         return failure instanceof MediaException media ? media.errorCode().name() : String.valueOf(failure);
-    }
-
-    private List<String> namespaceVersions(UUID owner) throws Exception {
-        List<String> versions = new ArrayList<>();
-        for (Result<Item> result : minio.listObjects(ListObjectsArgs.builder().bucket(BUCKET)
-                .prefix(MediaApplicationService.objectKeyPrefix(owner)).includeVersions(true).recursive(true).build())) {
-            versions.add(result.get().objectName());
-        }
-        return versions;
     }
 
     private long ackRows(UUID request) {

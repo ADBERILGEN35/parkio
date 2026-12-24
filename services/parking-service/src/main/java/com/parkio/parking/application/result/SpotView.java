@@ -11,7 +11,7 @@ import java.util.UUID;
  * @param communityWarning   the warning on a listed spot with one negative report; null otherwise
  * @param parkingSessionId   the caller's parking record of their claim on this spot; null unless the
  *                           caller claimed it
- * @param claimUndoableUntil until when cancelling that record re-opens the spot; null when it cannot
+ * @param claimUndoableUntil until when ending that record re-opens the spot; null when it cannot
  */
 public record SpotView(
         ParkingSpot spot,

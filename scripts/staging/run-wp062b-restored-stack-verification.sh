@@ -289,7 +289,7 @@ if dump_g="$(find_dump gateway 2>/dev/null)"; then
 fi
 
 # MinIO restore into isolated restore bucket (same isolated MinIO endpoint)
-MC_IMAGE="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}"
+MC_IMAGE="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}"
 NETWORK="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "${MINIO_C}")"
 # shellcheck disable=SC1090
 set -a; . "${TMP_ENV}"; set +a

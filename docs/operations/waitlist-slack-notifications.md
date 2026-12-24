@@ -1,7 +1,7 @@
 # Waitlist Slack operational notifications
 
-**Status:** implemented, **disabled by default**, not activated anywhere.
-No real Slack message or email was sent while building or testing this.
+**Status:** installed in production, where both units (`parkio-slack-biz-worker`, `parkio-slack-biz-waitlist-consumer`)
+run (read on 2026-12-23). In every other environment it is **disabled by default**.
 
 | Notification | Status | Why |
 |---|---|---|
@@ -348,30 +348,7 @@ only.
 | Stop producing events | Gateway `PARKIO_WAITLIST_OPS_NOTIFICATIONS_ENABLED=false`, then recreate the gateway | No new outbox rows. Confirmation still works (e2e E08). |
 | **Discard the whole backlog** (all three stages, in this order) | 1. Gateway: `DELETE FROM waitlist_ops_notification_outbox WHERE status='PENDING';` 2. Inbox: `sudo find /var/lib/parkio/waitlist-ops-inbox -maxdepth 1 -name '*.json' -delete` 3. Relay queue: `sudo -u parkio-slackbiz env $(grep -v '^#' /etc/parkio/slack-biz.conf.env \| xargs) python3 /opt/parkio/scripts/slack_biz/worker.py --discard-backlog waitlist.subscription_confirmed --operator <name>` | Queued and retry relay rows become `dead` (no send). Dedup keys are kept for 168 h, so a late re-export is suppressed (acceptance W17). Waitlist data is untouched. |
 | Remove the feature from the gateway | Remove the inbox overlay from `compose.production.files`, then recreate the gateway | No mount, no group; the feature is inert. |
-| Code rollback | Re-pin gateway `sha256:8b8a08ba…` (see below), then recreate the gateway | Verified in isolation on a V4 schema. |
-
-## Rollback verification
-
-**Planned rollback target** = the image running in production at preparation time:
-`ghcr.io/adberilgen35/parkio/gateway-service@sha256:8b8a08ba974aeec91ec690ada406552a474c2319880752d4d4ea5ff1798028aa`
-(revision `83fa625b9e37d6c0819862459d5570e305dd5121`). It was read-only verified on
-`parkio-civo-prod` (`agent-tools/parkio-waitlist-slack-release-prep-02/…/production-readonly-facts.md`).
-Do **not** roll back to `5c66e0fb…`: that is the stale value still in the pin
-file (WSN-F6), an older recovery artifact.
-
-Effective Flyway settings of the target, read from its jar on the live host:
-`flyway-core-11.7.2`, migrations V1–V3,
-`spring.flyway.enabled=true`, `locations=classpath:db/migration`. There is no
-override in the jar, the container env (no `SPRING_FLYWAY_*`/`FLYWAY_*`) or the
-production file set, so Flyway 11 defaults apply: `ignoreMigrationPatterns=*:future`, validate on migrate.
-
-Empirical result (isolated e2e E09 with the target image on a PostgreSQL 16
-schema migrated to V4 by the candidate): Flyway validated 4 migrations and
-reported the schema version (4) as newer than the latest available (3) with no
-migration. The gateway became healthy, a confirmation worked, and
-`flyway_schema_history` was unchanged. Rolling forward to the candidate (E10)
-was healthy. The V4 table stays and is unused by the old code. The earlier
-round verified the same for the older `5c66e0fb` artifact.
+| A bad gateway release | Forward fix: [Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist) | Rows and queue stay. An older image is a way back only when [the table of acceptable rollbacks](disaster-recovery-runbook.md#per-service-acceptable-rollback-n-16) says so. |
 
 ## Validation performed
 

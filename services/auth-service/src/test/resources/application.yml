@@ -47,9 +47,13 @@ parkio:
       inbox-enabled: false
   auth:
     registration:
-      # No Redis in tests: no registration-mail cooldown (it would be the only Redis call of a registration).
-      # Tests of the cooldown replace the limiter.
+      # No Redis in tests: no registration-mail cooldown and no limits (they would be the only Redis calls of a
+      # registration). Tests of the cooldown replace the limiter; MailLimitsRedisIT brings a Redis.
       notice-cooldown: PT0S
+      client-hourly-limit: 0
+    mail:
+      daily-limit-per-address: 0
+      hourly-limit: 0
   gateway:
     internal-secret: test-only-parkio-gateway-internal-secret-0123456789
   security:

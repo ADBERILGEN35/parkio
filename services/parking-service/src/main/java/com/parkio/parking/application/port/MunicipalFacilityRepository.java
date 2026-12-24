@@ -12,7 +12,9 @@ import com.parkio.parking.externalsource.izelman.IzelmanAccessPolicy;
 import com.parkio.parking.externalsource.osm.OsmDisplayLabelPolicy;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -126,6 +128,17 @@ public interface MunicipalFacilityRepository {
     /** {@code showsThisSource} is false when the car park keeps the values of a linked source that goes before. */
     record Upserted(UUID id, boolean inserted, boolean changed, boolean showsThisSource) {}
     Upserted upsert(UUID sourceId, NormalizedMunicipalFacility facility, Instant now);
+
+    /** A car park as the source's link leads to it, with the hash of the record that was stored last. */
+    record Linked(UUID facilityId, UUID linkId, String rawRecordHash) {}
+
+    /**
+     * The records of a feed whose {@link #upsert} would write nothing but the values their car park shows already, by
+     * external id. Every active link of the source stays locked until the transaction ends, as it does after an
+     * upsert. Left out, because the order of the writes counts: a record listed twice, and a car park that two
+     * records of the source lead to.
+     */
+    Map<String, Linked> lockUnchanged(UUID sourceId, Collection<NormalizedMunicipalFacility> feed);
 
     /** The nearest facilities with an active link to one of {@code sourceKeys}; others do not count towards the limit. */
     List<Facility> nearby(double lat, double lng, int radiusMeters, int limit, Set<String> sourceKeys);

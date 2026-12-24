@@ -69,13 +69,13 @@ class UnattachedMediaCleanupPostgresMinioIT {
     @Container
     static final GenericContainer<?> MINIO =
             new GenericContainer<>(DockerImageName.parse(
-                    // RELEASE.2024-09-13T20-26-02Z; same publisher digest as CI Compose.
-                    "ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c"))
+                    // RELEASE.2026-12-21T00-09-29Z; same publisher digest as CI Compose.
+                    "ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b"))
                     .withEnv("MINIO_ROOT_USER", ACCESS_KEY)
                     .withEnv("MINIO_ROOT_PASSWORD", SECRET_KEY)
                     .withCommand("server", "/data")
                     .withExposedPorts(9000)
-                    .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000));
+                    .waitingFor(Wait.forHttp("/minio/health/cluster").forPort(9000));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -162,6 +162,8 @@ class UnattachedMediaCleanupPostgresMinioIT {
         assertThat(rowCount(photo.id)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM media_validation_results WHERE media_id = ?",
                 Integer.class, photo.id)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM media_object_writes WHERE object_key IN (?, ?)",
+                Integer.class, photo.objectKey, photo.smallKey)).isZero();
     }
 
     @Test

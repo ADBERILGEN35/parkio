@@ -203,7 +203,7 @@ PARKIO_ENV_FILE=docker/.env \
 7. Run `smoke-hosted-beta.sh` against HTTPS gateway.
 8. Seed test users; run manual or Playwright smoke (login, upload, RBAC).
 9. SSH-tunnel Grafana/Prometheus; test Alertmanager webhook.
-10. Run backup + `restore-drill.sh`; record evidence.
+10. Run a backup; record evidence.
 11. Update this report with VPS outputs and set GO/NO GO.
 
 ---
