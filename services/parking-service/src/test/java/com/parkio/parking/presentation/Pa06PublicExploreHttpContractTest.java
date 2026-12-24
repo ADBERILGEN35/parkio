@@ -14,12 +14,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.lang.reflect.Constructor;
 import java.time.Clock;
@@ -51,9 +54,9 @@ class Pa06PublicExploreHttpContractTest {
     @BeforeEach
     void setUp() {
         facilities = mock(MunicipalFacilityRepository.class);
-        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any()))
+        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any(), any()))
                 .thenReturn(1L);
-        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(List.of(facility()));
 
         PublicExploreProperties props = new PublicExploreProperties();
@@ -64,6 +67,7 @@ class Pa06PublicExploreHttpContractTest {
                 facilities,
                 mock(MunicipalOccupancySnapshotRepository.class),
                 mock(com.parkio.parking.application.port.RoadsideDiscoveryQueryPort.class),
+                new MunicipalTwins(mock(MunicipalTwinRepository.class), new MunicipalSourceProperties().getDiscovery()),
                 props,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         mvc = MockMvcBuilders.standaloneSetup(new PublicExploreController(service)).build();
@@ -117,14 +121,14 @@ class Pa06PublicExploreHttpContractTest {
             }
         }
         verify(facilities, times(queries.length))
-                .countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any());
+                .countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any(), any());
     }
 
     @Test
     void emptyMunicipalStillWithholdsCommunityAsNullNotZero() throws Exception {
-        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any()))
+        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any(), any()))
                 .thenReturn(0L);
-        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(List.of());
 
         String body = mvc.perform(get("/api/v1/public/explore/facilities")
@@ -145,7 +149,7 @@ class Pa06PublicExploreHttpContractTest {
     @Test
     void queryServiceConstructorHasNoCommunitySpotRepositoryDependency() {
         Constructor<?> ctor = Stream.of(PublicExploreQueryService.class.getDeclaredConstructors())
-                .filter(c -> c.getParameterCount() == 5)
+                .filter(c -> c.getParameterCount() == 6)
                 .findFirst()
                 .orElseThrow();
         assertThat(ctor.getParameterTypes())
@@ -153,6 +157,7 @@ class Pa06PublicExploreHttpContractTest {
                         MunicipalFacilityRepository.class,
                         MunicipalOccupancySnapshotRepository.class,
                         com.parkio.parking.application.port.RoadsideDiscoveryQueryPort.class,
+                        MunicipalTwins.class,
                         PublicExploreProperties.class,
                         Clock.class);
         assertThat(ctor.getParameterTypes())

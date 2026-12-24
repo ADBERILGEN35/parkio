@@ -136,7 +136,7 @@ Hosted-beta Compose maps PARKIO_MUNICIPAL_IZELMAN_* with defaults false.
 
 | Flag | Default | Effect |
 |------|---------|--------|
-| `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` | Nearby-only presentation suppression (DATA-WP-12; kill-switch to `false` restores legacy nearby result set/order; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
+| `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` | One car park, one row in nearby, in the streets and in public Explore: the rule for OpenStreetMap rows and the reviewed list of İZELMAN rows (DATA-WP-12; kill-switch to `false` shows every row again in all three; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
 
 Independent of provenance publication, candidate generation, review API, linking, and
 İZELMAN publication. Detail lookup is never suppressed. Zero suppressions is valid;

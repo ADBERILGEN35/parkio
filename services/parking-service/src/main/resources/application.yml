@@ -177,15 +177,17 @@ parkio:
     enabled: ${PARKIO_MUNICIPAL_ENABLED:false}
     manual-sync-enabled: ${PARKIO_MUNICIPAL_MANUAL_SYNC_ENABLED:false}
     discovery:
-      # DATA-WP-12: nearby duplicate-presentation (canonical default on). On in the running
-      # production deployment since DATA-WP-12A. The `prod` profile pins false, but no
-      # deployment activates that profile today (see application-prod.yml).
+      # DATA-WP-12: one car park, one row in nearby, in the streets and in public Explore
+      # (canonical default on). On in the running production deployment since DATA-WP-12A. The
+      # `prod` profile pins false, but no deployment activates that profile today (see
+      # application-prod.yml).
       duplicate-presentation-enabled: ${PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED:true}
       duplicate-radius-meters: ${PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_RADIUS_METERS:100}
       overfetch-factor: ${PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_FACTOR:2}
       overfetch-absolute-max: ${PARKIO_MUNICIPAL_DISCOVERY_OVERFETCH_ABSOLUTE_MAX:200}
       supported-pairs:
         - IZUM_OSM
+        - IZELMAN_OSM
     registry:
       candidate-generation-enabled: ${PARKIO_MUNICIPAL_REGISTRY_CANDIDATE_GENERATION_ENABLED:false}
       review-api-enabled: ${PARKIO_MUNICIPAL_REGISTRY_REVIEW_API_ENABLED:false}

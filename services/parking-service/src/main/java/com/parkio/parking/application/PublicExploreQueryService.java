@@ -107,6 +107,7 @@ public class PublicExploreQueryService {
     private final MunicipalFacilityRepository facilities;
     private final MunicipalOccupancySnapshotRepository snapshots;
     private final RoadsideDiscoveryQueryPort roadside;
+    private final MunicipalTwins twins;
     private final PublicExploreProperties properties;
     private final Clock clock;
 
@@ -114,11 +115,13 @@ public class PublicExploreQueryService {
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             RoadsideDiscoveryQueryPort roadside,
+            MunicipalTwins twins,
             PublicExploreProperties properties,
             Clock clock) {
         this.facilities = facilities;
         this.snapshots = snapshots;
         this.roadside = roadside;
+        this.twins = twins;
         this.properties = properties;
         this.clock = clock;
     }
@@ -129,11 +132,14 @@ public class PublicExploreQueryService {
             return new DiscoveryResult(List.of(), 0L, 0L, null);
         }
         ResolvedScope scope = resolveScope(query);
+        MunicipalTwins.Withheld withheld =
+                twins.all(scope.latitude(), scope.longitude(), scope.radiusMeters(), allowedKeys);
         long facilityTotal = facilities.countPublicExploreNearby(
-                scope.latitude(), scope.longitude(), scope.radiusMeters(), allowedKeys);
+                scope.latitude(), scope.longitude(), scope.radiusMeters(), allowedKeys, withheld.facilities());
         boolean includeRoadside = properties.reviewedFamilies().contains(ReviewedPublicFamily.IZELMAN);
         long roadsideTotal = includeRoadside
-                ? roadside.countNearby(scope.latitude(), scope.longitude(), scope.radiusMeters())
+                ? roadside.countNearby(
+                        scope.latitude(), scope.longitude(), scope.radiusMeters(), withheld.streets())
                 : 0L;
         long municipalTotal = facilityTotal + roadsideTotal;
 
@@ -143,7 +149,8 @@ public class PublicExploreQueryService {
                 scope.longitude(),
                 scope.radiusMeters(),
                 scope.limit(),
-                allowedKeys);
+                allowedKeys,
+                withheld.facilities());
         Map<UUID, String> publishingKeys = new LinkedHashMap<>();
         page.forEach(facility -> publishingKeys.put(facility.id(), resolvePublishingSourceKey(facility, allowedKeys)));
         Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest = latestOccupancy(publishingKeys);
@@ -152,7 +159,8 @@ public class PublicExploreQueryService {
                 .forEach(view -> scored.add(new Scored(view, distanceMeters(
                         scope.latitude(), scope.longitude(), view.latitude(), view.longitude()))));
         if (includeRoadside) {
-            roadside.nearby(scope.latitude(), scope.longitude(), scope.radiusMeters(), scope.limit())
+            roadside.nearby(scope.latitude(), scope.longitude(), scope.radiusMeters(), scope.limit(),
+                            withheld.streets())
                     .stream()
                     .map(PublicExploreQueryService::projectRoadside)
                     .forEach(view -> scored.add(new Scored(view, distanceMeters(

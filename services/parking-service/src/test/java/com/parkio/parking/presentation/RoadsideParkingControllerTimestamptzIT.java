@@ -9,6 +9,7 @@ import com.parkio.parking.testsupport.PostgisTestImages;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -120,7 +121,14 @@ class RoadsideParkingControllerTimestamptzIT {
         assertThat(view.sourceListDate()).isEqualTo(LocalDate.parse("2022-11-25"));
         assertThat(view.updatedAt()).isNull();
 
-        assertThat(discovery.nearby(38.438, 27.142, 5000, 6))
+        assertThat(discovery.nearby(38.438, 27.142, 5000, 6, Set.of()))
                 .extracting(RoadsideDiscoveryQueryPort.RoadsideSegment::contentAt).containsExactly(LIST_DATED);
+    }
+
+    @Test
+    void aWithheldStreetIsNeitherListedNorCounted() {
+        assertThat(discovery.countNearby(38.438, 27.142, 5000, Set.of())).isEqualTo(1L);
+        assertThat(discovery.countNearby(38.438, 27.142, 5000, Set.of(SEGMENT_ID))).isZero();
+        assertThat(discovery.nearby(38.438, 27.142, 5000, 6, Set.of(SEGMENT_ID))).isEmpty();
     }
 }

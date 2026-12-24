@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
@@ -23,6 +24,7 @@ import com.parkio.parking.externalsource.MunicipalOpenState;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.time.Clock;
 import java.time.Instant;
@@ -44,12 +46,14 @@ class PublicExploreQueryServiceTest {
     private static final Set<String> BOTH_KEYS =
             Set.of(MunicipalSourceIdentity.IZUM, MunicipalSourceIdentity.ISPARK);
 
+    private final MunicipalTwinRepository twins = mock(MunicipalTwinRepository.class);
+
     @Test
     void defaultDiscoveryUsesFixedIzmirCenterRadiusAndLimitSix() {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(13L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(13L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(IntStream.range(0, 6)
                         .mapToObj(i -> facility(UUID.randomUUID(), 38.4237, 27.1428, MunicipalSourceIdentity.IZUM))
                         .toList());
@@ -61,7 +65,7 @@ class PublicExploreQueryServiceTest {
         assertThat(result.municipalTotalInScope()).isEqualTo(13L);
         assertThat(result.municipalHiddenCount()).isEqualTo(7L);
         assertThat(result.communitySpotCountInScope()).isNull();
-        verify(facilities).publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS);
+        verify(facilities).publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of());
         verify(facilities, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet());
     }
 
@@ -69,8 +73,8 @@ class PublicExploreQueryServiceTest {
     void locationQueryChangesMunicipalProximityScope() {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.45, 27.15, 1_500, IZUM_KEYS)).thenReturn(4L);
-        when(facilities.publicExploreNearby(38.45, 27.15, 1_500, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.45, 27.15, 1_500, IZUM_KEYS, Set.of())).thenReturn(4L);
+        when(facilities.publicExploreNearby(38.45, 27.15, 1_500, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(UUID.randomUUID(), 38.45, 27.15, MunicipalSourceIdentity.IZUM)));
 
         var result = service(facilities, snapshots, enabledFamilies("izum"))
@@ -79,7 +83,7 @@ class PublicExploreQueryServiceTest {
         assertThat(result.facilities()).hasSize(1);
         assertThat(result.municipalTotalInScope()).isEqualTo(4L);
         assertThat(result.municipalHiddenCount()).isEqualTo(3L);
-        verify(facilities).publicExploreNearby(38.45, 27.15, 1_500, 6, IZUM_KEYS);
+        verify(facilities).publicExploreNearby(38.45, 27.15, 1_500, 6, IZUM_KEYS, Set.of());
     }
 
     @Test
@@ -89,8 +93,8 @@ class PublicExploreQueryServiceTest {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         UUID id = UUID.randomUUID();
-        when(facilities.countPublicExploreNearby(kadikoyLat, kadikoyLng, 5_000, BOTH_KEYS)).thenReturn(2L);
-        when(facilities.publicExploreNearby(kadikoyLat, kadikoyLng, 5_000, 6, BOTH_KEYS))
+        when(facilities.countPublicExploreNearby(kadikoyLat, kadikoyLng, 5_000, BOTH_KEYS, Set.of())).thenReturn(2L);
+        when(facilities.publicExploreNearby(kadikoyLat, kadikoyLng, 5_000, 6, BOTH_KEYS, Set.of()))
                 .thenReturn(List.of(facility(id, kadikoyLat, kadikoyLng, MunicipalSourceIdentity.ISPARK)));
         when(snapshots.latestForFacilityAndSourceKey(id, MunicipalSourceIdentity.ISPARK))
                 .thenReturn(Optional.empty());
@@ -103,9 +107,9 @@ class PublicExploreQueryServiceTest {
                 .isEqualTo(ParkingProviderCatalog.ISPARK_DISPLAY_NAME);
         assertThat(result.facilities().getFirst().attribution())
                 .isEqualTo(ParkingProviderCatalog.ISPARK_ATTRIBUTION);
-        verify(facilities).publicExploreNearby(kadikoyLat, kadikoyLng, 5_000, 6, BOTH_KEYS);
+        verify(facilities).publicExploreNearby(kadikoyLat, kadikoyLng, 5_000, 6, BOTH_KEYS, Set.of());
         verify(facilities, never()).publicExploreNearby(
-                eq(38.4237), eq(27.1428), anyInt(), anyInt(), any());
+                eq(38.4237), eq(27.1428), anyInt(), anyInt(), any(), any());
     }
 
     @Test
@@ -114,8 +118,8 @@ class PublicExploreQueryServiceTest {
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         UUID izumId = UUID.fromString("00000000-0000-0000-0000-000000000001");
         UUID isparkId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, BOTH_KEYS)).thenReturn(9L);
-        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, BOTH_KEYS))
+        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, BOTH_KEYS, Set.of())).thenReturn(9L);
+        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, BOTH_KEYS, Set.of()))
                 .thenReturn(List.of(
                         facility(izumId, 40.9902, 29.0291, MunicipalSourceIdentity.IZUM),
                         facility(isparkId, 40.9903, 29.0292, MunicipalSourceIdentity.ISPARK,
@@ -154,8 +158,8 @@ class PublicExploreQueryServiceTest {
         UUID izumA = UUID.fromString("00000000-0000-0000-0000-000000000011");
         UUID izumB = UUID.fromString("00000000-0000-0000-0000-000000000012");
         UUID ispark = UUID.fromString("00000000-0000-0000-0000-000000000013");
-        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, BOTH_KEYS)).thenReturn(3L);
-        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, BOTH_KEYS))
+        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, BOTH_KEYS, Set.of())).thenReturn(3L);
+        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, BOTH_KEYS, Set.of()))
                 .thenReturn(List.of(
                         facility(izumA, 40.9901, 29.0291, MunicipalSourceIdentity.IZUM),
                         facility(ispark, 40.9903, 29.0292, MunicipalSourceIdentity.ISPARK, "{\"isOpen\":1}"),
@@ -168,6 +172,7 @@ class PublicExploreQueryServiceTest {
                         200, 40, 80, NOW.minusSeconds(5), 5L, true)));
 
         var result = new PublicExploreQueryService(facilities, snapshots, mock(RoadsideDiscoveryQueryPort.class),
+                new MunicipalTwins(twins, new MunicipalSourceProperties().getDiscovery()),
                 enabledFamilies("IZUM", "ISPARK"), Clock.fixed(NOW, ZoneOffset.UTC))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(40.99, 29.03, null, null));
 
@@ -197,9 +202,9 @@ class PublicExploreQueryServiceTest {
         service(facilities, snapshots, properties)
                 .discover(new PublicExploreQueryService.DiscoveryQuery(40.99, 29.03, null, null));
 
-        verify(facilities).publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), eq(IZUM_KEYS));
+        verify(facilities).publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), eq(IZUM_KEYS), any());
         verify(facilities, never())
-                .publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), eq(BOTH_KEYS));
+                .publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), eq(BOTH_KEYS), any());
     }
 
     @Test
@@ -213,8 +218,8 @@ class PublicExploreQueryServiceTest {
                         27.1428,
                         MunicipalSourceIdentity.IZUM))
                 .toList();
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(13L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS)).thenReturn(visible);
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(13L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of())).thenReturn(visible);
 
         var result = service(facilities, snapshots, enabledFamilies("izum"))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, 6));
@@ -230,8 +235,8 @@ class PublicExploreQueryServiceTest {
         UUID id = UUID.randomUUID();
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(1L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(1L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(id, 38.4237, 27.1428, MunicipalSourceIdentity.IZUM)));
 
         when(snapshots.latestForFacilityAndSourceKey(id, MunicipalSourceIdentity.IZUM))
@@ -290,8 +295,8 @@ class PublicExploreQueryServiceTest {
         UUID id = UUID.randomUUID();
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(1L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(1L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(id, 38.4237, 27.1428, MunicipalSourceIdentity.IZUM)));
 
         when(snapshots.latestForFacilityAndSourceKey(id, MunicipalSourceIdentity.IZUM))
@@ -376,7 +381,7 @@ class PublicExploreQueryServiceTest {
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         var facility = liveFacility(
                 UUID.randomUUID(), MunicipalSourceIdentity.IZUM, "{\"status\":\"" + status + "\"}");
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS)).thenReturn(List.of(facility));
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of())).thenReturn(List.of(facility));
         when(snapshots.latestForFacilityAndSourceKey(facility.id(), MunicipalSourceIdentity.IZUM))
                 .thenReturn(Optional.of(new MunicipalOccupancySnapshotRepository.Snapshot(
                         55, 5, 50, NOW.minusSeconds(readSecondsAgo), null, true, available)));
@@ -404,7 +409,7 @@ class PublicExploreQueryServiceTest {
     void aCarParkWithoutAReadingHasNoOpenState() {
         var facilities = mock(MunicipalFacilityRepository.class);
         var facility = liveFacility(UUID.randomUUID(), MunicipalSourceIdentity.IZUM, "{\"status\":\"Closed\"}");
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS)).thenReturn(List.of(facility));
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of())).thenReturn(List.of(facility));
 
         var view = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies("izum"))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null))
@@ -469,8 +474,8 @@ class PublicExploreQueryServiceTest {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         Set<String> isparkKeys = Set.of(MunicipalSourceIdentity.ISPARK);
-        when(facilities.countPublicExploreNearby(40.9723, 28.714, 5_000, isparkKeys)).thenReturn(1L);
-        when(facilities.publicExploreNearby(40.9723, 28.714, 5_000, 6, isparkKeys))
+        when(facilities.countPublicExploreNearby(40.9723, 28.714, 5_000, isparkKeys, Set.of())).thenReturn(1L);
+        when(facilities.publicExploreNearby(40.9723, 28.714, 5_000, 6, isparkKeys, Set.of()))
                 .thenReturn(List.of(facility(
                         id, 40.9723, 28.714, MunicipalSourceIdentity.ISPARK, "{\"isOpen\":0}")));
         when(snapshots.latestForFacilityAndSourceKey(id, MunicipalSourceIdentity.ISPARK))
@@ -506,8 +511,8 @@ class PublicExploreQueryServiceTest {
         UUID id = UUID.randomUUID();
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(1L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(1L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(
                         id, 38.4237, 27.1428, MunicipalSourceIdentity.IZUM, "{\"isOpen\":0}")));
         when(snapshots.latestForFacilityAndSourceKey(id, MunicipalSourceIdentity.IZUM))
@@ -536,7 +541,7 @@ class PublicExploreQueryServiceTest {
         assertThat(result.facilities()).isEmpty();
         assertThat(result.municipalTotalInScope()).isZero();
         assertThat(result.communitySpotCountInScope()).isNull();
-        verify(facilities, never()).publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any());
+        verify(facilities, never()).publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any());
     }
 
     @Test
@@ -544,8 +549,8 @@ class PublicExploreQueryServiceTest {
         assertThat(PublicExploreQueryService.withholdCommunityAggregate()).isNull();
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(13L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(13L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(UUID.randomUUID(), 38.4237, 27.1428, MunicipalSourceIdentity.IZUM)));
         var result = service(facilities, snapshots, enabledFamilies("izum"))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null));
@@ -624,7 +629,7 @@ class PublicExploreQueryServiceTest {
                 new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", metadata, null));
     }
 
-    private static PublicExploreQueryService.FacilityView discoverRecordOf(
+    private PublicExploreQueryService.FacilityView discoverRecordOf(
             String family, String sourceKey, Instant contentAt) {
         var facilities = mock(MunicipalFacilityRepository.class);
         var row = new MunicipalFacilityRepository.Facility(
@@ -633,7 +638,7 @@ class PublicExploreQueryServiceTest {
                 "ignored", "ignored", 300, 900, sourceKey,
                 Set.of(sourceKey), MunicipalAccessClassification.PUBLIC, null,
                 new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", "{}", contentAt));
-        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(List.of(row));
         return service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies(family))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null))
@@ -662,7 +667,7 @@ class PublicExploreQueryServiceTest {
         var facilities = mock(MunicipalFacilityRepository.class);
         UUID barrier = UUID.randomUUID();
         UUID izum = UUID.randomUUID();
-        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(List.of(
                         namedFacility(barrier, IzelmanSourceKeys.BARRIER, "id", "H",
                                 "MUSTAFA KEMAL SAHİL BULVARI (99/1 SK İLE  SADIK BEY DURAĞI CİVARI )"),
@@ -715,15 +720,15 @@ class PublicExploreQueryServiceTest {
         assertThat(view.dataUpdatedAt()).isNull();
     }
 
-    private static PublicExploreQueryService.FacilityView discoverIspark(
+    private PublicExploreQueryService.FacilityView discoverIspark(
             MunicipalFacilityRepository.Facility facility,
             MunicipalOccupancySnapshotRepository.Snapshot snapshot) {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         Set<String> isparkKeys = Set.of(MunicipalSourceIdentity.ISPARK);
-        when(facilities.countPublicExploreNearby(facility.latitude(), facility.longitude(), 5_000, isparkKeys))
+        when(facilities.countPublicExploreNearby(facility.latitude(), facility.longitude(), 5_000, isparkKeys, Set.of()))
                 .thenReturn(1L);
-        when(facilities.publicExploreNearby(facility.latitude(), facility.longitude(), 5_000, 6, isparkKeys))
+        when(facilities.publicExploreNearby(facility.latitude(), facility.longitude(), 5_000, 6, isparkKeys, Set.of()))
                 .thenReturn(List.of(facility));
         when(snapshots.latestForFacilityAndSourceKey(facility.id(), MunicipalSourceIdentity.ISPARK))
                 .thenReturn(Optional.of(snapshot));
@@ -751,15 +756,15 @@ class PublicExploreQueryServiceTest {
                 "izelman-closed-parking-facilities",
                 "izelman-barrier-parking-facilities");
         UUID roadsideId = UUID.fromString("00000000-0000-0000-0000-00000000abcd");
-        when(facilities.countPublicExploreNearby(38.42, 27.14, 5_000, izelmanKeys)).thenReturn(2L);
-        when(facilities.publicExploreNearby(38.42, 27.14, 5_000, 6, izelmanKeys))
+        when(facilities.countPublicExploreNearby(38.42, 27.14, 5_000, izelmanKeys, Set.of())).thenReturn(2L);
+        when(facilities.publicExploreNearby(38.42, 27.14, 5_000, 6, izelmanKeys, Set.of()))
                 .thenReturn(List.of(facility(
                         UUID.fromString("00000000-0000-0000-0000-0000000000aa"),
                         38.421,
                         27.141,
                         "izelman-open-parking-facilities")));
-        when(roadside.countNearby(38.42, 27.14, 5_000)).thenReturn(48L);
-        when(roadside.nearby(38.42, 27.14, 5_000, 6))
+        when(roadside.countNearby(38.42, 27.14, 5_000, Set.of())).thenReturn(48L);
+        when(roadside.nearby(38.42, 27.14, 5_000, 6, Set.of()))
                 .thenReturn(List.of(new RoadsideDiscoveryQueryPort.RoadsideSegment(
                         roadsideId,
                         "Alsancak roadside sample",
@@ -787,7 +792,40 @@ class PublicExploreQueryServiceTest {
         assertThat(roadsideView.accessClassification()).isEqualTo(MunicipalAccessClassification.UNKNOWN);
         assertThat(roadsideView.availabilityFreshness()).isEqualTo(MunicipalOccupancyFreshness.UNAVAILABLE);
         assertThat(roadsideView.availableSpaces()).isNull();
-        verify(roadside).nearby(38.42, 27.14, 5_000, 6);
+        verify(roadside).nearby(38.42, 27.14, 5_000, 6, Set.of());
+    }
+
+    /** Bostanlı Katlı on 2026-12-24: İZUM's row with 101 free places and the city's list, 16 m apart, 254 places both. */
+    @Test
+    void aCarParkIsOneRowWithTheNumberAndIsCountedOnce() {
+        UUID live = UUID.fromString("00000000-0000-0000-0000-0000000000d1");
+        UUID listed = UUID.fromString("00000000-0000-0000-0000-0000000000d2");
+        UUID street = UUID.fromString("00000000-0000-0000-0000-0000000000d3");
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
+        var roadside = mock(RoadsideDiscoveryQueryPort.class);
+        var properties = enabledFamilies("IZUM", "IZELMAN");
+        Set<String> keys = properties.resolvedSourceKeys();
+        when(twins.reviewedTwins(38.4582, 27.0998, 1_000)).thenReturn(List.of(
+                new MunicipalTwinRepository.Twin(listed, false), new MunicipalTwinRepository.Twin(street, true)));
+        when(facilities.countPublicExploreNearby(38.4582, 27.0998, 1_000, keys, Set.of(listed))).thenReturn(1L);
+        when(facilities.publicExploreNearby(38.4582, 27.0998, 1_000, 6, keys, Set.of(listed)))
+                .thenReturn(List.of(facility(live, 38.4582, 27.0998, MunicipalSourceIdentity.IZUM)));
+        when(roadside.countNearby(38.4582, 27.0998, 1_000, Set.of(street))).thenReturn(0L);
+        when(snapshots.latestForFacilityAndSourceKey(live, MunicipalSourceIdentity.IZUM))
+                .thenReturn(Optional.of(new MunicipalOccupancySnapshotRepository.Snapshot(
+                        254, 153, 101, NOW.minusSeconds(30), null, true)));
+
+        var result = service(facilities, snapshots, roadside, properties)
+                .discover(new PublicExploreQueryService.DiscoveryQuery(38.4582, 27.0998, 1_000, null));
+
+        assertThat(result.facilities()).extracting(
+                        PublicExploreQueryService.FacilityView::id,
+                        PublicExploreQueryService.FacilityView::availableSpaces)
+                .containsExactly(tuple(live, 101));
+        assertThat(result.municipalTotalInScope()).isEqualTo(1L);
+        assertThat(result.municipalHiddenCount()).isZero();
+        verify(roadside).nearby(38.4582, 27.0998, 1_000, 6, Set.of(street));
     }
 
     @Test
@@ -795,32 +833,34 @@ class PublicExploreQueryServiceTest {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
         var roadside = mock(RoadsideDiscoveryQueryPort.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(1L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(1L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(UUID.randomUUID(), 38.4237, 27.1428, MunicipalSourceIdentity.IZUM)));
 
         service(facilities, snapshots, roadside, enabledFamilies("izum"))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null));
 
-        verify(roadside, never()).countNearby(anyDouble(), anyDouble(), anyInt());
-        verify(roadside, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt());
+        verify(roadside, never()).countNearby(anyDouble(), anyDouble(), anyInt(), any());
+        verify(roadside, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any());
     }
 
-    private static PublicExploreQueryService service(
+    private PublicExploreQueryService service(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             PublicExploreProperties properties) {
         return service(facilities, snapshots, mock(RoadsideDiscoveryQueryPort.class), properties);
     }
 
-    private static PublicExploreQueryService service(
+    private PublicExploreQueryService service(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             RoadsideDiscoveryQueryPort roadside,
             PublicExploreProperties properties) {
         answerBatchFromSingleStubs(snapshots);
         return new PublicExploreQueryService(
-                facilities, snapshots, roadside, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+                facilities, snapshots, roadside,
+                new MunicipalTwins(twins, new MunicipalSourceProperties().getDiscovery()),
+                properties, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     /**

@@ -24,9 +24,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -62,6 +60,7 @@ public class MunicipalFacilityQueryService {
 
     private final MunicipalFacilityRepository facilities;
     private final MunicipalOccupancySnapshotRepository snapshots;
+    private final MunicipalTwins twins;
     private final MunicipalSourcePublicationPolicy publicationPolicy;
     private final MunicipalSourceProperties.Discovery discovery;
     private final DiscoveryDuplicatePresentationMetrics metrics;
@@ -70,21 +69,24 @@ public class MunicipalFacilityQueryService {
     public MunicipalFacilityQueryService(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
+            MunicipalTwins twins,
             MunicipalSourceProperties municipalProperties,
             IzelmanProperties izelmanProperties,
             Clock clock) {
-        this(facilities, snapshots, municipalProperties, izelmanProperties, null, clock);
+        this(facilities, snapshots, twins, municipalProperties, izelmanProperties, null, clock);
     }
 
     public MunicipalFacilityQueryService(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
+            MunicipalTwins twins,
             MunicipalSourceProperties municipalProperties,
             IzelmanProperties izelmanProperties,
             DiscoveryDuplicatePresentationMetrics metrics,
             Clock clock) {
         this.facilities = facilities;
         this.snapshots = snapshots;
+        this.twins = twins;
         this.publicationPolicy = new MunicipalSourcePublicationPolicy(municipalProperties, izelmanProperties);
         this.discovery = municipalProperties.getDiscovery() == null
                 ? new MunicipalSourceProperties.Discovery()
@@ -140,10 +142,10 @@ public class MunicipalFacilityQueryService {
                     view));
         }
 
-        var policy = new DiscoveryDuplicatePresentationPolicy(
-                discovery.getDuplicateRadiusMeters(), supportedPairs());
-        DiscoveryDuplicatePresentationPolicy.ApplyResult<FacilityView> applied =
-                policy.apply(candidates, limit);
+        DiscoveryDuplicatePresentationPolicy.ApplyResult<FacilityView> applied = twins.rule().apply(
+                candidates,
+                twins.reviewed(lat, lng, radiusMeters, publicationPolicy.publishableSourceKeys()).facilities(),
+                limit);
         if (metrics != null) {
             metrics.record(applied);
         }
@@ -152,21 +154,6 @@ public class MunicipalFacilityQueryService {
 
     public Optional<FacilityView> findById(UUID id) {
         return facilities.findById(id).filter(this::isDiscoverable).map(f -> project(f, prefetchOccupancy(List.of(f))));
-    }
-
-    private Set<String> supportedPairs() {
-        Set<String> pairs = new HashSet<>();
-        if (discovery.getSupportedPairs() != null) {
-            for (String pair : discovery.getSupportedPairs()) {
-                if (pair != null && !pair.isBlank()) {
-                    pairs.add(pair.trim().toUpperCase(Locale.ROOT));
-                }
-            }
-        }
-        if (pairs.isEmpty()) {
-            return DiscoveryDuplicatePresentationPolicy.supportedPairsDefault();
-        }
-        return pairs;
     }
 
     private FacilityView project(MunicipalFacilityRepository.Facility facility, OccupancyLookup occupancy) {

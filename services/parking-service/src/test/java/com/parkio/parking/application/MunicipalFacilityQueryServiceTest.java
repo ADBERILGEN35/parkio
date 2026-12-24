@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
@@ -583,7 +584,9 @@ class MunicipalFacilityQueryServiceTest {
         municipal.getDiscovery().setDuplicatePresentationEnabled(false);
         wireBatchDelegation(snapshots);
         return new MunicipalFacilityQueryService(
-                facilities, snapshots, municipal, izelman,
+                facilities, snapshots,
+                new MunicipalTwins(mock(MunicipalTwinRepository.class), municipal.getDiscovery()),
+                municipal, izelman,
                 Clock.fixed(Instant.parse("2026-07-30T06:00:00Z"), ZoneOffset.UTC));
     }
 

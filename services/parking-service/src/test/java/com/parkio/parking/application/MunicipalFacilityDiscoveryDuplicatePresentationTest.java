@@ -15,10 +15,12 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import java.time.Clock;
@@ -37,6 +39,8 @@ import org.mockito.ArgumentCaptor;
 class MunicipalFacilityDiscoveryDuplicatePresentationTest {
     private static final Clock CLOCK =
             Clock.fixed(Instant.parse("2026-07-30T06:00:00Z"), ZoneOffset.UTC);
+
+    private final MunicipalTwinRepository twins = mock(MunicipalTwinRepository.class);
 
     @Test
     void flagFalseFetchesExactLimitAndKeepsBothPeers() {
@@ -100,6 +104,39 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         assertThat(service.findById(osmId).orElseThrow().availableSpaces()).isNull();
         assertThat(service.findById(osmId).orElseThrow().attribution())
                 .isEqualTo(MunicipalFacilityQueryService.OSM_ATTRIBUTION);
+    }
+
+    /** The next row moves up, and the address of the row that is left out (a favourite, a session) still answers. */
+    @Test
+    void aRowOfTheCityListIsLeftOutWhileIzumServesItsCarPark() {
+        UUID izumId = UUID.fromString("00000000-0000-0000-0000-000000000113");
+        UUID listedId = UUID.fromString("00000000-0000-0000-0000-000000000114");
+        UUID nextId = UUID.fromString("00000000-0000-0000-0000-000000000115");
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
+        wireBatchDelegation(snapshots);
+        var izum = facility(izumId, "Bostanlı Katlı Otopark", "İZELMAN A.Ş",
+                MunicipalSourceIdentity.IZUM, 38.458214, 27.099839, 254);
+        var listed = facility(listedId, "BOSTANLI KATLI", "İZELMAN A.Ş.",
+                IzelmanSourceKeys.CLOSED, 38.458102, 27.099963, 254);
+        var next = facility(nextId, "BOSTANLI VAPUR İSKELESİ", "İZELMAN A.Ş.",
+                IzelmanSourceKeys.OPEN, 38.4536, 27.0976, 130);
+        when(facilities.nearby(eq(38.4582), eq(27.0998), eq(1000), eq(4), anySet()))
+                .thenReturn(List.of(izum, listed, next));
+        when(facilities.findById(listedId)).thenReturn(Optional.of(listed));
+        when(snapshots.latestForFacility(izumId)).thenReturn(Optional.of(liveSnapshot()));
+        when(twins.reviewedTwins(38.4582, 27.0998, 1000))
+                .thenReturn(List.of(new MunicipalTwinRepository.Twin(listedId, false)));
+        IzelmanProperties izelman = new IzelmanProperties();
+        izelman.setFacilityPublicationEnabled(true);
+        MunicipalSourceProperties municipal = props(true);
+        var service = new MunicipalFacilityQueryService(
+                facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()), municipal,
+                izelman, CLOCK);
+
+        assertThat(service.nearby(38.4582, 27.0998, 1000, 2))
+                .extracting(MunicipalFacilityQueryService.FacilityView::id).containsExactly(izumId, nextId);
+        assertThat(service.findById(listedId)).isPresent();
     }
 
     @Test
@@ -204,12 +241,13 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
                 60, 120, sourceKey, Set.of(sourceKey), MunicipalAccessClassification.PUBLIC);
     }
 
-    private static MunicipalFacilityQueryService service(
+    private MunicipalFacilityQueryService service(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             MunicipalSourceProperties municipal) {
         return new MunicipalFacilityQueryService(
-                facilities, snapshots, municipal, new IzelmanProperties(), CLOCK);
+                facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()), municipal,
+                new IzelmanProperties(), CLOCK);
     }
 
     private static void wireBatchDelegation(MunicipalOccupancySnapshotRepository snapshots) {

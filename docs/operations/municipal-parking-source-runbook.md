@@ -862,9 +862,16 @@ Canonical and production Compose default **true** for
 since DATA-WP-12A. The `prod` Spring profile pins **false**, but no deployment activates it
 today (owner decision D-F1, 2026-12-10).
 
-- Nearby may suppress strong IZUM↔OSM presentation duplicates only.
+- One car park is one row in the signed-in list, in the streets (`roadside/nearby`) and in the public Explore list with
+  its totals.
+- The rule leaves out an OpenStreetMap row that describes a car park of İZUM or of İZELMAN's lists
+  (`supported-pairs`: `IZUM_OSM`, `IZELMAN_OSM`); the municipality and İZELMAN count as one operator.
+- The reviewed list `services/parking-service/src/main/resources/municipal/reviewed-twins.txt` leaves out İZELMAN's row
+  of a car park that İZUM serves, while the İZUM row is active and in the circle. The rule never compares these two. Add
+  a pair only after a look at both positions, with the reason. A new list of the city can write a name in another way:
+  `OfficialIzelmanCsvIsolatedDryRunIT` imports the lists of the repository and fails when a pair finds no row.
 - Detail `GET /api/v1/parking/facilities/{id}` is never suppressed.
-- Kill-switch: set env/property `false` to restore legacy nearby result set/order immediately.
+- Kill-switch: set env/property `false` to restore every row in all three lists immediately.
 - Zero suppressions is an acceptable safe result; false positives are avoided conservatively.
 - Independent of provenance publication, linking, and İZELMAN publication.
 - Matching radius/overfetch/thresholds are unchanged by DATA-WP-12.

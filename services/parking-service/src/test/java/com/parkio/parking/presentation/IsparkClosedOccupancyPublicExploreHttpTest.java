@@ -15,10 +15,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 
 import com.parkio.parking.application.MunicipalFacilityQueryService;
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
@@ -72,8 +74,8 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
         UUID zeroId = UUID.fromString("00000000-0000-0000-0000-000000000802");
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, ISPARK_KEYS)).thenReturn(2L);
-        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, ISPARK_KEYS)).thenReturn(List.of(
+        when(facilities.countPublicExploreNearby(40.99, 29.03, 5_000, ISPARK_KEYS, Set.of())).thenReturn(2L);
+        when(facilities.publicExploreNearby(40.99, 29.03, 5_000, 6, ISPARK_KEYS, Set.of())).thenReturn(List.of(
                 isparkFacility(openId, "Open lot", 40.9901, 29.0292, 120, "{\"isOpen\":1}"),
                 isparkFacility(zeroId, "Full lot", 40.9902, 29.0293, 50, "{\"isOpen\":1}")));
         when(snapshots.latestForFacilityAndSourceKey(openId, MunicipalSourceIdentity.ISPARK))
@@ -115,6 +117,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
         MunicipalFacilityQueryService service = new MunicipalFacilityQueryService(
                 facilities,
                 snapshots,
+                new MunicipalTwins(mock(MunicipalTwinRepository.class), municipal.getDiscovery()),
                 municipal,
                 new IzelmanProperties(),
                 Clock.fixed(NOW, ZoneOffset.UTC));
@@ -143,9 +146,9 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
     private static MockMvc publicMvc(MunicipalFacilityRepository.Facility facility) {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), eq(ISPARK_KEYS)))
+        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), eq(ISPARK_KEYS), any()))
                 .thenReturn(1L);
-        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), eq(ISPARK_KEYS)))
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), eq(ISPARK_KEYS), any()))
                 .thenReturn(List.of(facility));
         when(snapshots.latestForFacilityAndSourceKey(facility.id(), MunicipalSourceIdentity.ISPARK))
                 .thenReturn(Optional.of(new MunicipalOccupancySnapshotRepository.Snapshot(
@@ -163,6 +166,7 @@ class IsparkClosedOccupancyPublicExploreHttpTest {
                 facilities,
                 snapshots,
                 mock(RoadsideDiscoveryQueryPort.class),
+                new MunicipalTwins(mock(MunicipalTwinRepository.class), new MunicipalSourceProperties().getDiscovery()),
                 props,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         return MockMvcBuilders.standaloneSetup(new PublicExploreController(service)).build();

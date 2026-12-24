@@ -1,11 +1,14 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 }, havingValue = "true")
 public class RoadsideParkingController {
     private final JdbcClient jdbc;
+    private final MunicipalTwins twins;
 
-    public RoadsideParkingController(JdbcClient jdbc) {
+    public RoadsideParkingController(JdbcClient jdbc, MunicipalTwins twins) {
         this.jdbc = jdbc;
+        this.twins = twins;
     }
 
     @GetMapping("/nearby")
@@ -36,6 +41,8 @@ public class RoadsideParkingController {
                 || radiusMeters <= 0 || radiusMeters > 5000 || limit <= 0 || limit > 50) {
             throw new IllegalArgumentException("invalid roadside nearby query");
         }
+        // The app draws these streets on the signed-in map, which always shows İZUM.
+        Set<UUID> withheld = twins.reviewed(lat, lng, radiusMeters, Set.of(MunicipalSourceIdentity.IZUM)).streets();
         return jdbc.sql("SELECT s.id,s.display_name,s.district,s.neighborhood,s.address_or_description,"
                         + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.source_content_at "
                         + "FROM municipal_roadside_segments s "
@@ -48,9 +55,11 @@ public class RoadsideParkingController {
                         + ") "
                         + "AND s.location IS NOT NULL AND ST_DWithin(s.location, "
                         + "ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius) "
+                        + (withheld.isEmpty() ? "" : "AND s.id NOT IN (:withheld) ")
                         + "ORDER BY ST_Distance(s.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography) "
                         + "LIMIT :limit")
                 .param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
+                .param("withheld", withheld)
                 .query((rs, row) -> {
                     java.sql.Timestamp contentAt = rs.getTimestamp("source_content_at");
                     return new RoadsideView(

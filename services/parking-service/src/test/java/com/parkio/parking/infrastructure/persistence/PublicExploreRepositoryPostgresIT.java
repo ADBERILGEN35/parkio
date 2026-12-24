@@ -101,7 +101,7 @@ class PublicExploreRepositoryPostgresIT {
                 PublicExploreQueryService.CENTER_LONGITUDE,
                 PublicExploreQueryService.MAX_RADIUS_METERS,
                 500,
-                IZUM_KEYS);
+                IZUM_KEYS, Set.of());
 
         assertThat(result).hasSize(PublicExploreQueryService.MAX_LIMIT);
         assertThat(result).allSatisfy(facility -> {
@@ -114,7 +114,21 @@ class PublicExploreRepositoryPostgresIT {
                 PublicExploreQueryService.CENTER_LATITUDE,
                 PublicExploreQueryService.CENTER_LONGITUDE,
                 PublicExploreQueryService.MAX_RADIUS_METERS,
-                IZUM_KEYS)).isEqualTo(22L);
+                IZUM_KEYS, Set.of())).isEqualTo(22L);
+    }
+
+    /** A row that is left out leaves its place to the next one, and nobody counts it. */
+    @Test
+    void withheldRowsAreNeitherListedNorCounted() {
+        List<UUID> nearest = facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of())
+                .stream().map(MunicipalFacilityRepository.Facility::id).toList();
+        Set<UUID> withheld = Set.of(nearest.get(0), nearest.get(3));
+
+        assertThat(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, withheld))
+                .extracting(MunicipalFacilityRepository.Facility::id)
+                .hasSize(6).containsSequence(nearest.get(1), nearest.get(2), nearest.get(4), nearest.get(5))
+                .doesNotContainAnyElementsOf(withheld);
+        assertThat(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, withheld)).isEqualTo(20L);
     }
 
     @Test
@@ -124,7 +138,7 @@ class PublicExploreRepositoryPostgresIT {
                 PublicExploreQueryService.CENTER_LONGITUDE,
                 PublicExploreQueryService.MAX_RADIUS_METERS,
                 500,
-                BOTH_KEYS);
+                BOTH_KEYS, Set.of());
 
         assertThat(result).hasSize(PublicExploreQueryService.MAX_LIMIT);
         assertThat(result).extracting(MunicipalFacilityRepository.Facility::id).contains(ISPARK_NEAR);
@@ -134,16 +148,16 @@ class PublicExploreRepositoryPostgresIT {
                 PublicExploreQueryService.CENTER_LATITUDE,
                 PublicExploreQueryService.CENTER_LONGITUDE,
                 PublicExploreQueryService.MAX_RADIUS_METERS,
-                BOTH_KEYS)).isEqualTo(23L);
+                BOTH_KEYS, Set.of())).isEqualTo(23L);
     }
 
     @Test
     void kadikoyOriginReturnsIsparkWithoutIzmirAnchor() {
-        var result = facilities.publicExploreNearby(40.9901, 29.0290, 5_000, 6, BOTH_KEYS);
+        var result = facilities.publicExploreNearby(40.9901, 29.0290, 5_000, 6, BOTH_KEYS, Set.of());
         assertThat(result).extracting(MunicipalFacilityRepository.Facility::id)
                 .containsExactly(ISPARK_KADIKOY);
-        assertThat(facilities.countPublicExploreNearby(40.9901, 29.0290, 5_000, BOTH_KEYS)).isEqualTo(1L);
-        assertThat(facilities.countPublicExploreNearby(40.9901, 29.0290, 5_000, IZUM_KEYS)).isZero();
+        assertThat(facilities.countPublicExploreNearby(40.9901, 29.0290, 5_000, BOTH_KEYS, Set.of())).isEqualTo(1L);
+        assertThat(facilities.countPublicExploreNearby(40.9901, 29.0290, 5_000, IZUM_KEYS, Set.of())).isZero();
     }
 
     @Test
@@ -153,12 +167,12 @@ class PublicExploreRepositoryPostgresIT {
                 PublicExploreQueryService.CENTER_LONGITUDE,
                 PublicExploreQueryService.MAX_RADIUS_METERS,
                 6,
-                Set.of())).isEmpty();
+                Set.of(), Set.of())).isEmpty();
         assertThat(facilities.countPublicExploreNearby(
                 PublicExploreQueryService.CENTER_LATITUDE,
                 PublicExploreQueryService.CENTER_LONGITUDE,
                 PublicExploreQueryService.MAX_RADIUS_METERS,
-                Set.of())).isZero();
+                Set.of(), Set.of())).isZero();
     }
 
     @Test
@@ -199,7 +213,7 @@ class PublicExploreRepositoryPostgresIT {
                 MunicipalSourceIdentity.IZUM, "public-in-0", "{\"status\":\"Closed\"}",
                 Instant.parse("2022-11-25T00:00:00Z"));
 
-        assertThat(facilities.publicExploreNearby(38.4237, 27.1428, 500, 6, IZUM_KEYS))
+        assertThat(facilities.publicExploreNearby(38.4237, 27.1428, 500, 6, IZUM_KEYS, Set.of()))
                 .filteredOn(row -> row.id().equals(id))
                 .extracting(MunicipalFacilityRepository.Facility::sourceRecord).containsExactly(expected);
         assertThat(facilities.nearby(38.4237, 27.1428, 500, 100, IZUM_KEYS))

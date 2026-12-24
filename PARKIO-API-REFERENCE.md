@@ -160,6 +160,8 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 
 `displayName` is written for people: İZELMAN's capitals become "Konak Katlı", a car park behind a barrier that the city lists as "H" is "Mustafa Kemal Sahil Bulvarı, H bloğu", and İZUM's running numbers ("14 Plevne Bul. …") are left out. Ids and `addressText` stay as the city gives them. `sourceLabel` is a key, not a text: translate it, and compare it after folding `İ` and `ı` to `I`.
 
+One car park is one row, although up to three sources describe it: a row of İZELMAN's lists is left out where İZUM serves the same car park or street live, and an OpenStreetMap row where the city describes the car park. This holds for the three lists; `municipalTotalInScope` and `municipalHiddenCount` count without the rows left out, and `GET /parking/facilities/{id}` answers for their ids.
+
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|

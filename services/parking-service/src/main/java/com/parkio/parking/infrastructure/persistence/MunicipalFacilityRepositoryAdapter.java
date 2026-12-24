@@ -204,7 +204,8 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
 
     @Override
     public List<Facility> publicExploreNearby(
-            double lat, double lng, int radiusMeters, int limit, Set<String> allowedSourceKeys) {
+            double lat, double lng, int radiusMeters, int limit, Set<String> allowedSourceKeys,
+            Set<UUID> withheldIds) {
         Set<String> keys = MunicipalSourceIdentity.normalizeKeys(allowedSourceKeys);
         if (keys.isEmpty()) {
             return List.of();
@@ -241,6 +242,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                     AND f.longitude BETWEEN -180 AND 180
                     AND f.location IS NOT NULL
                     AND ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
+                    %s
                   ORDER BY f.id,
                            CASE WHEN s.source_key = f.primary_source_key THEN 0 ELSE 1 END,
                            s.source_key ASC
@@ -250,19 +252,20 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 ) page
                 JOIN municipal_facility_source_links record ON record.id=page.record_link_id
                 ORDER BY page.dist ASC, page.id ASC
-                """)
+                """.formatted(without(withheldIds)))
                 .param("lat", lat)
                 .param("lng", lng)
                 .param("radius", radiusMeters)
                 .param("limit", limit)
                 .param("sourceKeys", keys)
+                .param("withheld", withheldIds)
                 .query(this::map)
                 .list();
     }
 
     @Override
     public long countPublicExploreNearby(
-            double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys) {
+            double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys, Set<UUID> withheldIds) {
         Set<String> keys = MunicipalSourceIdentity.normalizeKeys(allowedSourceKeys);
         if (keys.isEmpty()) {
             return 0L;
@@ -279,14 +282,21 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   AND f.longitude BETWEEN -180 AND 180
                   AND f.location IS NOT NULL
                   AND ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
-                """)
+                  %s
+                """.formatted(without(withheldIds)))
                 .param("lat", lat)
                 .param("lng", lng)
                 .param("radius", radiusMeters)
                 .param("sourceKeys", keys)
+                .param("withheld", withheldIds)
                 .query(Long.class)
                 .single();
         return count == null ? 0L : count;
+    }
+
+    /** {@code IN ()} is no SQL. */
+    private static String without(Set<UUID> withheldIds) {
+        return withheldIds.isEmpty() ? "" : "AND f.id NOT IN (:withheld)";
     }
 
     @Override

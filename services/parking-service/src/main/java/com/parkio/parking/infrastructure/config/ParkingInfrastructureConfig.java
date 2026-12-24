@@ -8,10 +8,12 @@ import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.MunicipalFacilitySyncService;
 import com.parkio.parking.application.MunicipalSourceHealthService;
 import com.parkio.parking.application.MunicipalSourceSlaPolicy;
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.application.port.MunicipalDataSourceRepository;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.application.port.MunicipalSourceSyncRunRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.application.port.OsmImportSupportRepository;
 import com.parkio.parking.application.port.ParkingSpotRepository;
 import com.parkio.parking.application.port.DecisionAuditWriteObserver;
@@ -124,9 +126,16 @@ public class ParkingInfrastructureConfig {
     }
 
     @Bean
+    public MunicipalTwins municipalTwins(
+            MunicipalTwinRepository twins, MunicipalSourceProperties municipalSourceProperties) {
+        return new MunicipalTwins(twins, municipalSourceProperties.getDiscovery());
+    }
+
+    @Bean
     public MunicipalFacilityQueryService municipalFacilityQueryService(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
+            MunicipalTwins twins,
             MunicipalSourceProperties municipalSourceProperties,
             IzelmanProperties izelmanProperties,
             DiscoveryDuplicatePresentationMetrics discoveryDuplicatePresentationMetrics,
@@ -134,6 +143,7 @@ public class ParkingInfrastructureConfig {
         return new MunicipalFacilityQueryService(
                 facilities,
                 snapshots,
+                twins,
                 municipalSourceProperties,
                 izelmanProperties,
                 discoveryDuplicatePresentationMetrics,
@@ -150,24 +160,28 @@ public class ParkingInfrastructureConfig {
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             com.parkio.parking.application.port.RoadsideDiscoveryQueryPort roadside,
+            MunicipalTwins twins,
             PublicExploreProperties properties,
             IzelmanProperties izelman,
             Clock clock) {
         return new com.parkio.parking.application.PublicExploreQueryService(
                 facilities, snapshots,
                 izelman.isRoadsidePublicationEnabled() ? roadside : NO_PUBLISHED_ROADSIDE,
-                properties, clock);
+                twins, properties, clock);
     }
 
     private static final com.parkio.parking.application.port.RoadsideDiscoveryQueryPort NO_PUBLISHED_ROADSIDE =
             new com.parkio.parking.application.port.RoadsideDiscoveryQueryPort() {
                 @Override
-                public long countNearby(double lat, double lng, int radiusMeters) {
+                public long countNearby(
+                        double lat, double lng, int radiusMeters, java.util.Set<java.util.UUID> withheldIds) {
                     return 0L;
                 }
 
                 @Override
-                public java.util.List<RoadsideSegment> nearby(double lat, double lng, int radiusMeters, int limit) {
+                public java.util.List<RoadsideSegment> nearby(
+                        double lat, double lng, int radiusMeters, int limit,
+                        java.util.Set<java.util.UUID> withheldIds) {
                     return java.util.List.of();
                 }
             };

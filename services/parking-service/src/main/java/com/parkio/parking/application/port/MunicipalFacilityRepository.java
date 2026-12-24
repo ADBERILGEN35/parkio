@@ -91,15 +91,17 @@ public interface MunicipalFacilityRepository {
     Optional<Facility> findById(UUID id);
 
     /**
-     * Anonymous Public Explore nearby rows for an already-validated reviewed source-key set.
+     * Anonymous Public Explore nearby rows for an already-validated reviewed source-key set, without the rows
+     * {@code withheldIds} names (see {@code MunicipalTwins}).
      * Global limit ceiling remains enforced in SQL ({@code LEAST(:limit, 6)}).
      */
     List<Facility> publicExploreNearby(
-            double lat, double lng, int radiusMeters, int limit, Set<String> allowedSourceKeys);
+            double lat, double lng, int radiusMeters, int limit, Set<String> allowedSourceKeys,
+            Set<UUID> withheldIds);
 
     /** Count of public-explore facilities in the same bounded scope across allowed sources. */
     long countPublicExploreNearby(
-            double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys);
+            double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys, Set<UUID> withheldIds);
 
     Optional<Facility> findPublicExploreById(
             UUID id, double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys);
