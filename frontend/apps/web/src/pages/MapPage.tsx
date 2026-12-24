@@ -903,6 +903,11 @@ function MapView({
     // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
     if (cardScroller && selectedCardKey !== null) cardScroller.scrollTop = cardScroller.scrollHeight;
   }, [cardScroller, selectedCardKey, sheetState]);
+  // The card that comes when a record ends starts at its head too: by itself the stack would stay where it
+  // was scrolled to for the question on the record's card.
+  useLayoutEffect(() => {
+    if (cardScroller && selectedCardKey === null) cardScroller.scrollTop = 0;
+  }, [cardScroller, recordRuns, selectedCardKey]);
 
   // How far the page's panels reach into the map. The map centres what it shows in the rest, so the
   // place searched is not under the sheet, and keeps its controls there. While hardly any of the map
@@ -2537,7 +2542,7 @@ function MapView({
               // A place's card below takes the room: "I parked" keeps one row, so its title and the
               // place's actions both stay in view under a toast or the search panel (WEBX-07, WMAP-27, LK-3).
               // So it does on a short screen, where the cards share a few rows with the map.
-              <ParkHereStartControl compact={selectedCardKey !== null || (!isDesktop && shortScreen)} />
+              <ParkHereStartControl placeOpen={selectedCardKey !== null} compact={!isDesktop && shortScreen} />
             ) : null}
             {showSpotPreview || showMunicipalPreview ? (
               <div ref={previewRef}>

@@ -36,17 +36,25 @@ export interface ParkHereStartControlProps {
   className?: string;
   /**
    * One row: the icon and the button, which says what the title would (LK-35), with the lead line for
-   * screen readers only. The map uses it while a place's card stands below, so both fit under a toast
-   * at 360x740 (WEBX-07), and on a phone too low for the full card.
+   * screen readers only. The map uses it on a phone too low for the full card.
    */
   compact?: boolean;
+  /**
+   * A place's card stands below: one row here as well, so both fit under a toast at 360x740 (WEBX-07), and
+   * no offer above.
+   */
+  placeOpen?: boolean;
 }
 
 /**
- * Map chrome "Park Here" entry for manual Parking Session start (PR3).
- * Hidden by the parent while ACTIVE exists or the active query is still pending.
+ * Map chrome "Park Here" entry for manual Parking Session start (PR3), below the offer to share the place
+ * just left. Hidden by the parent while ACTIVE exists or the active query is still pending.
  */
-export function ParkHereStartControl({ className, compact = false }: ParkHereStartControlProps) {
+export function ParkHereStartControl({
+  className,
+  compact: oneRow = false,
+  placeOpen = false,
+}: ParkHereStartControlProps) {
   const { t } = useTranslation(['map', 'common', 'errors']);
   const sdk = useParkioSdk();
   const authStore = useAuthStoreApi();
@@ -55,6 +63,8 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
   const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   const [phase, setPhase] = useState<ParkHerePhase>('idle');
   const [question, setQuestion] = useState<PinQuestion | null>(null);
+  const [offered, setOffered] = useState(false);
+  const compact = oneRow || placeOpen || offered;
   const inFlightRef = useRef(false);
   const missedDialogRef = useRef(false);
   const regionRef = useRef<HTMLDivElement>(null);
@@ -174,7 +184,8 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
           ? t('parkingSession.start.saving')
           : t('parkingSession.start.cta');
 
-  const PinDialog = loadedParkingParts()?.ParkHerePinDialog;
+  const parts = loadedParkingParts();
+  const PinDialog = parts?.ParkHerePinDialog;
   const button = (
     <Button
       type="button"
@@ -195,15 +206,20 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
     </Button>
   );
 
-  return (
+  const control = (
     <div
       ref={regionRef}
       role="region"
       aria-label={t('parkingSession.start.regionAria')}
+      // The keyboard goes on here from the card of a record that has ended. Not on the button: a second
+      // Enter would start a new record.
+      data-after-parking
+      tabIndex={-1}
       data-testid="park-here-start"
       data-compact={compact || undefined}
       className={cn(
         'pointer-events-auto animate-fade-in-up rounded-3xl glass-panel p-md shadow-deep ring-1 ring-primary/10',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary',
         compact && 'flex items-center gap-md',
         className,
       )}
@@ -240,5 +256,12 @@ export function ParkHereStartControl({ className, compact = false }: ParkHereSta
         />
       ) : null}
     </div>
+  );
+  return (
+    <>
+      {/* The parts are there: a place is left from a record's card, which has loaded them. */}
+      {parts ? <parts.PlaceJustLeft placeOpen={placeOpen} next={regionRef} onOffer={setOffered} /> : null}
+      {control}
+    </>
   );
 }

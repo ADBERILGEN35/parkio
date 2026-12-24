@@ -91,6 +91,12 @@ export function WithdrawSpot({ spot, address, className, focusAfter }: WithdrawS
   };
 
   const offered = canWithdraw(spot);
+  const { reset } = withdraw;
+  useEffect(() => {
+    // Refused because a driver had just taken the spot, who has given it back: the refusal is over too.
+    if (offered && !inFlight.current) reset();
+  }, [offered, reset]);
+
   const failed = withdraw.isError && !isGone(withdraw.error) && !isWithdrawn(spot);
   if (!offered && !failed) return null;
 

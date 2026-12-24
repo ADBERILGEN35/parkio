@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { parkingKeys } from '@/data/keys';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -167,6 +168,27 @@ describe('taking an own spot back from the list (PG-2)', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(offers()).toEqual(['Withdraw listing, 7 Harbour Road']);
     expect(toast.showError).not.toHaveBeenCalled();
+  });
+
+  it('takes the refusal back once the spot can be withdrawn after all', async () => {
+    serve([spot, other], (id) => {
+      stored = stored.map((one) => (one.id === id ? { ...one, status: 'FILLED' } : one));
+      return HttpResponse.json(apiErrorBody('SPOT_NOT_WITHDRAWABLE', 'Internal text'), { status: 409 });
+    });
+    const { queryClient } = renderPage();
+    const user = userEvent.setup();
+    const mine = await item('12 Curb Lane');
+    await user.click(mine.getByRole('button', { name: /^Withdraw listing/ }));
+    await user.click(mine.getByRole('button', { name: 'Withdraw' }));
+    expect(await mine.findByRole('alert')).toHaveTextContent('can no longer be withdrawn');
+    await waitFor(() => expect(offers()).toEqual(['Withdraw listing, 7 Harbour Road']));
+
+    // Whoever took the spot gives it back within the undo time, and the list is read again.
+    stored = [spot, other];
+    await act(() => queryClient.refetchQueries({ queryKey: parkingKeys.mySpots(), exact: true }));
+
+    await waitFor(() => expect(offers()).toHaveLength(2));
+    await waitFor(() => expect(mine.queryByRole('alert')).not.toBeInTheDocument());
   });
 
   it('goes on with the list when the spot is no longer in the account', async () => {
