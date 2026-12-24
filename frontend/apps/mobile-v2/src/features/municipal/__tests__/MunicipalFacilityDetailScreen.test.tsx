@@ -248,6 +248,30 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(queryByText('Boş yer')).toBeNull();
   });
 
+  // DQ-8
+  it.each(['UNAVAILABLE', 'STALE', 'INVALID'] as const)(
+    'says how many places a car park has without a count that holds (%s)',
+    (freshness) => {
+      mockUseQuery.mockReturnValue({
+        data: makeFacility({
+          availableSpaces: null,
+          occupiedSpaces: null,
+          capacityTotal: 888,
+          freshness,
+          availabilityFreshness: freshness,
+        }),
+        isPending: false,
+        isError: false,
+        error: null,
+        refetch: jest.fn(),
+      });
+      const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+      expect(getByText('Toplam kapasite')).toBeTruthy();
+      expect(getByText('888')).toBeTruthy();
+      expect(queryByText('Boş yer')).toBeNull();
+    },
+  );
+
   it('shows retry on non-404 errors', () => {
     const refetch = jest.fn();
     mockUseQuery.mockReturnValue({

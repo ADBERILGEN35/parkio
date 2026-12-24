@@ -22,6 +22,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 import {
+  AVAILABILITY_SENTENCE_KEYS,
   municipalOccupancyState,
   OCCUPANCY_STATE_ICONS,
   OCCUPANCY_STATE_KEYS,
@@ -176,6 +177,7 @@ export function MunicipalFacilitySheet({
     ...occupancyBadgeColors(occupancy, theme.colors, theme.mode),
   };
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
+  const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
 
   const a11ySummary = [
     presented.displayName?.trim() || t('map.municipal.unnamed'),
@@ -280,18 +282,19 @@ export function MunicipalFacilitySheet({
                   })}
             </AppText>
           </View>
-        ) : presented.occupancyKind === 'stale_live' ? (
-          <AppText variant="bodyMd" color={colors.onSurface}>
-            {t('map.municipal.availabilityStaleLive')}
-          </AppText>
-        ) : presented.occupancyKind === 'invalid' ? (
-          <AppText variant="bodyMd" color={colors.onSurface}>
-            {t('map.municipal.availabilityInvalid')}
-          </AppText>
         ) : (
-          <AppText variant="bodyMd" color={colors.onSurface}>
-            {t('map.municipal.availabilityStatic')}
-          </AppText>
+          <>
+            {sentenceKey ? (
+              <AppText variant="bodyMd" color={colors.onSurface}>
+                {t(sentenceKey)}
+              </AppText>
+            ) : null}
+            {presented.capacityTotal ? (
+              <AppText variant="bodyMd" color={colors.onSurface}>
+                {t('map.municipal.capacityOnly', { capacity: String(presented.capacityTotal) })}
+              </AppText>
+            ) : null}
+          </>
         )}
 
         {updatedAgo ? (

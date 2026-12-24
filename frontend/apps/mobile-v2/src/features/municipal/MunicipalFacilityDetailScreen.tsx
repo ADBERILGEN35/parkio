@@ -36,6 +36,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 import {
+  AVAILABILITY_SENTENCE_KEYS,
   municipalOccupancyState,
   OCCUPANCY_STATE_ICONS,
   OCCUPANCY_STATE_KEYS,
@@ -167,6 +168,7 @@ export function MunicipalFacilityDetailScreen() {
 
   const occupancy = fields ? municipalOccupancyState(fields) : 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
+  const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
 
   const readingAgeMs = detailQuery.data
     ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
@@ -183,15 +185,9 @@ export function MunicipalFacilityDetailScreen() {
           ? t('map.municipal.detail.a11yAvailable', {
               available: String(fields.availableSpaces),
             })
-          : fields.occupancyKind === 'stale_live'
-            ? t('map.municipal.availabilityStaleLive')
-            : fields.occupancyKind === 'static' || fields.occupancyKind === 'invalid'
-              ? t(
-                  fields.occupancyKind === 'invalid'
-                    ? 'map.municipal.availabilityInvalid'
-                    : 'map.municipal.availabilityStatic',
-                )
-              : '',
+          : sentenceKey
+            ? t(sentenceKey)
+            : '',
         fields.sourceLine ?? '',
       ]
         .filter((part) => part.length > 0)
@@ -288,14 +284,21 @@ export function MunicipalFacilityDetailScreen() {
               {t('map.municipal.detail.occupancySection')}
             </AppText>
 
-            {fields.showLiveMetrics ? (
+            {sentenceKey ? (
+              <AppText variant="bodyMd" color={colors.onSurface}>
+                {t(sentenceKey)}
+              </AppText>
+            ) : null}
+            {fields.showLiveMetrics || fields.capacityTotal != null ? (
               <View style={styles.metricsGrid}>
-                <Metric
-                  label={t('map.municipal.detail.available')}
-                  value={String(fields.availableSpaces)}
-                  emphasis
-                  colors={colors}
-                />
+                {fields.showLiveMetrics ? (
+                  <Metric
+                    label={t('map.municipal.detail.available')}
+                    value={String(fields.availableSpaces)}
+                    emphasis
+                    colors={colors}
+                  />
+                ) : null}
                 {fields.occupiedSpaces != null ? (
                   <Metric
                     label={t('map.municipal.detail.occupied')}
@@ -311,19 +314,7 @@ export function MunicipalFacilityDetailScreen() {
                   />
                 ) : null}
               </View>
-            ) : fields.occupancyKind === 'stale_live' ? (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t('map.municipal.availabilityStaleLive')}
-              </AppText>
-            ) : fields.occupancyKind === 'invalid' ? (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t('map.municipal.availabilityInvalid')}
-              </AppText>
-            ) : (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t('map.municipal.availabilityStatic')}
-              </AppText>
-            )}
+            ) : null}
 
             {updatedLabel ? (
               <AppText variant="labelSm" color={colors.outline}>

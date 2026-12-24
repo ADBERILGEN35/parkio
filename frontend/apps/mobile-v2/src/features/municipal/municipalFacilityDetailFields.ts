@@ -55,6 +55,7 @@ export interface MunicipalFacilityDetailFields {
   showLiveMetrics: boolean;
   availableSpaces: number | null;
   occupiedSpaces: number | null;
+  /** Known without a reading too (DQ-8); null when nobody says it. */
   capacityTotal: number | null;
   addressText: string | null;
   operatorName: string | null;
@@ -114,7 +115,7 @@ export function buildMunicipalFacilityDetailFields(
     showLiveMetrics,
     availableSpaces: showLiveMetrics ? presented.availableSpaces : null,
     occupiedSpaces: showLiveMetrics ? presented.occupiedSpaces : null,
-    capacityTotal: showLiveMetrics ? presented.capacityTotal : null,
+    capacityTotal: presented.capacityTotal || null,
     addressText,
     operatorName,
     lastUpdatedAt: meaningfulText(presented.lastUpdatedAt),

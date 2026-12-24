@@ -42,6 +42,13 @@ export function municipalOccupancyLabels(
   };
 }
 
+/** The sentence that stands where no free places are shown. */
+export const AVAILABILITY_SENTENCE_KEYS: Partial<Record<MunicipalOccupancyState, TranslationKey>> = {
+  stale_live: 'map.municipal.availabilityStaleLive',
+  static: 'map.municipal.availabilityStatic',
+  invalid: 'map.municipal.availabilityInvalid',
+};
+
 export const OCCUPANCY_STATE_ICONS: Record<
   MunicipalOccupancyState,
   ComponentProps<typeof MaterialCommunityIcons>['name']

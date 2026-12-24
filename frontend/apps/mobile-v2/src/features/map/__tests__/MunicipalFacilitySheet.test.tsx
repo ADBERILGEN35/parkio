@@ -134,6 +134,36 @@ describe('MunicipalFacilitySheet', () => {
     expect(getByText('Konak, İzmir')).toBeTruthy();
   });
 
+  // DQ-8: 888 places or 25 looked the same.
+  it.each([
+    ['shares no count', 'UNAVAILABLE', 'Canlı doluluk paylaşılmıyor'],
+    ['has sent nothing new', 'STALE', 'Canlı veri geçici olarak güncel değil'],
+    ['sent a count that cannot be right', 'INVALID', 'Doluluk bilgisi kullanılamıyor'],
+  ] as const)('says how many places a car park has that %s', (_what, freshness, sentence) => {
+    const { getByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ capacityTotal: 888, freshness, availabilityFreshness: freshness })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(getByText(sentence)).toBeTruthy();
+    expect(getByText('888 kapasite')).toBeTruthy();
+  });
+
+  it.each([null, 0])('says nothing about a capacity that nobody knows (%s)', (capacityTotal) => {
+    const { queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ capacityTotal })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(queryByText(/kapasite/)).toBeNull();
+  });
+
   it('exposes Open in Google Maps and optional detail CTA only when provided', () => {
     const onOpenDetail = jest.fn();
     const { getByText, queryByText, rerender } = renderWithProviders(
