@@ -84,7 +84,7 @@ state needed to avoid duplicates or budget resets · **S** = configuration/secre
 | `parkio_parking` (PostGIS) | `postgres-parking-data` | A + O | yes | Image and versions: see the version table |
 | Erasure ledger | `erasure-tombstones.json` in each stamp | A (privacy) | yes, export failure tolerated (FU-1) | A ledger only knows erasures up to its own stamp. See §5 |
 | MinIO media | `minio-data` | A | yes (`minio.tar.gz.enc`) | User photos |
-| Kafka log / offsets | `kafka-data` | R | no | Outboxes are the republish source |
+| Kafka log / offsets | `kafka-data` | R | no | The relays send the outbox rows that are not published yet. A published event that no consumer had read is lost |
 | Redis | `redis-data` | R | no | Losing it loses the request-idempotency window |
 | ClamAV, Prometheus, Loki, Tempo, Grafana | volumes | R | no | Rules and dashboards are in git |
 | Alertmanager silences | `alertmanager-data` | O (minor) | no | Muted alerts may page again |
@@ -115,7 +115,7 @@ evidence reviewed or produced here used synthetic data.
 
 The two synthetic drills prove different things and must not be conflated:
 
-- **Canary drill** (`restore-drill.sh`, unchanged): proves the backup scripts round-trip data
+- **Canary drill** (`restore-drill.sh`, in CI): proves the backup scripts round-trip data
   by asserting a drill-seeded canary row. `--from-dir` inherits that assertion, so it
   **cannot validate a real production stamp**, which has no canary row.
 - **Drill 01 procedure** (`restore-drill-01.sh`): proves the real-stamp procedure without any

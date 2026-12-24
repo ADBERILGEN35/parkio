@@ -133,9 +133,7 @@ or durable-through-outbox rather than circuit-broken.
 - Kafka listeners use manual ack and DLT routing.
 - No `newCachedThreadPool` or unbounded custom executor was found in application code.
 
-## Chaos Runbook
-
-Run only against local or CI Compose stacks:
+## Chaos drill: local or CI stack only
 
 ```bash
 PARKIO_CHAOS_CONFIRM=local-or-ci ./scripts/chaos-compose-validation.sh \

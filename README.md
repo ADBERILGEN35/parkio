@@ -178,13 +178,16 @@ corepack pnpm --filter @parkio/mobile test -- --runInBand
 
 ```bash
 cd docker
-cp .env.example .env
+cp .env.example .env          # then set PARKIO_JWT_PRIVATE_KEY_PEM in it
 docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build
 ```
 
+[How to make that key](docker/BETA_RUNBOOK.md#generate-the-jwt-signing-key-required). With Docker Desktop add `--scale node-exporter=0` to the last line: the host
+exporter needs a Linux host, and there it stops the whole start.
+
 Read [docker/README.md](docker/README.md) before running the full stack. It
-documents required secrets, service ports, health checks, backup/restore, hosted
-beta overlays, and common troubleshooting.
+documents required secrets, service ports, health checks, the hosted beta overlay and
+its proxy, and common troubleshooting.
 
 ## Development
 
