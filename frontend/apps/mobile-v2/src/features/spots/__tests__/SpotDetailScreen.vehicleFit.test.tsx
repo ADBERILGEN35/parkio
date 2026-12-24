@@ -67,4 +67,12 @@ describe('spot details: every listed size (#811)', () => {
     expect(screen.queryByText('+1')).toBeNull();
     expect(screen.queryByText('Tüm araçlar')).toBeNull();
   });
+
+  // "Yasal görünüyor" is no more than the word of the driver who shared the spot.
+  it.each(['LEGAL', 'UNCERTAIN'] as const)('says below the legal look %s that it is no guarantee', async (legalStatus) => {
+    getSpot.mockResolvedValue({ ...activeSpot(['SEDAN']), legalStatus });
+    renderWithProviders(<SpotDetailScreen />);
+
+    expect(await screen.findByText('Topluluk bildirimi — garanti değildir.')).toBeTruthy();
+  });
 });

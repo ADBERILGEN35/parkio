@@ -139,7 +139,7 @@ import MapScreen from '../../../../app/(main)/(tabs)/map';
 const OBSERVED_AT = '2026-11-30T10:00:00Z';
 const OBSERVED_MS = Date.parse(OBSERVED_AT);
 const HERE = { lat: 38.4237, lng: 27.1428 };
-const DETAIL_LABEL = 'Topluluk sinyali';
+const DETAIL_LABEL = 'Detayları gör';
 
 const liveFacility: MunicipalFacility = {
   id: '70db58f2-4cca-4010-9315-fa46b30fba1e',

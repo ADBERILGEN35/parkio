@@ -127,16 +127,22 @@ describe('Turkish voice and glossary (#680)', () => {
     ['profile.menu.reports', 'Raporlarım'],
     ['profile.menu.notifications', 'Tercihler'],
     ['profile.prefs.title', 'Tercihler'],
-    ['profile.prefs.analytics', 'Anonim ürün analitikleri (isteğe bağlı)'],
+    ['profile.prefs.analytics', 'Anonim kullanım istatistikleri (isteğe bağlı)'],
+    ['share.details.context', 'Park yerinin türü'],
+    ['reports.tab.penalties', 'Kararlar ve itirazlar'],
     ['reports.title', 'Raporlarım'],
     ['profile.menu.analytics', 'Analitik'],
     ['mod.analytics.title', 'Analitik'],
     ['status.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['status.FILLED', 'Dolu'],
+    ['status.REVIEW_FAILED', 'Zamanında incelenemedi'],
+    ['spot.verifyResult.INVALID', 'Burada park yeri yok'],
+    ['rejection.source.AI_POLICY', 'Otomatik kontrol'],
     ['legal.LEGAL', 'Yasal görünüyor'],
     ['share.details.legal.LEGAL', 'Yasal görünüyor'],
     ['legal.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
     ['impact.source.PENALTY_ILLEGAL_RISK', 'Ceza: reddedilen paylaşım'],
+    ['trust.UNTRUSTED', 'Çok düşük güven'],
   ] as const)('names %s "%s"', (key, term) => {
     expect(tr[key]).toBe(term);
   });
@@ -161,10 +167,16 @@ describe('Turkish voice and glossary (#680)', () => {
     ['authGate.community.body', 'Sign in to see community parking spots.'],
     ['spot.claim', 'I parked here'],
     ['spot.claim.confirmCta', 'I parked here'],
+    ['status.REVIEW_FAILED', 'Not reviewed in time'],
+    ['spot.verifyResult.INVALID', 'No parking spot here'],
+    ['rejection.source.AI_POLICY', 'Automatic check'],
     ['profile.menu.notifications', 'Preferences'],
     ['profile.prefs.title', 'Preferences'],
-    ['profile.prefs.analytics', 'Anonymous product analytics (optional)'],
+    ['profile.prefs.analytics', 'Anonymous usage statistics (optional)'],
+    ['share.details.context', 'Kind of place'],
+    ['reports.tab.penalties', 'Decisions and appeals'],
     ['impact.source.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
+    ['trust.UNTRUSTED', 'Very low trust'],
     ['map.municipal.access.PERMISSIVE', 'Open to the public'],
   ] as const)('names %s "%s" in English', (key, term) => {
     expect(en[key]).toBe(term);
@@ -181,6 +193,8 @@ describe('Turkish voice and glossary (#680)', () => {
     // The trust score belongs to a person; a spot has its own reliability.
     expect(tr['mySpots.confidence']).not.toMatch(/Güven puanı/);
     expect(Object.entries(tr).filter(([, value]) => /arabayla|migrasyon/iu.test(value))).toEqual([]);
+    // Every button that tries again reads "Tekrar dene", for the screen reader too.
+    expect(Object.entries(tr).filter(([, value]) => /yeniden dene$/iu.test(value))).toEqual([]);
     expect(tr['impact.stat.dailyViews']).toBe('günlük görüntüleme');
     // The percent sign comes before the number in Turkish.
     expect(Object.entries(tr).filter(([, value]) => /\{percent\}\s?%/u.test(value))).toEqual([]);

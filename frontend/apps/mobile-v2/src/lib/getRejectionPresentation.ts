@@ -72,13 +72,8 @@ export function getRejectionPresentation(input: RejectionPresentationInput): Rej
   );
   const sourceLabel = resolveSourceLabel(t, source, variant);
   const localizedMessage = resolveMessage(code, input.serverMessage, t);
-  const moderatorNote = resolveModeratorNote(
-    variant,
-    input.moderatorNote,
-    input.serverMessage,
-    code,
-    t,
-  );
+  // Only what the server calls a note is one: its message may be its own sentence about the code.
+  const moderatorNote = variant === 'MODERATOR' ? input.moderatorNote?.trim() || null : null;
 
   const displayStatus =
     variant === 'SYSTEM_MIGRATION' && (input.status === 'REJECTED' || !input.status)
@@ -146,35 +141,6 @@ function resolveMessage(
     return serverMessage.trim();
   }
   return t('rejection.codes.UNKNOWN');
-}
-
-function resolveModeratorNote(
-  variant: RejectionPresentationVariant,
-  moderatorNote: string | null | undefined,
-  serverMessage: string | null | undefined,
-  code: string | null,
-  t: Translator,
-): string | null {
-  if (variant !== 'MODERATOR') {
-    return null;
-  }
-  // The server says it with a null when the moderator wrote nothing: its message is then its own sentence.
-  if (moderatorNote !== undefined) {
-    return moderatorNote?.trim() || null;
-  }
-  // Back-compat: older payloads stored the author note in message only.
-  if (!serverMessage?.trim() || !code) {
-    return null;
-  }
-  const catalogKey = `rejection.codes.${code}` as TranslationKey;
-  const catalogMessage = KNOWN_CODES.has(code) ? t(catalogKey) : '';
-  if (catalogMessage && catalogMessage !== catalogKey && serverMessage.trim() === catalogMessage) {
-    return null;
-  }
-  if (KNOWN_CODES.has(code) && catalogMessage && catalogMessage !== catalogKey && serverMessage.trim() !== catalogMessage) {
-    return serverMessage.trim();
-  }
-  return null;
 }
 
 function translateOr(t: Translator, key: TranslationKey, fallback: TranslationKey): string {

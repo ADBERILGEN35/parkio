@@ -136,7 +136,14 @@ describe('LeaderboardScreen', () => {
     getLeaderboard.mockResolvedValue([entry({ userId: 'me', rank: 1, totalPoints: 30 })]);
     const { findByText } = renderWithProviders(<LeaderboardScreen />);
     expect(await findByText(/İlk sıradasın|Ilk/)).toBeTruthy();
+    expect(await findByText('Listede henüz başka sürücü yok.')).toBeTruthy();
     expect(await findByText('Sizin durumunuz')).toBeTruthy();
+  });
+
+  it('names a single other driver as the first one on the board', async () => {
+    getLeaderboard.mockResolvedValue([entry({ userId: 'a', rank: 1, totalPoints: 30 })]);
+    const { findByText } = renderWithProviders(<LeaderboardScreen />);
+    expect(await findByText('Listenin ilk sürücüsü')).toBeTruthy();
   });
 
   it('marks the own row when the server sends a pseudonymous id with isMe', async () => {
@@ -144,7 +151,7 @@ describe('LeaderboardScreen', () => {
     getLeaderboard.mockResolvedValue([own]);
     const { findByText, queryByText } = renderWithProviders(<LeaderboardScreen />);
     expect(await findByText(/İlk sıradasınız/)).toBeTruthy();
-    expect(queryByText('İlk katkıcı')).toBeNull();
+    expect(queryByText('Listenin ilk sürücüsü')).toBeNull();
   });
 
   it('renders podium content for three or more entries', async () => {

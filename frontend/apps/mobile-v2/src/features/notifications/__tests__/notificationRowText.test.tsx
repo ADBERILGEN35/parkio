@@ -39,7 +39,7 @@ it('finds under "Moderasyon" what the web finds there', async () => {
 
   fireEvent.press(screen.getByText('Moderasyon'));
 
-  expect(screen.getByText('Hesabınız yeniden açıldı')).toBeOnTheScreen();
+  expect(screen.getByText('Hesabınız yeniden açık')).toBeOnTheScreen();
   expect(screen.getByText('Puanınız düşüldü')).toBeOnTheScreen();
   expect(screen.queryByText('Hâlâ park hâlinde misiniz?')).toBeNull();
   expect(screen.queryByText('Puan kazandınız')).toBeNull();

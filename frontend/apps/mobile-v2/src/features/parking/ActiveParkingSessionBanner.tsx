@@ -293,12 +293,7 @@ export function ActiveParkingSessionBanner() {
 
         {status ? (
           <View style={styles.statusRow} testID="active-parking-terminal-status">
-            <AppText
-              variant="labelSm"
-              color={colors.onSurfaceVariant}
-              numberOfLines={2}
-              style={styles.flexGrow}
-            >
+            <AppText variant="labelSm" color={colors.onSurfaceVariant} style={styles.flexGrow}>
               {status.body}
             </AppText>
             {(terminal.phase === 'ambiguousComplete' ||
