@@ -300,6 +300,8 @@ export function UploadPage() {
     setShowRestored(restored !== null);
   }, [restored]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const removePhotoRef = useRef<HTMLButtonElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
   const [step, setStep] = useState(STEP_PHOTO);
@@ -624,6 +626,10 @@ export function UploadPage() {
     setSubmitError(null);
     setFileError(null);
     setPreparingPhoto(false);
+    // The drop zone gives way to the photo and comes back without it: the keyboard goes along.
+    requestAnimationFrame(() => {
+      if (isFocusLost()) (removePhotoRef.current ?? dropZoneRef.current)?.focus();
+    });
     if (!selected) return;
     if (!isAllowedImageType(selected.type)) {
       setFileError(t('upload.unsupportedType'));
@@ -883,8 +889,12 @@ export function UploadPage() {
                 className="sr-only"
                 onChange={onFileChange}
               />
+              {/* With keys, or React makes one box out of the other: it then has the focus a moment longer, and loses it. */}
               {file ? (
-                <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md sm:flex-row sm:items-center">
+                <div
+                  key="photo"
+                  className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md sm:flex-row sm:items-center"
+                >
                   <div className="h-28 w-full shrink-0 overflow-hidden rounded-xl bg-surface-container-high sm:w-40">
                     {previewUrl ? (
                       <img
@@ -905,7 +915,7 @@ export function UploadPage() {
                     <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
                       {formatFileSize(preparedPhoto?.file.size ?? file.size)}
                     </p>
-                    <div className="mt-sm empty:hidden">
+                    <div role="status" className="mt-sm empty:sr-only">
                       {uploadedMedia ? (
                         <SoftBadge tone="success" icon="cloud_done">
                           {t('upload.uploadedReuse')}
@@ -930,7 +940,7 @@ export function UploadPage() {
                         <Icon name="autorenew" className="text-[1rem] leading-none" />
                         {t('upload.replace')}
                       </Button>
-                      <Button type="button" variant="ghost" className="px-sm" onClick={clearFile}>
+                      <Button ref={removePhotoRef} type="button" variant="ghost" className="px-sm" onClick={clearFile}>
                         <Icon name="delete" className="text-[1rem] leading-none" />
                         {t('upload.remove')}
                       </Button>
@@ -939,6 +949,8 @@ export function UploadPage() {
                 </div>
               ) : (
                 <div
+                  key="drop-zone"
+                  ref={dropZoneRef}
                   role="button"
                   tabIndex={0}
                   onClick={() => fileInputRef.current?.click()}

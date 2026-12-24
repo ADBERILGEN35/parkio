@@ -51,6 +51,13 @@ describe('focusWhenReady', () => {
     expect(after).toHaveFocus();
   });
 
+  it('focuses a heading, which is not focusable itself', () => {
+    const heading = document.body.appendChild(document.createElement('h3'));
+    focusWhenReady(() => heading, { onlyIfLost: true });
+    frame();
+    expect(heading).toHaveFocus();
+  });
+
   it('stops once the element has kept the focus for a frame', () => {
     const button = addButton('target');
     focusWhenReady(target);

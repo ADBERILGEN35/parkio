@@ -271,6 +271,23 @@ describe('UploadPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('goes on with the photo that takes the place of the drop zone and says that it is ready, and back', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+    const dropZone = () => screen.getByRole('button', { name: /^Drag & drop a photo/ });
+    dropZone().focus();
+    // As the browser's file window leaves it: the focus still on the drop zone.
+    fireEvent.change(screen.getByLabelText('Spot photo'), { target: { files: [imageFile()] } });
+
+    const ready = await screen.findByText('Ready to upload');
+    expect(ready.closest('[role="status"]')).toHaveTextContent('Ready to upload');
+    expect(screen.queryByRole('button', { name: /^Drag & drop a photo/ })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(dropZone()).toHaveFocus());
+  });
+
   it('requires a photo before advancing past the first step, and says so', async () => {
     renderUpload();
     const user = userEvent.setup();

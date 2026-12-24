@@ -1,9 +1,10 @@
 import type { GeocodeResult, SmartReturnSettings } from '@parkio/types';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import { focusTarget } from '@/components/routeFocus';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders, signInAs } from '@/test/utils';
 import { SmartReturnCard } from './SmartReturnCard';
@@ -75,11 +76,93 @@ describe('SmartReturnCard today', () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole('button', { name: 'Yes, driving' }));
-    expect(screen.getByLabelText('Expected return time')).toBeInTheDocument();
+    // Each view takes the pressed button away: the keyboard goes on with the first control of the next one.
+    await waitFor(() => expect(screen.getByLabelText('Expected return time')).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByLabelText('Expected return time')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Not by car' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Yes, driving' })).toHaveFocus());
+  });
+
+  it('goes on with the view that the answer brings', async () => {
+    useSmartReturnServer();
+    server.use(
+      http.post(`${API_BASE}/users/me/smart-return/today/not-by-car`, () =>
+        HttpResponse.json({ ...configured, todayStatus: 'NOT_BY_CAR' }),
+      ),
+    );
+    renderCard();
+    const user = userEvent.setup();
+
+    const notByCar = await screen.findByRole('button', { name: 'Not by car' });
+    notByCar.focus();
+    await user.keyboard('{Enter}');
+
+    const drivingAfterAll = await screen.findByRole('button', { name: "I'm driving after all" });
+    await waitFor(() => expect(drivingAfterAll).toHaveFocus());
+  });
+
+  it('goes on from the top of the card when Smart Return is turned off or on', async () => {
+    let settings = configured;
+    useSmartReturnServer();
+    server.use(
+      http.get(`${API_BASE}/users/me/smart-return`, () => HttpResponse.json(settings)),
+      http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
+        settings = { ...settings, ...((await request.json()) as Partial<SmartReturnSettings>) };
+        return HttpResponse.json(settings);
+      }),
+    );
+    renderCard();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Smart Return settings' }));
+    await user.click(screen.getByRole('button', { name: 'Turn off Smart Return' }));
+    const enable = await screen.findByRole('button', { name: 'Enable Smart Return' });
+    const heading = screen.getByRole('heading', { name: 'Smart Return' });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    // The stored home is the first thing in the form that opens.
+    await user.click(enable);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: 'Turn on Smart Return' }));
+    await screen.findByRole('region', { name: "Today's Smart Return" });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  describe('after a link to it', () => {
+    function followLink() {
+      renderWithProviders(
+        <>
+          <h1>Profile</h1>
+          <SmartReturnCard autoFocusToday />
+        </>,
+        { runtime, initialEntries: ['/profile'] },
+      );
+      // The page opens with the focus on its heading.
+      focusTarget(screen.getByRole('heading', { level: 1 }));
+    }
+
+    it('goes on with the first action', async () => {
+      useSmartReturnServer();
+      followLink();
+
+      const driving = await screen.findByRole('button', { name: 'Yes, driving' });
+      await waitFor(() => expect(driving).toHaveFocus());
+    });
+
+    it('leaves the keyboard to someone who has begun to use the page', async () => {
+      useSmartReturnServer();
+      followLink();
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByRole('button', { name: 'Yes, driving' }));
+      const time = screen.getByLabelText('Expected return time');
+      await waitFor(() => expect(time).toHaveFocus());
+      // The link moves the focus after 350 ms.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(time).toHaveFocus();
+    });
   });
 
   it('clears the error of a failed "Not by car" once a plan is saved', async () => {
@@ -128,8 +211,8 @@ describe('SmartReturnCard home area', () => {
     await user.click(await screen.findByRole('option', { name: /Alsancak/ }));
 
     expect(await screen.findByText('Konak, İzmir')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Home area')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus());
   });
 
   it.each([
@@ -201,11 +284,11 @@ describe('SmartReturnCard home area', () => {
     const user = await openSettings();
 
     await user.click(screen.getByRole('button', { name: 'Change' }));
-    expect(await screen.findByLabelText('Home area')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Home area')).toHaveFocus());
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByLabelText('Home area')).not.toBeInTheDocument();
     expect(screen.getByText('Konak')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus());
   });
 });

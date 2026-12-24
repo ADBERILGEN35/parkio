@@ -5,7 +5,8 @@ import { mockSignedInSession } from './fixtures/session';
 import { fillDetails, fillPhotoAndPlace } from './fixtures/wizard';
 
 /**
- * Where the keyboard is while a form waits for its answer, and after it: with the keys and the frames of a browser.
+ * Where the keyboard is while a form waits for its answer, after it, and when a control gives way to another one:
+ * with the keys, the frames and the file window of a browser.
  */
 
 const refusal = { code: 'INTERNAL_ERROR', message: 'boom', traceId: 'e2e-forms-keep-focus' };
@@ -130,4 +131,58 @@ test('a refused share leaves the keyboard on the button', async ({ page }) => {
   await expect(share).toBeFocused();
   expect(await left()).toBe('');
   expect(uploads.requests).toBe(1);
+});
+
+test('the chosen photo takes the keyboard over from the drop zone, and gives it back', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await mockSignedInSession(page);
+  await openPage(page, '/upload');
+
+  const dropZone = page.getByRole('button', { name: /^Bir fotoğraf sürükleyip bırakın/ });
+  const fileWindow = page.waitForEvent('filechooser');
+  await dropZone.press('Enter');
+  await (await fileWindow).setFiles(testPhotoFile());
+
+  const remove = page.getByRole('button', { name: /Kaldır$/ });
+  await expect(remove).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'Yüklemeye hazır' })).toHaveCount(1);
+  await remove.press('Enter');
+  await expect(dropZone).toBeFocused();
+});
+
+test('each view of Smart Return hands the keyboard to the next one', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+  await mockSignedInSession(page);
+  const settings = {
+    enabled: true,
+    homeLatitude: 38.4237,
+    homeLongitude: 27.1428,
+    homeLabel: 'Konak',
+    defaultReturnTime: '18:30:00',
+    reminderLeadMinutes: 15,
+    lastPromptDate: null,
+    todayStatus: 'UNKNOWN',
+    todayExpectedReturnAt: null,
+    todayReturnCheckCompletedAt: null,
+    todayNotificationSentAt: null,
+    todayDate: null,
+  };
+  await page.route('**/api/v1/users/me/smart-return', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(settings) }),
+  );
+  await openPage(page, '/profile?section=smart-return');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+
+  // The link itself puts the keyboard on the first action, a moment after the card is there.
+  await expect(button('Evet, araç kullanıyorum')).toBeFocused();
+  await button('Evet, araç kullanıyorum').press('Enter');
+  await expect(page.getByLabel('Beklenen dönüş saati')).toBeFocused();
+  await button('İptal').press('Enter');
+  await expect(button('Evet, araç kullanıyorum')).toBeFocused();
+
+  await button('Akıllı Dönüş ayarları').press('Enter');
+  await button('Değiştir').press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Ev alanı' })).toBeFocused();
+  await button('İptal').press('Enter');
+  await expect(button('Değiştir')).toBeFocused();
 });

@@ -1,4 +1,4 @@
-import { isFocusLost } from '@/components/routeFocus';
+import { focusTarget, isFocusLost } from '@/components/routeFocus';
 
 /** Ends the wait; two or three frames are enough for it. */
 const MAX_FRAMES = 30;
@@ -20,6 +20,8 @@ export function focusWhenReady(find: () => HTMLElement | null, { onlyIfLost = fa
       const active = document.activeElement;
       if (isFocusLost() || (!moved && !onlyIfLost)) {
         element.focus();
+        // A heading is not focusable itself.
+        if (document.activeElement !== element) focusTarget(element);
         // After the first focus, only a lost one is moved again.
         moved = true;
       } else if (moved || active !== pressed) {
