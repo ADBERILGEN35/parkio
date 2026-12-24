@@ -116,7 +116,7 @@ export const tr = {
   'legal.advisory': 'Topluluk bildirimi — garanti değildir.',
 
   // ── Trust bands ──────────────────────────────────────────────────────────
-  'trust.UNTRUSTED': 'Güvenilmez',
+  'trust.UNTRUSTED': 'Çok düşük güven',
   'trust.LOW_TRUST': 'Düşük güven',
   'trust.MEDIUM_TRUST': 'Orta güven',
   'trust.HIGH_TRUST': 'Yüksek güven',
@@ -397,7 +397,7 @@ export const tr = {
   'map.initError.webglTitle': 'Harita desteklenmiyor',
   'map.initError.webglBody':
     'Bu cihaz harita için gereken grafik desteğini sunmuyor. Diğer ekranları kullanmaya devam edebilirsiniz.',
-  'map.initError.retry': 'Yeniden dene',
+  'map.initError.retry': 'Tekrar dene',
 
   // Municipal facility detail (MOBILE-MUNI-V2-03)
   'map.municipal.detail.title': 'Belediye otoparkı',
@@ -746,7 +746,7 @@ export const tr = {
   'leaderboard.rowUnranked': '{name}, sıralamada değil, Seviye {level}, {points} puan',
   'leaderboard.empty': 'Henüz sıralama yok — ilk katkıyı siz yapın.',
   'leaderboard.error': 'Sıralama yüklenemedi. Yeniden deneyin.',
-  'leaderboard.retry': 'Yeniden dene',
+  'leaderboard.retry': 'Tekrar dene',
   'leaderboard.solo.selfTitle': 'İlk sıradasınız',
   'leaderboard.solo.selfBody': 'Listede henüz başka sürücü yok.',
   'leaderboard.solo.selfCta': 'Yeni bir park yeri paylaşarak liderliğinizi koruyun.',
@@ -1229,7 +1229,7 @@ export const tr = {
   'parkingSession.history.completion.auto': 'Otomatik bitirildi',
   'parkingSession.complete.ambiguousBody':
     'Yanıt alamadık; işlem yapılmış olabilir. Tekrar deneyin, iki kez işlenmez.',
-  'parkingSession.complete.retryA11y': 'Tamamlamayı yeniden dene',
+  'parkingSession.complete.retryA11y': 'Tamamlamayı tekrar dene',
   'parkingSession.cancel.cta': 'İptal',
   'parkingSession.cancel.a11y': 'Park oturumunu iptal et',
   'parkingSession.cancel.busy': 'İptal ediliyor…',
@@ -1247,7 +1247,7 @@ export const tr = {
   'parkingSession.cancel.keep': 'Vazgeç',
   'parkingSession.cancel.ambiguousBody':
     'Yanıt alamadık; işlem yapılmış olabilir. Tekrar deneyin, iki kez işlenmez.',
-  'parkingSession.cancel.retryA11y': 'İptali yeniden dene',
+  'parkingSession.cancel.retryA11y': 'İptali tekrar dene',
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
   'parkingSession.terminal.rejectedBody': 'Park oturumu güncellenemedi. Tekrar deneyin.',
   'parkingSession.terminal.offlineBody': 'İnternet bağlantınız yok, istek gönderilmedi. Bağlanınca tekrar deneyin.',
@@ -1470,7 +1470,7 @@ export const en: Record<TranslationKey, string> = {
   'legal.ILLEGAL_OR_RISKY': 'Illegal or risky',
   'legal.advisory': 'Community-reported — not a guarantee.',
 
-  'trust.UNTRUSTED': 'Untrusted',
+  'trust.UNTRUSTED': 'Very low trust',
   'trust.LOW_TRUST': 'Low trust',
   'trust.MEDIUM_TRUST': 'Medium trust',
   'trust.HIGH_TRUST': 'High trust',
