@@ -185,6 +185,10 @@ PARKING_RECOMMENDATION_BUDGET_DEFAULTS = {
     "PARKIO_USER_CLIENT_LOOKUP_BUDGET": "300ms",
 }
 PARKING_ALLOWED |= set(PARKING_RECOMMENDATION_BUDGET_DEFAULTS)
+# The clean-up of the municipal readings ends by its time limit (PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN
+# below) instead of a number of batches. A base from before still passes that number at its old default; only
+# that exact base value is compared away, and the check below requires the head not to pass it at all.
+PARKING_REMOVED = {"PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_BATCHES": "500"}
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -433,13 +437,17 @@ YAML_PINNED = {
         "PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD",
         "PARKIO_GEOCODING_RL_REFRESH_PERIOD",
         "PARKIO_GEOCODING_RL_TIMEOUT",
+        "PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD",
+        "PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL",
         "PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT",
         # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
         "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
-        # Community spot rules: one report hides a spot (off), claim undo window, a suspension ends the
-        # owner's open spots, a rejection after the spot ended is confirmed.
+        # Community spot rules: one report hides a spot (off), claim undo window, claims per hour and
+        # day, a suspension ends the owner's open spots, a rejection after the spot ended is confirmed.
         "PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES",
         "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
+        "PARKIO_PARKING_CLAIM_MAX_PER_HOUR",
+        "PARKIO_PARKING_CLAIM_MAX_PER_DAY",
         "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
         # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
@@ -458,6 +466,8 @@ YAML_PINNED = {
         "PARKIO_PARKING_EXPIRY_ENABLED",
         "PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS",
         "PARKIO_PARKING_EXPIRY_BATCH_SIZE",
+        "PARKIO_PARKING_EXPIRY_MAX_RUN",
+        "PARKIO_OUTCOME_VALIDATION_MAX_RUN",
         "PARKIO_MODERATION_CONSUMER_ENABLED",
         "PARKIO_AI_VALIDATION_CONSUMER_ENABLED",
         "PARKIO_OUTCOME_VALIDATION_ENABLED",
@@ -486,6 +496,8 @@ YAML_PINNED = {
         "PARKIO_PARKING_DB_LOCK_TIMEOUT",
         "PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT",
         "PARKIO_PARKING_SCHEDULING_POOL_SIZE",
+        # The time limit of one clean-up of the municipal readings.
+        "PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN",
         # Outbox and inbox purge batches per run; record clean-ups, each in dry run until switched.
         "PARKIO_RETENTION_MAX_BATCHES",
         "PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED", "PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN",
@@ -600,6 +612,10 @@ def strip_allowlisted_env(model, from_base=False):
         penv = m["services"]["parking-service"].setdefault("environment", {})
         for k in PARKING_ALLOWED:
             penv.pop(k, None)
+        if from_base:
+            for k, removed_default in PARKING_REMOVED.items():
+                if penv.get(k) == removed_default:
+                    penv.pop(k)
     if "notification-service" in m["services"]:
         nenv = m["services"]["notification-service"].setdefault("environment", {})
         for k in NOTIFICATION_ALLOWED:
@@ -788,6 +804,9 @@ check("gateway and auth-service resolve the same JWT issuer and audience",
       and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
       f"issuer {genv.get('PARKIO_JWT_ISSUER')}/{aenv.get('PARKIO_JWT_ISSUER')}")
 penv = dis["services"].get("parking-service", {}).get("environment", {})
+parking_removed_left = sorted(k for k in PARKING_REMOVED if k in penv)
+check("parking no longer passes the batch limit of the readings' clean-up",
+      not parking_removed_left, ", ".join(parking_removed_left) or "none")
 check("parking location-log retention OFF by example/default",
       penv.get("PARKIO_LOCATION_LOG_RETENTION_ENABLED") == "false" and penv.get("PARKIO_LOCATION_LOG_RETENTION") == "P30D")
 feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.get(k) != v}

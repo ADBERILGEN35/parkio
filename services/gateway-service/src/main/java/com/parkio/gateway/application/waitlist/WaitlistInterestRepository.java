@@ -50,6 +50,9 @@ public interface WaitlistInterestRepository {
 
     boolean withdrawByTokenHash(String tokenHash, Instant now);
 
+    /** Does to the row what {@link #withdrawByTokenHash} does; false when it is unknown or already withdrawn. */
+    boolean withdrawById(UUID id, Instant now);
+
     /**
      * Atomically claim a pending resend by CAS on {@code verification_claim_version}
      * and the resend cooldown. On win: rotates tokens, increments the claim version,

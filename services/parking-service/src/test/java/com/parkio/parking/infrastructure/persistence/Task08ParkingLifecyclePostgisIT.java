@@ -371,7 +371,8 @@ class Task08ParkingLifecyclePostgisIT {
     /** The job is off in tests; this is one run of it. */
     private Runnable triggerJobTick() {
         OutcomeValidationTriggerJob job = new OutcomeValidationTriggerJob(
-                triggerPort, outcomeValidation, outcomeObserver, java.time.Clock.systemUTC(), transactionManager, 100);
+                triggerPort, outcomeValidation, outcomeObserver, java.time.Clock.systemUTC(), transactionManager, 100,
+                java.time.Duration.ofSeconds(30));
         return job::processPendingTriggers;
     }
 

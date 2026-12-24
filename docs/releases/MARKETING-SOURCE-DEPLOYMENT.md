@@ -126,11 +126,11 @@ defaults to **false**. While disabled, `POST /api/v1/waitlist` and
 before any waitlist DB write or confirmation-email provider call. Direct HTTP
 clients cannot bypass this. Confirmation of already-issued tokens and
 withdrawal remain available. The property is bound at process start — changing
-it requires a **gateway restart** (not hot-switched).
+it requires a **recreated gateway** (not hot-switched, and a restart keeps the old value).
 
 In-flight requests that already passed the admissions check may still complete
 DB writes or provider calls after an operator decides to disable admissions;
-restart after setting `false` to ensure the process loads the new value.
+recreate the gateway after setting `false`, so that the process loads the new value.
 Withdrawal notice emails may still be attempted for successful withdrawals.
 
 Required order:
@@ -158,12 +158,12 @@ Required order:
    together with the plan, or give the waitlist its own Resend account
    (`PARKIO_WAITLIST_RESEND_API_KEY`).
 5. Authorized live email + persistence acceptance with a test address after
-   setting `PARKIO_WAITLIST_ADMISSIONS_ENABLED=true` and restarting.
+   setting `PARKIO_WAITLIST_ADMISSIONS_ENABLED=true` and recreating the gateway.
 6. Hostinger upload of `web/marketing/` from the exact approved SHA.
 
 Rollback / containment:
 
-- **Containment:** set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and restart gateway
+- **Containment:** set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and recreate the gateway
   (and/or hide the Hostinger form). Form hide alone does not stop direct API writes.
 - **Same-digest restart/redeploy:** restart or redeploy the accepted V2-compatible
   gateway digest (not the pre-V2 pin). Do not run destructive down-migrations;

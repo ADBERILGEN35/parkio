@@ -52,7 +52,7 @@ These models keep today's root-start infra. Fresh MinIO volumes stay root-owned.
 | postgres-* (10) | `postgres:16-alpine`, `postgis/postgis:16-3.4` | root → postgres | CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the entrypoint creates and chowns `PGDATA`, then switches to postgres |
 | redis | `redis:7-alpine` | root | DAC_OVERRIDE | the command is a shell wrapper, so the entrypoint does not switch to redis; redis-server runs as root and writes into `/data`, which the image owns as redis |
 | minio | Parkio MinIO (GHCR pin) | root | — | root owns its own data volume |
-| minio-setup | Parkio mc (GHCR pin) | root | — | one-shot client; `MC_CONFIG_DIR=/tmp/.mc` because `/root` in the image is 0550 and root no longer has DAC_OVERRIDE |
+| minio-setup | Parkio mc (GHCR pin) | root | — | one-shot client; `MC_CONFIG_DIR=/tmp/.mc` because the root filesystem is read-only |
 | blackbox-exporter | `prom/blackbox-exporter:v0.25.0` | root | — | HTTP and TCP probes only (ICMP would need NET_RAW) |
 
 ### Civo production (with `docker-compose.civo-nonroot.yml`)
@@ -179,8 +179,8 @@ them to the guard.
   deploys.
 - What it holds: Tomcat deletes each upload's temp file when the request ends, so the volume holds
   only Tomcat's work directories and files from requests that a crash interrupted.
-- To start it empty, recreate the service with `docker compose up -d --renew-anon-volumes
-  media-service`. `docker compose down` leaves the old volume dangling; `down -v` removes it.
+- To start it empty, recreate the service in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+  `scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate --renew-anon-volumes media-service`.
 
 **Local probes.** Each image was started locally the way the production model starts it:
 `cap_drop ALL`, `no-new-privileges`, the same `cap_add`, `--read-only`, and these mounts with their

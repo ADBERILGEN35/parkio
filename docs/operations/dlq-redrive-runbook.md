@@ -32,7 +32,7 @@ This runbook is for operators with shell access to the Parkio host. Recovery too
 ## Outbox Inspection
 
 ```bash
-PARKIO_ENV_FILE=docker/.env PARKIO_OPERATOR=<name> \
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta PARKIO_OPERATOR=<name> \
   scripts/outbox-deadletter-recovery.sh list --service parking --limit 25
 ```
 
