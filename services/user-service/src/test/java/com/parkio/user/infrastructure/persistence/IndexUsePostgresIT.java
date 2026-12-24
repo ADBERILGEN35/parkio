@@ -74,6 +74,22 @@ class IndexUsePostgresIT {
                 .contains("idx_outbox_events_acknowledged_deadletter_age");
     }
 
+    @Test
+    void theIndexesNoQueryNeedsAreGoneAndThePlacesOfAUserAreReadByAnother() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .contains("idx_saved_places_user_updated")
+                .doesNotContain("idx_outbox_events_unpublished", "idx_saved_places_user_profile_id");
+        // The list of a user's places, their number, and the deletion of an account.
+        for (String statement : List.of(
+                "SELECT * FROM saved_places WHERE user_profile_id = md5('profile7')::uuid ORDER BY kind, updated_at DESC",
+                "SELECT count(*) FROM saved_places WHERE user_profile_id = md5('profile7')::uuid AND kind = 'CUSTOM'",
+                "DELETE FROM saved_places WHERE user_profile_id = md5('profile7')::uuid")) {
+            assertThat(plan(statement)).as(statement)
+                    .contains("idx_saved_places_user_updated")
+                    .doesNotContain("Seq Scan");
+        }
+    }
+
     private static String plan(String statement) {
         return String.join("\n", jdbc.queryForList("EXPLAIN " + statement, String.class));
     }

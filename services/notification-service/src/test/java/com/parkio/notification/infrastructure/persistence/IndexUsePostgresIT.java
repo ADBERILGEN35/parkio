@@ -68,6 +68,21 @@ class IndexUsePostgresIT {
                 .contains("idx_outbox_events_acknowledged_deadletter_age");
     }
 
+    @Test
+    void theIndexNoQueryNeedsIsGoneAndTheTokensOfAUserAreReadByAnother() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE tablename = 'device_tokens'", String.class))
+                .containsExactlyInAnyOrder("pk_device_tokens", "uq_device_tokens_user_token",
+                        "idx_device_tokens_user_session", "idx_device_tokens_active_token");
+        // The push recipients, and AccountErasureHandler: the statements that name a user and no token.
+        for (String statement : List.of(
+                "SELECT * FROM device_tokens WHERE user_id = md5('user7')::uuid AND active",
+                "DELETE FROM device_tokens WHERE user_id = md5('user7')::uuid")) {
+            assertThat(plan(statement)).as(statement)
+                    .containsAnyOf("uq_device_tokens_user_token", "idx_device_tokens_user_session")
+                    .doesNotContain("Seq Scan");
+        }
+    }
+
     private static String plan(String statement) {
         return String.join("\n", jdbc.queryForList("EXPLAIN " + statement, String.class));
     }
