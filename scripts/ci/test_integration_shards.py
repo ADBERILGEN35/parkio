@@ -82,6 +82,12 @@ class Plan(unittest.TestCase):
     def test_a_dispatch_elsewhere_runs_the_shards(self):
         self.assertEqual(shards.plan("workflow_dispatch", "refs/heads/feature"), list(shards.SHARDS))
 
+    def test_only_a_pull_request_may_do_without_the_timing_class(self):
+        self.assertEqual(shards.plan("pull_request", "refs/pull/1/merge", timing=False),
+                         ["parking-user", "auth-media-ai", "rest"])
+        self.assertEqual(shards.plan("workflow_dispatch", "refs/heads/api", timing=False), ["all"])
+        self.assertEqual(shards.plan("workflow_dispatch", "refs/heads/feature", timing=False), list(shards.SHARDS))
+
     def test_the_plan_prints_a_github_output_line(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -200,6 +206,20 @@ class Verify(unittest.TestCase):
         self.assertEqual(shards.verify(list(shards.SHARDS), pr_records(), {"rest"}), [])
         self.assertEqual(shards.verify(["all"], {"all": record("all")}, {"all"}), [])
 
+    def test_a_run_without_the_timing_class_must_have_left_it_out(self):
+        records = pr_records()
+        del records["auth-timing"]
+        matrix = list(records)
+        self.assertEqual(shards.verify(matrix, records, {"rest"}, timing=False), [])
+        self.assertEqual(shards.verify(matrix, records, {"rest"}), [f"{shards.TIMING_ALONE} ran in no shard"])
+        # Nothing else may be missing, and the class may not run after all.
+        del records["parking-user"]
+        self.assertEqual(shards.verify(list(records), records, {"rest"}, timing=False),
+                         [":services:parking-service:integrationTest ran in no shard",
+                          ":services:user-service:integrationTest ran in no shard"])
+        self.assertEqual(shards.verify(list(shards.SHARDS), pr_records(), {"rest"}, timing=False),
+                         [f"{shards.TIMING_ALONE} ran in shard auth-timing, but this run leaves it out"])
+
     def test_a_shard_without_a_record_fails(self):
         records = pr_records()
         del records["auth-media-ai"]
@@ -305,13 +325,18 @@ class CommandLine(unittest.TestCase):
         return directory
 
     def checkout(self, name: str, classes) -> Path:
-        """A checkout in which auth-service's integrationTest left the results of these classes."""
+        """A checkout in which auth-service's integrationTest left the results of these classes, every other task
+        those of one class."""
         root = self.work / "checkouts" / name
-        results = root / "services" / "auth-service" / "build" / "test-results" / "integrationTest"
-        results.mkdir(parents=True)
-        for test_class in classes:
-            (results / f"TEST-{test_class}.xml").write_text("<testsuite/>", encoding="utf-8")
+        for task in FULL:
+            for test_class in classes if task == shards.TIMING_TASK else ["com.parkio.AnyIT"]:
+                self.write_result(root, task, test_class, tests=2, skipped=1)
         return root
+
+    def write_result(self, root: Path, task: str, test_class: str, tests: int, skipped: int) -> None:
+        results = root.joinpath(*task.strip(":").split(":")[:-1], "build", "test-results", "integrationTest")
+        results.mkdir(parents=True, exist_ok=True)
+        (results / f"TEST-{test_class}.xml").write_text(f'<testsuite tests="{tests}" skipped="{skipped}"/>', encoding="utf-8")
 
     def test_select_writes_one_gradle_argument_a_line(self):
         # The workflow reads tasks.txt with mapfile and passes each line as one argument.
@@ -347,6 +372,23 @@ class CommandLine(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(message[shard], out)
                 self.assertNotIn("ran", json.loads((directory / "plan.json").read_text(encoding="utf-8")))
+
+    def test_record_fails_when_a_task_executed_without_a_test(self):
+        # Gradle passes both: a task whose tag or filter leaves no test, and one whose tests were all skipped.
+        task = ":services:gamification-service:integrationTest"
+        directory = self.work / "untested"
+        self.assertEqual(self.main("select", "--shard", "rest", "--dry-run", str(self.work / "dry-run.log"),
+                                   "--record", str(directory))[0], 0)
+        log = self.work / "untested.gradle.log"
+        log.write_text(gradle_log({part: "" for part in shards.select("rest", PARTS)}), encoding="utf-8")
+        root = self.checkout("untested", [])
+        arguments = ("record", "--gradle-log", str(log), "--record", str(directory), "--root", str(root))
+        self.assertEqual(self.main(*arguments)[0], 0)
+        self.write_result(root, task, "com.parkio.AnyIT", tests=3, skipped=3)
+        code, out = self.main(*arguments)
+        self.assertEqual((code, out), (1, f"::error::{task} executed, but none of its tests ran\n"))
+        shutil.rmtree(root / "services" / "gamification-service")
+        self.assertEqual(self.main(*arguments), (code, out))
 
     def test_the_pull_request_shards_pass_verify(self):
         for shard in shards.SHARDS:
@@ -460,10 +502,19 @@ class Wiring(unittest.TestCase):
         self.assertEqual(job["strategy"]["matrix"], {"shard": "${{ fromJSON(needs.detect.outputs.shards) }}"})
         self.assertIs(job["strategy"]["fail-fast"], False)
         self.assertEqual(job["if"], "needs.detect.outputs.run == 'true'")
-        self.assertIn("scripts/ci/integration_shards\\.py", detect["steps"][1]["env"]["PATH_REGEX"])
+        self.assertIn("scripts/ci/integration_shards\\.py", detect["env"]["PATH_REGEX"])
+
+    def test_the_plan_and_the_check_get_the_same_answer_about_the_timing_class(self):
+        self.assertEqual(self.jobs["detect"]["outputs"]["timing"], "${{ steps.timing.outputs.run }}")
+        for job, name, source in (
+                ("detect", "Plan the integration test shards", "${{ steps.timing.outputs.run }}"),
+                ("summary", "The shards ran every integration test task once", "${{ needs.detect.outputs.timing }}")):
+            step = self.step(name, job)
+            self.assertEqual(step["env"]["TIMING"], source)
+            self.assertIn('--timing "$TIMING"', step["run"])
 
     def test_a_change_to_any_script_the_workflow_runs_starts_the_shards(self):
-        scope = next(step for step in self.jobs["detect"]["steps"] if step.get("id") == "scope")["env"]["PATH_REGEX"]
+        scope = self.jobs["detect"]["env"]["PATH_REGEX"]
         commands = "\n".join(step.get("run", "") for job in self.jobs.values() for step in job["steps"])
         scripts = sorted(set(re.findall(r"scripts/[\w./-]+\.(?:py|sh)", commands)))
         self.assertIn("scripts/ci/junit_summary.py", scripts)

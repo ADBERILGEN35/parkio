@@ -26,12 +26,13 @@ final class WaitlistEmailTemplates {
         String lang = normalizeLocale(locale);
         if ("en".equals(lang)) {
             return new Copy(
-                    "Confirm your Parkio waitlist subscription",
-                    "Confirm your Parkio registration waitlist signup",
+                    lang,
+                    "Confirm your Parkio waitlist signup",
+                    "Confirm your Parkio waitlist signup",
                     "Parkio waitlist confirmation",
-                    "This email confirms your request to join the Parkio registration notification waitlist — not an application account.",
-                    "Press Confirm on the page to stay on the list. Link previews do not confirm automatically.",
-                    "Confirm waitlist subscription",
+                    "This email confirms your request to join the Parkio waitlist — not an application account.",
+                    "Press Confirm on the page to join the list.",
+                    "Confirm waitlist signup",
                     "Or open this confirmation page:",
                     "To leave the waitlist later:",
                     "If you did not request this, ignore this email.",
@@ -40,12 +41,13 @@ final class WaitlistEmailTemplates {
                     withdrawUrl);
         }
         return new Copy(
-                "Parkio bekleme listesi aboneliğinizi onaylayın",
-                "Parkio kayıt bildirim listesini onaylayın",
+                lang,
+                "Parkio bekleme listesi kaydınızı onaylayın",
+                "Parkio bekleme listesi kaydınızı onaylayın",
                 "Parkio bekleme listesi onayı",
-                "Bu e-posta, Parkio kayıt bildirim bekleme listesine katılma isteğinizi onaylamak içindir — uygulama hesabı oluşturmaz.",
-                "Listede kalmak için sayfadaki Onayla düğmesine basın. Bağlantı önizlemeleri otomatik onaylamaz.",
-                "Bekleme listesi aboneliğini onayla",
+                "Bu e-posta, Parkio bekleme listesine katılma isteğinizi onaylamak içindir — uygulama hesabı oluşturmaz.",
+                "Listeye eklenmek için sayfadaki Onayla düğmesine basın.",
+                "Bekleme listesi kaydını onayla",
                 "Ya da bu onay sayfasını açın:",
                 "Listeden daha sonra çıkmak için:",
                 "Bu isteği siz yapmadıysanız bu e-postayı yok sayın.",
@@ -58,10 +60,11 @@ final class WaitlistEmailTemplates {
         String lang = normalizeLocale(locale);
         if ("en".equals(lang)) {
             return new Copy(
+                    lang,
                     "Your Parkio waitlist signup was removed",
                     "Your Parkio waitlist signup was removed",
                     "Waitlist withdrawal",
-                    "Your email was removed from the Parkio registration notification waitlist. No application account was deleted.",
+                    "Your email was removed from the Parkio waitlist. No application account was deleted.",
                     null,
                     null,
                     null,
@@ -72,10 +75,11 @@ final class WaitlistEmailTemplates {
                     null);
         }
         return new Copy(
-                "Parkio bildirim listesi kaydınız silindi",
-                "Parkio bildirim listesi kaydınız silindi",
+                lang,
+                "Parkio bekleme listesi kaydınız silindi",
+                "Parkio bekleme listesi kaydınız silindi",
                 "Bekleme listesinden çıkış",
-                "E-posta adresiniz Parkio kayıt bildirim bekleme listesinden silindi. Uygulama hesabı silinmedi.",
+                "E-posta adresiniz Parkio bekleme listesinden silindi. Uygulama hesabı silinmedi.",
                 null,
                 null,
                 null,
@@ -110,8 +114,13 @@ final class WaitlistEmailTemplates {
 
     static String renderHtml(Copy copy) {
         StringBuilder html = new StringBuilder();
-        html.append("<!DOCTYPE html><html><body style=\"margin:0;padding:0;background:#f4f7fb;\">");
-        html.append("<div style=\"font-family:Segoe UI,Helvetica,Arial,sans-serif;line-height:1.55;color:#0b1730;")
+        html.append("<!DOCTYPE html><html lang=\"").append(copy.lang())
+                .append("\"><head><meta charset=\"utf-8\"><title>")
+                .append(escapeHtml(copy.subject()))
+                .append("</title></head><body style=\"margin:0;padding:0;background:#f4f7fb;\">");
+        // Again on the content: many mail programs keep only what is inside the body.
+        html.append("<div lang=\"").append(copy.lang())
+                .append("\" style=\"font-family:Segoe UI,Helvetica,Arial,sans-serif;line-height:1.55;color:#0b1730;")
                 .append("max-width:560px;margin:0 auto;padding:28px 20px;background:#ffffff;\">");
         html.append("<div style=\"margin:0 0 20px\">")
                 .append("<img src=\"")
@@ -119,8 +128,7 @@ final class WaitlistEmailTemplates {
                 .append("\" alt=\"Parkio\" width=\"48\" height=\"48\" ")
                 .append("style=\"display:block;border:0;border-radius:12px;\">")
                 .append("</div>");
-        html.append("<p style=\"margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.04em;")
-                .append("text-transform:uppercase;color:")
+        html.append("<p style=\"margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.04em;color:")
                 .append(BRAND_BLUE)
                 .append("\">")
                 .append(escapeHtml(copy.preheader()))
@@ -146,7 +154,7 @@ final class WaitlistEmailTemplates {
                     .append("border-radius:10px;font-weight:700\">")
                     .append(escapeHtml(copy.cta()))
                     .append("</a></p>");
-            html.append("<p style=\"margin:0 0 16px;font-size:13px;color:#8490a3\">")
+            html.append("<p style=\"margin:0 0 16px;font-size:13px;color:#52627b\">")
                     .append(escapeHtml(copy.fallbackIntro()))
                     .append("<br><a href=\"")
                     .append(escapeHtml(copy.confirmUrl()))
@@ -157,7 +165,7 @@ final class WaitlistEmailTemplates {
                     .append("</a></p>");
         }
         if (copy.withdrawUrl() != null && copy.withdrawIntro() != null) {
-            html.append("<p style=\"margin:0 0 16px;font-size:13px;color:#8490a3\">")
+            html.append("<p style=\"margin:0 0 16px;font-size:13px;color:#52627b\">")
                     .append(escapeHtml(copy.withdrawIntro()))
                     .append("<br><a href=\"")
                     .append(escapeHtml(copy.withdrawUrl()))
@@ -168,12 +176,12 @@ final class WaitlistEmailTemplates {
                     .append("</a></p>");
         }
         if (copy.ignoreNote() != null) {
-            html.append("<p style=\"margin:0 0 18px;font-size:13px;color:#8490a3\">")
+            html.append("<p style=\"margin:0 0 18px;font-size:13px;color:#52627b\">")
                     .append(escapeHtml(copy.ignoreNote()))
                     .append("</p>");
         }
         html.append("<p style=\"margin:24px 0 0;padding-top:16px;border-top:1px solid #edf1f5;")
-                .append("font-size:12px;color:#8490a3\">")
+                .append("font-size:12px;color:#52627b\">")
                 .append(escapeHtml(copy.footer()))
                 .append("</p>");
         html.append("</div></body></html>");
@@ -203,6 +211,7 @@ final class WaitlistEmailTemplates {
     }
 
     record Copy(
+            String lang,
             String subject,
             String heading,
             String preheader,

@@ -16,6 +16,9 @@
 # - The summary fails when the selection fails, a selected scan fails or leaves no
 #   report, or the scan is skipped while images were selected.
 #
+# CodeQL for Java builds the whole backend, for 7 to 11 minutes. A pull request that changes no Java, Kotlin or
+# Gradle file has the JavaScript analysis only; every other event has both.
+#
 # CodeQL and Trivy SARIF upload publish to GitHub Code Scanning, which requires
 # Code scanning (and, on private repos, GitHub Advanced Security) to be enabled.
 # Those parts are gated behind the repository variable CODEQL_ENABLED so this
@@ -26,7 +29,6 @@
 # Scan reports are always published as build artifacts regardless of that gate.
 
 env:
-  TRIVY_IMAGE: aquasec/trivy:0.64.1
   TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
 
 name: Security CI
@@ -37,13 +39,9 @@ on:
     branches: [api, master]
   workflow_dispatch:
 
-# Least-privilege for the Code Scanning path. security-events: write is only
-# consumed by the SARIF-upload steps, which are themselves gated on
-# CODEQL_ENABLED; it is harmless (unused) while the gate is off.
+# The three jobs that publish to Code Scanning ask for security-events: write themselves.
 permissions:
   contents: read
-  security-events: write
-  actions: read
 
 concurrency:
   # A run that is started by hand or by master's scheduler has a group of its own: a merge into api must not
@@ -98,20 +96,26 @@ jobs:
 
   codeql:
     name: CodeQL (${{ matrix.language }})
+    needs: select
     # Gated: runs only once Code scanning / GHAS is available and the repo
     # variable CODEQL_ENABLED is set to "true". Otherwise the job is skipped
     # cleanly (green) and the summary job reports it as skipped.
     if: ${{ vars.CODEQL_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: java-kotlin
-            build-mode: autobuild
-          - language: javascript-typescript
-            build-mode: none
+        # Only a clear "false" leaves Java out. Code Scanning knows an analysis by these keys: with others, the
+        # alerts of the old one would stay open.
+        include: >-
+          ${{ fromJSON(needs.select.outputs.java == 'false'
+          && '[{"language":"javascript-typescript","build-mode":"none"}]'
+          || '[{"language":"java-kotlin","build-mode":"autobuild"},{"language":"javascript-typescript","build-mode":"none"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -161,11 +165,18 @@ jobs:
     name: Dependency vulnerability scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
+
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
 
       # Authenticated ghcr pull avoids anonymous trivy-db rate limits
       # (TOOMANYREQUESTS) when fetching the vulnerability database.
@@ -293,6 +304,7 @@ jobs:
     outputs:
       images: ${{ steps.select.outputs.images }}
       any: ${{ steps.select.outputs.any }}
+      java: ${{ steps.java.outputs.run }}
     steps:
       - name: Checkout full history
         uses: actions/checkout@v7
@@ -312,12 +324,24 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: python3 scripts/ci/select_container_scans.py --event "$EVENT" --github-output "$GITHUB_OUTPUT"
 
+      - name: Detect paths of CodeQL's Java analysis
+        id: java
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew|gradle\.properties$|\.github/workflows/security-ci\.yml$|scripts/ci/detect_path_scope\.sh$)|\.(java|kts?|gradle)$'
+        run: bash scripts/ci/detect_path_scope.sh
+
   container-images:
     name: Container scan (${{ matrix.service }})
     needs: select
     if: ${{ needs.select.outputs.any == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -327,6 +351,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
+
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
 
       - name: Log in to ghcr.io
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -406,6 +433,15 @@ jobs:
             docker build --build-context "gradle-ro-dep-cache=$RUNNER_TEMP/gradle-ro-dep-cache" -f "services/${SERVICE}/Dockerfile" -t "parkio/${SERVICE}:security-ci" .
           fi
 
+      # The scans read this file. The Docker socket instead would make the scanner root on the runner. The path is
+      # the image's name, because the reports and the Code Scanning alerts name what Trivy was given.
+      - name: Save the image for the scans
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          mkdir -p parkio
+          docker save "parkio/${SERVICE}:security-ci" -o "parkio/${SERVICE}:security-ci"
+
       - name: Scan image for high and critical findings
         run: |
           set -euo pipefail
@@ -419,12 +455,11 @@ jobs:
           echo "Severity policy: report HIGH/CRITICAL image vulnerabilities; do not fail this report step."
           echo "Output: trivy-image-${{ matrix.service }}.txt"
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
             "${TRIVY_IMAGE}" \
-            image "${image_ref}" \
+            image --input "${image_ref}" \
             --scanners vuln \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
@@ -445,12 +480,11 @@ jobs:
           echo "Severity policy: block on CRITICAL image vulnerabilities."
           echo "Output: trivy-image-${{ matrix.service }}.sarif"
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
             -v "${GITHUB_WORKSPACE}:/work" \
             -w /work \
             "${TRIVY_IMAGE}" \
-            image "${image_ref}" \
+            image --input "${image_ref}" \
             --scanners vuln \
             --severity CRITICAL \
             --ignore-unfixed \
@@ -473,12 +507,11 @@ jobs:
           for format in table sarif; do
             ext=$([ "$format" = table ] && echo txt || echo sarif)
             docker run --rm \
-              -v /var/run/docker.sock:/var/run/docker.sock \
               -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
               -v "${GITHUB_WORKSPACE}:/work" \
               -w /work \
               "${TRIVY_IMAGE}" \
-              image "${image_ref}" \
+              image --input "${image_ref}" \
               --scanners vuln \
               --pkg-types library \
               --severity HIGH,CRITICAL \
@@ -562,9 +595,13 @@ jobs:
           SELECTED_IMAGES: ${{ needs.select.outputs.images }}
           CONTAINER_RESULT: ${{ needs.container-images.result }}
           CODEQL_ENABLED: ${{ vars.CODEQL_ENABLED }}
+          JAVA: ${{ needs.select.outputs.java }}
         run: |
           if [ "${CODEQL_ENABLED}" = "true" ]; then
             codeql_line="**enabled** (result: ${CODEQL_RESULT}) — SARIF uploaded to Code Scanning when available"
+            if [ "$JAVA" = "false" ]; then
+              codeql_line="$codeql_line; JavaScript only, because this pull request changes no Java, Kotlin or Gradle file"
+            fi
           else
             # Distinguishes intentional gate-off from platform unavailability. Public repos
             # can run CodeQL without GHAS; this skip is a configuration choice, not a PASS.

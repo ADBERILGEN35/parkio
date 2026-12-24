@@ -18,11 +18,15 @@
 #        - N-17 (infra_pin_moves.py): an infra service goes from a mutable tag
 #          to exactly its digest pin in docker/docker-compose.infra-release-pins.yml.
 #      Also accepted once (N-17): adding pull_policy: never when the base had none.
+#      Also accepted: an infra service goes from one digest pin to another as the infra pin file
+#      records it in the service's "# previous:" line (infra_pin_moves.py, accepted_upgrades).
 #      Also accepted once (#617, app_healthcheck_moves.py): one of the ten app
 #      services goes from healthcheck start_period 1m0s to exactly 3m0s; only
 #      that key is then left out of the comparison.
 #      Also accepted once (media_storage_account_move.py): media-service goes from MinIO's root
 #      account to the account minio-setup creates for it.
+#      Also accepted once (edge_memory_move.py): the memory limit of caddy goes from 96 MiB to
+#      exactly 256 MiB; only that key is then left out of the comparison.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -181,6 +185,10 @@ PARKING_RECOMMENDATION_BUDGET_DEFAULTS = {
     "PARKIO_USER_CLIENT_LOOKUP_BUDGET": "300ms",
 }
 PARKING_ALLOWED |= set(PARKING_RECOMMENDATION_BUDGET_DEFAULTS)
+# The clean-up of the municipal readings ends by its time limit (PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN
+# below) instead of a number of batches. A base from before still passes that number at its old default; only
+# that exact base value is compared away, and the check below requires the head not to pass it at all.
+PARKING_REMOVED = {"PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_BATCHES": "500"}
 # #595: the bounds of one Expo push send (notification-service refuses an unbounded or inverted pair).
 # #732: the Smart Return morning prompt's schedule and bounds (notification-service refuses out-of-bound values).
 SMART_RETURN_PROMPT_KEYS = (
@@ -292,6 +300,7 @@ YAML_PINNED = {
         "PARKIO_WAITLIST_IP_RATE_LIMIT_MAX", "PARKIO_WAITLIST_IP_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_MAX", "PARKIO_WAITLIST_EMAIL_RATE_LIMIT_WINDOW",
         "PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX",
+        "PARKIO_WAITLIST_MAIL_DAILY_LIMIT",
         # #904: body limits per kind of route and the media route's response timeout; the photo check's too.
         "PARKIO_GATEWAY_REQUEST_BODY_MAX_SIZE", "PARKIO_GATEWAY_UPLOAD_BODY_MAX_SIZE",
         "PARKIO_GATEWAY_MEDIA_RESPONSE_TIMEOUT", "PARKIO_GATEWAY_AI_VALIDATION_RESPONSE_TIMEOUT",
@@ -315,6 +324,10 @@ YAML_PINNED = {
         "PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE",
         "PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE",
         "PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN",
+        # Registrations per client address, mails per address and over all addresses.
+        "PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT",
+        "PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS",
+        "PARKIO_AUTH_MAIL_HOURLY_LIMIT",
         # C1: the appeal session's lifetime.
         "PARKIO_AUTH_APPEAL_SESSION_TTL",
         # D-P21 (AUTHAPI-14 / AUTHINF-05): reset-link and never-used invite clean-up, dry run by default.
@@ -340,10 +353,11 @@ YAML_PINNED = {
         "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
-        # #914: upload slots, the wait for one, and the per-account daily limit.
+        # #914: upload slots, the wait for one, and per account the daily limit and the attempts an hour.
         "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
+        "PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS",
         # D-H7: the minimum shorter side of a photo. D-E1: the unattached-photo clean-up (dry run by default).
         "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE",
         "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED",
@@ -356,9 +370,12 @@ YAML_PINNED = {
     # NOTIF-07 / D-P1: notification and delivery-attempt retention (dry run by default); the appeal window is
     # moderation-service's variable, mapped into notification-service under a name of its own to keep a notice
     # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
-    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent.
+    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent. FL-7: how long after the
+    # planned return the evening check still looks for spots. DB-11: how long one push tick goes on with a long queue.
     "notification-service": (
         "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
+        "PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE",
+        "PARKIO_PUSH_DELIVERY_MAX_RUN",
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -420,13 +437,17 @@ YAML_PINNED = {
         "PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD",
         "PARKIO_GEOCODING_RL_REFRESH_PERIOD",
         "PARKIO_GEOCODING_RL_TIMEOUT",
+        "PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD",
+        "PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL",
         "PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT",
         # Recommendation inventory tasks in flight per channel (share of the pool of 8), default 2.
         "PARKIO_SPA_RECOMMENDATIONS_CHANNEL_MAX_IN_FLIGHT",
-        # Community spot rules: one report hides a spot (off), claim undo window, a suspension ends the
-        # owner's open spots, a rejection after the spot ended is confirmed.
+        # Community spot rules: one report hides a spot (off), claim undo window, claims per hour and
+        # day, a suspension ends the owner's open spots, a rejection after the spot ended is confirmed.
         "PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES",
         "PARKIO_PARKING_CLAIM_UNDO_WINDOW",
+        "PARKIO_PARKING_CLAIM_MAX_PER_HOUR",
+        "PARKIO_PARKING_CLAIM_MAX_PER_DAY",
         "PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS",
         "PARKIO_PARKING_MODERATION_CONFIRM_REJECTION_AFTER_END",
         # D-C2: trust shadow policy version, trust-policy-v1 unless the owner switches it.
@@ -445,6 +466,8 @@ YAML_PINNED = {
         "PARKIO_PARKING_EXPIRY_ENABLED",
         "PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS",
         "PARKIO_PARKING_EXPIRY_BATCH_SIZE",
+        "PARKIO_PARKING_EXPIRY_MAX_RUN",
+        "PARKIO_OUTCOME_VALIDATION_MAX_RUN",
         "PARKIO_MODERATION_CONSUMER_ENABLED",
         "PARKIO_AI_VALIDATION_CONSUMER_ENABLED",
         "PARKIO_OUTCOME_VALIDATION_ENABLED",
@@ -473,6 +496,8 @@ YAML_PINNED = {
         "PARKIO_PARKING_DB_LOCK_TIMEOUT",
         "PARKIO_PARKING_DB_IDLE_IN_TRANSACTION_TIMEOUT",
         "PARKIO_PARKING_SCHEDULING_POOL_SIZE",
+        # The time limit of one clean-up of the municipal readings.
+        "PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN",
         # Outbox and inbox purge batches per run; record clean-ups, each in dry run until switched.
         "PARKIO_RETENTION_MAX_BATCHES",
         "PARKIO_OUTCOME_TRIGGER_RETENTION_ENABLED", "PARKIO_OUTCOME_TRIGGER_RETENTION_DRY_RUN",
@@ -525,8 +550,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
-                 "ai-validation-service", "analytics-service"):
+for svc_name in ("auth-service", "user-service", "media-service", "gamification-service", "notification-service",
+                 "moderation-service", "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
@@ -587,6 +612,10 @@ def strip_allowlisted_env(model, from_base=False):
         penv = m["services"]["parking-service"].setdefault("environment", {})
         for k in PARKING_ALLOWED:
             penv.pop(k, None)
+        if from_base:
+            for k, removed_default in PARKING_REMOVED.items():
+                if penv.get(k) == removed_default:
+                    penv.pop(k)
     if "notification-service" in m["services"]:
         nenv = m["services"]["notification-service"].setdefault("environment", {})
         for k in NOTIFICATION_ALLOWED:
@@ -669,15 +698,17 @@ def strip_allowlisted_env(model, from_base=False):
 # the image; any other image change, and any later change of these pins, still fails.
 # N-17 (#378): the authorized one-way move of infra services from mutable tags to the digest pins of
 # docker/docker-compose.infra-release-pins.yml (infra_pin_moves.py). Base and head images are both
-# dropped for an accepted move (base still names a tag). Later digest retargets still fail.
+# dropped for an accepted move (base still names a tag). A later digest change is accepted only from the
+# digest the pin file records as previous to its pin; any other one still fails.
 # N-17 also accepts adding pull_policy: never when the base had none (provenance lock).
 sys.dont_write_bytecode = True
 sys.path.insert(0, f"{root}/scripts/slack_biz/deploy/civo")
 from app_pin_moves import APP_PIN_FILE, accepted_moves
-from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves
+from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves, accepted_upgrades
 # #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
 # that exact move, and only that key, is compared away; any other healthcheck change still fails.
 from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
+import edge_memory_move
 import media_storage_account_move
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
@@ -693,6 +724,9 @@ for svc, pin in sorted(moves.items()):
 infra_moves = accepted_infra_moves(base["services"], dis["services"], infra_pin_text)
 for svc, pin in sorted(infra_moves.items()):
     print(f"      accepted N-17 infra pin: {svc} -> {pin}")
+infra_upgrades = accepted_upgrades(base["services"], dis["services"], infra_pin_text)
+for svc, (old, new) in sorted(infra_upgrades.items()):
+    print(f"      accepted infra pin change: {svc} {old} -> {new}")
 start_period_moves = accepted_start_period_moves(base["services"], dis["services"])
 for svc, (old, new) in sorted(start_period_moves.items()):
     print(f"      accepted #617 healthcheck start_period: {svc} {old} -> {new}")
@@ -700,6 +734,9 @@ for svc, (old, new) in sorted(start_period_moves.items()):
 media_account_move = media_storage_account_move.accepted(base["services"], dis["services"])
 if media_account_move:
     print("      accepted media storage account: media-service root -> the account minio-setup creates")
+edge_memory_moved = edge_memory_move.accepted(base["services"], dis["services"])
+if edge_memory_moved:
+    print("      accepted memory limit: caddy 96 MiB -> 256 MiB")
 
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
@@ -707,7 +744,7 @@ check("same service set", set(base["services"]) == set(dis["services"]),
 base_cmp, dis_cmp = strip_allowlisted_env(base, from_base=True), strip_allowlisted_env(dis)
 for svc in moves:
     dis_cmp["services"][svc].pop("image", None)
-for svc in infra_moves:
+for svc in (*infra_moves, *infra_upgrades):
     base_cmp["services"][svc].pop("image", None)
     dis_cmp["services"][svc].pop("image", None)
 base_cmp["services"] = without_start_period(base_cmp["services"], start_period_moves)
@@ -715,6 +752,9 @@ dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_mov
 if media_account_move:
     base_cmp["services"] = media_storage_account_move.without_move(base_cmp["services"])
     dis_cmp["services"] = media_storage_account_move.without_move(dis_cmp["services"])
+if edge_memory_moved:
+    base_cmp["services"] = edge_memory_move.without_limit(base_cmp["services"])
+    dis_cmp["services"] = edge_memory_move.without_limit(dis_cmp["services"])
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):
@@ -729,7 +769,7 @@ images = {s: dis["services"][s].get("image") for s in dis["services"] if s not i
 base_images = {s: base["services"][s].get("image") for s in base["services"] if s not in MINIO_IMAGE_SERVICES}
 for svc in moves:
     images[svc] = base_images.get(svc)
-for svc in infra_moves:
+for svc in (*infra_moves, *infra_upgrades):
     images[svc] = base_images.get(svc)
 check("all images/pins identical to base", images == base_images)
 for svc in ("gateway-service", "auth-service", "web"):
@@ -764,6 +804,9 @@ check("gateway and auth-service resolve the same JWT issuer and audience",
       and genv.get("PARKIO_JWT_AUDIENCE") == aenv.get("PARKIO_JWT_AUDIENCE"),
       f"issuer {genv.get('PARKIO_JWT_ISSUER')}/{aenv.get('PARKIO_JWT_ISSUER')}")
 penv = dis["services"].get("parking-service", {}).get("environment", {})
+parking_removed_left = sorted(k for k in PARKING_REMOVED if k in penv)
+check("parking no longer passes the batch limit of the readings' clean-up",
+      not parking_removed_left, ", ".join(parking_removed_left) or "none")
 check("parking location-log retention OFF by example/default",
       penv.get("PARKIO_LOCATION_LOG_RETENTION_ENABLED") == "false" and penv.get("PARKIO_LOCATION_LOG_RETENTION") == "P30D")
 feed_drift = {k: penv.get(k) for k, v in PARKING_FEED_DEFAULTS.items() if penv.get(k) != v}

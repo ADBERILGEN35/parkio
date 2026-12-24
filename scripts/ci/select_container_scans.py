@@ -6,7 +6,8 @@ or master, a workflow_dispatch, which includes master's scheduled dispatch, or a
 every image.
 
 For a pull request each changed path is classified by the first matching rule:
-  1. scan inputs (this script, security-ci.yml, .trivyignore.yaml)          -> every image
+  1. scan inputs (this script, security-ci.yml, the pinned Trivy image,
+     .trivyignore.yaml)                                                     -> every image
   2. services/<service>/**                                                  -> that service
   3. shared backend build inputs: root Gradle files, gradlew, gradle/**,
      buildSrc/**, platform/**, tools/** (all in the Gradle build)           -> every service
@@ -58,6 +59,7 @@ WEB = "web"
 SCAN_INPUTS = (
     "scripts/ci/select_container_scans.py",
     ".github/workflows/security-ci.yml",
+    ".github/actions/trivy-image/**",
     ".trivyignore.yaml",
 )
 BACKEND_SHARED = (

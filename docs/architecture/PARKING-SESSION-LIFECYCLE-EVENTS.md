@@ -16,7 +16,7 @@ event contract registry.
 |---|---|---|
 | `ParkingSessionStarted` | `ParkingSession` | Successful create of an ACTIVE session row (MANUAL start or COMMUNITY claim start) |
 | `ParkingSessionCompleted` | `ParkingSession` | Successful ACTIVE → COMPLETED |
-| `ParkingSessionCancelled` | `ParkingSession` | Successful ACTIVE → CANCELLED |
+| `ParkingSessionCancelled` | `ParkingSession` | Successful ACTIVE → CANCELLED: a cancel, or a complete inside the undo window of the record's claim |
 | `ParkingSessionReminderRequested` | `ParkingSession` | Stale-session scheduler requests FIRST/SECOND confirmation reminder (notification-service) |
 
 Wire `eventType` strings are PascalCase (repository convention), matching `ParkingSpotClaimed`.
@@ -53,7 +53,8 @@ Common: `eventId`, `sessionId`, `userId`, `status`, `source`, `startedAt`, `occu
 Completed/Cancelled also: `endedAt` (server-controlled).  
 Completed additive (optional for legacy consumers): `completionReason`, `confirmedAt`,
 `sessionDurationSeconds`.  
-ReminderRequested: `stage`, `lastConfirmedAt` (no coordinates).
+ReminderRequested: `stage`, `lastConfirmedAt` (no coordinates). When both reminders are due only `SECOND` is
+emitted, so a consumer must not expect a `FIRST` before it.
 
 ## Explicitly excluded fields
 

@@ -26,6 +26,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.client.observation.DefaultClientRequestObservationConvention;
 import org.springframework.web.client.RestClient;
 
@@ -146,6 +149,101 @@ class NominatimGeocodingProviderTest {
         assertThat(results.get(0).secondary()).isEqualTo("Bornova, İzmir");
     }
 
+    /** As answered for "akasya avm": the shopping centre's name stands where a house number would. */
+    @Test
+    void aPlaceWithoutANameIsCalledByTheFirstPartOfItsAddress() {
+        responseBody = """
+                [{"place_id":11,"category":"highway","type":"corridor","name":"",
+                  "display_name":"Akasya AVM, Çeçen Sokağı, Acıbadem Mahallesi, Üsküdar, İstanbul, Türkiye",
+                  "lat":"41.0006","lon":"29.0549",
+                  "address":{"house_number":"Akasya AVM","road":"Çeçen Sokağı","suburb":"Acıbadem Mahallesi",
+                             "city":"Üsküdar","province":"İstanbul"}}]
+                """;
+
+        assertThat(provider().search("akasya avm", 5, null).get(0).primary()).isEqualTo("Akasya AVM");
+    }
+
+    /** As answered for "Bağdat Caddesi 250": a number alone names nothing. */
+    @ParameterizedTest
+    @CsvSource({
+            "250, Bağdat Caddesi 250",
+            "12/B, Bağdat Caddesi 12/B",
+            "No:5, Bağdat Caddesi No:5",
+            "A, Bağdat Caddesi A"
+    })
+    void aHouseWithoutANameIsCalledByItsStreetAndNumber(String number, String expected) {
+        responseBody = """
+                [{"place_id":12,"category":"building","type":"yes","name":"",
+                  "display_name":"%1$s, Bağdat Caddesi, Caddebostan Mahallesi, Kadıköy, İstanbul, Türkiye",
+                  "lat":"40.9676","lon":"29.0607",
+                  "address":{"house_number":"%1$s","road":"Bağdat Caddesi","city":"Kadıköy","province":"İstanbul"}}]
+                """.formatted(number);
+
+        GeocodeResult result = provider().search("Bağdat Caddesi 250", 5, null).get(0);
+
+        assertThat(result.primary()).isEqualTo(expected);
+        assertThat(result.displayName()).startsWith(number + ", Bağdat Caddesi, Caddebostan Mahallesi");
+    }
+
+    /** As answered for "Göztepe Parkı" in İstanbul, where sixteen pieces of one metro line came before the park. */
+    @Test
+    void piecesOfARailwayLineAreLeftOutAndDoNotTakeThePlacesOfWhatFollowsThem() {
+        String piece = item(1, "railway", "subway", "M12 60.Yıl Parkı - Kazım Karabekir Metro Hattı", "İstanbul");
+        responseBody = "[" + (piece + ",").repeat(16)
+                + item(2, "railway", "proposed", "M Taksim - Okmeydanı Metro Hattı", "İstanbul") + ","
+                + item(3, "railway", "station", "60.Yıl Parkı", "İstanbul") + ","
+                + item(4, "leisure", "park", "Göztepe 60. Yıl Parkı", "İstanbul") + ","
+                + item(5, "leisure", "park", "Özgürlük Parkı", "İstanbul") + "]";
+
+        List<GeocodeResult> results = provider().search("Göztepe Parkı", 2, null);
+
+        assertThat(results).extracting(GeocodeResult::primary)
+                .containsExactly("60.Yıl Parkı", "Göztepe 60. Yıl Parkı");
+        assertThat(params(recordedQuery.get())).containsEntry("limit", "40");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "station", "halt", "stop", "platform", "tram_stop", "subway_entrance", "train_station_entrance"})
+    void placesWhereTrainsStopStay(String type) {
+        responseBody = "[" + item(1, "railway", type, "Levent", "İstanbul") + "]";
+
+        assertThat(provider().search("Levent metro", 5, null)).hasSize(1);
+    }
+
+    /**
+     * As answered for "Çeşme" near İzmir: two bus stops of that name came before the town. The apps list near places
+     * first, so the stops would stand above the town again if they came after it.
+     */
+    @ParameterizedTest
+    @CsvSource({"highway, bus_stop", "amenity, fountain", "amenity, drinking_water"})
+    void aTownTakesThePlaceOfStopsAndFountainsOfItsNameInItsProvince(String category, String type) {
+        responseBody = "[" + item(1, category, type, "Çeşme", "İzmir") + ","
+                + item(2, category, type, "ÇEŞME", "İzmir") + ","
+                + item(3, "boundary", "administrative", "Çeşme", "İzmir") + ","
+                + item(4, "place", "village", "Çeşmeköy", "Aydın") + "]";
+
+        assertThat(provider().search("Çeşme", 5, null)).extracting(GeocodeResult::id).containsExactly("3", "4");
+    }
+
+    @Test
+    void stopsAndFountainsOfAnotherNameOrProvinceComeAfterEverythingElse() {
+        responseBody = "[" + item(1, "highway", "bus_stop", "Karşıköy", "İzmir") + ","
+                + item(2, "amenity", "fountain", "Karşıköy Çeşmesi", "Bolu") + ","
+                + item(3, "place", "village", "Karşıköy", "Bolu") + ","
+                + item(4, "amenity", "cafe", "Karşıköy Kahvesi", "Bolu") + "]";
+
+        assertThat(provider().search("Karşıköy", 5, null)).extracting(GeocodeResult::id)
+                .containsExactly("3", "4", "1", "2");
+    }
+
+    private static String item(int id, String category, String type, String name, String province) {
+        return """
+                {"place_id":%d,"category":"%s","type":"%s","name":"%s","display_name":"%s, %s, Türkiye",
+                 "lat":"38.4","lon":"27.1","address":{"province":"%s"}}
+                """.formatted(id, category, type, name, name, province, province);
+    }
+
     @Test
     void skipsItemsWithNonNumericCoordinates() {
         responseBody = """
@@ -175,7 +273,8 @@ class NominatimGeocodingProviderTest {
         String query = recordedQuery.get();
         assertThat(query).contains("format=jsonv2");
         assertThat(query).contains("addressdetails=1");
-        assertThat(query).contains("limit=7");
+        // The most it gives: some of it may be left out before the answer is cut to the seven that were asked for.
+        assertThat(query).contains("limit=40");
         assertThat(query).contains("countrycodes=tr");
         assertThat(query).contains("accept-language=tr");
         // No near point: the provider searches the whole country with no area preference.
@@ -248,7 +347,6 @@ class NominatimGeocodingProviderTest {
         assertThat(params).containsEntry("bounded", "0");
         // The country and language settings still apply.
         assertThat(params).containsEntry("countrycodes", "tr").containsEntry("accept-language", "tr");
-        assertThat(params).containsEntry("limit", "10");
 
         // Nominatim's order: left (west), top (north), right (east), bottom (south).
         double[] box = viewbox(params);

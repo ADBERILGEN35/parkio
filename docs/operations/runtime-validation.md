@@ -1,4 +1,4 @@
-# Runtime Validation Workflow
+# Runtime validation workflow (CI)
 
 `runtime-validation.yml` is the release-candidate runtime gate for P1.5
 hardening. It exists because local WSL environments may not have reliable Docker

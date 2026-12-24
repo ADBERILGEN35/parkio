@@ -1,0 +1,66 @@
+# Car parks of the cities as their lists had them in December 2026: names, positions and İSPARK's districts.
+# source | id of the source (İZUM only) | name as stored | address as stored | latitude | longitude
+izmir-izum-otoparklar | NEDAP-TR-IZM-008 | 08 Vasif Cinar Yol Kenarı Otopark |  | 38.43078 | 27.13870
+izmir-izum-otoparklar | NEDAP-TR-IZM-014 | 14 Plevne Bul. Yol Kenarı Otopark |  | 38.43199 | 27.14119
+izmir-izum-otoparklar | NEDAP-TR-IZM-024 | 24 Kordon 4 (Batı) Yol Kenarı Otopark |  | 38.43153 | 27.13593
+izmir-izum-otoparklar | NEDAP-TR-IZM-031 | 31 Şair Eşref Bulvarı |  | 38.43605 | 27.14669
+izmir-izum-otoparklar | NEDAP-TR-IZM-034 | 34 Sabanci Kültür Merekezi |  | 38.41455 | 27.12248
+izmir-izum-otoparklar | CPS-TR-IZM-K3-01 | Bahriye Üçok Yeraltı Otoparkı |  | 38.46027 | 27.11441
+izmir-izum-otoparklar | CPS-TR-IZM-N2-01 | Bostanlı Katlı Otopark |  | 38.45821 | 27.09984
+izmir-izum-otoparklar | CPS-TR-IZM-B2-01 | Hatay Katlı Pazaryeri |  | 38.40356 | 27.11006
+izmir-izum-otoparklar | CPS-TR-IZM-M1-01 | Konak Katlı Otopark |  | 38.41596 | 27.12939
+izelman-open-parking-facilities | - | BOSTANLI VAPUR İSKELESİ | Hasan Ali Yücel Bulvarı no: 37/1 — BOSTANLI VAPUR İSKELESİ YANI | 38.45342 | 27.09826
+izelman-open-parking-facilities | - | GÜNEŞLİ OTOPARKI | 515/3 SK. NO:10-20 | 38.40319 | 27.12698
+izelman-open-parking-facilities | - | KARŞIYAKA İSKELE OTOPARKI | KARŞIYAKA VAPUR İSKELESİ YANI | 38.45436 | 27.11893
+izelman-open-parking-facilities | - | PELİKAN | NO:51 — KARŞIYAKA NİKAH SARAYI YANI | 38.44990 | 27.11292
+izelman-closed-parking-facilities | - | ALSANCAK PUNTA | 1475 SK NO:2 | 38.44111 | 27.14574
+izelman-closed-parking-facilities | - | ALSANCAK TAM OTOMATİK | 1408 SK. NO:8 | 38.43361 | 27.14477
+izelman-closed-parking-facilities | - | ALSANCAK YER ALTI | 1486 SK. ATATÜRK KAPALI SPOR SALONU ÖNÜ | 38.43389 | 27.14760
+izelman-closed-parking-facilities | - | EŞREFPAŞA KATLI | BİRLEŞMİŞ MİLLETLER CD. NO:48/A | 38.41070 | 27.12765
+izelman-closed-parking-facilities | - | GÖZTEPE KATLI | SUSUZDEDE PARKI ALTI — ABONE OTOPARKI | 38.40047 | 27.09430
+izelman-closed-parking-facilities | - | KÜLTÜRPARK YER ALTI | 26 AĞUSTOS KAPISI GİRİŞİ KÜLTÜRPARK İÇİ | 38.43007 | 27.14522
+izelman-closed-parking-facilities | - | MİMAR KEMALETTİN KATLI | MİMAR KEMALETTİN CD. NO:7 — PAZAR GÜNLERİ KAPALI | 38.42362 | 27.13300
+izelman-closed-parking-facilities | - | SYMRNA TAM OTOMATİK | 1600/3 SK. NO:12 | 38.45187 | 27.17636
+izelman-closed-parking-facilities | - | ÇANKAYA KATLI | 939 SK. NO:1 MEZARLIKBAŞI | 38.42004 | 27.13782
+izelman-barrier-parking-facilities | - | H | MUSTAFA KEMAL SAHİL BULVARI (99/1 SK İLE  SADIK BEY DURAĞI CİVARI ) | 38.40517 | 27.09795
+izelman-barrier-parking-facilities | - | Nazar | MUSTAFA KEMAL SAHİL BULVARI (MİTHATPAŞA CD. NAZAR APT. NO: 530 YANI ) | 38.40937 | 27.11097
+izelman-barrier-parking-facilities | - | S | SUSUZDEDE PARKI YANI | 38.39870 | 27.09412
+istanbul-ispark-parks | - | 15 Temmuz Şehitler Meydanı Zeminaltı Otoparkı | ÜMRANİYE | 41.02460 | 29.09150
+istanbul-ispark-parks | - | 19 Mayıs Açık | ŞİŞLİ | 41.05630 | 28.99410
+istanbul-ispark-parks | - | 4.Levent PD Açık Otoparkı | KAĞITHANE | 41.08360 | 29.00810
+istanbul-ispark-parks | - | Avcılar İdo | AVCILAR | 40.97120 | 28.71850
+istanbul-ispark-parks | - | Bayrampaşa Altıntepsi Zemin  Altı Otoparkı | BAYRAMPAŞA | 41.03930 | 28.90290
+istanbul-ispark-parks | - | Bebek Açık | BEŞİKTAŞ | 41.07700 | 29.04340
+istanbul-ispark-parks | - | Cihangir Caddesi 2 | BEYOĞLU | 41.03190 | 28.98620
+istanbul-ispark-parks | - | Cihangir Katlı Otoparkı | BEYOĞLU | 41.03180 | 28.98580
+istanbul-ispark-parks | - | Eski Salı Pazarı | KADIKÖY | 40.99040 | 29.03380
+istanbul-ispark-parks | - | Güneş Plajı 1 | BAKIRKÖY | 40.97120 | 28.79000
+istanbul-ispark-parks | - | Güneş Plajı 2 | BAKIRKÖY | 40.96920 | 28.79510
+istanbul-ispark-parks | - | Haydarpaşa Katlı Otoparkı | ÜSKÜDAR | 41.00480 | 29.02510
+istanbul-ispark-parks | - | Kadıköy Hasanpaşa Gazhane Katlı Otoparkı | KADIKÖY | 40.99720 | 29.04280
+istanbul-ispark-parks | - | Kadıköy Metro Açık Otoparkı | KADIKÖY | 40.98990 | 29.02170
+istanbul-ispark-parks | - | Kadıköy Uzunçayır PD Açık Otoparkı | KADIKÖY | 40.99820 | 29.05690
+istanbul-ispark-parks | - | Kadıköy Yeni Salı Pazarı PD Katlı Otoparkı | KADIKÖY | 40.99690 | 29.04860
+istanbul-ispark-parks | - | Kadıköy İski Açık Otoparkı | KADIKÖY | 40.98740 | 29.02070
+istanbul-ispark-parks | - | Kartal İdo Açık Otoparkı | KARTAL | 40.88740 | 29.18810
+istanbul-ispark-parks | - | Kore Şehitleri Caddesi - Yüzbaşı Kaya Aldağon Sokak 2 | ŞİŞLİ | 41.07230 | 29.01340
+istanbul-ispark-parks | - | Küçük Çamlıca | ÜSKÜDAR | 41.02040 | 29.06530
+istanbul-ispark-parks | - | Levent Hamidiye | BEŞİKTAŞ | 41.08610 | 29.00760
+istanbul-ispark-parks | - | Levent Metro Yer Altı Otoparkı | BEŞİKTAŞ | 41.08110 | 29.01050
+istanbul-ispark-parks | - | Maçka Açık Otoparkı | ŞİŞLİ | 41.04600 | 28.99080
+istanbul-ispark-parks | - | Maçka Katlı Otoparkı | ŞİŞLİ | 41.04840 | 28.99030
+istanbul-ispark-parks | - | Merter Katlı Otoparkı | GÜNGÖREN | 41.00920 | 28.88740
+istanbul-ispark-parks | - | Pendik Yenimahalle Açık 2 Otoparkı | PENDİK | 40.86400 | 29.27230
+istanbul-ispark-parks | - | Ragıp Gümüşpala Cad.(Sobacılar Önü) | FATİH | 41.01810 | 28.96900
+istanbul-ispark-parks | - | Refik Saydam Caddesi 3 | BEYOĞLU | 41.03200 | 28.97360
+istanbul-ispark-parks | - | Sabiha Gökçen Açık Otoparkı | PENDİK | 40.92500 | 29.30800
+istanbul-ispark-parks | - | Seyrantepe Katlı (Arena Karşısı) 1 | KAĞITHANE | 41.10100 | 28.99610
+istanbul-ispark-parks | - | Süleyman Seba Caddesi 5 | BEŞİKTAŞ | 41.04320 | 28.99780
+istanbul-ispark-parks | - | Süleyman Seba Caddesi 6 | BEŞİKTAŞ | 41.04350 | 28.99670
+istanbul-ispark-parks | - | Süleymaniye Cami Altı Açık Otoparkı | FATİH | 41.01580 | 28.96100
+istanbul-ispark-parks | - | Yenimahalle Metro Zemin Altı PD Otoparkı | GAZİOSMANPAŞA | 41.08390 | 28.89260
+istanbul-ispark-parks | - | Yıldız Korusu | BEŞİKTAŞ | 41.05140 | 29.01650
+istanbul-ispark-parks | - | Öğretmen Evi | AVCILAR | 40.97230 | 28.71400
+istanbul-ispark-parks | - | İspark Merter Katlı Otoparkı | GÜNGÖREN | 41.00970 | 28.89000
+istanbul-ispark-parks | - | Şişhane Refik Saydam Caddesi 2 Yol Üstü Otoparkı 1 | BEYOĞLU | 41.03260 | 28.97430
+istanbul-ispark-parks | - | Ragıp Gümüşpala Camii Önü 1 | FATİH | 41.02110 | 28.96270

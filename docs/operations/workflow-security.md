@@ -1,8 +1,9 @@
 # Workflow security (CL-F40)
 
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
-`.github/workflows/`, `.github/actions/` or the cosign pin. It enforces five rules, on the workflows
-and on the composite actions under `.github/actions`. The fourth rule is about workflows only.
+`.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces nine
+rules, on the workflows and on the composite actions under `.github/actions`. The rules about Gradle
+caches, secrets and write rights are about workflows only.
 
 ## Third-party actions are pinned
 
@@ -66,9 +67,10 @@ written inline. The deploy workflows have their own, stricter guard
 
 ## Java is set up before Gradle
 
-A job that runs the Gradle wrapper in a step's `run:` has an `actions/setup-java` step before it.
-Without one, Gradle runs on the runner image's default JDK; ubuntu-26.04 ships 25, which Gradle
-8.11.1 cannot run on (G-04, #486). Scripts called from a step are not traced.
+A job that runs the Gradle wrapper in a step's `run:`, itself or through `gradle/image-build.sh`, has an
+`actions/setup-java` step before it. Without one, Gradle runs on the runner image's default JDK;
+ubuntu-26.04 ships 25, which Gradle 8.11.1 cannot run on (G-04, #486). Other scripts called from a step
+are not traced.
 
 ## Cosign is installed at its pinned version
 
@@ -80,6 +82,77 @@ for workflows and composite actions; a `cosign` installed in another way is not 
 To move to another cosign version, change it in `cosign-pin.env` together with the checksums and
 their address, and in every installer step. The checker lists the steps that are left. The hosts check the installed
 version against the same file before a deploy (`supply-chain-security.md`), so they need it as well.
+
+## A scanner gets a file, not the Docker socket
+
+No step, job container or service container mounts `docker.sock`. Whoever holds the socket is root on
+the runner: a changed scanner could put another image behind the tag that the job saves or pushes
+next. `docker save` writes the image to a file, and Trivy reads that file:
+
+```yaml
+- uses: ./.github/actions/trivy-image
+- run: |
+    mkdir -p parkio
+    docker save parkio/web:scan -o parkio/web:scan
+    docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" image --input parkio/web:scan
+```
+
+- Trivy's reports name what it was given, so the file's path is the image's name. Another path changes
+  the location of the alerts for system packages, and Code Scanning then closes and reopens them.
+- Where the file is published later, as in `.github/actions/candidate-image-build`, it is written before
+  the scan and mounted read-only.
+- The software list of a release image names the image and its digest. It has no `purl` for the image
+  itself, which Trivy adds only when it reads from Docker or from a registry.
+
+## Trivy is pinned in one place
+
+`.github/actions/trivy-image/Dockerfile` names the Trivy image by version and digest, and the action
+beside it sets `TRIVY_IMAGE` for the later steps of a job. No other workflow, action or script line names
+the image; a `docker pull` may, because it starts nothing. In March 2026 harmful images were pushed
+under tags of this publisher ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23));
+a digest cannot be moved.
+
+Dependabot moves the version and the digest together, in a pull request of its own. Security CI scans
+every image on it, because `scripts/ci/select_container_scans.py` counts the pin as a scan input. By
+hand, take the digest from `docker buildx imagetools inspect aquasec/trivy:<version>`.
+
+Scripts that a step calls are not traced, for either rule.
+
+## Pull requests read no secret
+
+In a workflow that a pull request triggers, no job or step reads a secret other than `GITHUB_TOKEN`,
+and no job runs in a deployment environment:
+
+- Dependabot's pull requests get such a secret empty. *Chaos validation* read the map key from the
+  `release` environment, so it failed on every one of them, 51 times from August to December 2026, and a
+  red check that nobody can turn green hides a real failure.
+- Every other pull request from this repository gets the real value, and its code can read it.
+
+A test uses a synthetic value instead, like `ci-public-map-key` for the web build. Where only a run by
+hand or by the scheduler needs the secret, the job or the step names that event:
+
+```yaml
+if: github.event_name == 'workflow_dispatch' && inputs.azure_offsite
+```
+
+## Write rights are given to one job
+
+A workflow with more than one job has only read rights in the `permissions:` at its top. The job that
+needs to write names the right itself:
+
+```yaml
+permissions:
+  contents: read
+jobs:
+  publish:
+    permissions:
+      contents: read      # a job that names its rights gets no others
+      packages: write
+```
+
+Every other job runs code of others, such as Gradle plugins, npm packages and the tests, and that code
+could use the job's token. A step that is switched off keeps its right as long as its job runs, so such
+a step is a job of its own (`attest-sboms` in `supply-chain.yml`).
 
 ## Pull requests save no Gradle cache
 

@@ -1,4 +1,4 @@
-# VPS hosted-beta deployment checklist (R6.1)
+# Checklist for a hosted beta on a new host of your own (R6.1)
 
 Operator checklist for a **clean Ubuntu 22.04/24.04 VPS**. The canonical
 single-path operator guide is [`../../HOSTED-BETA-RUNBOOK.md`](../../HOSTED-BETA-RUNBOOK.md).
@@ -28,7 +28,7 @@ Docker Engine 25+ and Compose v2.24.4+ (`docker version`, `docker compose versio
 ## 5. Secrets
 
 ```bash
-git clone <repo> /opt/parkio && cd /opt/parkio/docker
+git clone -b api <repo> /opt/parkio && cd /opt/parkio/docker      # the default branch is master, which is old
 cp .env.hosted-beta.example .env && chmod 600 .env
 ```
 
@@ -88,7 +88,7 @@ SSH tunnel: Grafana :3000, Prometheus :9090, Alertmanager :9093. Set `PARKIO_ALE
 ## 10. Rollback
 
 Since U13 every app service is digest-pinned, so `./scripts/rollback-hosted-beta.sh` refuses (exit 3:
-nothing to re-point). Recover from a bad deploy with a forward fix: a deploy of corrected pins.
+nothing to re-point). Recover from a bad deploy with a forward fix: a deploy of corrected pins ([steps](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist)).
 Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless
 schema compatibility with the live databases is proven first. See `docs/beta/rollback-runbook.md`.
 

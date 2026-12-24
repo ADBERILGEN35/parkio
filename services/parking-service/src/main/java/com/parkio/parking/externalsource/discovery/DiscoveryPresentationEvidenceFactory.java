@@ -6,9 +6,14 @@ import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.osm.ConflationPolicy;
 import com.parkio.parking.externalsource.osm.OsmNameNormalizer;
 import com.parkio.parking.externalsource.registry.LinkCandidateEvidence;
+import java.util.Set;
 
 /** Builds DATA-WP-04-compatible evidence for query-time presentation matching only. */
 public final class DiscoveryPresentationEvidenceFactory {
+    /** The municipality of İzmir runs its car parks through its company İZELMAN: the map names one or the other. */
+    private static final Set<String> IZMIR_OPERATORS =
+            Set.of("izelman", "izelman a s", "izmir buyuksehir belediyesi");
+
     private DiscoveryPresentationEvidenceFactory() {}
 
     public static LinkCandidateEvidence fromCandidates(
@@ -19,7 +24,9 @@ public final class DiscoveryPresentationEvidenceFactory {
         double distance = ConflationPolicy.haversineMeters(
                 left.latitude(), left.longitude(), right.latitude(), right.longitude());
         double name = OsmNameNormalizer.similarity(left.displayName(), right.displayName());
-        double operator = OsmNameNormalizer.similarity(left.operatorName(), right.operatorName());
+        double operator = runByIzmir(left.operatorName()) && runByIzmir(right.operatorName())
+                ? 1.0
+                : OsmNameNormalizer.similarity(left.operatorName(), right.operatorName());
         double address = OsmNameNormalizer.similarity(left.addressText(), right.addressText());
         boolean addressMatch = nonBlank(left.addressText()) && nonBlank(right.addressText())
                 && (OsmNameNormalizer.normalize(left.addressText())
@@ -56,6 +63,10 @@ public final class DiscoveryPresentationEvidenceFactory {
                 addressConflict,
                 districtConflict,
                 false);
+    }
+
+    private static boolean runByIzmir(String operator) {
+        return IZMIR_OPERATORS.contains(OsmNameNormalizer.normalize(operator));
     }
 
     /**
@@ -98,6 +109,7 @@ public final class DiscoveryPresentationEvidenceFactory {
     private static String sourceKey(DiscoveryDuplicatePresentationPolicy.Family family) {
         return switch (family) {
             case IZUM -> MunicipalSourceIdentity.IZUM;
+            case IZELMAN -> MunicipalSourceIdentity.FAMILY_IZELMAN;
             case OSM -> MunicipalSourceIdentity.OSM;
             case OTHER -> "unsupported-other";
         };

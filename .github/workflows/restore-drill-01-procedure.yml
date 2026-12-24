@@ -77,8 +77,8 @@ env:
   # postgis/postgis:16-3.4 in-container psql rejected it (CI run 35883781803).
   # Restore uses official postgres:16.10 psql, not the target image's older client.
   POSTGRES_IMAGE: postgres:16.10
-  POSTGIS_IMAGE: postgis/postgis:16-3.4
-  TARGET_IMAGE: postgis/postgis:16-3.4
+  POSTGIS_IMAGE: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
+  TARGET_IMAGE: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
   PARKIO_RESTORE_PSQL_IMAGE: postgres:16.10
   PARKIO_RESTORE_PSQL_NETWORK: rd-net
   PARKIO_RESTORE_PSQL_HOST: rd-postgres
@@ -218,7 +218,7 @@ jobs:
       # has outbound access. The drill host proves egress denial with its probe step and that flag.
       - name: "U14 drill-host chain: fresh target from the drill host's pinned images"
         env:
-          U14_TARGET_IMAGE: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+          U14_TARGET_IMAGE: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
           U14_PSQL_IMAGE: postgres@sha256:21f6013073bc6b92830a2129570e2f5ec42a6c734b5a985a41e83aa58f54c3c1
         run: |
           set -euo pipefail
