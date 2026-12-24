@@ -1,5 +1,7 @@
 # Parkio — Complete Technical, Security and Production Audit (Sprint A1)
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Date:** 2026-07-12
 **Commit audited:** `f5efa0ddae1aadbbe3a8d9209f3587c62a392d7a` (branch `master`, after tag `v1.0.0-rc1`), plus in-flight uncommitted landing/waitlist changes present in the working tree (audited as-is, attributed to the maintainer, preserved untouched).
 **Method:** independent, repository-evidence-based review by code/config/migration/test inspection plus fresh command execution. No application behavior, schema, Docker, or CI file was modified. Documentation claims were treated as hypotheses and checked against code. Docker-dependent verification was **BLOCKED** in this environment (daemon unreachable) and is recorded as such — never converted to PASS.

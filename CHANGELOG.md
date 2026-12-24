@@ -1,6 +1,7 @@
 # Changelog
 
-All notable changes to Parkio are documented in this file.
+Changes up to `v1.0.0-rc1` of July 2026. Production releases since then are recorded in
+[docs/releases](docs/releases/README.md); every change is a pull request into the branch `api`.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -50,7 +51,7 @@ First **hosted-beta release candidate**. Application layer certified; public pro
 
 ### Backend — Media (R-001)
 
-- Presigned upload flow, ClamAV scanning, MinIO storage adapter, readiness gates for spot publish.
+- Multipart uploads through the gateway, ClamAV scanning, MinIO storage adapter, readiness gates for spot publish.
 
 ### Backend — Smart Return (R-003)
 

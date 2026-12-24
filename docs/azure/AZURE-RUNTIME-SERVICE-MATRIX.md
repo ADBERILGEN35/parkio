@@ -1,5 +1,7 @@
 # Azure Runtime Service Matrix
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 This matrix reflects the five-file `azure-hosted-beta` Compose model and the explicit runtime list in `scripts/lib/deploy-common.sh`.
 
 ## Enabled and one-shot services

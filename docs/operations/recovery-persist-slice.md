@@ -1,5 +1,7 @@
 # Isolated persist-before-ACK slice
 
+> Kept as history: a draft of October 2026 that is merged and switched off by default. Today: [recovery-evidence-contract.md](recovery-evidence-contract.md) and [production-recovery-coverage-design.md](production-recovery-coverage-design.md).
+
 Draft implementation. #118 is merged to `api` (`bec7a4c6`); this stacked
 branch still needs integration with current `api` before any merge decision.
 #104 remains HOLD and is not imported.

@@ -1,5 +1,7 @@
 # AZ2 Blocker Resolution Report
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 **Status:** implementation complete; Docker/Azure runtime proof pending.
 
 ## Worktree preservation

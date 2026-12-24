@@ -1,5 +1,7 @@
 # Sprint 01 Parking Session Audit
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Audit date:** 2026-07-24
 **Repository baseline:** `master` (Sprint 01 commits landed; see S1-P0-13 in backlog — Azure deploy still blocked)
 **Production profile:** `azure-hosted-beta`

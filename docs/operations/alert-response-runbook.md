@@ -20,18 +20,21 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 ## GatewayDown
 
 - Confirm `gateway-service` container is up and healthy.
+- The whole machine was restarted: [host-restart-runbook.md](host-restart-runbook.md#after).
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
 - `docker logs parkio-gateway-service-1 --since 30m`.
 - If OOM: check **Parkio - JVM** and host memory alerts.
 - The waiting list's database is not a reason for this alert, only for [PublicAddressDown](#publicaddressdown). When `postgres-gateway` is away, stays silent, refuses the password or cannot be migrated, the gateway starts all the same: `/api/v1/waitlist/**` answers 503, the log says `The waitlist is not available` with the cause, and `parkio_waitlist_available` is 0. The gateway tries again every 30 seconds and logs `The waitlist is available now`. Its readiness says nothing about it, so look at one of the three after a release that migrates this database.
-- Compose waits for a healthy `postgres-gateway` before it starts the gateway. To start the gateway without that database, recreate only `gateway-service`, with `--no-deps`.
+- Compose waits for a healthy `postgres-gateway` before it starts the gateway. To start the gateway without that database, recreate only `gateway-service`, with `--no-deps`, as in
+  [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 - Wrong keys of the waiting list do refuse the start: `parkio.waitlist.hash-secret-previous is required` or `parkio.waitlist.hash-token-secret is required`. Put the former key back; the order of a rotation is in [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
 
 <a id="coreservicedown"></a>
 
 ## CoreServiceDown
 
-- Identify which core service is down from the alert label.
+- Identify which core service is down from the alert label. All of them at once: the machine was restarted
+  ([host-restart-runbook.md](host-restart-runbook.md#after)), or a database, Kafka or Docker itself is down.
 - `docker logs parkio-<service>-1 --tail 200`
 - Common causes: Flyway migration failure, DB unreachable, Kafka down, bad env secret.
 - If a bad deploy caused it, recover with a forward fix, a deploy of corrected pins: [Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist). Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
@@ -387,9 +390,11 @@ Not covered: the waitlist consumer stopping while the worker runs (its backlog s
 
 ## NrBudgetGateExhausted
 
+The log transport to New Relic is off and its timer disabled ([state](new-relic-log-continuous-operation.md)), so this alert fires only after somebody has switched the transport on. That is a decision of its own.
+
 Textfile probe of NR budget-gate `/health` reported failure (HTTP 507 exhaustion or probe error while the gate container is running). Silent when the NR pilot/gate is absent. Check `/stats`. Host timer: `parkio-nr-gate-probe.timer`.
 
-Install or re-install the probe timer from the NR continuous release tree (review the dry run, then apply):
+With the transport on, install or re-install the probe timer from the NR continuous release tree (review the dry run, then apply):
 
 ```bash
 sudo /opt/parkio-nr-log-continuous/current/scripts/newrelic_log_pilot/deploy/civo/install-gate-probe.sh

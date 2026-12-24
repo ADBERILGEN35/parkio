@@ -1,5 +1,7 @@
 # RC1 Pre-Tag & Publication Checklist — v1.0.0-rc1
 
+> Kept as history: `v1.0.0-rc1` of July 2026. Releases since then: [README.md](README.md).
+
 **Status as of RC1.3** (commit `4cb7ed1`, tag `v1.0.0-rc1` created locally).
 
 ---

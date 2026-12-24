@@ -1,5 +1,7 @@
 # FU-1 post-install production backup acceptance (read-only)
 
+> Kept as history: the backup of 2026-09-24, still on Azure. Today: [backup-runbook.md](backup-runbook.md).
+
 **Install cutoff:** 2026-09-23T19:01:12Z
 **First scheduled fire:** 2026-09-24T03:30:00Z
 **Acceptance stamp:** `2026-09-24T03-30-01Z`
@@ -34,15 +36,13 @@ Host env names (non-secret) and the operator Portal view agree:
 | Storage account | `parkiobackupprod2026` |
 | Resource group | `rg-parkio-backup-ne` |
 | Region | northeurope |
-| Subscription ID | `483040c9-ef2c-4e48-9edd-acf46201bda0` |
-| Subscription display name | Azure subscription 1 |
+| Subscription | the former Azure subscription |
 | Container | `parkio-production-backups` |
 | Stamp prefix | `2026-09-24T03-30-01Z/` |
 | Uploader log | `azure://parkio-production-backups/2026-09-24T03-30-01Z` auth=SAS |
 
-`stparkiobakwesteu` / `rg-parkio-backups` / subscription
-`2b3abb5c-8a52-4c03-91c7-f53fd440a7e9` is a **different** leftover
-account. Its earlier `AccountIsDisabled` listing is **not** the FU-1
+`stparkiobakwesteu` / `rg-parkio-backups`, in another former subscription, is
+a **different** leftover account. Its earlier `AccountIsDisabled` listing is **not** the FU-1
 destination and is not transferred here.
 
 Portal authentication shown for the listing was **Access key**, not

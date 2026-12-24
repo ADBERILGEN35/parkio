@@ -22,7 +22,7 @@ Read this **before** writing any code in Parkio.
   refactor unrelated code or touch unrelated services.
 - **Do not implement unrelated services.** Stay in scope.
 - **Never invent cross-service shared domain models** or a common domain library.
-  Reference other services by ID; integrate via REST/Feign or Kafka events.
+  Reference other services by ID; integrate via REST or Kafka events.
 - **Do not access another service's database.**
 - Respect clean architecture: keep `domain` free of framework code (`01`, `08`).
 - Prefer **production-friendly but not overengineered** code. No speculative

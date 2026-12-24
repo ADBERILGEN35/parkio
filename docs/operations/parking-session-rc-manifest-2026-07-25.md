@@ -1,5 +1,7 @@
 # Parking Session Release Candidate Manifest
 
+> Kept as history: state of July 2026. Today: [parking-session-stale-runbook.md](parking-session-stale-runbook.md).
+
 **Prepared:** 2026-07-25  
 **Purpose:** Deployable Release Candidate for Parking Session stale-lifecycle hardening  
 **Decision gate:** tag only after `git status` is clean on this SHA  

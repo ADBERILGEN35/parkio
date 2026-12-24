@@ -6,22 +6,21 @@ Parkio is an early-stage parking intelligence platform that helps drivers find, 
 
 ## Product Stage
 
-- Release: `v1.0.0-rc1`.
-- Application layer: hosted-beta release candidate.
-- Hosted beta: preparation stage; not live yet.
-- Public production: not ready.
+- Web app: live at `app.parkio.dev`, on one machine at Google Cloud; registration is closed.
+- Waiting list: open on `parkio.dev`.
+- Public launch: not yet.
 - Domain: `parkio.dev`.
 - Users and retention: Not yet measured.
 - Revenue and partnerships: none documented.
 
 ## Azure Credit Use Plan
 
-Microsoft Founders Hub credits would help Parkio complete hosted-beta deployment, run staging and validation environments, move the data plane toward managed services, and support beta operations without treating the single-host beta topology as public production.
+Microsoft Founders Hub credits would help Parkio run staging and validation environments, move the data plane toward managed services, and leave the single machine before a public launch.
 
 ## Azure Services Mapping
 
-- Azure VM: initial hosted-beta or staging host.
-- Azure Container Apps: managed service container path after single-host beta.
+- Azure VM: staging host.
+- Azure Container Apps: managed service container path after the single machine.
 - Azure Database for PostgreSQL **Flexible Server**: managed PostgreSQL/PostGIS path selected by [ADR-PP-01A](../architecture/adr/ADR-PP-01A-managed-postgresql.md) (**ACCEPTED WITH CONDITIONS**). Extension support and HA/PITR region/SKU proof remain PP-01B sandbox spikes; PP-01 implementation remains open; does not authorize public production GO or municipal production enablement.
 - Azure Blob Storage: media object storage alternative.
 - Azure Cache for Redis: managed Redis for rate limiting and runtime support.
@@ -33,14 +32,12 @@ Microsoft Founders Hub credits would help Parkio complete hosted-beta deployment
 
 ## Why Azure Fits
 
-Parkio's services are containerized and externally configured, which makes a gradual Azure migration plausible: start with VM-based hosted beta, then move stateless services to managed containers and stateful dependencies to managed Azure services as public-production blockers are addressed.
+Parkio's services are containerized and externally configured, which makes a gradual Azure migration plausible: start with a VM, then move stateless services to managed containers and stateful dependencies to managed Azure services as public-production blockers are addressed.
 
 ## 3-Month Plan
 
-- Complete hosted-beta deployment.
-- Validate `parkio.dev` beta subdomains.
-- Run smoke, backup/restore, observability, and mobile device checks.
-- Recruit and operate beta cohort 1.
+- Run a staging environment beside production.
+- Open registration to a first small group from the waiting list.
 - Measure activation, contribution, verification, claim, report, notification, retention, support, and reliability metrics.
 
 ## 6-Month Plan
@@ -58,7 +55,7 @@ Parkio's services are containerized and externally configured, which makes a gra
 
 ## Why Microsoft Support Helps
 
-Parkio's current gap is moving a technically mature release candidate into a safe, observable hosted beta and then into managed infrastructure. Azure credits and founder support would reduce the cost of realistic staging/beta environments, managed data services, observability, and security validation.
+Parkio's current gap is moving from one machine to managed infrastructure. Azure credits and founder support would reduce the cost of realistic staging/beta environments, managed data services, observability, and security validation.
 
 ## Honest Current Metrics
 
@@ -66,5 +63,5 @@ Parkio's current gap is moving a technically mature release candidate into a saf
 - Revenue: none documented.
 - Retention: Not yet measured.
 - Partnerships: none documented.
-- Live demo URL: TBD.
-- GitHub repo: TBD.
+- Live demo URL: https://app.parkio.dev/explore
+- GitHub repo: https://github.com/ADBERILGEN35/parkio

@@ -1,5 +1,8 @@
 # Brand Checklist
 
+> Kept as history: an early direction that was not used. The colours are in [PARKIO-DESIGN-BRIEF.md](../../PARKIO-DESIGN-BRIEF.md)
+> and [`index.css`](../../frontend/apps/web/src/styles/index.css) of the web app.
+
 Use this before publishing any Parkio asset.
 
 ## Positioning

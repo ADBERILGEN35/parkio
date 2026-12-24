@@ -18,6 +18,9 @@ are what usually fills the disk.
 
 ```bash
 sudo -i
+```
+
+```bash
 df -h /; df -ih /          # bytes and inodes
 docker system df
 du -xh --max-depth=1 /var/lib/containerd /var/lib/docker /var/backups/parkio /opt /var/log | sort -h | tail -15
@@ -39,6 +42,8 @@ The images are in `/var/lib/containerd`, the volumes in `/var/lib/docker/volumes
    Keep the two newest commits of the list: the release before the running one, and one that was perhaps just fetched. Remove
    the others one by one by their digest, never with `-f`: `docker image rm <repository>@sha256:<digest>`. Look first whether
    the registry still has the image: `docker manifest inspect <repository>@sha256:<digest>` (needs the registry sign-in).
+   An unused image of a database is not on the list on purpose. The old one of parking's database is the only one that reads
+   the [backups of its time](parking-database-upgrade-runbook.md#afterwards).
 2. **Old copies of the checkout.** Each release makes one: `ls -d /opt/parkio.pre-*`. Keep the newest, remove the others by name.
 3. **Build cache.** `docker builder prune -f`. There is none unless somebody built on the host.
 4. **Backups.** The nightly run removes local copies older than 14 days, but only after a complete run with its upload. If they

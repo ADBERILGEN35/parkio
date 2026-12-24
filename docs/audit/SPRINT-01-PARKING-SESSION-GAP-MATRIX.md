@@ -1,5 +1,7 @@
 # Sprint 01 Parking Session Gap Matrix
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Baseline:** `master` / `a265463a6c9a1961e25b73479dce3fefd1b4b3d8`
 **Audit date:** 2026-07-24
 **Decision:** **NOT COMPLETE**

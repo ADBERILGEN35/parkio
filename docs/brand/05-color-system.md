@@ -1,5 +1,8 @@
 # Color System
 
+> Kept as history: an early direction that was not used. The colours are in [PARKIO-DESIGN-BRIEF.md](../../PARKIO-DESIGN-BRIEF.md)
+> and [`index.css`](../../frontend/apps/web/src/styles/index.css) of the web app.
+
 This is the canonical color direction for future UI and marketing implementation. Values are design tokens, not final CSS.
 
 ## Palette Goals

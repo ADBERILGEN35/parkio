@@ -174,8 +174,8 @@ Validated files:
 Commands run:
 
 ```bash
-docker run --rm --entrypoint /bin/promtool -v "C:/Users/ADBERILGEN/Documents/parkio/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check config /etc/prometheus/prometheus.yml
-docker run --rm --entrypoint /bin/promtool -v "C:/Users/ADBERILGEN/Documents/parkio/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check rules /etc/prometheus/trust-shadow-recording-rules.yml
+docker run --rm --entrypoint /bin/promtool -v "<repository>/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check config /etc/prometheus/prometheus.yml
+docker run --rm --entrypoint /bin/promtool -v "<repository>/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check rules /etc/prometheus/trust-shadow-recording-rules.yml
 ```
 
 Result:
@@ -267,8 +267,8 @@ Successful validation commands run in this closure:
 ```bash
 ./gradlew :services:parking-service:test --tests "com.parkio.parking.infrastructure.metrics.TrustObservabilityConfigTest" --tests "com.parkio.parking.trust.architecture.TrustPackageIndependenceTest"
 ./gradlew -P"parkio.integrationTest.requireDocker=true" :services:parking-service:integrationTest --tests "com.parkio.parking.infrastructure.persistence.trust.TrustShadowMigrationPostgresIT" --tests "com.parkio.parking.infrastructure.persistence.trust.TrustShadowPersistencePostgresIT"
-docker run --rm --entrypoint /bin/promtool -v "C:/Users/ADBERILGEN/Documents/parkio/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check config /etc/prometheus/prometheus.yml
-docker run --rm --entrypoint /bin/promtool -v "C:/Users/ADBERILGEN/Documents/parkio/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check rules /etc/prometheus/trust-shadow-recording-rules.yml
+docker run --rm --entrypoint /bin/promtool -v "<repository>/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check config /etc/prometheus/prometheus.yml
+docker run --rm --entrypoint /bin/promtool -v "<repository>/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v2.54.1 check rules /etc/prometheus/trust-shadow-recording-rules.yml
 docker compose --env-file docker/.env.example -f docker/docker-compose.yml config --quiet
 ./gradlew -P"parkio.integrationTest.requireDocker=true" :services:parking-service:test :services:parking-service:integrationTest
 ```

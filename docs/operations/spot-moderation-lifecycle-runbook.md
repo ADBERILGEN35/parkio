@@ -900,7 +900,7 @@ commands run in `docker/`. `$API` is `http://localhost:8080`, `$TOKEN` a bearer 
 1. Check `parkio_parking_consumer_dlq_count_total` and redrive per
    [`dlq-redrive-runbook.md`](dlq-redrive-runbook.md).
 2. Confirm `ai-validation-service` is healthy and its outbox relay is publishing
-   (`parkio_outbox_publish_success`, `parkio_outbox_deadlettered`).
+   (`parkio_outbox_publish_success_total`, `parkio_outbox_deadlettered_total`).
 3. The timeout job will retry overdue spots on its own, and fails any spot that reached
    `max-publishable-age`; nothing needs to be re-driven by hand to prevent indefinite
    pending. After a deploy that includes #807, every spot pending longer than that,

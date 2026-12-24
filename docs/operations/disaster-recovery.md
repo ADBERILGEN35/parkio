@@ -44,7 +44,7 @@ Reference `docker/docker-compose.yml` + `docker-compose.apps.yml`:
 
 - Kafka messages within retention are lost with the broker's volume — reconcile via outbox/inbox: published outbox rows stay for 7 days, but no script sends them again. A hard stop of the host alone loses none, because the broker writes each batch to the disk before it answers (`KAFKA_LOG_FLUSH_INTERVAL_MESSAGES`)
 - Redis cache empty after rebuild — cold start acceptable
-- RPO/RTO: **not measured** and not offered (production restore is BLOCKED); numbers only after the U02 measured recovery drill. Proposed targets in `backup-restore-readiness.md` §9 are not APPROVED
+- RPO/RTO: measured in the U02 drill only, under its conditions ([disaster-recovery-runbook.md](disaster-recovery-runbook.md)), and **not offered** for production while a restore there is BLOCKED. Proposed targets in `backup-restore-readiness.md` §9 are not APPROVED
 
 ## Communications
 

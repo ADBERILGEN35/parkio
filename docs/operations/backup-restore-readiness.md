@@ -1,5 +1,11 @@
 # Backup and restore readiness (BRR-01)
 
+> An assessment of September 2026. What it says about the host is true for the machine of that time. Since November 2026
+> production runs on Google Cloud, and the copies outside the host go to Google Cloud Storage
+> ([backup-runbook.md](backup-runbook.md)). G6 and G7 are repaired
+> ([backup-restore-follow-ups.md](backup-restore-follow-ups.md)). A restore of a real backup (G3) and agreed targets (G10)
+> are still missing, and production still refuses a restore (G2).
+
 **Assessed:** 2026-09-23 (facts corrected after #99/#100 and the later host audit).
 Repository reviewed at `origin/api` `b7aaea39` (includes #99 and #100).
 **Target:** production host `parkio-civo-prod`.

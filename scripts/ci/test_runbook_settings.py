@@ -11,9 +11,10 @@ application.yml that a document names, one of these holds:
 - a Compose overlay that the document names maps it;
 - a paragraph or table row of the document names it and says "not mapped in Compose".
 
-The kill-switch catalogue names some switches by their property only; those are looked up in
-parking-service's application.yml. Names that only scripts, CI or other tools read are not settings of a
-service and are left out.
+The kill-switch catalogue names its switches by their property too; those are looked up in
+parking-service's application.yml. It is also checked the other way round: every on/off setting that the
+production file set maps is on that page. Names that only scripts, CI or other tools read are not settings
+of a service and are left out.
 """
 import re
 import unittest
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NAME = re.compile(r"\bPARKIO_[A-Z0-9_]*[A-Z0-9]\b")
 PLACEHOLDER = re.compile(r"\$\{(PARKIO_[A-Z0-9_]+)")
 OVERLAY = re.compile(r"docker-compose\.[a-z0-9.-]+\.yml")
+SWITCH = re.compile(r"\$\{(PARKIO_[A-Z0-9_]+):(?:true|false)\}")
 CATALOGUE_KEY = re.compile(r"^\|\s*`?(parkio\.[a-z0-9.-]+)`?\s*\|")
 NOT_MAPPED = "not mapped in compose"
 
@@ -177,6 +179,15 @@ class RunbookSettingsTest(unittest.TestCase):
                 missing.append(f"{row[1]} ({names[0]})")
         self.assertGreater(rows, 40)
         self.assertEqual([], missing)
+
+    def test_every_switch_of_the_production_files_is_in_the_catalogue(self):
+        mapped = set().union(*self.production.values())
+        switches = {match[1]
+                    for path in ROOT.glob("services/*/src/main/resources/application.yml")
+                    for match in SWITCH.finditer(path.read_text(encoding="utf-8"))} & mapped
+        self.assertGreater(len(switches), 100)
+        named = set(NAME.findall(read_document(ROOT / "docs/operations/kill-switch-catalogue.md")))
+        self.assertEqual([], sorted(switches - named), "say in the catalogue what these switch off, or why they stay")
 
     def test_a_file_of_the_production_set_is_no_overlay(self):
         self.assertEqual(set(), self.overlay_names("docker-compose.apps.yml"))

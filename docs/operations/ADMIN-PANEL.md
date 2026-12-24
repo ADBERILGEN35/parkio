@@ -168,13 +168,12 @@ To stop it, set the switch back to `true`. An older auth-service image ignores t
 | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION` | `P90D` | Period since the deletion was requested and since the row was written; at least 30 days, or the service does not start |
 | `PARKIO_AUTH_ERASED_ACCOUNT_AUDIT_RETENTION_BATCH_SIZE` | `1000` | Rows per hourly run |
 
-## Deployment (Azure hosted-beta)
+## Deployment
 
-1. Pull release tag; rebuild **auth-service**, **gateway-service**, and **web** image.
-2. Apply Flyway V20 on next auth-service start (`SUPER_ADMIN` role + `admin_audit_events`).
-3. Bootstrap SUPER_ADMIN; disable bootstrap env.
-4. Smoke: login as admin → `https://app.../admin` → users search → suspend with reason → audit shows event.
-5. Confirm USER receives 403 on `/api/v1/admin/dashboard`.
+Like every other release: [production-release-runbook.md](production-release-runbook.md). Nothing is built on the host. After it:
+
+1. Sign in as an administrator, open `/admin/users`, suspend a test account with a reason: `/admin/audit` shows it.
+2. An account without the role gets 403 from `/api/v1/admin/dashboard`.
 
 ## Rollback
 

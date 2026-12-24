@@ -66,7 +66,7 @@ Recording rule: `parkio:gateway:availability_ratio5m` in
 
 | Field | Value |
 |-------|-------|
-| Journey | Claim/fill/report |
+| Journey | Claim/verify/report |
 | Numerator | 2xx mutations |
 | Denominator | all mutation requests |
 | Data source | parking-service HTTP metrics |

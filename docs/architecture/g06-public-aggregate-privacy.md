@@ -1,14 +1,17 @@
 # PA-06 / G06 — surface and threat model (baseline f6b91ad9)
 
+> **Closed.** Anonymous visitors always get `null` for the number of community spots: `PublicExploreQueryService` does not
+> even ask for it. The finding below describes the state before.
+
 ## Original finding
 - ID: PA-06 (P2, CONFIRMED)
 - Source: `agent-tools/parkio-full-system-audit-01/20260915T083111Z/04-findings.md`
-- Behavior on current api tip: **still present** — `PublicExploreQueryService` publishes exact `communitySpotCountInScope` for raw count ≥ 3 under client-chosen lat/lng/radiusMeters.
+- Behavior at the baseline: `PublicExploreQueryService` published the exact `communitySpotCountInScope` for a raw count ≥ 3 under client-chosen lat/lng/radiusMeters.
 
 ## Public disclosure surface
 | Endpoint | Auth | Community | Municipal |
 |---|---|---|---|
-| `GET /api/v1/public/explore/facilities` | None (gateway allowlist + IP RL) | Exact count if ≥3, else null | Rows ≤6 + totals/hidden |
+| `GET /api/v1/public/explore/facilities` | None (gateway allowlist + IP RL) | Always `null` (at the baseline: the exact count if ≥3) | Rows ≤6 + totals/hidden |
 | `GET /api/v1/public/geocoding/search` | None | None | Destinations, and ≤3 car parks by name from what Explore publishes |
 | Authenticated nearby/spot APIs | Required | Full authorized access | N/A |
 

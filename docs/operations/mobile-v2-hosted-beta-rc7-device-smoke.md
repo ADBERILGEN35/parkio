@@ -1,5 +1,7 @@
 # Mobile-v2 hosted-beta rc7 device smoke
 
+> Kept as history: a test that was planned in July 2026. Today: [mobile-release-policy.md](mobile-release-policy.md).
+
 APK: `artifacts/parkio-mobile-v2-hosted-beta-rc7.apk`  
 SHA-256: _pending — APK build blocked on workstation_
 

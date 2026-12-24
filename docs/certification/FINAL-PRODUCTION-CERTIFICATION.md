@@ -1,5 +1,7 @@
 # Parkio FINAL — Production Certification
 
+> Kept as history: state of `v1.0.0-rc1`, July 2026. Production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md); releases since then: [README.md](../releases/README.md).
+
 **Date:** 2026-07-06  
 **Sprint:** RC1.3 — Release documentation finalization  
 **Release:** `v1.0.0-rc1`  

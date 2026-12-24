@@ -1,5 +1,7 @@
 # Sprint 01 Parking Session Completion Backlog
 
+> Kept as history: a plan of July 2026. Today: [PARKING-SESSION-LIFECYCLE.md](../architecture/PARKING-SESSION-LIFECYCLE.md).
+
 **Derived from:** `docs/audit/SPRINT-01-PARKING-SESSION-AUDIT.md` and
 `docs/audit/SPRINT-01-PARKING-SESSION-GAP-MATRIX.md`
 **Baseline:** `master` / `a265463a6c9a1961e25b73479dce3fefd1b4b3d8`

@@ -35,15 +35,16 @@
 - Use **optimistic locking** (`@Version`) for spot status transitions and other
   concurrent updates.
 - Each service that publishes events has an **outbox table** in the same DB;
-  consumers maintain an **inbox/processed-messages** table (see `06`).
+  consumers keep an **inbox table** (`outbox_events`, `inbox_events`; see `06`).
 - Service-local retention jobs delete only published outbox rows after 7 days
   and processed inbox rows after 30 days by default. Cleanup is bounded and
   configurable; unpublished outbox rows are never retention-deleted.
 
 ## Caching
 
-- **Redis** for: hot read caches, distributed locks (e.g. claim contention),
-  idempotency-key storage, rate limiting, short-lived geo result caches.
+- **Redis** for: rate limiting, login throttling and other short cooldowns, and
+  short-lived geocoding results. Idempotency keys are rows in the service's own database
+  (`idempotency_records`), and a claim is protected by the version of the spot's row.
 - Cache is never the source of truth; design for cache loss.
 
 ## Data hygiene

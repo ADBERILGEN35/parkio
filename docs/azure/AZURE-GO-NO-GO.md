@@ -1,5 +1,7 @@
 # Azure GO / NO-GO
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## Decisions
 
 | Decision | Verdict | Evidence and conditions | Main blocker / cost risk |

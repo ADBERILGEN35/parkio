@@ -1,6 +1,6 @@
 # Legacy parking policy reset (operator runbook)
 
-> **Do not execute any more (2026-12-12).** New spots are accepted under
+> Kept as history: **do not execute any more (2026-12-12).** New spots are accepted under
 > `2026-12-photo-policy-v4-parking-accept`. The default target is still v3, and every open spot
 > with another version is rejected, so an execute run would reject the live spots.
 

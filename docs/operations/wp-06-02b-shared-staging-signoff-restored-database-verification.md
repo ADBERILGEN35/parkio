@@ -1,5 +1,7 @@
 # WP-06.2B — Shared Staging Sign-off & Restored-Database Application Verification
 
+> Kept as history: work of July 2026. Today: [staging-verification-runbook.md](staging-verification-runbook.md) and [backup-restore-readiness.md](backup-restore-readiness.md).
+
 **Status:** TECHNICALLY_VERIFIED_SIGNOFF_REQUIRED or PARTIALLY_VERIFIED (see executed evidence)
 **Date:** 2026-07-28
 **Branch:** `decision`

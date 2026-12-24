@@ -1,5 +1,8 @@
 # Parkio Mobile Local Runtime
 
+> Kept as history: the retired app `frontend/apps/mobile`. The app of today is `frontend/apps/mobile-v2`: see its
+> [README](../frontend/apps/mobile-v2/README.md).
+
 This runbook is for local Android runtime validation on Windows with Docker Desktop, Android Emulator, Expo Go, and the Parkio backend.
 
 ## Stable topology
@@ -16,7 +19,7 @@ This runbook is for local Android runtime validation on Windows with Docker Desk
 From Windows PowerShell:
 
 ```powershell
-cd C:\Users\ADBERILGEN\Documents\parkio
+cd <repository>
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml up -d
 ```
 
@@ -74,7 +77,7 @@ $env:EXPO_PUBLIC_API_BASE_URL = "http://10.0.2.2:8080/api/v1"
 From Windows PowerShell:
 
 ```powershell
-cd C:\Users\ADBERILGEN\Documents\parkio\frontend
+cd <repository>\frontend
 $env:CI = "true"
 corepack pnpm install --frozen-lockfile
 ```
@@ -84,7 +87,7 @@ corepack pnpm install --frozen-lockfile
 From Windows PowerShell:
 
 ```powershell
-cd C:\Users\ADBERILGEN\Documents\parkio\frontend
+cd <repository>\frontend
 $env:EXPO_PUBLIC_API_BASE_URL = "http://10.0.2.2:8080/api/v1"
 $env:EXPO_NO_TELEMETRY = "1"
 corepack pnpm --filter @parkio/mobile exec expo start --host lan --port 8090 --clear
@@ -110,7 +113,7 @@ Open Expo Go on the emulator with:
 
 ## Verification commands
 
-From `C:\Users\ADBERILGEN\Documents\parkio\frontend`:
+From `<repository>\frontend`:
 
 ```powershell
 corepack pnpm --filter @parkio/mobile test

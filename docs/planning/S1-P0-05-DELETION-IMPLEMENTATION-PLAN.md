@@ -1,5 +1,7 @@
 # S1-P0-05 — ParkingSession deletion implementation plan
 
+> Kept as history: a plan of July 2026. Today: [PARKING-SESSION-LIFECYCLE.md](../architecture/PARKING-SESSION-LIFECYCLE.md).
+
 **Parent decision:** `docs/architecture/PARKING-SESSION-DELETION-PRIVACY-DECISION.md`  
 **Sprint task:** S1-P0-05 (decision complete; this plan schedules implementation)  
 **Date:** 2026-07-24  

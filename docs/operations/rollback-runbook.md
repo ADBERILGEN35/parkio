@@ -9,7 +9,7 @@ Since U13 the production list (`docker/compose.production.files`) pins every app
 Restore the env file, then recreate the containers that read it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>` in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host); a restart keeps the old environment.
 
 ## Kill switches
-Set PARKIO_PARKING_DECISION_AUTHORITY_ENABLED=false and CANARY=0, then recreate parking-service in the same way.
+Set `PARKIO_PARKING_DECISION_AUTHORITY_ENABLED=false` and `PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE=0`, then recreate parking-service in the same way. Every other switch: [kill-switch-catalogue.md](kill-switch-catalogue.md).
 
 ## Migration incident
 Do not edit applied Flyway files. Forward-fix. A restore from backup is BLOCKED in production (see [disaster-recovery-runbook.md](disaster-recovery-runbook.md)). See [runbooks/flyway-migration-failure.md](runbooks/flyway-migration-failure.md).

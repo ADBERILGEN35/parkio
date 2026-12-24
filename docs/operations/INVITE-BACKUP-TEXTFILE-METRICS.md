@@ -1,5 +1,7 @@
 # Invite-production backup textfile delivery
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 01E-A1 prepares source only. Live scrape verification is **pending deployment**.
 No backup, scheduler activation, container recreation or Slack probe is authorized here.
 

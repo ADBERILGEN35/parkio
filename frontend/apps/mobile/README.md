@@ -1,6 +1,9 @@
 # Parkio Mobile
 
-The production React Native (Expo) app for Parkio. It is a **native** app — not a
+> Kept as history: this app is retired and only here for reference. The app of today is
+> [`frontend/apps/mobile-v2`](../mobile-v2/README.md); see its [NATIVE-BUILD.md](../mobile-v2/NATIVE-BUILD.md) for a release build.
+
+The first React Native (Expo) app of Parkio. It is a **native** app — not a
 WebView wrapper — that reuses the monorepo's shared, framework-agnostic packages
 (`@parkio/types`, `@parkio/api-client`, `@parkio/validation`) so DTOs, the HTTP
 client, and validation schemas are never duplicated between web and mobile.
@@ -38,7 +41,7 @@ cp apps/mobile/.env.local.example apps/mobile/.env.local
 corepack pnpm --filter @parkio/mobile start
 ```
 
-Use the frontend workspace's pinned pnpm (`corepack pnpm -v` should be `9.15.0`).
+Use the pnpm that [`frontend/package.json`](../../package.json) pins.
 On Windows, if Jest reports `charRegex is not a function`, Vitest cannot find
 `@rollup/rollup-win32-x64-msvc`, or ESLint cannot load `unrs-resolver`, rebuild
 the install from `frontend/` with:

@@ -1,5 +1,7 @@
 # WP-07 Implementation Playbook
 
+> Kept as history: the instructions of July 2026 for a work package that is done.
+
 > **Status:** definitive / governance
 > **Derived from:** `wp-07-engineering-specification.md`, WP-07 execution plan, repository conventions
 > **Audience:** every engineer implementing WP-07
@@ -555,7 +557,7 @@ This PR does NOT: modify the consumer (that is PR-6), add new Kafka topics, add 
 
 **Step 1.** Create `ParkingHistoryDeletedEvent.java` as a Java record in `services/parking-service/src/main/java/com/parkio/parking/domain/event/`. It must implement `ParkingEvent`, have `static final String TYPE = "ParkingHistoryDeleted"`, and include fields: `eventId` (UUID), `sessionId` (UUID), `userId` (UUID), `deletedAt` (Instant), `deletionType` (String: "SINGLE" or "BULK"). NO coordinates, NO idempotency keys. Add a `static of(UUID userId, UUID sessionId, Instant deletedAt, String deletionType)` factory.
 
-**Step 2.** Validate: `./gradlew :parking-service:compileJava`.
+**Step 2.** Validate: `./gradlew :services:parking-service:compileJava`.
 
 **Step 3.** In `ParkingSessionService.deleteTerminalSession()`: after the `sessions.deleteTerminalByIdAndUserId()` call, if `deleted > 0`, append `ParkingHistoryDeletedEvent.of(userId, sessionId, now, "SINGLE")` to outbox.
 
@@ -563,7 +565,7 @@ This PR does NOT: modify the consumer (that is PR-6), add new Kafka topics, add 
 
 **Step 5.** Handle idempotency: `deleteTerminalSession` already returns 0 if nothing was deleted. Only emit when `deleted > 0`.
 
-**Step 6.** Validate: `./gradlew :parking-service:compileJava`.
+**Step 6.** Validate: `./gradlew :services:parking-service:compileJava`.
 
 **Step 7.** Write unit tests: (a) single delete emits one event with correct fields, (b) bulk delete emits correct number of events, (c) replay of already-deleted session emits no event, (d) event payload contains no coordinates or idempotency keys.
 
@@ -575,10 +577,10 @@ This PR does NOT: modify the consumer (that is PR-6), add new Kafka topics, add 
 
 | After Step | Command | Must Pass |
 |------------|---------|-----------|
-| 2 | `./gradlew :parking-service:compileJava` | Yes |
-| 6 | `./gradlew :parking-service:compileJava` | Yes |
-| 8 | `./gradlew :parking-service:test` | Yes |
-| 9 | `backend-ci.yml` equivalent: `./gradlew :parking-service:test` | Yes |
+| 2 | `./gradlew :services:parking-service:compileJava` | Yes |
+| 6 | `./gradlew :services:parking-service:compileJava` | Yes |
+| 8 | `./gradlew :services:parking-service:test` | Yes |
+| 9 | `backend-ci.yml` equivalent: `./gradlew :services:parking-service:test` | Yes |
 
 ## 8. Required Test Cases
 
@@ -593,7 +595,7 @@ This PR does NOT: modify the consumer (that is PR-6), add new Kafka topics, add 
 
 ## 9. Evidence Required
 
-- `./gradlew :parking-service:test` exit 0
+- `./gradlew :services:parking-service:test` exit 0
 - `backend-ci.yml` green
 - Privacy field assertions visible in test output
 
@@ -630,7 +632,7 @@ This PR does NOT: modify the consumer (that is PR-6), add new Kafka topics, add 
 - AC-7: `ParkingHistoryDeleted` emitted on single and bulk delete.
 - AC-8: Event payload contains no coordinates or idempotency keys.
 - AC-10: Idempotent replay produces no duplicate event.
-- `./gradlew :parking-service:test` exit 0.
+- `./gradlew :services:parking-service:test` exit 0.
 
 ---
 
@@ -691,7 +693,7 @@ This PR does NOT: modify the producer (PR-5), add new Kafka topics, add Flyway m
 
 **Step 2.** In `ParkingSessionEventsKafkaConsumer`, add a case for `parking_history_deleted`: inbox tryClaim → call application service → increment counter.
 
-**Step 3.** Validate: `./gradlew :analytics-service:compileJava`.
+**Step 3.** Validate: `./gradlew :services:analytics-service:compileJava`.
 
 **Step 4.** In analytics application service, add a method to handle deletion ingestion (increment counter metric).
 
@@ -709,9 +711,9 @@ This PR does NOT: modify the producer (PR-5), add new Kafka topics, add Flyway m
 
 | After Step | Command | Must Pass |
 |------------|---------|-----------|
-| 3 | `./gradlew :analytics-service:compileJava` | Yes |
-| 7 | `./gradlew :analytics-service:test` | Yes |
-| 9 | `./gradlew :analytics-service:test` | Yes |
+| 3 | `./gradlew :services:analytics-service:compileJava` | Yes |
+| 7 | `./gradlew :services:analytics-service:test` | Yes |
+| 9 | `./gradlew :services:analytics-service:test` | Yes |
 
 ## 8. Required Test Cases
 
@@ -726,7 +728,7 @@ This PR does NOT: modify the producer (PR-5), add new Kafka topics, add Flyway m
 
 ## 9. Evidence Required
 
-- `./gradlew :analytics-service:test` exit 0
+- `./gradlew :services:analytics-service:test` exit 0
 - `backend-ci.yml` green
 - `docs/architecture/event-contracts.md` updated with `ParkingHistoryDeleted`
 
@@ -758,7 +760,7 @@ This PR does NOT: modify the producer (PR-5), add new Kafka topics, add Flyway m
 
 - AC-9: Analytics consumer ingests deletion events and increments counter.
 - R22 status changes from FAIL to PASS.
-- `./gradlew :analytics-service:test` exit 0.
+- `./gradlew :services:analytics-service:test` exit 0.
 - `event-contracts.md` updated.
 
 ---

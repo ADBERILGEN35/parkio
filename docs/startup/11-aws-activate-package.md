@@ -2,7 +2,7 @@
 
 ## Startup Description
 
-Parkio is an early-stage, community-powered parking intelligence platform that helps drivers find, share, verify, and manage real-world parking availability. It is mobile-first, privacy-conscious, and currently at release-candidate / hosted-beta preparation stage.
+Parkio is an early-stage, community-powered parking intelligence platform that helps drivers find, share, verify, and manage real-world parking availability. It is mobile-first and privacy-conscious. The web app is live with registration closed.
 
 ## Product Summary
 
@@ -10,17 +10,16 @@ Drivers can share parking spots with photos and context, discover nearby spots, 
 
 ## Current Stage
 
-- Release: `v1.0.0-rc1`.
-- Application certification: hosted-beta RC.
-- Live hosted beta: not yet deployed.
-- Public production: not ready.
+- Web app: live at `app.parkio.dev`, on one machine at Google Cloud; registration is closed.
+- Waiting list: open on `parkio.dev`.
+- Public launch: not yet.
 - Domain: `parkio.dev`.
 - Business validation: traction, revenue, retention, and willingness to pay are not yet measured.
 
 ## Technical Architecture
 
-- 10 Spring Boot microservices plus API gateway.
-- Java 21, Spring Boot 3.5.x, Spring Cloud Gateway.
+- 9 Spring Boot microservices plus API gateway.
+- Java 21, Spring Boot 4.1.x, Spring Cloud Gateway.
 - PostgreSQL/PostGIS database-per-service model.
 - Kafka event bus with outbox/inbox and DLT patterns.
 - Redis for edge/runtime support.
@@ -29,7 +28,7 @@ Drivers can share parking spots with photos and context, discover nearby spots, 
 - React web SPA.
 - Expo React Native mobile app.
 - Prometheus/Grafana/Loki/Alertmanager observability.
-- Docker Compose hosted-beta deployment path.
+- Docker Compose on one machine.
 
 ## Why AWS Fits
 
@@ -37,7 +36,7 @@ Parkio's current beta risk is mostly infrastructure maturity, not missing applic
 
 ## How AWS Credits Would Be Used
 
-- Host a staging and hosted-beta environment.
+- Host a staging environment and production.
 - Run application containers on EC2 first, or ECS/ECR when ready for managed container operations.
 - Move PostgreSQL/PostGIS workloads to RDS with backups and PITR when AWS is the landing zone.
   Per [ADR-PP-01A](../architecture/adr/ADR-PP-01A-managed-postgresql.md), **AWS RDS for PostgreSQL**
@@ -65,10 +64,8 @@ Parkio's current beta risk is mostly infrastructure maturity, not missing applic
 
 ## 3-Month Plan
 
-- Complete hosted-beta deployment on real infrastructure.
-- Configure `parkio.dev` beta subdomains.
-- Run preflight, HTTPS smoke, backup/restore, observability, and mobile device checks.
-- Recruit first private beta cohort.
+- Run a staging environment beside production.
+- Open registration to a first small group from the waiting list.
 - Measure activation, upload, verification, claim, report, notification, retention, support, and uptime metrics.
 - Decide whether the next AWS step is EC2 hardening or ECS/RDS/S3/MSK migration.
 
@@ -89,7 +86,7 @@ Parkio's current beta risk is mostly infrastructure maturity, not missing applic
 
 ## Success After Credits
 
-Success means Parkio has a live controlled beta, measured product usage, reliable operational evidence, and a clear decision on whether to continue toward public beta. It does not mean claiming public production before the documented blockers are closed.
+Success means that Parkio has accounts in use, measured product usage, reliable operational evidence, and a clear decision on whether to continue toward a public launch.
 
 ## Honest Current Metrics
 
@@ -98,13 +95,12 @@ Success means Parkio has a live controlled beta, measured product usage, reliabl
 - Retention: Not yet measured.
 - Partnerships: none documented.
 - Market size: TBD.
-- Live demo: TBD.
+- Live demo: https://app.parkio.dev/explore
 
 ## Links and Placeholders
 
 - Domain: `parkio.dev`.
-- GitHub repo: TBD.
-- Demo URL: TBD.
-- Certification docs: `docs/certification/`.
+- GitHub repo: https://github.com/ADBERILGEN35/parkio
+- Demo URL: https://app.parkio.dev/explore
 - Release docs: `docs/releases/`.
 - Operations docs: `docs/operations/`.

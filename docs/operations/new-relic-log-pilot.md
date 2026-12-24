@@ -1,5 +1,7 @@
 # New Relic log pilot — supported, bounded activation handoff
 
+> Kept as history: a trial of September 2026. No logs go to New Relic today, see [new-relic-log-continuous-operation.md](new-relic-log-continuous-operation.md).
+
 **Status:** synthetic end-to-end acceptance passed. The operator subsequently
 authorized one bounded real-log pilot on 2026-09-21, with a 26,214,400-byte
 persistent transport budget and a one-hour maximum. Its execution evidence,

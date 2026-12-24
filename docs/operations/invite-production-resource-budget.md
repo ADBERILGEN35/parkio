@@ -1,5 +1,7 @@
 # Invite-production resource-budget contract
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 The approval-time metric is the sum of effective `mem_limit` values for every
 classified service in the resolved invite-production Compose model. It is a
 configured ceiling, not measured usage, a reservation, or live host available

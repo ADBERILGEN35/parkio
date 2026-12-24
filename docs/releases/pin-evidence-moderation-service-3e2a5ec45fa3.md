@@ -15,5 +15,3 @@
 | scan | Trivy `aquasec/trivy:0.64.1` (security-ci container scan: CRITICAL fixed (all packages) + HIGH/CRITICAL fixed (libraries); ignorefile .trivyignore.yaml): fixed CRITICAL 0, fixed HIGH 3; critical gate pass, library gate pass, gate pass |
 | rollback | `none`: forward fix only, because earlier moderation-service images cannot load moderation cases with reason `AI_UNCERTAIN` (#823), and no migration flags it. The previous pin `ghcr.io/adberilgen35/parkio/moderation-service@sha256:80b705779b83edb4a4e1a4d7e31d002c8d7418f30b334c3bd9b25821ae1bcd16` (source `3de537c352c4e34b295fa47cf631beccc1b7036c`, publish run 46973478030), which production runs now, is not a recovery target |
 | rollback_provenance | none: no rollback image |
-| merge | pending: the pin PR for this release (a source change; merging it starts no deployment) |
-| deploy | not deployed: deploying this pin is a separate, owner-authorized step |

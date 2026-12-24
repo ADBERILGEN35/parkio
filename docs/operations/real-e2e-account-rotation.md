@@ -8,6 +8,7 @@ As of 2026-10-08 the value is removed from current source: `scripts/seed-real-e2
 environment (no default), and the browser tests use their own disposable fixture
 (`frontend/apps/web/e2e/fixtures/credentials.ts`). This does not remediate an account that was
 seeded with the old value on a hosted stack, and it does not erase the repository's history.
+The production host had no such account on 2026-12-24.
 
 ## 1. Verification (read-only, operator, on the host)
 

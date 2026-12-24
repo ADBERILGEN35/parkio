@@ -1,5 +1,7 @@
 # Parkio — Project Definition (for design-prompt work)
 
+> Kept as history: written in July 2026 for the design work. Today: [docs/README.md](docs/README.md).
+
 > Prepared 2026-07-17 from the actual repository state (`v1.0.0-rc1` line, master branch).
 > Purpose: give a designer / design-prompt author complete, honest context about what
 > Parkio is, what exists today, and what visual/brand system it uses.

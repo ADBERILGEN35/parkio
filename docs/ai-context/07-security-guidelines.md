@@ -14,7 +14,7 @@
   details are visible to the owner, `MODERATOR`/`ADMIN`, or unrelated users only
   while the spot is publicly visible; hidden resources must use not-found semantics
   instead of `403` so IDs cannot be probed.
-- AI validation findings are advisory/moderation data. Expose validation reads only
+- The findings of the photo check are moderation data. Expose validation reads only
   to `MODERATOR`/`ADMIN`; do not use them as owner-facing media/spot status APIs.
 - Principle of least privilege for roles, DB users, and cloud credentials.
 
@@ -203,12 +203,9 @@ Privilege boundaries / enforcement notes:
   HIGH/CRITICAL dependency vulnerabilities and CRITICAL container-image
   vulnerabilities, then tighten as the baseline stays clean.
 - CodeQL (SAST) and Trivy SARIF upload to GitHub Code Scanning are gated behind
-  the `CODEQL_ENABLED` repository variable. On the current personal/private repo
-  Code Scanning / GHAS is unavailable, so the gate stays off: the CodeQL job is
-  skipped and scan results are kept as workflow artifacts. After the repo moves to
-  an organization (or GHAS is enabled) and Code scanning is turned on, set
-  `CODEQL_ENABLED=true` to activate CodeQL and SARIF upload — no workflow edits
-  needed. Do not delete CodeQL to make CI green; gate it.
+  the `CODEQL_ENABLED` repository variable. The repository is public and the variable is
+  set, so CodeQL runs on pull requests. Do not delete CodeQL to make CI green; an alert is
+  fixed, or dismissed with its reason.
 - Keep the official Trivy Docker image pinned by digest in
   `.github/actions/trivy-image/Dockerfile`, and use the workspace cache. Do not
   install Trivy on the runner or use wrapper/action defaults. Never give a scanner
@@ -217,9 +214,9 @@ Privilege boundaries / enforcement notes:
   `.github/workflows/security-ci.yml`'s image matrix aligned with the service
   Dockerfiles under `services/*/Dockerfile`.
 - Dependabot must cover Gradle, the pnpm frontend workspace, GitHub Actions and
-  Docker images. GitHub Actions currently use mutable major tags and rely on
-  Dependabot for update PRs; full commit-SHA pinning is a production hardening
-  follow-up requiring verified SHAs.
+  Docker images. Actions of others are pinned to the full commit
+  ([workflow-security.md](../operations/workflow-security.md)); GitHub's own stay on major
+  tags by decision U08.
 
 ## Input & data protection
 
@@ -249,7 +246,7 @@ Privilege boundaries / enforcement notes:
   exceed configured limits fail closed and are not stored.
 - **Limitation:** malware scanning is **not** illegal/abusive-content classification
   (e.g. CSAM). That requires a managed content-safety provider and/or human
-  moderation; AI image validation stays **advisory** unless explicitly enforced.
+  moderation. The automatic photo check looks for a parking place, not for such content.
   Production should add a managed AV/content-safety provider.
 
 ## Abuse & rate limiting

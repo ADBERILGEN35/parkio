@@ -1,5 +1,7 @@
 # Parking Session Tag / Image Stage Rollout Manifest
 
+> Kept as history: state of July 2026. Today: [production-release-runbook.md](production-release-runbook.md).
+
 **Prepared:** 2026-07-25
 **Stage:** Tag + immutable image publish (no deployment)
 **Deployment status:** **NOT_DEPLOYED**

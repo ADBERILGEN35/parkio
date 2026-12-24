@@ -1,5 +1,7 @@
 # Unresolved CodeQL findings (api 2877ec81)
 
+> Kept as history: state of October 2026. The alerts were dismissed since: [CODEQL-ALERTS-1-5-6-DISPOSITION.md](../security/CODEQL-ALERTS-1-5-6-DISPOSITION.md).
+
 Record only. Not a fix, dismissal, or suppression. Not part of the
 recovery persist slice.
 

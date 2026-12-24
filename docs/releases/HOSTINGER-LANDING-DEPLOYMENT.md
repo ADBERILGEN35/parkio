@@ -1,6 +1,6 @@
 # Hostinger Static Landing Deployment
 
-> Historical July 2026 Vite landing instructions. Do not use this document for a new
+> Kept as history: the instructions of July 2026 for a landing page made with Vite. Do not use this document for a new
 > deployment. The canonical current source and operator procedure are in
 > [MARKETING-SOURCE-DEPLOYMENT.md](MARKETING-SOURCE-DEPLOYMENT.md).
 

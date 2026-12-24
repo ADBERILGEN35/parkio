@@ -18,7 +18,7 @@
 
  :: Spring Boot ::               (v3.5.15)
 
-2026-09-22T00:34:41.954+03:00  INFO 10060 --- [    Test worker] i.p.m.OfficialIzelmanCsvIsolatedDryRunIT : Starting OfficialIzelmanCsvIsolatedDryRunIT using Java 21.0.9 with PID 10060 (started by ADBERILGEN in C:\Users\ADBERILGEN\Documents\parkio-w01a\services\parking-service)
+2026-09-22T00:34:41.954+03:00  INFO 10060 --- [    Test worker] i.p.m.OfficialIzelmanCsvIsolatedDryRunIT : Starting OfficialIzelmanCsvIsolatedDryRunIT using Java 21.0.9 with PID 10060 (started by ADBERILGEN in <home>\Documents\parkio-w01a\services\parking-service)
 2026-09-22T00:34:41.955+03:00  INFO 10060 --- [    Test worker] i.p.m.OfficialIzelmanCsvIsolatedDryRunIT : No active profile set, falling back to 1 default profile: "default"
 2026-09-22T00:34:43.486+03:00  INFO 10060 --- [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
 2026-09-22T00:34:43.488+03:00  INFO 10060 --- [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.

@@ -6,7 +6,7 @@
 
 ## 1. MISSION & DESIGN THESIS
 
-You are designing the **complete UI** for **Parkio** — a community-powered parking intelligence platform. Drivers share a photo of an open parking spot; nearby drivers discover it, verify it, claim it after parking, or report it. Trust scores, functional levels, moderation, and advisory AI photo validation keep the signal honest.
+You are designing the **complete UI** for **Parkio** — a community-powered parking intelligence platform. Drivers share a photo of an open parking spot; nearby drivers discover it, verify it, claim it after parking, or report it. Trust scores, functional levels, moderation, and an automatic check of every photo keep the signal honest.
 
 **Design thesis — "The Living Signal."** Parkio's content is *perishable*. A spot lives ~10 minutes. It gets extended when verified, and it dies when someone parks in it. No other product has 10-minute-lifetime content, so **time is the design material**: countdowns, freshness decay, verification timestamps, and pulse/radar motifs are the visual core — not decoration. The product should feel like watching a city breathe.
 
@@ -243,7 +243,7 @@ Tone: concise, confident, calm, honest. **No city name, no fake numbers, no urge
 2. **Problem:** three tight statements over tonal cards (stale guesses · minutes-level change · local knowledge evaporates) — written as observations, not pain-point clichés.
 3. **Solution loop:** the 5-step loop (Paylaş → Keşfet → Güven → Temiz tut → Dön) as a horizontal pulse-connected diagram.
 4. **How it works:** 4-step stepper Find / Share / Verify / Return with small product-true UI vignettes (reuse real components; no fake screens with prices).
-5. **Feature groups:** verification & trust · levels that widen your map (radius diagram!) · Smart Return (opt-in) · moderation & AI photo gate (advisory).
+5. **Feature groups:** verification & trust · levels that widen your map (radius diagram!) · Smart Return (opt-in) · moderation & AI photo gate (it publishes, refuses or asks a person).
 6. **Trust & privacy section:** "Gözetim için değil, güven için." Cards: photo EXIF stripped · no movement history · you control notifications · data deletion on request.
 7. **Technology credibility:** quiet monospace strip (PostGIS nearby search · signed photo URLs · AI photo gate · event-driven moderation) — engineering honesty as marketing.
 8. **Hosted beta expectations:** plain card: what testers get, what's not ready yet.

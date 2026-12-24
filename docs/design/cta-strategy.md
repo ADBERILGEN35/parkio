@@ -1,5 +1,8 @@
 # CTA Strategy
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 The landing page should guide visitors toward one primary action while preserving useful secondary paths for reviewers, investors, and technical audiences.
 
 ## CTA Hierarchy

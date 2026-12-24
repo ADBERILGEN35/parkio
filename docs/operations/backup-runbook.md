@@ -303,24 +303,6 @@ take the offsite settings from the env file the backup uses, so run them from `/
 - A copy: `scripts/backup-offsite-pull.sh --env-file docker/.env.azure-hosted-beta --stamp <stamp>
   --dest <new directory>` downloads each object and runs `sha256sum -c SHA256SUMS`.
 
-**Replacing the interim job.** Until this kind is deployed, `/etc/cron.d/parkio-gcs-interim` runs
-`/usr/local/sbin/parkio-gcs-interim-sync.sh` at 04:20 UTC under the backup lock. It copies
-`/var/backups/parkio` into `gs://parkio-prod-backups-euw1/stamps` without replacing objects: the
-same `stamps/<stamp>/` layout, plus each `<stamp>.offsite-receipt.json` beside its stamp prefix,
-outside every stamp's listing. The outage stamps are also archived under `archive/civo-outage-20261123/`.
-Once the env file says `gcs`, a scheduled run prunes, so do steps 1 to 4 with the schedule held,
-or all of them before the next 03:30 UTC run:
-
-1. Update the checkout with the `gcs` kind and set the env lines above. Remove the Azure lines;
-   that subscription no longer exists.
-2. Run `backup-hosted-beta.sh --dry-run` under the lock, with the scheduled run's environment. The
-   preflight must pass.
-3. Make the first real run the bounded `--no-prune` run of [Offsite outage](#offsite-outage).
-4. Verify that stamp remotely, as above.
-5. Then remove the interim job: delete `/etc/cron.d/parkio-gcs-interim` and
-   `/usr/local/sbin/parkio-gcs-interim-sync.sh`. While both run, the 03:30 run uploads its stamp
-   first and the 04:20 copy skips those objects. If a `gcs` upload stops partway, the next interim
-   copy completes that stamp, `COMPLETE` included, but no receipt is written for it. Such a stamp
-   is unverified, even though its remote copy looks complete, until its dated acceptance
-   (outcomes 2 and 3) passes.
-6. Release the schedule. Pruning resumes with the next scheduled run (Offsite outage, step 5).
+**The interim copy job is gone.** Until this kind was deployed, a cron job on the host copied the local stamps into the same
+bucket. It was removed on 2026-11-24. A stamp that only that job copied has no receipt and counts as unverified until its
+dated acceptance (outcomes 2 and 3) passes. The stamps of the outage are also under `archive/civo-outage-20261123/`.

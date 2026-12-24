@@ -1,5 +1,8 @@
 # Waitlist Flow
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 The waitlist flow is the lightweight conversion path for `parkio.dev`.
 
 ## Flow

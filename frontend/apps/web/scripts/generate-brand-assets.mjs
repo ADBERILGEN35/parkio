@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 
-const ROOT = 'C:/Users/ADBERILGEN/Documents/parkio/frontend';
+const ROOT = path.resolve(import.meta.dirname, '../../..');
 const WEB_PUBLIC = path.join(ROOT, 'apps/web/public');
 const BRAND_DIR = path.join(WEB_PUBLIC, 'brand');
 const ICONS_DIR = path.join(WEB_PUBLIC, 'icons');

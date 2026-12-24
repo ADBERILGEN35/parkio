@@ -47,11 +47,11 @@ Product actions:
 
 Short:
 
-Parkio is in release-candidate / hosted-beta preparation.
+Parkio runs at app.parkio.dev: the map of car parks is open to everybody, registration is closed, and a waiting list is open.
 
 Full:
 
-Parkio is at `v1.0.0-rc1`. The application layer is certified for hosted-beta use. The live hosted beta is not yet deployed, and public production remains not ready.
+Parkio runs at https://app.parkio.dev, on one machine. The map of car parks is open to everybody. Registration is closed; the waiting list is on https://parkio.dev. The phone app is not in the app stores yet, and there has been no public launch.
 
 ## Trust Copy
 

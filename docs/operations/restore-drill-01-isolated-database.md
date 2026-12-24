@@ -205,7 +205,7 @@ operator assertion only; it does not certify coverage or unlock a BLOCKED cutoff
 
 ```bash
 unset BACKUP_ENCRYPT_PASSPHRASE
-docker rm -f rd-postgres && docker network rm rd-net && docker volume prune -f   # disposable drill host only
+docker rm -f -v rd-postgres && docker network rm rd-net      # -v: with the volume that holds the restored data
 rm -rf ~/rd/stamps ~/rd/work
 ```
 

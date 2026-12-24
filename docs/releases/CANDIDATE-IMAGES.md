@@ -3,8 +3,8 @@
 Owner decision 2026-10-07, item 3: new candidates are built from a pinned api revision in CI and
 accepted in isolation; obsolete locally built candidates are not published; publication is a
 separate approval. This page describes the two workflows that implement that and what each step
-proves. Pinning, deploying and rolling back stay separate steps with their own authorization
-(`docs/operations/hosted-beta-deploy.md`, the release pin files under `docker/`).
+proves. Pinning, deploying and rolling back stay separate steps with their own authorization; all of them
+in order: [production-release-runbook.md](../operations/production-release-runbook.md).
 
 ## 1. Build and accept: `Candidate images` (`.github/workflows/candidate-images.yml`)
 
@@ -32,8 +32,7 @@ trivy.txt, trivy-critical.txt, trivy-library.txt, trivy-summary.json, SHA256SUMS
 The images are kept as bytes rather than rebuilt at publication time because service jars carry
 build timestamps: the accepted image and the published image must be the same bytes.
 
-Supply-chain parity with release.yml (SBOM, attestations, cosign) is not part of the candidate flow;
-the release workflow remains the path that produces those.
+The runs make no SBOM of the images. Provenance is signed when the images are published (section 2).
 
 The auth+gateway acceptance follows the gateway of the current `api`: since #904 the gateway drops
 a user's cached session epoch when it relays that user's role change or revoke-all
@@ -90,16 +89,6 @@ verifies the registry: a single linux/amd64 manifest whose config digest equals 
 records `published-digests.json` (pin lines `ghcr.io/<repo>/<service>@sha256:…`, config digest,
 platform, revision, scan summary) as `candidate-published-<sha12>`.
 
-## 3. After publication (separate steps)
-
-- Pin PR: image lines only, from `published-digests.json` (auth and web pin files, GMP pins, and a
-  new pin file for the six services that still deploy from mutable local tags; U13 1219001778931476).
-- Deploy and rollback rehearsal through the production wrapper, then the live acceptance tasks
-  (U03 1219001664236540, U04 1219001664327469).
-
-## Relation to the earlier local candidates
-
-The September candidates (auth `e0007c3c…`, gateway `a6900165…`, web `7486e0b8…`) are not
-published: they predate #198/#261 (web) and #143/#161/#170 (gateway) and could not pass today's
-deploy guards or close CL-F28's live check. Their acceptance method lives on in the auth+gateway
-job above.
+At the end it signs the SLSA provenance of the ten service images (cosign, without a key of its own) and verifies it with the
+policy that the deployment wrapper applies at every `up` ([supply-chain-security.md](../operations/supply-chain-security.md#host-cosign-pin-b-02--candidate-slsa-attestations)).
+The web image has no such signature; the wrapper checks its contents instead (map, server configuration, API address).

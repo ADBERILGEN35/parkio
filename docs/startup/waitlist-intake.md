@@ -1,6 +1,8 @@
 # Parkio Waitlist Intake Contract
 
-Status: proposed contract only. Do not treat this as an implemented backend.
+Status: implemented in gateway-service. The addresses and fields of today are in
+[PARKIO-API-REFERENCE.md](../../PARKIO-API-REFERENCE.md); the consent texts in
+[waitlist-consent-text-versions.md](../architecture/waitlist-consent-text-versions.md).
 
 ## Goal
 
@@ -82,10 +84,7 @@ the table, with audit logging and explicit date filters. Export columns are:
 
 Do not expose export to moderators. Do not include IP/user-agent hashes in normal export.
 
-## Service Recommendation
+## Owner
 
-No existing service is clearly dedicated to marketing/waitlist ownership. The
-smallest safe implementation is a new narrow waitlist module in the gateway-facing
-public API layer only if it can be isolated with its own table, rate limit, and
-admin-only export. Otherwise keep the frontend placeholder until a dedicated
-waitlist owner/service is selected.
+gateway-service, with a database of its own (`parkio-postgres-gateway`). Administrators export the list and take people
+off it ([ADMIN-PANEL.md](../operations/ADMIN-PANEL.md)). No other service reads that data.

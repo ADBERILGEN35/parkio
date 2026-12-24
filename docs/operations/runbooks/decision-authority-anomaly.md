@@ -16,7 +16,8 @@ Publication may change
 
 ## Immediate safety action
 
-IMMEDIATE: authority.enabled=false canary=0
+At once: set `PARKIO_PARKING_DECISION_AUTHORITY_ENABLED=false` and `PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE=0` in the
+env file and recreate parking-service ([how](../kill-switch-catalogue.md#use-a-switch)).
 
 ## Diagnostics
 

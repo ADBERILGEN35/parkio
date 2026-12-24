@@ -1,5 +1,10 @@
 # Parkio — Production Deployment Readiness Plan
 
+> Kept as history: the plan of August 2026. Today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md),
+> [backup-restore-readiness.md](../operations/backup-restore-readiness.md) and [security-boundaries.md](../operations/security-boundaries.md).
+> Two parts still describe the running system: [Auth token storage](#auth-token-storage) up to
+> [Auth password reset](#auth-password-reset), and [Smart Return](#116-smart-return-privacy-note).
+
 > **Status:** planning document. Describes what is required to move Parkio from
 > local Docker beta to a hosted deployment. No cloud resources are provisioned by
 > this document — it is a proposal. It does not change application business logic

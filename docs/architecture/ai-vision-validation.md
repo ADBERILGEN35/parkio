@@ -53,7 +53,7 @@ supported; the default provider stays `heuristic`.
 - **Request:** one user turn — the base64 JPEG first, then the same prompt text as Gemini
   (`GeminiVisionClient.promptWithRegion`, so `promptVersion` is unchanged).
   `output_config.format` is a JSON schema with the same enums (`additionalProperties:
-  false`; the confidence `description` states the 0.0 to 1.0 scale the 0.70 thresholds
+  false`; the confidence `description` states the 0.0 to 1.0 scale that the thresholds
   assume, and the parser checks the range), `output_config.effort`
   defaults to `low`, `max_tokens` to 2048 (adaptive thinking counts toward it). No
   temperature/top_p/top_k, no prefill and no explicit thinking setting: Haiku 5.5 rejects

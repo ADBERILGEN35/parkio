@@ -1,17 +1,17 @@
 # Support
 
-Parkio is a hosted-beta candidate repository. Support is best-effort and focused
-on making the project understandable, reproducible, and safe to evaluate.
+Support is best-effort and focused on making the project understandable,
+reproducible, and safe to evaluate.
 
-## Release Status
+## Status
 
-Parkio **v1.0.0-rc1** is a **hosted-beta release candidate**. It is suitable for controlled operator-run deployments, not unattended public production.
+Parkio runs at <https://app.parkio.dev>, on one machine, with registration closed.
 
 | Track | Status |
 |-------|--------|
 | Local development | Supported through repository docs and issues |
-| Hosted beta | Supported through operator runbooks and preflight scripts |
-| Public production | Not supported on this release |
+| Production at `app.parkio.dev` | Run by the maintainer; [what ran since when](docs/releases/README.md) |
+| An installation of your own | Runbooks and preflight scripts, no promise |
 | Broad public open source | Pending final license selection |
 
 ## Documentation
@@ -22,13 +22,12 @@ Parkio **v1.0.0-rc1** is a **hosted-beta release candidate**. It is suitable for
 | Documentation index | [docs/README.md](docs/README.md) |
 | Architecture | [docs/architecture/README.md](docs/architecture/README.md) |
 | Docker / local stack | [`docker/README.md`](docker/README.md) |
-| Hosted beta deploy | [`docs/beta/deploy-runbook.md`](docs/beta/deploy-runbook.md) |
-| VPS checklist | [`docs/operations/vps-hosted-beta-checklist.md`](docs/operations/vps-hosted-beta-checklist.md) |
+| Production and incidents | [`docs/operations/README.md`](docs/operations/README.md) |
+| Installation of your own | [`docs/beta/deploy-runbook.md`](docs/beta/deploy-runbook.md), [checklist](docs/operations/vps-hosted-beta-checklist.md) |
 | Backup & restore | [`docs/operations/backup-runbook.md`](docs/operations/backup-runbook.md) |
 | Disaster recovery | [`docs/operations/disaster-recovery-runbook.md`](docs/operations/disaster-recovery-runbook.md) |
-| Mobile release | [`docs/beta/mobile-release.md`](docs/beta/mobile-release.md) |
-| Known issues | [`docs/releases/KNOWN-ISSUES.md`](docs/releases/KNOWN-ISSUES.md) |
-| RC1 checklist | [`docs/releases/RC1-CHECKLIST.md`](docs/releases/RC1-CHECKLIST.md) |
+| Phone app | [`frontend/apps/mobile-v2/README.md`](frontend/apps/mobile-v2/README.md), [release build](frontend/apps/mobile-v2/NATIVE-BUILD.md) |
+| Releases | [`docs/releases/README.md`](docs/releases/README.md) |
 
 ## Getting Help
 
@@ -38,8 +37,8 @@ Parkio **v1.0.0-rc1** is a **hosted-beta release candidate**. It is suitable for
 | Documentation problem | Use the documentation issue template |
 | Scoped product proposal | Use the feature request template |
 | Security vulnerability | Follow [SECURITY.md](SECURITY.md), not public issues |
-| Hosted-beta operation | Start with [docs/beta/deploy-runbook.md](docs/beta/deploy-runbook.md) |
-| Waitlist/privacy deletion request | Use the contact path documented on the beta legal pages before public intake |
+| Operation | Start with [docs/operations/README.md](docs/operations/README.md) |
+| Leaving the waiting list, or deleting data | The contact on <https://parkio.dev/privacy/> |
 
 Good support requests include the command run, expected result, actual result,
 environment, logs with secrets redacted, and the relevant commit or branch.
@@ -59,5 +58,5 @@ environment, logs with secrets redacted, and the relevant commit or branch.
 ## Response Expectations
 
 There is no guaranteed service-level agreement for public repository support.
-Security reports and hosted-beta blockers should be prioritized over general
-questions and enhancement ideas.
+Security reports and faults in production come before general questions and
+enhancement ideas.

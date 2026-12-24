@@ -1,5 +1,8 @@
 # Component Personality
 
+> Kept as history: an early direction that was not used. The colours are in [PARKIO-DESIGN-BRIEF.md](../../PARKIO-DESIGN-BRIEF.md)
+> and [`index.css`](../../frontend/apps/web/src/styles/index.css) of the web app.
+
 ## Overall Feel
 
 Components should feel precise, friendly, and dependable. Avoid over-rounded playful UI and heavy enterprise panels.

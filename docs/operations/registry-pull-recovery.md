@@ -78,8 +78,8 @@ On the new host, as root, before the "Full host rebuild" steps of the
 
 ```bash
 git clone https://github.com/ADBERILGEN35/parkio.git /opt/parkio && cd /opt/parkio
-# the last change of the pins on api: what production ran. master and the tags of July 2026 have no pins
-git checkout --detach "$(git log -1 --format=%H origin/api -- 'docker/*release-pin*.yml')"
+git show origin/api:docs/releases/README.md | grep -m1 '^| 20'      # the newest release: its commit stands under "Pins"
+git checkout --detach <that commit>            # what production ran. master and the tags of July 2026 have no pins
 ./scripts/install-cosign-pinned.sh             # the deployment wrapper checks the signature of every image with it
 IFS= read -r -s -p "GHCR read token: " token   # typed or pasted from the secrets store; never an argument, never in history
 printf '%s' "$token" | docker login ghcr.io -u '<user>' --password-stdin

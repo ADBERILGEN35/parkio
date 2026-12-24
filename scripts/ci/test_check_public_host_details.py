@@ -126,6 +126,38 @@ class Mailboxes(unittest.TestCase):
         self.assertNotIn("some.body", output.getvalue())
 
 
+class HomeFolders(unittest.TestCase):
+    REASON = "home folder of a named person or login"
+
+    def test_the_folder_of_a_person_or_a_login(self):
+        for who in ("jane", "Jane.Doe", "deploy"):
+            for line in (rf"cd C:\Users\{who}\Documents\parkio", rf'"path": "C:\\Users\\{who}\\x"', f"cd /c/Users/{who}/parkio",
+                         f"/mnt/d/Users/{who}", f"open /Users/{who}/parkio", f"DOCKER_CONFIG=/home/{who}/.docker", f"`/home/{who}`"):
+                self.assertEqual(reasons(line), [self.REASON], line)
+
+    def test_placeholders_build_machines_and_routes_pass(self):
+        for line in (r"C:\Users\<name>\parkio", r"<home>\Documents", "DOCKER_CONFIG=/home/<account>/.docker", "/home/runner/work",
+                     r"%USERPROFILE%\.gradle", "/users/me/stats", "GET /api/v1/users/42", "/home/${USER}/x", "docs/home/start.md"):
+            self.assertEqual(reasons(line), [], line)
+
+
+class CloudAccounts(unittest.TestCase):
+    REASON = "id of a cloud account"
+    ID = "-".join(("3f2a9c1e", "7b64", "4d0f", "9a58", "c0d1e2f3a4b5"))
+
+    def test_the_id_of_a_subscription_a_tenant_or_a_billing_account(self):
+        for line in (f"| Subscription ID | `{self.ID}` |", f"/subscriptions/{self.ID}/resourceGroups/x", f"tenantId={self.ID}",
+                     f"AZURE_TENANT_ID: {self.ID.upper()}", "billing account " + "-".join(("01A2B3", "C4D5E6", "F7A8B9"))):
+            self.assertEqual(reasons(line), [self.REASON], line)
+
+    def test_made_up_ids_and_ids_of_other_things_pass(self):
+        for line in ("/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/x",
+                     f"subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '{self.ID}')",
+                     f'{{"eventId":"{self.ID}","eventType":"waitlist.subscription_confirmed"}}', f"request {self.ID}",
+                     "billingAccounts/ABCDEF-123456-7890AB"):
+            self.assertEqual(reasons(line), [], line)
+
+
 class Report(unittest.TestCase):
     def test_the_report_names_file_and_line_but_not_the_value(self):
         with tempfile.TemporaryDirectory() as root:

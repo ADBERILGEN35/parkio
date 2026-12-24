@@ -1,5 +1,7 @@
 # Azure Hosted-Beta Readiness
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## Repository deployment model
 
 The current hosted path merges, in order:

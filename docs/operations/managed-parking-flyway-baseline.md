@@ -1,5 +1,7 @@
 # Managed parking Flyway baseline (PROD-DEPLOY-01A-R8.5)
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 How `parkio_parking` migrates on managed PostgreSQL, why `baselineOnMigrate` could not do it, and
 the one-time preparation live invite-production still needs.
 

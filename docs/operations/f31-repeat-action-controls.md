@@ -1,5 +1,7 @@
 # F-31 repeat-action controls — investigation record
 
+> Kept as history: an investigation of October 2026.
+
 Issue: #384 · date: 2026-10-15 · **no product fix authorized**
 
 ## Controls exercised (synthetic fixtures only)

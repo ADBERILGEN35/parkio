@@ -26,7 +26,7 @@ Spring Cloud Gateway
         +-- Kafka events and DLTs
         +-- Redis caches and rate limits
         +-- MinIO-compatible media storage
-        +-- Prometheus, Grafana, Loki, Alertmanager
+        +-- Prometheus, Alertmanager (Grafana and Loki: not in production)
 ```
 
 ## Gateway
@@ -38,6 +38,9 @@ and edge authorization before forwarding requests to internal services.
 The gateway also owns the narrow public waitlist intake path because it is an
 edge-facing beta collection workflow, not a parking-domain service.
 
+The apps look for a place by its name through the gateway too, never at the provider:
+[ADR-014](adr/ADR-014-place-search-through-the-gateway.md).
+
 ## Services
 
 Each service owns its own application logic and persistence. Service boundaries
@@ -48,7 +51,7 @@ are documented in [Service Boundaries](../ai-context/03-service-boundaries.md).
 | `auth-service` | Login, refresh tokens, JWKS, sessions, auth lifecycle |
 | `user-service` | User profile and account-facing user data |
 | `parking-service` | Spot creation, discovery, verification, claim/report flows |
-| `media-service` | Presigned uploads, scanning, storage metadata, signed reads |
+| `media-service` | Uploads, scanning, storage metadata, signed reads |
 | `gamification-service` | Score, reputation, and incentive foundations |
 | `notification-service` | Notification inbox, delivery attempts, push integration |
 | `moderation-service` | Moderation queues and review workflows |
@@ -73,8 +76,9 @@ patterns, and dead-letter topics. Event shape and transport guidance live in:
 
 ## Storage
 
-Media storage uses MinIO/S3-compatible object storage. Uploads go through
-presigned URLs, malware scanning, metadata persistence, and signed access URLs.
+Media storage uses MinIO/S3-compatible object storage. Uploads are multipart
+requests through the gateway; media-service looks for malware, stores the photo and
+its metadata. Reads use presigned URLs.
 Parking publication depends on media readiness rather than raw client claims.
 
 ## Security
@@ -87,6 +91,7 @@ Security is layered:
 - Web HttpOnly refresh cookies and mobile secure token storage.
 - Public waitlist metadata minimized through hashing and rate limits.
 - Supply-chain scanning and secret preflight checks.
+- [Login throttling](login-throttling.md) (CL-F15), keyed by account and client; trust model for `X-Parkio-Client-Ip`.
 
 Internal calls and Kafka currently rely on one shared gateway secret and an
 unauthenticated broker; the approved replacement (per-service identity, endpoint
@@ -103,7 +108,8 @@ References:
 
 The repository includes Prometheus metrics, Grafana dashboards, Loki logs,
 Alertmanager configuration, runtime validation scripts, and performance smoke
-assets. See:
+assets. In production Prometheus, Alertmanager and the exporters run; Grafana, Loki,
+Promtail and Tempo are off. See:
 
 - [Observability Metrics](observability-metrics.md)
 - [Runtime Validation](../operations/runtime-validation.md)
@@ -111,15 +117,21 @@ assets. See:
 
 ## Deployment
 
-Local and hosted-beta environments are represented with Docker Compose overlays.
-Hosted beta assets include Caddy/TLS routing, preflight checks, deploy/rollback
-scripts, backup/restore runbooks, and VPS sizing guidance.
+The local stack and production are both Docker Compose. Production is one machine with a Compose project of
+many files, always used through `scripts/parkio-prod-compose.sh`.
 
 Start with:
 
-- [Hosted Beta Runbook](../../HOSTED-BETA-RUNBOOK.md)
-- [docker/README.md](../../docker/README.md)
-- [Production Readiness](production-readiness.md)
+- [Hosted Beta Runbook](../../HOSTED-BETA-RUNBOOK.md), the guide for production
+- [Operations](../operations/README.md), every runbook
+- [docker/README.md](../../docker/README.md), the local stack
+
+### PP-01, managed databases on Azure: not carried out
+
+Plans and trials of August 2026, kept as history; the statuses are of that time. Production has moved to Google Cloud since,
+with its databases in containers.
+
+- [Production Readiness](production-readiness.md), the plan as a whole
 - [ADR-PP-01A Managed PostgreSQL provider and topology](adr/ADR-PP-01A-managed-postgresql.md) (**ACCEPTED WITH CONDITIONS** — PP-01 implementation remains open)
 - [PP-01B Spike Registry](pp-01b-spike-registry.md)
 - [PP-01B-SPIKE-01 Azure technical validation](pp-01b-spike-01.md) (**CLOSED — ACCEPT WITH NON-BLOCKING NOTES**)
@@ -129,7 +141,6 @@ Start with:
 - [PP-01B-IAC-01 Terraform](../../infra/terraform/README.md) (offline authoring **CLOSED**; **PP-01B still OPEN**; no apply until Mode B gates)
 - [PP-01B Mode B authorization](pp-01b-mode-b-authorization.md) (**AUTHORIZED FOR STEP 2** — `PP-01B-MODE-B-20260804-01`; IAC-02 enablement; Step 3B not started)
 - [PP-01B-IAC-02 Terraform](../../infra/terraform/README.md) (Mode B sandbox enablement; no apply)
-
 
 ## Parking Validation / Decision Architecture (WP-05)
 
@@ -173,14 +184,7 @@ Canonical municipal source architecture inside parking-service (İzmir / İZUM f
 - [İZELMAN Discovery Report](wp-data-01-izelman-discovery.md)
 - [Municipal Source Runbook](../operations/municipal-parking-source-runbook.md)
 
-## Current Limitations
-
-Parkio is not public-production ready. Known blockers include managed HA data
-services (PP-01 architecture decided in [ADR-PP-01A](adr/ADR-PP-01A-managed-postgresql.md);
-implementation still open), secrets manager and rotation workflow, stronger CD rollback,
-production on-call process, and production-scale validation.
-
-See [Known Issues](../releases/KNOWN-ISSUES.md) for the current blocker list.
+The packages after it. Each status is that of the day on which the package ended:
 
 - [DATA-WP-02 OSM İzmir import](wp-data-02-osm-izmir-facility-import.md)
 - [ADR: OSM import tooling](adr/ADR-WP-DATA-02-osm-import-tooling.md)
@@ -246,4 +250,14 @@ See [Known Issues](../releases/KNOWN-ISSUES.md) for the current blocker list.
 > (`docs/architecture/wp-07-*`, `frontend/architecture/sprint-3/WP-07-MOBILE.md`).
 > Municipal data packages use **DATA-WP-NN** / `wp-data-NN-*` and must not reopen
 > `wp-05-*`, ops `wp-06-*`, or mobile/session `wp-07-*`.
-- [login-throttling.md](login-throttling.md): CL-F15 login throttling keyed by account and client; trust model for `X-Parkio-Client-Ip`.
+
+## Current Limitations
+
+- One machine: when it is away, Parkio is away. There is no standby and no managed database.
+- A restore and a rollback are refused in production; see
+  [Backup and restore: what is proven](../operations/backup-restore-readiness.md) and the
+  [Disaster Recovery Runbook](../operations/disaster-recovery-runbook.md).
+- Secrets live in one env file on the machine, without a store and without automatic rotation.
+- Services trust each other by one shared secret; see [Security Boundaries](../operations/security-boundaries.md).
+
+The open work stands in the [issues of the repository](https://github.com/ADBERILGEN35/parkio/issues).

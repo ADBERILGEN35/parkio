@@ -1,5 +1,7 @@
 # RC2 — Hosted Beta Deployment Report
 
+> Kept as history: a report of July 2026 that ends in NO GO. Production runs since: [README.md](README.md).
+
 **Date:** 2026-07-07  
 **Sprint:** RC2 — Hosted Beta Deployment  
 **Release tag:** `v1.0.0-rc1` (`57b761664424d81fd0315a13176144df0ad1f4ce`)  

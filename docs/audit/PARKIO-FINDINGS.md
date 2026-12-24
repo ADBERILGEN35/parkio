@@ -1,5 +1,7 @@
 # Parkio Audit Findings — Sprint A1
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Date:** 2026-07-12 · **Commit:** `f5efa0ddae1a` · **Findings:** 29 (CRITICAL 0, HIGH 3, MEDIUM 13, LOW 11, INFO 2)
 
 Machine-readable versions: [`findings.json`](findings.json), [`findings.csv`](findings.csv). IDs and severities are identical across all three files.
