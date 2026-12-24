@@ -213,7 +213,7 @@ describe('Smart Return home picker (S-D8)', () => {
     expect(view.getByTestId('map-surface')).toBeOnTheScreen();
 
     save(view);
-    await waitFor(() => expect(view.queryByTestId('map-surface')).toBeNull());
+    await waitFor(() => expect(view.queryByTestId('map-surface')).not.toBeOnTheScreen());
     expect(usersApi.updateSmartReturnSettings.mock.calls[1]).toEqual(usersApi.updateSmartReturnSettings.mock.calls[0]);
   });
 
