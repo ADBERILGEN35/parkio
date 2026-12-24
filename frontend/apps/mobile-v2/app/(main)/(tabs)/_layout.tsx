@@ -10,6 +10,7 @@ import {
 import { draftPhotoExists } from '@/features/share/prepareImage';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useT } from '@/i18n/LocaleProvider';
+import { debugLog } from '@/lib/debugLog';
 import { useToast } from '@/providers/ToastProvider';
 
 function returnHrefFromPath(pathname: string): ShareReturnHref | undefined {
@@ -32,7 +33,7 @@ export default function TabsLayout() {
 
   const openShare = useCallback(
     (source: ShareSource) => {
-      console.info(`[ShareSheet] onPick source=${source} -> navigate share wizard`);
+      debugLog(`[ShareSheet] onPick source=${source} -> navigate share wizard`);
       const entry = useShareSheetStore.getState().entry;
       beginSession(entry, returnHrefFromPath(pathname));
       closeSheet();

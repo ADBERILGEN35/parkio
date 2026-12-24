@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { useKeyboardShown } from './useKeyboardShown';
 import { useT } from '@/i18n/LocaleProvider';
+import { debugLog } from '@/lib/debugLog';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -22,13 +23,6 @@ const MIN_BACKDROP = 44;
 
 /** Live mount counter for diagnostic builds (no PII). */
 let sheetMountCount = 0;
-
-/** Diagnostics for development builds only: release builds wrote them to logcat on every sheet. */
-function debugLog(message: string): void {
-  if (__DEV__) {
-    console.info(message);
-  }
-}
 
 /**
  * Action bottom sheet. Modal-based.
