@@ -1,6 +1,7 @@
 # Registry pull recovery (U14, CL-N03)
 
-Production images live in the private GitHub Container Registry (`ghcr.io/adberilgen35/parkio`).
+Production images live in the GitHub Container Registry (`ghcr.io/adberilgen35/parkio`). The eleven service images are
+private; the MinIO pair is public, on purpose ([minio-upgrade-runbook.md](minio-upgrade-runbook.md#1-publish-the-images)).
 After a host loss, a new host can start the pinned production set only if it can pull those
 digests. This document is the inventory of what it must pull, the credential it uses, who holds
 and renews that credential, and the proof that the credential alone is enough.
@@ -27,7 +28,7 @@ images:
 | `web@sha256:…` | web SPA | `docker/docker-compose.web-release-pin.yml` |
 | `gateway-service@sha256:…`, `media-service@sha256:…`, `parking-service@sha256:…` | GMP services | `docker/docker-compose.gmp-release-pins.yml` |
 | `user-service@sha256:…`, `gamification-service@sha256:…`, `notification-service@sha256:…`, `moderation-service@sha256:…`, `ai-validation-service@sha256:…`, `analytics-service@sha256:…` | the six app services the deploy used to build on the host (U13) | `docker/docker-compose.app-release-pins.yml` |
-| `minio@sha256:…`, `mc@sha256:…` | object storage and its client (also used by backup and restore scripts) | `docker/docker-compose.yml` defaults and `docker/.env.example` |
+| `minio-server@sha256:…`, `minio-client@sha256:…` (public) | object storage and its client (also used by backup and restore scripts) | `docker/docker-compose.yml` defaults and `docker/.env.example` |
 
 Not in the inventory, on purpose:
 
@@ -72,18 +73,33 @@ in which case revoke immediately and then rotate.
 
 ## Fresh-host procedure
 
-On the new host, before the "Full host rebuild" steps of the
+On the new host, as root, before the "Full host rebuild" steps of the
 [disaster recovery runbook](disaster-recovery-runbook.md) start containers:
 
 ```bash
 git clone https://github.com/ADBERILGEN35/parkio.git /opt/parkio && cd /opt/parkio
-git checkout <release SHA>                     # the pins of that release are the inventory
+# the last change of the pins on api: what production ran. master and the tags of July 2026 have no pins
+git checkout --detach "$(git log -1 --format=%H origin/api -- 'docker/*release-pin*.yml')"
+./scripts/install-cosign-pinned.sh             # the deployment wrapper checks the signature of every image with it
 IFS= read -r -s -p "GHCR read token: " token   # typed or pasted from the secrets store; never an argument, never in history
 printf '%s' "$token" | docker login ghcr.io -u '<user>' --password-stdin
 unset token
-scripts/registry-recovery-images.sh pull       # every pin pulled, digest and linux/amd64 verified
-docker logout ghcr.io                          # the deployment wrapper does its own login if it needs one
+scripts/registry-recovery-images.sh pull       # Parkio's own images: digest and linux/amd64 verified
 ```
+
+Then put `docker/.env.azure-hosted-beta` in place (from the secrets store, `600 root:root`) and fetch the images of the
+others: databases, Kafka, Redis, ClamAV, the proxy and Prometheus. `up` never pulls, and is refused while the image of any
+service is missing:
+
+```bash
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
+scripts/parkio-prod-compose.sh config --images | sort -u | while read -r image; do
+  docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" || echo "MISSING: $image"
+done
+```
+
+Stay signed in until the last `up`: the deployment wrapper reads the signatures of the images from the registry with this
+sign-in and has none of its own. Then `docker logout ghcr.io`.
 
 `pull` prints one line per image (and the registry's reason when one fails) and a final `N/N images
 pulled with the pinned digest on linux/amd64` line; any failure makes it exit non-zero. It never
@@ -96,7 +112,7 @@ Workflow `.github/workflows/registry-pull-recovery.yml` has no `packages` permis
 | Job | Runs on | Proves |
 |---|---|---|
 | `script-tests` | pull requests touching the pins, the script or this document; dispatch | the inventory and the pull check behave (fixtures and a fake docker; mutable pins refused; wrong digest or platform refused; `--expect-denied` semantics) and prints the current inventory |
-| `scope-less-token-denied` | same | a `GITHUB_TOKEN` without `read:packages` cannot pull any inventory image: after a public control pull proves the registry answers, `pull --expect-denied` passes only when the registry refuses every pull for lack of access. GHCR answers a logged-in token without access with `manifest unknown` (it hides private manifests rather than saying denied), so that text counts as a denial; a network or daemon failure fails the job instead of passing as a denial |
+| `scope-less-token-denied` | same | a `GITHUB_TOKEN` without `read:packages` cannot pull any private inventory image: after a public control pull proves the registry answers, `pull --expect-denied` passes only when the registry refuses every one of them for lack of access. The two images that are public on purpose (`PUBLIC_RE` in the script) must be pulled instead; an image that turns public without being listed there fails the job. GHCR answers a logged-in token without access with `manifest unknown` (it hides private manifests rather than saying denied), so that text counts as a denial; a network or daemon failure fails the job instead of passing as a denial |
 | `custody-credential-pull` | `workflow_dispatch` only | a fresh `ubuntu-latest` runner, logged in with nothing but the recovery credential, pulls every inventory digest and verifies digest and platform. Without the two secrets it stops with `BLOCKED — RECOVERY REGISTRY CREDENTIAL NOT CONFIGURED` (exit 2) |
 
 The dated acceptance for this document is a green `custody-credential-pull` run after the

@@ -9,6 +9,7 @@
 #     --manifest /path/to/stamp/backup-manifest.json --recovery-cutoff 2026-09-24T12:00:00Z
 #   PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest ... --dry-run
 #   PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest ... --yes --only minio
+# In production the env file is docker/.env.azure-hosted-beta, and only --dry-run is allowed.
 #
 # --dry-run and --yes count only on the command line: DRY_RUN or ASSUME_YES from the
 # environment or the env file is ignored with a WARN. A dry run decrypts nothing.
@@ -87,7 +88,7 @@ while [ "$#" -gt 0 ]; do
     --erasure-trust) option_value "$1" "${2-}"; ERASURE_TRUST="$2"; shift 2 ;;
     --recovery-attempt) option_value "$1" "${2-}"; RECOVERY_ATTEMPT="$2"; shift 2 ;;
     --recovery-dir) option_value "$1" "${2-}"; RECOVERY_DIR="$2"; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -288,6 +289,43 @@ restore_databases() {
   done < <(jq -r '.databases[]' "${MANIFEST}")
 }
 
+# Takes out of a private copy of the bucket every object that the restored media database does not name.
+# The databases are dumped before the bucket is copied, so a photo uploaded in between is in the copy
+# only. Nobody could open it, and no erasure would find it: its key does not tell whose it is.
+drop_unnamed_objects() {  # drop_unnamed_objects COPY_DIR NAMES_FILE
+  local copy="$1" names="$2" dest_json media_ref media_user media_db
+  dest_json="$(parkio_restore_isolated_postgres_json media)" || return 1
+  media_ref="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["containerId"])' <<<"${dest_json}")" || return 1
+  media_user="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["user"])' <<<"${dest_json}")" || return 1
+  media_db="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["database"])' <<<"${dest_json}")" || return 1
+  # A dump of an earlier version may lack the small copies' column or the table of recorded writes.
+  docker exec -i "${media_ref}" psql -X -q -At -v ON_ERROR_STOP=1 -U "${media_user}" -d "${media_db}" \
+    > "${names}" <<'SQL' || return 1
+SELECT to_regclass('media_object_writes') IS NOT NULL AS has_writes \gset
+SELECT object_key FROM media_files;
+SELECT to_jsonb(m) ->> 'small_object_key' FROM media_files m WHERE to_jsonb(m) ->> 'small_object_key' IS NOT NULL;
+\if :has_writes
+SELECT object_key FROM media_object_writes;
+\endif
+SQL
+  python3 - "${copy}" "${names}" <<'PY'
+import os, sys
+copy, names = sys.argv[1], sys.argv[2]
+with open(names, encoding="utf-8") as lines:
+    named = {line.rstrip("\n") for line in lines}
+kept = left_out = 0
+for folder, _, files in os.walk(copy):
+    for name in files:
+        path = os.path.join(folder, name)
+        if os.path.relpath(path, copy).replace(os.sep, "/") in named:
+            kept += 1
+        else:
+            os.remove(path)
+            left_out += 1
+print(f"Media objects: {kept} to restore, {left_out} left out because the restored media database does not name them")
+PY
+}
+
 restore_minio() {
   local stage=""
   local mirror_src=""
@@ -353,8 +391,16 @@ restore_minio() {
     if [ "${cleanup_stage}" -eq 1 ]; then rm -rf "${stage}"; fi
     return 1
   fi
+  # The databases were restored just before only in a full restore. Never in the backup itself.
+  if [ "${ONLY:-all}" = "all" ] && [ "${cleanup_stage}" -eq 1 ]; then
+    if ! drop_unnamed_objects "${mirror_src}" "${stage}/named-objects"; then
+      echo "ERROR: cannot tell which stored objects the restored media database names; the bucket was not restored." >&2
+      rm -rf "${stage}"
+      return 1
+    fi
+  fi
   local mc_image
-  mc_image="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}"
+  mc_image="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}"
   # The credentials reach mc on stdin, never a process argument (see scripts/backup-minio.sh).
   printf '%s\n%s\n' "${minio_user}" "${minio_password}" | MSYS_NO_PATHCONV=1 docker run --rm -i \
     --network "${network}" \

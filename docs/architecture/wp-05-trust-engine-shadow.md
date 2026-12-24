@@ -196,22 +196,24 @@ Exact outcome redelivery therefore results in one logical trust update.
 ## 21. Ordering and concurrency
 
 Ordering is canonical by durable outcome evaluation time and id:
-- `OutcomeHistoryJpaRepository.claimPendingReporterOutcomes()` orders by `outcome_history.evaluated_at`, then `outcome_history.id`
-- ledger history reads order by `evaluated_at`, then `id`
+- ledger history reads order by `evaluated_at`, then `id`, and the fold follows them
+- the claim hands outcomes out in the order they were stored (section 22), which is nearly always the order they were evaluated in; an outcome that comes out of order is folded into its place
 
 Projection updates use optimistic locking in `TrustSnapshotEntity.version`, surfaced as `TrustShadowProjectionConflictException`.
 
-An update locks the subject's snapshot row (`TrustSnapshotWritePort.lock`) before it reads anything (PKDB-07, PKTRUST-08). When the locked snapshot is of the running policy version, no ledger row of that version is later than it, and the new evidence comes after it (the normal case, as the claim hands outcomes out in evaluation order), the update starts from the locked snapshot and does not read the subject's ledger; under v2 it reads only the rows of the evidence's spot. Otherwise (no snapshot yet, a snapshot of the other version, or out-of-order evidence) it reads the subject's rows of the running version once and folds them in canonical order around the new evidence (`TrustLedgerFold`). Two first updates of a subject without a snapshot row have nothing to lock: the second insert fails with `SNAPSHOT_CONFLICT` and the outcome runs again.
+An update locks the subject's snapshot row (`TrustSnapshotWritePort.lock`) before it reads anything (PKDB-07, PKTRUST-08). When the locked snapshot is of the running policy version, no ledger row of that version is later than it, and the new evidence comes after it (the normal case, as the claim hands outcomes out in the order they were stored), the update starts from the locked snapshot and does not read the subject's ledger; under v2 it reads only the rows of the evidence's spot. Otherwise (no snapshot yet, a snapshot of the other version, or out-of-order evidence) it reads the subject's rows of the running version once and folds them in canonical order around the new evidence (`TrustLedgerFold`). Two first updates of a subject without a snapshot row have nothing to lock: the second insert fails with `SNAPSHOT_CONFLICT` and the outcome runs again.
 
 ## 22. Trigger/delivery model
 
 Shadow trust drains from durable outcome history, not request payloads:
 - claim port: `ValidatedOutcomeForTrustReadPort`
-- repository claim query: `OutcomeHistoryJpaRepository.claimPendingReporterOutcomes`
+- repository claim queries: `OutcomeHistoryJpaRepository.claimPendingReporterOutcomes` and `claimFailedReporterOutcomes`
 - scheduler: `TrustShadowJob`
 - row transaction boundary: `TrustShadowRowProcessor.process`
 
 The checkpoint is trust-side idempotency in `trust_ledger`, not mutation of outcome history.
+
+A claim does not read every outcome of the retention period to see that it has its ledger row. It takes the outcomes that failed and whose next attempt is due, whatever their age. Then it reads on in the order the outcomes were stored (`created_at`), from the first one the claim before it found pending, or from ten minutes ago if that is earlier: an outcome takes its time before its transaction commits, so it can appear behind later ones. That position is in memory. One claim a day looks at every outcome of the period again, and so does the first claim of a process, which is also what a switch of the policy version needs (section 25).
 
 ## 23. Failure isolation
 
@@ -237,7 +239,7 @@ Separated version dimensions:
 
 Unknown policy and schema versions fail explicitly.
 
-The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, so switching to v2 makes the existing job evaluate every evidence outcome of the retention period (365 days, section 30) again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims the outcomes first evaluated under v2, which have only v2 rows, and evaluates them under v1; the v2 rows stay. A subject's snapshot stays of v2 until its next v1 update, which refolds its v1 rows.
+The policy the job writes is `parkio.lifecycle.trust-shadow.policy-version` (`PARKIO_TRUST_SHADOW_POLICY_VERSION`), `trust-policy-v1` (default) or `trust-policy-v2`; any other value stops the start (`TrustShadowPolicy`). The claim looks for outcomes without a ledger row of the running version, from the oldest on when the process starts, so switching to v2 makes the existing job evaluate every evidence outcome of the retention period (365 days, section 30) again under v2 (idempotent and restartable, at the job's batch size and delay: about 6,000 outcomes an hour at the defaults). The v1 rows stay; the subject's snapshot is replaced by the v2 fold at its first v2 update. Switching back to v1 claims the outcomes first evaluated under v2, which have only v2 rows, and evaluates them under v1; the v2 rows stay. A subject's snapshot stays of v2 until its next v1 update, which refolds its v1 rows.
 
 Rollback, by the source commit of the parking-service image a rollback would start (`docker/docker-compose.gmp-release-pins.yml` names it):
 

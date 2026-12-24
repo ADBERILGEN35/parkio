@@ -21,7 +21,7 @@ RAM values are current hard ceilings, not reservations. Recommended figures incl
 
 | Component | Image / port | Persistence | RAM min / recommended | CPU and disk risk | Beta class / exposure | Health / backup / main failure |
 |---|---|---|---|---|---|---|
-| Caddy | `caddy:2.8-alpine`; 80,443 TCP; 443 UDP | cert/config volumes | 256 MiB / 256 MiB | low CPU; certificate state | Mandatory; only public container | admin API health; back up volume; DNS/ACME failure |
+| Caddy | `caddy:2.11.9-alpine`; 80,443 TCP; 443 UDP | cert/config volumes | 256 MiB / 256 MiB | low CPU; certificate state | Mandatory; only public container | admin API health; back up volume; DNS/ACME failure |
 | Web | built nginx; internal 80 | immutable image | 128 / 128 MiB | low | Mandatory for web beta; Caddy only | HTTP health; rebuild; wrong baked API URL |
 | Gateway | built Java; internal 8080 | gateway DB | 640 / 768 MiB | JWT/rate-limit CPU sensitive | Mandatory; Caddy only | readiness; DB dump; auth/JWKS/Redis failure |
 | Auth | built Java; 8081 | auth DB | 768 / 1024 MiB | BCrypt/RSA startup/load | Mandatory; internal | readiness; DB dump; email/JWT/Redis failure |
@@ -36,7 +36,7 @@ RAM values are current hard ceilings, not reservations. Recommended figures incl
 | PostgreSQL x9 | `postgres:16-alpine`; 5432 internal | 9 named volumes | 256-320 MiB each / current caps | connection and WAL growth | Mandatory for owning services; internal | `pg_isready`; nightly dumps; disk/corruption |
 | PostGIS x1 | `postgis/postgis:16-3.4`; 5432 | parking volume | 384 / 512 MiB | spatial indexes, I/O | Mandatory; internal | `pg_isready`; PostGIS-aware dump/restore; disk |
 | Redis | `redis:7-alpine`; 6379 | AOF volume | 384 / 512 MiB | low CPU, auth/rate-limit critical | Mandatory; internal | authenticated ping; preserve only if session/RPO requires; loss invalidates/cache state |
-| Kafka | `cp-kafka:7.7.1`; 9092 internal | log volume | 1280 / 1536 MiB, heap 768 MiB | startup CPU/page cache; bounded 7d/2 GiB per partition | Mandatory for current event flows; internal | broker check; normally discard if outboxes replay; RF=1 disk loss |
+| Kafka | `cp-kafka:7.7.1`; 9092 internal | log volume | 1280 / 1536 MiB, heap 768 MiB | startup CPU/page cache; bounded 7d/2 GiB per partition | Mandatory for current event flows; internal | broker check; normally discard after the consumers are drained; RF=1 disk loss |
 | MinIO | pinned MinIO; 9000 internal | object volume | 512 / 768 MiB | unbounded media growth | Mandatory for uploads; media hostname proxies signed GET | live health; mirror objects; disk loss |
 | ClamAV | `clamav:1.4`; 3310 internal | signature volume | 1536 / 1792 MiB | high startup CPU/RAM | Mandatory while uploads are accepted; internal | clamd health; signatures disposable; OOM/signature startup blocks media |
 | Prometheus | `prometheus:v2.54.1`; 9090 loopback | TSDB | 1024 / 1280 MiB | 15d retention | Strongly recommended; SSH tunnel | health; data disposable; TSDB/disk pressure |
@@ -78,7 +78,7 @@ Expected cold build and restart times cannot be derived from configuration. Rese
 ### Required before deployment
 
 - Use Ubuntu 24.04 LTS **amd64** and `Standard_D4as_v5`. AMD64 matches the most conservative path; current image manifest architecture was not live-verified.
-- Install Docker Engine 24+ and Compose v2.24.4+; verify `docker compose version` before render.
+- Install Docker Engine 25+ and Compose v2.24.4+; verify `docker compose version` before render.
 - Mount the data disk before Docker creates `/var/lib/docker`, or explicitly migrate Docker data-root.
 - Use literal public domains and exact `PARKIO_MEDIA_STORAGE_PUBLIC_ENDPOINT`; MinIO signatures depend on the Host header.
 - Keep gateway and every service/data/admin port un-published. Only Caddy may be public.

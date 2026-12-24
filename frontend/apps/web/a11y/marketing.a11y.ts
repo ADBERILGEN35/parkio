@@ -64,8 +64,8 @@ for (const locale of ['tr', 'en'] as const) {
             // Former hard-coded English footer labels must follow the selected locale.
             const expected =
               locale === 'en'
-                ? ['Business', 'Roadmap', 'Founder', 'Founder LinkedIn', 'Company LinkedIn', 'Contact', 'Privacy', 'Terms']
-                : ['İş modeli', 'Yol haritası', 'Kurucu', 'Kurucu LinkedIn', 'Şirket LinkedIn', 'İletişim', 'Gizlilik', 'Şartlar'];
+                ? ['Business', 'What’s next', 'Founder', 'Founder LinkedIn', 'Company LinkedIn', 'Contact', 'Privacy', 'Terms']
+                : ['İş modeli', 'Sırada ne var', 'Kurucu', 'Kurucu LinkedIn', 'Şirket LinkedIn', 'İletişim', 'Gizlilik', 'Şartlar'];
             for (const label of expected) {
               await expect(
                 footer.first().getByRole('link', { name: label, exact: true }),

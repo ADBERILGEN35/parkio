@@ -89,14 +89,22 @@ docker create --name "${SENTINEL}" --restart=no "${POSTGRES_IMAGE:-postgres:16.1
 SENTINEL_ID="$(docker inspect -f '{{.Id}}' "${SENTINEL}")"
 
 STAMP="${WORK}/2026-09-20T03-30-01Z"
-mkdir -p "${STAMP}/minio/parkio-media/synthetic"
-printf 'iso-canary\n' > "${STAMP}/minio/parkio-media/synthetic/obj.txt"
+# The bucket's copy: what the media database names (a photo, its small copy, the object of a recorded
+# write), and an object it does not name, as an upload between the dump and the copy leaves one.
+NAMED_OBJECTS=(media/named/photo.jpg media/named/photo-small.jpg media/recorded/photo.jpg)
+UNNAMED_OBJECT="media/unnamed/photo.jpg"
+for key in "${NAMED_OBJECTS[@]}" "${UNNAMED_OBJECT}"; do
+  mkdir -p "$(dirname "${STAMP}/minio/parkio-media/${key}")"
+  printf 'iso-canary\n' > "${STAMP}/minio/parkio-media/${key}"
+done
 export BACKUP_ENCRYPT_PASSPHRASE="${BACKUP_ENCRYPT_PASSPHRASE:-parkio-iso-live-not-prod}"
 SQL=$'-- Dumped from database version 16.10\n-- Dumped by pg_dump version 16.10\nBEGIN;\nCREATE TABLE IF NOT EXISTS parkio_restore_probe(id integer primary key);\nINSERT INTO parkio_restore_probe VALUES (1) ON CONFLICT DO NOTHING;\nCOMMIT;\n'
 AUTH_SQL=$'-- Dumped from database version 16.10\n-- Dumped by pg_dump version 16.10\nBEGIN;\nCREATE TABLE IF NOT EXISTS parkio_restore_probe(id integer primary key);\nINSERT INTO parkio_restore_probe VALUES (1) ON CONFLICT DO NOTHING;\nCREATE TABLE IF NOT EXISTS erased_user_tombstones (auth_user_id uuid PRIMARY KEY, erased_at timestamptz NOT NULL);\nCREATE TABLE IF NOT EXISTS auth_users (id uuid PRIMARY KEY, status text NOT NULL, status_changed_at timestamptz, session_epoch integer);\nCOMMIT;\n'
+MEDIA_SQL="${SQL}"$'CREATE TABLE IF NOT EXISTS media_files (id integer PRIMARY KEY, object_key text NOT NULL, small_object_key text);\nINSERT INTO media_files VALUES (1, \'media/named/photo.jpg\', \'media/named/photo-small.jpg\') ON CONFLICT DO NOTHING;\nCREATE TABLE IF NOT EXISTS media_object_writes (id integer PRIMARY KEY, object_key text NOT NULL);\nINSERT INTO media_object_writes VALUES (1, \'media/recorded/photo.jpg\') ON CONFLICT DO NOTHING;\n'
 for db in auth gateway user parking media gamification notification moderation analytics ai-validation; do
   payload="${SQL}"
   if [ "${db}" = auth ]; then payload="${AUTH_SQL}"; fi
+  if [ "${db}" = media ]; then payload="${MEDIA_SQL}"; fi
   printf '%s' "${payload}" | gzip -n | openssl enc -aes-256-cbc -pbkdf2 -salt \
     -pass env:BACKUP_ENCRYPT_PASSPHRASE > "${STAMP}/${db}.sql.gz.enc"
   printf '{"pgDumpVersion":"16.10","serverVersion":"16.10","extensions":[],"restrictCommands":false}\n' \
@@ -113,7 +121,7 @@ dbs = ["auth","gateway","user","parking","media","gamification","notification","
 (stamp/"backup-manifest.json").write_text(json.dumps({
     "schemaVersion":3,"timestamp":stamp.name,"gitSha":"abc","deploymentProfile":"hosted-beta",
     "destination":str(stamp),"databases":dbs,"databasesOk":10,"databasesFailed":0,"minioOk":1,
-    "minio":{"bucket":"parkio-media","objectCount":1,"artifact":"minio.tar.gz.enc"},
+    "minio":{"bucket":"parkio-media","objectCount":4,"artifact":"minio.tar.gz.enc"},
     "encryption":{"enabled":True,"algorithm":"aes-256-cbc-pbkdf2"},
     "offsite":{"kind":"azure","uploaded":False}
 }))
@@ -139,8 +147,9 @@ PARKIO_DEPLOYMENT_PROFILE=hosted-beta
 EOF
 
 WITH_MINIO=()
-if docker pull -q "${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c}" >/dev/null \
-   && docker pull -q "${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}" >/dev/null; then
+MC_IMAGE="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}"
+if docker pull -q "${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b}" >/dev/null \
+   && docker pull -q "${MC_IMAGE}" >/dev/null; then
   WITH_MINIO=(--with-minio)
 elif [ -n "${GITHUB_ACTIONS:-}" ]; then
   echo "ERROR: CI must pull the pinned MinIO images for isolated-fixture acceptance" >&2
@@ -174,12 +183,39 @@ PARKIO_ENV_FILE="${ENV_FILE}" \
   --isolated-fixture --isolated-ticket "${TICKET}" \
   --recovery-cutoff "2026-09-20T03:30:01Z"
 
+stored_objects() {  # the keys in the ticket's bucket, sorted
+  python3 "${ROOT}/scripts/lib/restore-isolated-inspect.py" --ticket "${TICKET}" --stamp "${STAMP}" \
+    --resolve-minio > "${WORK}/minio.json"
+  minio_field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${WORK}/minio.json" "$1"; }
+  MC_HOST_iso="http://$(minio_field user):$(minio_field password)@$(minio_field aliasHost):9000" \
+    docker run --rm --network "$(minio_field networkName)" -e MC_HOST_iso --entrypoint mc "${MC_IMAGE}" \
+    find "iso/$(minio_field bucket)" | sed "s#^iso/$(minio_field bucket)/##" | LC_ALL=C sort
+}
+expect_objects() {  # expect_objects WHAT KEY...
+  local got want
+  got="$(stored_objects)"
+  want="$(printf '%s\n' "${@:2}" | LC_ALL=C sort)"
+  if [ "${got}" != "${want}" ]; then
+    printf 'ERROR: %s holds\n%s\nwant\n%s\n' "$1" "${got}" "${want}" >&2
+    exit 1
+  fi
+  echo "ok   $1 holds exactly the expected objects"
+}
+
 if [ "${#WITH_MINIO[@]}" -gt 0 ]; then
+  PARKIO_ENV_FILE="${ENV_FILE}" \
+    "${ROOT}/scripts/restore-hosted-beta.sh" \
+    --manifest "${STAMP}/backup-manifest.json" --yes \
+    --isolated-fixture --isolated-ticket "${TICKET}" \
+    --recovery-cutoff "2026-09-20T03:30:01Z"
+  expect_objects "the bucket after a full restore" "${NAMED_OBJECTS[@]}"
+
   PARKIO_ENV_FILE="${ENV_FILE}" \
     "${ROOT}/scripts/restore-hosted-beta.sh" \
     --manifest "${STAMP}/backup-manifest.json" --yes --only minio \
     --isolated-fixture --isolated-ticket "${TICKET}" \
     --recovery-cutoff "2026-09-20T03:30:01Z"
+  expect_objects "the bucket after --only minio" "${NAMED_OBJECTS[@]}" "${UNNAMED_OBJECT}"
 fi
 
 if [ "$(docker inspect -f '{{.Id}}' "${SENTINEL}")" != "${SENTINEL_ID}" ]; then

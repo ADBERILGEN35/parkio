@@ -9,8 +9,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # that minio-upgrade-drill.yml published (docs/operations/minio-upgrade-runbook.md, section 2 fills in its digests).
 EXPECTED_SERVER='ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c'
 EXPECTED_MC='ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf'
-NEW_SERVER_DIGEST=''
-NEW_MC_DIGEST=''
+NEW_SERVER_DIGEST='6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b'
+NEW_MC_DIGEST='3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51'
 OTHER_SERVER="ghcr.io/adberilgen35/parkio/minio-server@sha256:$NEW_SERVER_DIGEST"
 OTHER_MC="ghcr.io/adberilgen35/parkio/minio-client@sha256:$NEW_MC_DIGEST"
 if [[ "$NEW_SERVER_DIGEST" =~ ^[0-9a-f]{64}$ && "$NEW_MC_DIGEST" =~ ^[0-9a-f]{64}$ ]] &&

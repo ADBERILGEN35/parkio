@@ -129,7 +129,8 @@ the application service (defense in depth, fail closed).
   case about the user. No new case opens on the spot; a serious report about it is recorded
   without one. A photo's case that reaches the spot later closes there too. The same holds for a spot
   whose photo the automatic check refused (`ParkingSpotRejectionApplied` with `source=AI`, reason
-  `AI_REJECTED`).
+  `AI_REJECTED`) and for one its owner took back before it was published (`ParkingSpotExpired`, reason
+  `WITHDRAWN_BY_OWNER`).
 - Everything that opens, moves, decides or expires a spot's case first locks the spot's row in
   `spot_moderation_locks` (V18) for the rest of its transaction. So the spot's review failure and
   an AI result, a community signal, a report or a decision about the spot never interleave on
@@ -225,7 +226,9 @@ where it showed the erased id: the columns have no constraint, and staff views t
 Closing the cases of automatically refused spots adds no migration: `AI_REJECTED` is one more reason in
 `spot_review_failures` and `moderation_cases.expiry_reason`. The release before it reads both, so it is an
 acceptable rollback; while it runs, a refusal leaves its case open again, which the spot moderation runbook's
-steps ("Cases of spots the automatic check refused") close afterwards.
+steps ("Cases of spots the automatic check refused") close afterwards. The same is true of `WITHDRAWN_BY_OWNER`,
+for spots their owners took back before they were published: an earlier release leaves such a case open, and staff
+close it.
 
 ## Event handling (inbox)
 
@@ -274,7 +277,8 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   published spot ended (`spot_endings`, the first end kept); the spot's case is **not** closed,
   stays decidable, and shows `spotEndedAt` / `spotEndReason` to staff. `ParkingSpotClaimUndone`
   removes a recorded claim. Review failures, `OWNER_SUSPENDED` included, still close the case as
-  `EXPIRED` as described above.
+  `EXPIRED` as described above, and so does a `ParkingSpotExpired` whose `previousStatus` is
+  `PENDING_VALIDATION` or `PENDING_REVIEW`: its owner took the spot back before it was published.
 - `UserSuspended` on `parkio.moderation.action` (group `parkio.moderation`, D-A6) with
   `origin = ADMIN_PANEL` (auth-service's admin panel) → records a RESOLVED `SUSPEND_USER` case
   about the account with the event's `caseId`, decided by the admin (`moderation_decisions`) at

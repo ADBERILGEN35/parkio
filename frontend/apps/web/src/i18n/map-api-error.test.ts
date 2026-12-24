@@ -25,6 +25,7 @@ const CATALOGUED = Object.keys(API_ERROR_CATALOGUE) as CataloguedErrorCode[];
  */
 const RETRY_SENTENCE_CUT: readonly string[] = [
   'ACCOUNT_SETUP_PENDING',
+  'CLAIM_LIMIT_REACHED',
   'DURABLE_RECORDING_UNAVAILABLE',
   'EMAIL_DELIVERY_UNAVAILABLE',
   'GATEWAY_AUTH_REQUIRED',
@@ -61,6 +62,7 @@ const RETRY_SENTENCES = {
     'Please try again in a few seconds.',
     'Please wait a moment.',
     'Please wait a moment and try again.',
+    'Please wait a while and try again.',
   ],
   tr: [
     'Lütfen yeniden deneyin.',

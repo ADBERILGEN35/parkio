@@ -138,13 +138,16 @@ public class MunicipalFacilitySyncService {
             Set<String> previouslyActive = Set.copyOf(setReconciliation.activeExternalIds(source.id()));
             int inserted = 0, updated = 0, unchanged = 0, occupancyInserted = 0, reactivated = 0, refused = 0;
             Set<String> seen = new HashSet<>();
+            Map<String, MunicipalFacilityIngestWriter.FacilityPersistResult> written =
+                    writeUnchanged(source.id(), runId.get(), sourceKey, normalized, occupancy, fetchedAt);
             for (NormalizedMunicipalFacility facility : normalized) {
                 // Seen even if the database refuses it below: it is still in the feed, and a run that saw
                 // more than it accepted does not reconcile, so it is not deactivated as missing.
                 seen.add(facility.externalId());
                 MunicipalFacilityIngestWriter.FacilityPersistResult persisted;
                 try {
-                    persisted = ingestWriter.persistLiveAdapterFacility(
+                    persisted = written.get(facility.externalId());
+                    if (persisted == null) persisted = ingestWriter.persistLiveAdapterFacility(
                             source.id(),
                             runId.get(),
                             sourceKey,
@@ -387,6 +390,21 @@ public class MunicipalFacilitySyncService {
             return completeFailed(runId.get(), sourceKey, fingerprint, result(
                     MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     MunicipalSourceFailureClassifier.wireValue(failure), truncate(failure.getMessage())));
+        }
+    }
+
+    /** The records whose car park already shows their values, written together; the others are written one by one. */
+    private Map<String, MunicipalFacilityIngestWriter.FacilityPersistResult> writeUnchanged(
+            UUID sourceId, UUID runId, String sourceKey, List<NormalizedMunicipalFacility> feed,
+            Map<String, NormalizedMunicipalOccupancy> occupancy, Instant fetchedAt) {
+        try {
+            return ingestWriter.persistUnchangedFacilities(
+                    sourceId, runId, sourceKey, feed, occupancy, fetchedAt);
+        } catch (DataIntegrityViolationException refusedRecord) {
+            // The database refused one of them and with it all. Alone, only that one is refused, and named.
+            log.info("municipal_sync_unchanged_refused sourceKey={} runId={} reason={}",
+                    sourceKey, runId, refusedRecord.getClass().getSimpleName());
+            return Map.of();
         }
     }
 

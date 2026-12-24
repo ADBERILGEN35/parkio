@@ -118,7 +118,8 @@ fi
 # The fake reads its behaviour from FAKE_DOCKER_MODE: allow (pull ok, digest and platform right),
 # deny (every pull is refused by the registry), ghcrhidden (GHCR's "manifest unknown" for a private
 # manifest and a token without access), wrongdigest (the pulled image carries another digest),
-# arm64, network (every pull fails without a denial), noinspect (pull ok, inspect fails).
+# arm64, network (every pull fails without a denial), noinspect (pull ok, inspect fails), publicminio
+# (the MinIO pair of the 2026-12 upgrade is public, everything else is refused).
 FAKE_BIN="$TMP/bin"
 mkdir -p "$FAKE_BIN"
 cat > "$FAKE_BIN/docker" <<'FAKE'
@@ -130,6 +131,10 @@ case "$1 $2" in
   "pull --quiet")
     [ "$mode" = deny ] && { echo "Error response from daemon: Head \"https://ghcr.io/v2/x/manifests/sha256:0\": denied: denied" >&2; exit 1; }
     [ "$mode" = ghcrhidden ] && { echo "Error response from daemon: manifest unknown" >&2; exit 1; }
+    [ "$mode" = publicminio ] && case "$3" in
+      */parkio/minio-server@*|*/parkio/minio-client@*) exit 0 ;;
+      *) echo "Error response from daemon: denied" >&2; exit 1 ;;
+    esac
     [ "$mode" = network ] && { echo "Error response from daemon: Get \"https://ghcr.io/v2/\": dial tcp: lookup ghcr.io: no such host" >&2; exit 1; }
     exit 0 ;;
   "image inspect")
@@ -148,10 +153,10 @@ FAKE
 chmod +x "$FAKE_BIN/docker"
 export FAKE_DOCKER_LOG="$TMP/docker.log"
 
-run_pull() {  # MODE [args...] -> rc, output in $TMP/pull.out
+run_pull() {  # MODE [args...] -> rc, output in $TMP/pull.out; PULL_FIXTURE names the fixture (default good)
   local mode="$1"; shift
   : > "$FAKE_DOCKER_LOG"
-  if FAKE_DOCKER_MODE="$mode" PATH="$FAKE_BIN:$PATH" "$SCRIPT" pull --root "$TMP/good" "$@" > "$TMP/pull.out" 2>&1; then return 0; else return $?; fi
+  if FAKE_DOCKER_MODE="$mode" PATH="$FAKE_BIN:$PATH" "$SCRIPT" pull --root "$TMP/${PULL_FIXTURE:-good}" "$@" > "$TMP/pull.out" 2>&1; then return 0; else return $?; fi
 }
 
 if run_pull allow; then
@@ -192,6 +197,19 @@ fi
 
 if run_pull allow --expect-denied; then bad "pull --expect-denied: a successful pull passed"; else
   if grep -q 'although this credential must have no read access' "$TMP/pull.out"; then ok "pull --expect-denied: a credential that can pull fails the check"; else bad "pull --expect-denied: unexpected output"; cat "$TMP/pull.out"; fi
+fi
+
+# The upgraded MinIO pair is public on purpose; the rest of the inventory stays private.
+make_fixture "$TMP/upgraded"
+sed -i -e "s#parkio/minio@$D3#parkio/minio-server@$D3#" -e "s#parkio/mc@$D4#parkio/minio-client@$D4#" "$TMP/upgraded/docker/docker-compose.yml" "$TMP/upgraded/docker/.env.example"
+if PULL_FIXTURE=upgraded run_pull publicminio --expect-denied; then
+  if [ "$(grep -c '^OK denied' "$TMP/pull.out")" = 2 ] && [ "$(grep -c '^OK public' "$TMP/pull.out")" = 2 ] && grep -q '2/2 pulls denied as required, 2 public on purpose, 0 not' "$TMP/pull.out"; then ok "pull --expect-denied: the public MinIO pair is pulled, the private images are refused"; else bad "pull --expect-denied: unexpected output with the public pair"; cat "$TMP/pull.out"; fi
+else bad "pull --expect-denied failed with the public MinIO pair"; cat "$TMP/pull.out"; fi
+if PULL_FIXTURE=upgraded run_pull allow --expect-denied; then bad "pull --expect-denied: a readable private image passed beside the public pair"; else
+  if [ "$(grep -c 'although this credential must have no read access' "$TMP/pull.out")" = 2 ]; then ok "pull --expect-denied: a private image that can be read fails, also beside the public pair"; else bad "pull --expect-denied: unexpected output for a readable private image"; cat "$TMP/pull.out"; fi
+fi
+if PULL_FIXTURE=upgraded run_pull deny --expect-denied; then bad "pull --expect-denied: a refused public image passed"; else
+  if [ "$(grep -c 'which is public on purpose' "$TMP/pull.out")" = 2 ]; then ok "pull --expect-denied: a public image that cannot be pulled fails the check"; else bad "pull --expect-denied: unexpected output for a refused public image"; cat "$TMP/pull.out"; fi
 fi
 
 : > "$GITHUB_STEP_SUMMARY"

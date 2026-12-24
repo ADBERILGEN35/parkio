@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.endsWith;
-import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
@@ -253,7 +252,8 @@ class MediaAccessControlTest {
 
         mockMvc.perform(authedDelete("/api/v1/media/" + mediaId, owner))
                 .andExpect(status().isNoContent());
-        verify(storage).delete(startsWith("media/" + owner + "/"));
+        verify(storage).delete(jdbc.queryForObject("SELECT object_key FROM media_files WHERE id = ?", String.class,
+                UUID.fromString(mediaId)));
     }
 
     @Test

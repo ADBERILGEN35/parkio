@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.parkio.parking.application.MunicipalOccupancyRetentionService;
+import com.parkio.parking.application.MunicipalOccupancyRetentionService.Result;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionBatch;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository.RetentionStatementTimedOutException;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
@@ -13,10 +15,14 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -158,6 +164,58 @@ class MunicipalOccupancyRetentionDeleteIT {
                 """).param("key", MunicipalSourceIdentity.ISPARK).query(Long.class).single())
                 .as("one İSPARK snapshot per facility")
                 .isEqualTo(FACILITIES + STOPPED);
+    }
+
+    /**
+     * İZUM and İSPARK both hold several batches of old readings. Runs that may take no longer than one batch
+     * take turns between the two sources instead of staying with the first one, and a run with time cleans
+     * both of them.
+     */
+    @Test
+    void runsThatStopEarlyTakeTurnsBetweenTheSources() {
+        for (int i = 1; i <= FACILITIES; i++) {
+            UUID facility = insertFacility(i);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.IZUM, "izum-" + i),
+                    CUTOFF.minus(Duration.ofDays(1)), 20);
+            seedHistory(insertLink(facility, MunicipalSourceIdentity.ISPARK, "ispark-" + i),
+                    CUTOFF.minus(Duration.ofDays(2)), 20);
+        }
+        analyze();
+        MunicipalOccupancyRetentionService hurried = retention(Duration.ZERO);
+        Map<UUID, Long> stored = countBySource();
+
+        List<UUID> stoppedIn = new ArrayList<>();
+        for (int run = 0; run < 4; run++) {
+            Result result = hurried.cleanup();
+            assertThat(result.finished()).isFalse();
+            assertThat(result.deletedRows()).isEqualTo(BATCH);
+            UUID source = result.stoppedInSource();
+            stored.merge(source, -(long) BATCH, Long::sum);
+            assertThat(countBySource()).as("only the source the run stopped in lost rows").isEqualTo(stored);
+            stoppedIn.add(source);
+        }
+        assertThat(stoppedIn.get(0)).isNotEqualTo(stoppedIn.get(1));
+        assertThat(stoppedIn.subList(2, 4)).isEqualTo(stoppedIn.subList(0, 2));
+
+        Result finished = retention(Duration.ofMinutes(30)).cleanup();
+        assertThat(finished.finished()).isTrue();
+        assertThat(snapshots.countExpiredExcludingLatest(CUTOFF)).isZero();
+        assertThat(countBySource().values()).as("the newest reading of every car park and source")
+                .containsExactly((long) FACILITIES, (long) FACILITIES);
+    }
+
+    private MunicipalOccupancyRetentionService retention(Duration maxRun) {
+        return new MunicipalOccupancyRetentionService(
+                snapshots, Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofDays(7), BATCH, maxRun, false, null, null);
+    }
+
+    private Map<UUID, Long> countBySource() {
+        Map<UUID, Long> counts = new HashMap<>();
+        jdbc.sql("SELECT source_id, count(*) AS stored FROM municipal_occupancy_snapshots GROUP BY source_id")
+                .query(row -> {
+                    counts.put(row.getObject("source_id", UUID.class), row.getLong("stored"));
+                });
+        return counts;
     }
 
     /**

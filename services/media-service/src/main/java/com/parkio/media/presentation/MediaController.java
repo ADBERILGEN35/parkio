@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.media.application.MediaApplicationService;
 import com.parkio.media.application.MediaDeletion;
 import com.parkio.media.application.MediaVariant;
-import com.parkio.media.application.UploadSlots;
+import com.parkio.media.application.UploadGate;
 import com.parkio.media.application.command.SetClaimedRegionCommand;
 import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.result.MediaUploadResult;
@@ -74,21 +74,21 @@ public class MediaController {
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
     private final MediaMetrics mediaMetrics;
-    private final UploadSlots uploadSlots;
+    private final UploadGate uploadGate;
     private final MediaDeletion mediaDeletion;
 
     public MediaController(MediaApplicationService mediaService,
                            IdempotencyService idempotencyService,
                            ObjectMapper objectMapper,
                            MediaMetrics mediaMetrics,
-                           UploadSlots uploadSlots,
+                           UploadGate uploadGate,
                            MediaDeletion mediaDeletion) {
         this.mediaService = mediaService;
         this.mediaDeletion = mediaDeletion;
         this.idempotencyService = idempotencyService;
         this.objectMapper = objectMapper;
         this.mediaMetrics = mediaMetrics;
-        this.uploadSlots = uploadSlots;
+        this.uploadGate = uploadGate;
     }
 
     @Operation(summary = "Upload a media file")
@@ -107,16 +107,19 @@ public class MediaController {
                 claimedRegionX, claimedRegionY, claimedRegionWidth, claimedRegionHeight);
         // Before the file is read and the upload's transaction starts: a request waiting for its
         // turn holds neither heap nor a database connection.
-        try (UploadSlots.Slot slot = uploadSlots.acquire().orElseThrow(this::busy)) {
+        try (UploadGate.Admission admission = admit(ownerUserId)) {
             return upload(ownerUserId, idempotencyKey, file, claimedRegion);
         }
     }
 
-    /** Not a validation rejection: the upload was never looked at. */
-    private MediaException busy() {
-        mediaMetrics.uploadBusy();
-        return new MediaException(MediaErrorCode.SERVICE_UNAVAILABLE,
-                "Uploads are busy right now. Please try again shortly.");
+    /** A refusal here is not a validation rejection: the upload was never looked at. */
+    private UploadGate.Admission admit(UUID ownerUserId) {
+        try {
+            return uploadGate.admit(ownerUserId);
+        } catch (UploadGate.RefusedException refused) {
+            mediaMetrics.uploadNotAdmitted(refused.refusal());
+            throw refused;
+        }
     }
 
     private ResponseEntity<UploadMediaResponse> upload(

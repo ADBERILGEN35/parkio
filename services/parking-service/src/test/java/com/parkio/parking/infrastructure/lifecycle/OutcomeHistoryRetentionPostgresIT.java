@@ -243,7 +243,7 @@ class OutcomeHistoryRetentionPostgresIT {
                 .containsEntry("calibration_observation", 2L);
     }
 
-    /** The claim and the retention read outcomes by evaluation time (V57). */
+    /** The reward and fraud claims and the retention read outcomes by evaluation time (V57). */
     @Test
     void outcomesOfAPeriodAreFoundThroughAnIndex() {
         List<String> plan = new TransactionTemplate(transactionManager).execute(status -> {
