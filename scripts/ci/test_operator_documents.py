@@ -372,8 +372,11 @@ class OperatorDocumentsTest(unittest.TestCase):
         # The wrapper refuses every `up` while one image of the model is missing, a database's or the proxy's as well.
         every_image = r"(?:parkio-prod-compose\.sh|\$w) config --images[^`]*docker pull"
         # git skips the files of a folder that belongs to root and still ends with exit 0, so the folders go to its user first.
-        files = r"g fetch.*chown \"\$owner\".*g checkout.*echo \"\$line\" >> docker/compose\.production\.files"
-        self.assertRegex(steps, rf"(?s){files}.* DOCKER_CONFIG=.*{every_image}.*--dry-run up -d.*\$w up -d --no-build")
+        files = r"g checkout.*echo \"\$line\" >> docker/compose\.production\.files"
+        # Many containers are older than the files, so only the lists before and after the checkout show what a release changes.
+        before, after = r"config --hash '\*' \| sort > ", r"config --hash '\*' \| sort \| diff "
+        self.assertRegex(steps, rf"(?s)g fetch.*{before}.*chown \"\$owner\".*{files}.* DOCKER_CONFIG=.*{every_image}.*{after}"
+                                r".*--dry-run up -d.*\$w up -d --no-build")
         self.assertRegex(read(OPERATIONS / "registry-pull-recovery.md"), every_image)
         for name in documents():
             text = read(ROOT / name).replace("\r", "")
@@ -395,6 +398,25 @@ class OperatorDocumentsTest(unittest.TestCase):
                     if re.search(r"(?s)(\.sh|\$w) stop .*(\.sh|\$w) (run|up) ", block):
                         with self.subTest(document=name, block=block[:120]):  # a refusal must come before the stop
                             self.assertRegex(block, r"--dry-run up [^&]*&& \S+ stop ")
+
+    def test_new_alert_rules_go_live_only_on_purpose(self):
+        """A start of Prometheus loads them. Whoever copies a block has run all of it before reading on."""
+        starts = []
+        for path in sorted(OPERATIONS.rglob("*.md")):
+            parts = re.split(r"(?m)^ *```.*$", read(path).replace("\r", ""))
+            for above, block in zip(parts[::2], parts[1::2]):
+                if re.search(r"(?:restart|up -d)\b.*[ -]prometheus\b", block):
+                    starts.append(path.name)
+                    with self.subTest(page=path.name):
+                        self.assertIn("owner's yes", above.strip().rsplit("\n\n", 1)[-1])
+                        self.assertNotRegex(block, r"(?:restart|up -d)\b.*[ -](?:blackbox-exporter|caddy|alertmanager)\b")
+        self.assertTrue(starts)
+
+    def test_a_sum_of_the_consumer_lag_leaves_out_partitions_without_an_offset(self):
+        # kafka-exporter gives -1 for them: a plain sum is not 0 when nothing waits, and can be 0 when something does.
+        for name in documents():
+            with self.subTest(page=name):
+                self.assertNotRegex(read(ROOT / name), r"sum(?: by \([^)]*\))? ?\(\s*kafka_consumergroup_lag")
 
     def test_every_secret_of_production_has_a_row_that_says_how_it_is_changed(self):
         page = read(OPERATIONS / "runbooks/secret-expiration.md")

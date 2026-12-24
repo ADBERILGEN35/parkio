@@ -65,7 +65,7 @@ docker inspect --format '{{.HostConfig.RestartPolicy.Name}} {{.Name}}' \
 **4. Nothing is waiting.** The first prints one line with `=> 0`, the others print nothing:
 
 ```bash
-q 'sum(kafka_consumergroup_lag{consumergroup=~"parkio\\..+"})'
+q 'sum(clamp_min(kafka_consumergroup_lag{consumergroup=~"parkio\\..+"}, 0))'      # -1: nothing was read there yet
 q 'parkio_outbox_oldest_unpublished_age_seconds > 60'
 q 'parkio_outbox_deadlettered_count > 0'
 q 'parkio_parking_moderation_pending_count > 0'

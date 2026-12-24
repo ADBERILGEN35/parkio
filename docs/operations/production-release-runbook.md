@@ -97,7 +97,12 @@ owner="$(stat -c %U .git)"                             # git runs as the owner o
 g() { sudo -u "$owner" git -C /opt/parkio "$@"; }
 g fetch -q --no-tags origin api && g merge-base --is-ancestor "$pins" FETCH_HEAD && echo "on api" || echo "STOP: not on api"
 g status --short; df -h /                              # at least 6 GB free
-[ -e "/opt/parkio.pre-${pins:0:12}" ] || cp -a /opt/parkio "/opt/parkio.pre-${pins:0:12}"      # the way back for this step
+back="/opt/parkio.pre-${pins:0:12}"                    # the way back for this step
+[ -e "$back" ] || { cp -aT /opt/parkio "$back.part" && mv "$back.part" "$back"; }
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
+w=scripts/parkio-prod-compose.sh
+before="/root/hashes-before-${pins:0:12}.txt"          # step 6 compares with it
+[ -s "$before" ] || $w config --hash '*' | sort > "$before"; wc -l "$before"      # more than 30 lines, one for each service
 ```
 
 ```bash
@@ -122,8 +127,8 @@ systemctl start $units; sleep 20; systemctl is-active $units                    
 
 ## 6. Fetch the images and rehearse
 
-Still nothing changes. The registry login of the machine belongs to another account than root; every `up` needs it, because
-the wrapper checks the signature of each image:
+In the same shell. Still nothing changes. The registry login of the machine belongs to another account than root; every `up`
+needs it, because the wrapper checks the signature of each image:
 
 ```bash
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/<account>/.docker
@@ -132,18 +137,17 @@ $w config --quiet && echo "files and settings fit"
 $w config --images | sort -u | while read -r image; do
   docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" || echo "MISSING: $image"
 done
-$w config --hash '*' | while read -r service hash; do       # which containers the new files change
-  runs="$(docker ps -a --filter label=com.docker.compose.project=parkio --filter "label=com.docker.compose.service=$service" \
-    --format '{{.Label "com.docker.compose.config-hash"}}' | head -1)"
-  [ -z "$runs" ] || [ "$runs" = "$hash" ] || echo "changes: $service"
-done
+$w config --hash '*' | sort | diff "$before" - | awk '/^[<>]/ { print "changes: " $2 }' | sort -u
 for s in gateway-service web; do                            # the web image has checks of its own
   $w --dry-run up -d --no-build --no-deps "$s" && echo "rehearsal passed: $s"      # "Recreated" is only the rehearsal
 done
 ```
 
 - Fetch **all** images before the first start. The wrapper refuses every `up` while one of them is missing.
-- The list of changes holds the ten services and `web`. Whatever else is on it gets a new container only on purpose: step 8.
+- `changes:` stands before each service that step 5 has changed: the ten services and `web`. Is there another name, read
+  [step 8](#8-everything-else-only-when-it-changed) now: a database, Redis and Kafka come before the services.
+- The databases, ClamAV, Alertmanager and others were made from older files than these. The list leaves them out on purpose:
+  that alone is no reason to make them again.
 - Check a new setting in the model, one name at a time and never a secret:
 
   ```bash
@@ -177,7 +181,7 @@ $w up -d --no-build --no-deps --wait --wait-timeout 420 "$s"
 c="parkio-$s-1"; [ "$s" != web ] || c=parkio-web
 docker inspect --format '{{.State.Health.Status}} {{.RestartCount}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$c"
 sleep 20; docker logs --since 5m "$c" 2>&1 | grep -c -E ' ERROR |APPLICATION FAILED'
-q 'sum(kafka_consumergroup_lag{consumergroup=~"parkio\\..+"})'
+q 'sum(clamp_min(kafka_consumergroup_lag{consumergroup=~"parkio\\..+"}, 0))'        # -1: nothing was read there yet
 ```
 
 `healthy 0 <commit of the release>`, then `0`, then `=> 0`. For a service with a new migration also:
@@ -205,40 +209,61 @@ done      # 200, 200, 401
 
 ## 8. Everything else, only when it changed
 
-In the shell of [step 6](#6-fetch-the-images-and-rehearse) again.
+In the shell of [step 6](#6-fetch-the-images-and-rehearse) again. A database, Redis, Kafka or the proxy that starts again can
+set off `PostgresDown`, `RedisDown`, `KafkaBrokerUnavailable` or `PublicAddressDown`, which the silence of step 7 does not hold:
+first add the longer one of the [restart page](host-restart-runbook.md#before), step 6.
 
-**A new image or setting** (on the list of step 6): the same `up` line as in step 7, one name at a time, each healthy before
-the next. Databases, Redis and Kafka go before the services: what depends on them fails for that minute, and events wait in
-their outbox. Not this way:
+**Another name on the list of step 6:** the same `up` line as in step 7, one name at a time, each healthy before the next. A
+database, Redis and Kafka go before the services: what depends on them fails for that minute, and events wait in their
+outbox. Not this way:
 
 - **A database with another version of PostGIS, or another main version of PostgreSQL.** The new program would start on data
   that are not up to date. That needs a copy, a comparison and a page of its own.
+- **`prometheus` and `alertmanager`:** only with the owner's yes. They decide what the team's channel receives. Alertmanager was
+  started from another folder (`/opt/parkio-release`); a new container takes the settings of this one.
 - MinIO: [minio-upgrade-runbook.md](minio-upgrade-runbook.md). The proxy: [edge-proxy-upgrade.md](edge-proxy-upgrade.md), after
   the services.
 
-**The files of Prometheus, Blackbox and Caddy** are not on that list. The containers keep the old content until they start
-again. Each check runs the new file through the program of the container; nothing restarts when it is not valid:
+**New content in the files of Blackbox, Prometheus and Caddy** is not on that list. A container keeps the old content until it
+starts again. The command in step 5 of the [restart page](host-restart-runbook.md#before) prints each file that is newer than
+what runs; a container that it does not name stays as it is. Every block here checks the new file with the program of the
+container first, and nothing starts when it is not valid.
+
+Blackbox:
 
 ```bash
-image() { docker inspect --format '{{.Config.Image}}' "$1"; }
-docker run --rm --network none -v "$PWD/docker/blackbox/blackbox.yml:/check.yml:ro" "$(image parkio-blackbox-exporter)" \
-  --config.check --config.file=/check.yml && docker restart parkio-blackbox-exporter
-docker run --rm --network none --entrypoint promtool -v "$PWD/docker/prometheus:/etc/prometheus:ro" "$(image parkio-prometheus)" \
-  check config /etc/prometheus/prometheus.yml && $w up -d --no-build --no-deps --force-recreate prometheus
+docker run --rm --network none -v "$PWD/docker/blackbox/blackbox.yml:/check.yml:ro" \
+  "$(docker inspect --format '{{.Config.Image}}' parkio-blackbox-exporter)" --config.check --config.file=/check.yml \
+  && docker restart parkio-blackbox-exporter
+```
+
+Prometheus, **only with the owner's yes**: each start loads all alert rules of this folder, also what an earlier release left
+out, and they change what the team's channel receives. What the owner has to see before, for each of its files that the
+command printed: `docker exec parkio-prometheus cat /etc/prometheus/alerts.yml | diff - docker/prometheus/alerts.yml`.
+
+```bash
+docker run --rm --network none --entrypoint promtool -v "$PWD/docker/prometheus:/etc/prometheus:ro" \
+  "$(docker inspect --format '{{.Config.Image}}' parkio-prometheus)" check config /etc/prometheus/prometheus.yml \
+  && $w up -d --no-build --no-deps --force-recreate prometheus
+```
+
+Caddy, the very last: all three addresses are away for a few seconds.
+
+```bash
 docker exec -i parkio-caddy caddy validate --adapter caddyfile --config - < docker/caddy/Caddyfile \
   && docker restart parkio-caddy
 ```
 
-- New or changed alert rules change what the team's channel receives: only with the owner's yes.
-- Caddy last: all three addresses are away for a few seconds. Afterwards `https://app.parkio.dev/` and
-  `https://api.parkio.dev/actuator/health` answer 200, `https://media.parkio.dev/` answers 403.
+Afterwards `https://app.parkio.dev/` and `https://api.parkio.dev/actuator/health` answer 200, `https://media.parkio.dev/`
+answers 403.
 
 ## 9. Afterwards
 
 - `q 'up == 0'` prints nothing; `docker ps -a --filter name=parkio` shows every container up, except `parkio-minio-setup`.
 - Sign in to the app, look at the map and open a photo.
 - `am silence query`, then `am silence expire <id>` for the first of the two. The one for the disk ends by itself.
-- Write the release into the list in [docs/releases/README.md](../releases/README.md).
+- Write the release into the list in [docs/releases/README.md](../releases/README.md), with what you left out in step 8. The
+  next release does not list it again.
 - The next morning: the backup of the night is there ([host-restart-runbook.md](host-restart-runbook.md#before), step 1).
 - Old images take about 2 GB for each release. Remove them by name and keep the last two releases:
   [hosted-beta-disk-cleanup.md](hosted-beta-disk-cleanup.md).

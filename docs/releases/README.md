@@ -6,11 +6,11 @@ What ran in production and since when. How a release is made:
 ## What ran in production
 
 Newest first. The merge commit of the pull request with the pins is the commit that the machine has checked out; "Source" is
-the commit that the images were built from. Add a line at the end of each release.
+the commit that the images were built from. Add a line at the end of each release, with what it left out.
 
 | Live since (UTC) | Source | Pins | Images |
 |---|---|---|---|
-| 2026-12-23, 22:15 | `2d0258b44c74` | #1143, `57a8af78a` | all eleven |
+| 2026-12-23, 22:15 | `2d0258b44c74` | #1143, `57a8af78a` | all eleven; Prometheus not started, one alert has a new text |
 | 2026-12-23, 08:00 | `a234b6da83f2` | #1124, `bf8fce518` | all eleven |
 | 2026-12-21, 21:02 | `b82d61304567` | #1024, `fadd693f1` | ai-validation-service, web |
 | 2026-12-12, 10:14 | `69232b0e780e` | #1015, `7bda026ec` | all eleven |
