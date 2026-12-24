@@ -112,8 +112,10 @@ configuration, which is outside this tool.
 to `postgres` before it drops privileges, so plan reports `COMPLIANT` for volumes it created.
 
 **Caddy keeps `NET_BIND_SERVICE` for its exec, not for its bind.**
-- `/usr/bin/caddy` carries the file capability `cap_net_bind_service=ep`. When that capability is
+- `/usr/bin/caddy` of 2.8.4 carries the file capability `cap_net_bind_service=ep`. When that capability is
   missing from the bounding set, the kernel refuses to exec the binary ("operation not permitted").
+  2.11.9 has it as `=p` and starts without any capability, but `cap_add` stays as long as 2.8.4 is the way
+  back ([edge-proxy-upgrade.md](edge-proxy-upgrade.md)).
 - The bind itself needs no capability: Docker sets `net.ipv4.ip_unprivileged_port_start=0` in every
   container network namespace (Docker 29.8.1 here).
 

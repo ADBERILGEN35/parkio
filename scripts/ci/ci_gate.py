@@ -342,8 +342,8 @@ class GitHub:
 def changed_files(base_ref: str) -> list[str]:
     base = subprocess.run(["git", "merge-base", "HEAD", f"origin/{base_ref}"], check=True,
                           capture_output=True, text=True, cwd=ROOT).stdout.strip()
-    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"], check=True,
-                         capture_output=True, text=True, cwd=ROOT).stdout
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
+                         check=True, capture_output=True, encoding="utf-8", cwd=ROOT).stdout
     return [line for line in out.splitlines() if line]
 
 

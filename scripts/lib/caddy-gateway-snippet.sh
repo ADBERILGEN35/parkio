@@ -34,6 +34,7 @@ Strict-Transport-Security "{$PARKIO_HSTS_HEADER_VALUE:max-age=31536000; includeS
 X-Content-Type-Options "nosniff"
 Referrer-Policy "strict-origin-when-cross-origin"
 -Server
+-Via
 }
 @blocked_actuator path /actuator/info /actuator/env /actuator/configprops /actuator/env/* /actuator/configprops/* /actuator/prometheus /actuator/prometheus/*
 handle @blocked_actuator {
