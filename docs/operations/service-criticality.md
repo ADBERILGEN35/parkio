@@ -20,9 +20,9 @@ Bounded tier model derived from dependency analysis in
 |---------|------|------|-----------|
 | `gateway-service` | 8080 | TIER_0 | Sole public ingress; JWT/session checks (`parkio.gateway.*` timeouts) |
 | `auth-service` | 8081 | TIER_0 | Login, refresh, JWKS; hard PostgreSQL + Redis dependency |
-| `parking-service` | 8083 | TIER_1 | Spot report, search, claim/fill; PostGIS hard dependency |
+| `parking-service` | 8083 | TIER_1 | Spot report, search, claim/verify; PostGIS hard dependency |
 | `user-service` | 8082 | TIER_1 | Profile and account status consumed by gateway |
-| `media-service` | 8084 | TIER_1 | Presigned upload/read gate for spot publication |
+| `media-service` | 8084 | TIER_1 | Upload and read gate for the photo of a spot |
 | `moderation-service` | 8087 | TIER_2 | Human review pipeline; async Kafka path |
 | `ai-validation-service` | 8088 | TIER_2 | Advisory validation; parking degrades via moderation timeout job |
 | `gamification-service` | 8085 | TIER_2 | Points/reputation; async from parking events |
@@ -52,8 +52,8 @@ ledger entries; it does not change user-visible trust scores. Disable via
 
 ## Consequences by Tier
 
-- **TIER_0–1**: Readiness probe failure removes instance from load balancer (Compose
-  `docker-compose.apps.yml` uses `/actuator/health/readiness`).
+- **TIER_0–1**: There is one container of each service and no load balancer. A container that fails its
+  check (`/actuator/health/readiness`) is only marked `unhealthy`; nothing replaces or restarts it.
 - **TIER_2–3**: Service may be unhealthy without blocking gateway if route unused;
   dependent async consumers retry/DLT per `reliability-guide.md`.
 - **TIER_4**: Prometheus/Grafana visibility only; no paging unless spillover to TIER_1

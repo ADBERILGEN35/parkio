@@ -78,7 +78,7 @@ If neither is set, Alertmanager uses receiver `"null"`. Alerts still evaluate; *
 
 ## Silence / acknowledgement
 
-- **Silence** in Alertmanager UI (`127.0.0.1:9093` via SSH tunnel): matchers on `alertname` / `service`. The Kafka dead-letter alerts have no `service`: use `alertname` and `topic` ([steps](dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on)). Use a comment and an expiry. Do not silence `BackupFailed` without a restore/backup ticket.
+- **Silence** in Alertmanager UI (`127.0.0.1:9093` via SSH tunnel): matchers on `alertname` / `service`. The Kafka dead-letter alerts have no `service`: use `alertname` and `topic` ([steps](dlq-redrive-runbook.md#a-handled-dead-letter-keeps-the-alert-on)). Use a comment and an expiry. Do not silence `BackupFailed` without a restore/backup ticket. For planned work on the machine, [host-restart-runbook.md](host-restart-runbook.md#before) has the command for exactly the alerts that a restart causes, with an end time.
 - There is no PagerDuty ack workflow yet. Treating Slack as the ack channel is an operational convention, not a product feature.
 - **Do not** disable Prometheus rule evaluation to "quiet" an incident.
 
@@ -90,7 +90,7 @@ Alert: `ParkioAlertingAcceptanceTest`.
 
 1. Isolated catcher (plumbing): `./scripts/alerting-acceptance.sh` (no Slack secret).
 2. Operator Slack (GitHub secret): `PARKIO_ALERT_SLACK_WEBHOOK_URL` + `./scripts/alerting-operator-acceptance.sh` or workflow **Alerting operator acceptance**. Then confirm in `#parkio-alert`: `FIRING RECEIVED` and `RESOLVED RECEIVED`.
-3. Hosted-beta VM: only after the same env var is present on the host and Alertmanager is actually running (Azure overlay currently disables it).
+3. Hosted-beta VM: only after the same env var is present on the host and Alertmanager is actually running (the Azure overlay switches it off, `docker-compose.civo-alertmanager.yml` switches it on in production).
 
 This proves plumbing only. Infrastructure alert semantics are covered by `docker/prometheus/tests/alerts.test.yml`.
 

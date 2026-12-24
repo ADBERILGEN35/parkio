@@ -19,6 +19,9 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 ## GatewayDown
 
 - Confirm `gateway-service` container is up and healthy.
+- It starts again and again: look at `parkio-postgres-gateway` first. That database holds only the waiting list, but the
+  gateway does not start without it, or with another password than the one the database has.
+- The whole machine was restarted: [host-restart-runbook.md](host-restart-runbook.md#after).
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
 - `docker logs parkio-gateway-service-1 --since 30m`.
 - If OOM: check **Parkio - JVM** and host memory alerts.
@@ -27,7 +30,8 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 
 ## CoreServiceDown
 
-- Identify which core service is down from the alert label.
+- Identify which core service is down from the alert label. All of them at once: the machine was restarted
+  ([host-restart-runbook.md](host-restart-runbook.md#after)), or a database, Kafka or Docker itself is down.
 - `docker logs parkio-<service>-1 --tail 200`
 - Common causes: Flyway migration failure, DB unreachable, Kafka down, bad env secret.
 - If a bad deploy caused it, recover with a forward fix, a deploy of corrected pins: [Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist). Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).

@@ -17,7 +17,7 @@ Parkio is resilient to many common single-container failures through:
 - explicit container healthchecks and startup ordering;
 - graceful Spring shutdown and Docker `stop_grace_period`;
 - bounded JVM/container resources;
-- Prometheus, Loki, Tempo, Grafana, and Alertmanager.
+- Prometheus and Alertmanager (Loki, Tempo and Grafana are off in production).
 
 P2.1 adds explicit client deadlines for Hikari, Kafka producers/consumers, Redis,
 Resend, and MinIO/S3-compatible storage, plus a repeatable Docker Compose chaos
@@ -38,27 +38,33 @@ Why not higher:
 
 ## Service Dependency Matrix
 
-| Service | PostgreSQL | Kafka | Redis | MinIO | HTTP dependencies |
-|---|---|---|---|---|---|
-| gateway-service | waiting list only (`postgres-gateway`): sign-up, confirmation and its notices fail; the routes do not use it | none | hard dependency for rate limiting; fail-closed operationally | none | auth-service JWKS/session epoch and user-service status; protected traffic fails closed on dependency outage |
-| auth-service | hard dependency; readiness down and auth flows unavailable | outbox relay stalls; inbound moderation consumer pauses/retries/DLTs poison records | hard dependency for throttles/session support | none | Resend only when email provider is `resend`; bounded and fail-fast |
-| user-service | hard dependency; readiness down and profile flows unavailable | outbox relay stalls; auth-user consumer retries/DLTs poison records | none | none | none |
-| parking-service | hard dependency; readiness down and parking/search writes unavailable | outbox relay stalls; moderation consumer retries/DLTs poison records | best-effort geocoding cache; degrades to cache miss | none | media-service access-url client; user-service favourites (300 ms budget and circuit breaker, ranking goes on without them); moderation-service spot holds (without an answer the clean-up of ended spots deletes nothing); municipal sources (a failed fetch keeps the last data); geocoding provider with timeout/rate-limit/bulkhead/circuit-breaker |
-| media-service | hard dependency; readiness down and media metadata unavailable | outbox relay stalls | none | hard dependency for object operations; uploads/access URLs fail fast | ClamAV scanner fail-closed with connect/read timeout |
-| gamification-service | hard dependency; readiness down | parking consumer retries/DLTs poison records; outbox relay stalls | none | none | none |
-| notification-service | hard dependency; readiness down | gamification consumer retries/DLTs poison records | none | none | push provider is currently noop/disabled provider; retry backlog is bounded by scheduled batch settings |
-| moderation-service | hard dependency; readiness down | media and AI validation consumers retry/DLT poison records; outbox relay stalls | none | none | none |
-| ai-validation-service | hard dependency; readiness down | media consumer retries/DLT poison records; outbox relay stalls | none | none | media-service for the photo; the AI provider (Claude in production) behind a circuit breaker. When either fails, the photo waits for a moderator ([ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery)) |
-| analytics-service | hard dependency; readiness down | gamification consumer retries/DLT poison records | none | none | none |
+- **A service without its database stays `healthy` for Docker:** its health holds only its own state. Requests that need the
+  database get 500 `INTERNAL_ERROR`. The sign is the alert `PostgresDown`, not the state of the container.
+- **Kafka** is needed by every service except the gateway, and no request waits for it: events to send stay in the outbox, and
+  the consumers go on when it is back. An event that cannot be processed goes to its dead-letter topic.
+- MinIO is needed by media-service alone: without it no photo can be sent or opened.
+
+| Service | What fails without its database | Redis | Other services it asks, and what happens without an answer |
+|---|---|---|---|
+| gateway-service | the waiting list (`postgres-gateway`): sign-up, confirmation and its mails; the routes go on. **The gateway does not start without this database**: look there first when it starts again and again | requests pass without their limit; the waiting list refuses | auth-service (ended sessions) and user-service (state of the account): every signed-in request gets 503, at most 30 seconds later (cache) |
+| auth-service | registration, sign-in and sessions | sign-in and the mails for a reset or a new link fail, because their limits cannot be checked | Resend for e-mail, with a time limit |
+| user-service | profiles, favourites and Smart Return | not used | none |
+| parking-service | the map, the search, sharing and claiming | the addresses found before are asked again (cache) | media-service for photos; user-service for favourites (300 ms and a circuit breaker, the ranking goes on without them); moderation-service for spots it holds (the clean-up of ended spots deletes nothing); the cities (the last data stays); the search of addresses, with a circuit breaker |
+| media-service | sending and opening photos | not used | ClamAV: a new photo gets 503; parking-service, which photos are in use: the clean-up deletes nothing |
+| gamification-service | points, levels and the ranking | not used | none |
+| notification-service | the inbox and new notices | not used | user-service for the language (Turkish without it) and for Smart Return; parking-service for Smart Return; Expo for pushes (`PARKIO_PUSH_DELIVERY_PROVIDER=expo`; with `noop` every push is dropped without an error) |
+| moderation-service | reports, appeals and the review queue | not used | parking-service, who shared the spot: a decision is refused with 503 `PARKING_UNAVAILABLE`, a report is taken unchecked |
+| ai-validation-service | the check of new photos | not used | media-service for the photo and the AI provider (Claude in production) behind a circuit breaker: the photo waits for a moderator ([ai-vision-validation.md](../architecture/ai-vision-validation.md#circuit-breaker-and-recovery)) |
+| analytics-service | the numbers in the admin panel | not used | none |
 
 ## Failure Matrix
 
 | Failure | Expected behavior | Recovery signal | Residual risk |
 |---|---|---|---|
-| PostgreSQL dies | Affected service readiness becomes unhealthy; in-flight DB calls fail; outbox/inbox data remains durable up to last committed transaction | DB container healthy, Flyway/JPA reconnect, service readiness healthy | no HA/PITR in local Compose; active requests fail |
+| PostgreSQL dies | Its service answers 500 `INTERNAL_ERROR` and stays `healthy` for Docker; in-flight DB calls fail; outbox/inbox data remains durable up to last committed transaction | `PostgresDown` ends, requests of that service succeed again without a restart | no HA/PITR in local Compose; active requests fail |
 | Kafka dies | Outbox rows remain unpublished. The first 15 minutes of an outage count no attempt; after that rows are dead-lettered when their attempts are used up (kept, and can be sent again); consumers stop receiving; startup does not fail because Kafka admin fail-fast is disabled | Kafka healthy, relays publish backlog, consumer lag drains | single broker means broker loss stalls async processing |
-| Redis dies | gateway rate limiting dependency is lost; auth/parking Redis uses fail according to local adapter behavior; Redis-dependent checks recover on reconnect | Redis healthy, gateway/auth/parking readiness and logs stable | gateway limiter can fail open at library level, so Redis is operationally treated as required |
-| MinIO dies | media object operations fail fast; metadata DB transactions are not redesigned; uploads/access URL generation fail until storage returns | MinIO healthy; media readiness and object operations recover | no replicated object store in Compose |
+| Redis dies | the gateway lets requests pass without their limit; nobody can sign in, because the limit of sign-ins cannot be checked; who is signed in goes on | `RedisDown` ends, a sign-in works | without the limit the gateway is open to floods, so Redis is operationally treated as required |
+| MinIO dies | media object operations fail fast; metadata DB transactions are not redesigned; uploads/access URL generation fail until storage returns | `MinIODown` ends, a photo opens | no replicated object store in Compose |
 | Downstream microservice dies | gateway route to that service fails; protected account/session checks fail closed; async events remain durable via Kafka/outbox | service health returns, gateway routes succeed | no service mesh retry/circuit breaker on general gateway routes |
 | DNS resolution fails | affected clients fail within configured connect/request timeout; no infinite wait | DNS restored and clients reconnect | Compose DNS is single runtime dependency |
 | Network latency spikes | explicit HTTP/Kafka/Redis/JDBC/MinIO timeouts bound request waits; geocoding bulkhead/rate-limit avoids thread pile-up | latency metrics normalize; no queue growth | no full latency-injection test in local WSL |
