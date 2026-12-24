@@ -37,7 +37,7 @@ The preflight accepts both `VITE_API_BASE_URL` forms from release 1 on: on the A
 
 ### Applying release 1 on the host
 
-The deploy's `docker compose up -d` does **not** apply a Caddyfile-only change: Caddy gets the
+The deploy's `up -d` does **not** apply a Caddyfile-only change: Caddy gets the
 file as a single read-only bind mount, runs without `--watch`, and its service model does not
 change, so Compose leaves the running container alone. A `caddy reload` inside the container is
 not enough either: when git rewrites the file, a single-file bind mount can keep the old inode.

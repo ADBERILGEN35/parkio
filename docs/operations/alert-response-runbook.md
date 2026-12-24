@@ -1,7 +1,8 @@
 # Alert response runbook (R5.2)
 
 Operator guide for Prometheus alerts on hosted-beta. Alerts route through Alertmanager
-when `PARKIO_ALERT_SLACK_WEBHOOK_URL` or `PARKIO_ALERT_WEBHOOK_URL` is set in `docker/.env`.
+when `PARKIO_ALERT_SLACK_WEBHOOK_URL` or `PARKIO_ALERT_WEBHOOK_URL` is set in the host's env file
+(`docker/.env.azure-hosted-beta`).
 Paging architecture, secrets, silences, and the synthetic probe:
 [alerting.md](./alerting.md).
 
@@ -10,6 +11,7 @@ Paging architecture, secrets, silences, and the synthetic probe:
 1. `docker ps -a --filter name=parkio` on the host: what is not running or not healthy.
 2. The firing alert in Prometheus (`http://127.0.0.1:9090`, **Alerts**) or Alertmanager (`http://127.0.0.1:9093`), both through an SSH tunnel.
 3. The query of the alert in Prometheus. **Grafana is off in production** (decided 2026-12-22): where a runbook names a board, take the query of the panel from `docker/grafana/provisioning/dashboards/`. Whoever wants the boards starts it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB, needs `GRAFANA_ADMIN_PASSWORD` in the env file) and opens `http://127.0.0.1:3000` through an SSH tunnel.
+4. A runbook tells you to recreate a container or to use `scripts/parkio-prod-compose.sh up`: first the registry sign-in and the rehearsal of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). Without them the command is refused.
 
 On the production host no service, database, Redis or MinIO publishes a port, and Loki, Promtail and Tempo are off. Ask a service from inside its container (`docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/...`) and read logs with `docker logs`.
 
@@ -29,7 +31,7 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - Identify which core service is down from the alert label.
 - `docker logs parkio-<service>-1 --tail 200`
 - Common causes: Flyway migration failure, DB unreachable, Kafka down, bad env secret.
-- If a bad deploy caused it, recover with a forward fix: a deploy of corrected pins. Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
+- If a bad deploy caused it, recover with a forward fix, a deploy of corrected pins: [Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist). Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
 
 <a id="gateway5xx"></a>
 
@@ -137,8 +139,10 @@ limit is 0.
    Rate-limit and throttle keys expire on their own; a family without a TTL is a bug to report.
 3. Raise the limit when the growth is real load: set `PARKIO_REDIS_MAXMEMORY` (for example
    `300mb`) in the host env file, run the preflight and the Compose validator (both refuse a value
-   at or above the container limit), then recreate only redis:
-   `docker compose ... up -d --no-deps redis`. A larger value than the container allows needs the
+   at or above the container limit), then recreate only redis, in the shell of
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+   `scripts/parkio-prod-compose.sh up -d --no-build --no-deps redis`.
+   A larger value than the container allows needs the
    `mem_limit` in `docker/docker-compose.hosted-beta.yml` raised first (`runtime-sizing.md`).
 4. To switch the limit off in an emergency, set `PARKIO_REDIS_MAXMEMORY=0` and recreate redis; the
    preflight warns. The container limit then applies again, as before this change.
@@ -159,7 +163,7 @@ real load, raise the limit (step 3) before looking further.
 
 | Alert | Check |
 |-------|--------|
-| PostgresDown | `docker compose ps postgres-*`; disk space; volume mounts |
+| PostgresDown | `docker ps -a --filter name=parkio-postgres`; disk space; volume mounts |
 | RedisDown | `docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'` |
 | RedisMemoryHigh, RedisWritesRefused | See [RedisMemoryHigh](#redismemoryhigh) below |
 | MinIODown | `docker inspect --format '{{.State.Health.Status}}' parkio-minio` |
@@ -169,7 +173,7 @@ real load, raise the limit (step 3) before looking further.
 
 Means: the gateway answered more than 60 requests a minute with 429 for 10 minutes.
 
-1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too.
+1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too; `increase(parkio_media_limited_count_total{limit="hourly"}[15m])` shows how many are its limit of upload attempts per account and hour.
 2. One client in a loop, or an attack on the sign-in ([AuthLoginFailuresHigh](../architecture/observability-metrics.md#runbook--authloginfailureshigh) fires with it): the limits do their work; block the address at the firewall if it goes on.
 3. Many ordinary people (an office, a campus or a mobile carrier shares one address): the limit is too tight. A changed `PARKIO_RL_*` value needs a recreated gateway-service.
 
@@ -201,7 +205,7 @@ Means: less than 14 days are left. Caddy renews 30 days before the end and tries
 Means: auth-service could not hand at least three letters to the e-mail provider in 30 minutes. People who register or reset a password see the usual answer and wait for a letter that does not come.
 
 1. `docker logs parkio-auth-service-1 --since 1h 2>&1 | grep -i 'resend\|email'`: 401 or 403 means the API key, 422 or "domain is not verified" the sender domain, 429 the limit of the plan, a timeout the network.
-2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container (`scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service`); a restart keeps the old one.
+2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container, a restart keeps the old one: `scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service` in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 3. Nothing is sent again by itself. People ask for a new letter in the app.
 
 The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.
@@ -219,7 +223,7 @@ Means: ClamAV takes connections, so [ClamAVDown](#postgresdown) stays quiet, but
 ## Host disk / memory
 
 - See `docs/architecture/observability-metrics.md` host runbooks.
-- Prune Docker images/logs, verify backup retention, check the growth of the Docker volumes (`docker system df -v`).
+- Make room in the order of [hosted-beta-disk-cleanup.md](hosted-beta-disk-cleanup.md), which also says what must stay. Look at the growth of the volumes: `docker system df -v`.
 
 <a id="parkingsessionschedulerfailures"></a>
 
@@ -237,8 +241,7 @@ Quick checks:
 ```bash
 docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep parking_sessions_
 docker logs parkio-parking-service-1 --tail 200 | grep -iE 'Stale parking-session|AUTO_COMPLETED|REMINDER_SENT'
-docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml \
-  ps parking-service notification-service analytics-service kafka postgres-parking
+docker ps -a --filter name=parkio
 ```
 
 ```promql
@@ -267,7 +270,7 @@ auto-complete individually (see stale runbook).
 
 - Meaning: last backup **attempt metrics** say failed, stale, offsite-failed, or encryption off in production mode. File existence is not success.
 - Inspect: `parkio_backup_*` in Prometheus, `/var/log/parkio-backup.log`, `backup-artifacts/`.
-- Safe first action: re-run `scripts/backup-hosted-beta.sh` with the intended `BACKUP_PRODUCTION_MODE` still set.
+- Safe first action: run the nightly job again: `sudo flock -n /var/lock/parkio-backup.lock /opt/parkio/scripts/run-production-backup.sh`. After an offsite outage first read [Offsite outage](./backup-runbook.md#offsite-outage).
 - Do not: disable encryption, skip offsite, or "fix" the alert by writing a fake `parkio_backup.prom`.
 - Escalation: [backup-runbook.md](./backup-runbook.md), [restore-runbook.md](./restore-runbook.md).
 
@@ -286,15 +289,15 @@ auto-complete individually (see stale runbook).
 ## Watchdog / heartbeat silence
 
 - Meaning: the external dead-man's switch reports that the `Watchdog` heartbeat stopped. The alerting pipeline (host, Prometheus, Alertmanager or egress) is down or misconfigured. The `Watchdog` alert itself is never a page; it is meant to fire forever.
-- Inspect, in order: is the host reachable (SSH)? `docker compose ps` for `parkio-prometheus` and `parkio-alertmanager`; Alertmanager `/-/healthy` and `/api/v2/alerts` through the SSH tunnel (the list must contain `Watchdog`); `alertmanager_notifications_failed_total{integration="webhook"}` and the Alertmanager log for the heartbeat receiver error. **That log is not safe to share as is:** on a non-2xx answer (404 deleted check, 401/403 bad token, 429) Alertmanager v0.27.0 logs the full heartbeat URL, which for a ping-style switch is the credential; only transport errors are redacted. Redact before pasting it anywhere, for example `docker logs parkio-alertmanager 2>&1 | sed -E 's#https?://[^[:space:]"]+#<url>#g'`; the Bearer `PARKIO_ALERT_HEARTBEAT_SECRET` never appears in the log. Then check outbound HTTPS from the host to the switch, and whether `PARKIO_ALERT_HEARTBEAT_URL` or the switch's URL changed.
-- Safe first action: start the stopped component (`docker compose up -d alertmanager` or `prometheus` through the deployment wrapper). If the URL or token changed, update the host env and recreate Alertmanager so `render-config.sh` re-runs.
+- Inspect, in order: is the host reachable (SSH)? `docker ps -a` for `parkio-prometheus` and `parkio-alertmanager`; Alertmanager `/-/healthy` and `/api/v2/alerts` through the SSH tunnel (the list must contain `Watchdog`); `alertmanager_notifications_failed_total{integration="webhook"}` and the Alertmanager log for the heartbeat receiver error. **That log is not safe to share as is:** on a non-2xx answer (404 deleted check, 401/403 bad token, 429) Alertmanager v0.27.0 logs the full heartbeat URL, which for a ping-style switch is the credential; only transport errors are redacted. Redact before pasting it anywhere, for example `docker logs parkio-alertmanager 2>&1 | sed -E 's#https?://[^[:space:]"]+#<url>#g'`; the Bearer `PARKIO_ALERT_HEARTBEAT_SECRET` never appears in the log. Then check outbound HTTPS from the host to the switch, and whether `PARKIO_ALERT_HEARTBEAT_URL` or the switch's URL changed.
+- Safe first action: start the stopped component (`docker start parkio-alertmanager` or `parkio-prometheus`). If the URL or token changed, update the host env and recreate Alertmanager so `render-config.sh` re-runs.
 - Do not: silence `Watchdog`, point a drill or test stack at the production switch, or lengthen the switch's grace to make the page stop.
 - While the heartbeat is silent, no other alert reaches the operator: check backups, disk and service health by hand until it is back.
 - Procedure and contract: [alerting.md#heartbeat](./alerting.md#heartbeat).
 
 ## Escalation
 
-- Capture alert labels, Grafana screenshots, and `docker compose ps`.
+- Capture alert labels, the graph of the alert's query in Prometheus, and `docker ps -a --filter name=parkio`.
 - If data loss suspected, stop writes and follow the [DR runbook's incident response](./disaster-recovery-runbook.md#incident-response-while-data-recovery-is-blocked) (production restore is BLOCKED).
 - Do not paste webhook URLs, tokens, or DB passwords into tickets or chat.
 

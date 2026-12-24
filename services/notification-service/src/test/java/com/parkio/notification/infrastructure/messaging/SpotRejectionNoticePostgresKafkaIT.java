@@ -8,6 +8,7 @@ import com.parkio.notification.application.AccountErasureHandler;
 import com.parkio.notification.application.event.UserErasureRequestedEvent;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -98,6 +99,9 @@ class SpotRejectionNoticePostgresKafkaIT {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AccountErasureHandler erasure;
+
+    /** A moment ago: an event older than the push worker's maximum age is told without a push. */
+    private final Instant rejected = Instant.now().minusSeconds(5).truncatedTo(ChronoUnit.MICROS);
 
     @Test
     void oneRejectionGivesOneNoticeAndARedeliveryNone() throws Exception {
@@ -247,7 +251,7 @@ class SpotRejectionNoticePostgresKafkaIT {
         payload.put("ownerUserId", owner.toString());
         payload.put("source", source);
         payload.put("reasonCode", reasonCode);
-        payload.put("occurredAt", "2026-12-09T14:29:41.123456Z");
+        payload.put("occurredAt", rejected.toString());
         send(SPOT_TOPIC, "ParkingSpotRejectionApplied", eventId, spotId, payload);
     }
 
@@ -257,7 +261,7 @@ class SpotRejectionNoticePostgresKafkaIT {
         payload.put("eventId", eventId.toString());
         payload.put("parkingSpotId", spotId.toString());
         payload.put("ownerUserId", owner.toString());
-        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+        payload.put("occurredAt", rejected.minusSeconds(1).toString());
         send(SPOT_TOPIC, "ParkingSpotCreated", eventId, spotId, payload);
         return eventId;
     }
@@ -271,7 +275,7 @@ class SpotRejectionNoticePostgresKafkaIT {
         payload.put("moderatorUserId", UUID.randomUUID().toString());
         payload.put("moderationCaseId", UUID.randomUUID().toString());
         payload.put("reason", "ILLEGAL_OR_RISKY");
-        payload.put("occurredAt", "2026-12-09T10:00:00Z");
+        payload.put("occurredAt", rejected.minusSeconds(1).toString());
         send(MODERATION_ACTION_TOPIC, "ParkingSpotRejectedByModerator", eventId, spotId, payload);
         return eventId;
     }
@@ -286,7 +290,7 @@ class SpotRejectionNoticePostgresKafkaIT {
         payload.put("sourceType", "PENALTY_ILLEGAL_RISK");
         payload.put("totalPoints", 90);
         payload.put("relatedEventId", relatedEventId.toString());
-        payload.put("occurredAt", "2026-12-10T09:15:42.5Z");
+        payload.put("occurredAt", rejected.plusSeconds(1).toString());
         payload.put("aggregateVersion", 4);
         payload.put("refund", false);
         send(SCORE_TOPIC, "PointsDeducted", eventId, owner, payload);
@@ -304,7 +308,7 @@ class SpotRejectionNoticePostgresKafkaIT {
         payload.put("newScore", newScore);
         payload.put("reason", "TRUST_SPOT_REJECTED_OWNER");
         payload.put("relatedEventId", relatedEventId.toString());
-        payload.put("occurredAt", "2026-12-10T09:15:42.5Z");
+        payload.put("occurredAt", rejected.plusSeconds(1).toString());
         payload.put("aggregateVersion", 2);
         payload.put("refund", false);
         send(SCORE_TOPIC, "TrustScoreUpdated", eventId, owner, payload);
@@ -318,7 +322,7 @@ class SpotRejectionNoticePostgresKafkaIT {
         envelope.put("eventType", eventType);
         envelope.put("aggregateType", "ParkingSpot");
         envelope.put("aggregateId", spotId.toString());
-        envelope.put("occurredAt", "2026-12-09T10:00:00Z");
+        envelope.put("occurredAt", rejected.toString());
         envelope.put("version", 1);
         envelope.set("payload", payload);
         producer.send(new ProducerRecord<>(topic, spotId.toString(), objectMapper.writeValueAsString(envelope)))

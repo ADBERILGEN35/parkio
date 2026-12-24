@@ -18,11 +18,15 @@
 #        - N-17 (infra_pin_moves.py): an infra service goes from a mutable tag
 #          to exactly its digest pin in docker/docker-compose.infra-release-pins.yml.
 #      Also accepted once (N-17): adding pull_policy: never when the base had none.
+#      Also accepted: an infra service goes from one digest pin to another as the infra pin file
+#      records it in the service's "# previous:" line (infra_pin_moves.py, accepted_upgrades).
 #      Also accepted once (#617, app_healthcheck_moves.py): one of the ten app
 #      services goes from healthcheck start_period 1m0s to exactly 3m0s; only
 #      that key is then left out of the comparison.
 #      Also accepted once (media_storage_account_move.py): media-service goes from MinIO's root
 #      account to the account minio-setup creates for it.
+#      Also accepted once (edge_memory_move.py): the memory limit of caddy goes from 96 MiB to
+#      exactly 256 MiB; only that key is then left out of the comparison.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -340,10 +344,11 @@ YAML_PINNED = {
         "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
-        # #914: upload slots, the wait for one, and the per-account daily limit.
+        # #914: upload slots, the wait for one, and per account the daily limit and the attempts an hour.
         "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
+        "PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS",
         # D-H7: the minimum shorter side of a photo. D-E1: the unattached-photo clean-up (dry run by default).
         "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE",
         "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED",
@@ -356,9 +361,12 @@ YAML_PINNED = {
     # NOTIF-07 / D-P1: notification and delivery-attempt retention (dry run by default); the appeal window is
     # moderation-service's variable, mapped into notification-service under a name of its own to keep a notice
     # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
-    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent.
+    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent. FL-7: how long after the
+    # planned return the evening check still looks for spots. DB-11: how long one push tick goes on with a long queue.
     "notification-service": (
         "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
+        "PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE",
+        "PARKIO_PUSH_DELIVERY_MAX_RUN",
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -527,8 +535,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
-                 "ai-validation-service", "analytics-service"):
+for svc_name in ("auth-service", "user-service", "media-service", "gamification-service", "notification-service",
+                 "moderation-service", "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
@@ -540,9 +548,20 @@ def yaml_defaults(service, key):
 # every tmpfs entry and media-service's anonymous /tmp volume, so this drift check leaves them to it
 # (docs/operations/container-hardening-inventory.md). Other volumes, binds and images stay strict.
 HARDENING_KEYS = ("read_only", "tmpfs")
-# Kafka GC logs capped to fit the /var/log/kafka tmpfs (B8).
-KAFKA_ALLOWED = {"KAFKA_GC_LOG_OPTS"}
+# Kafka GC logs capped to fit the /var/log/kafka tmpfs (B8), and each batch written to the disk before the
+# broker answers. The checks below pin both values.
+KAFKA_ALLOWED = {"KAFKA_GC_LOG_OPTS", "KAFKA_LOG_FLUSH_INTERVAL_MESSAGES"}
 KAFKA_GC_LOG_OPTS = "-Xlog:gc*:file=/var/log/kafka/kafkaServer-gc.log:time,tags:filecount=2,filesize=8M"
+# Kafka's health check: from the broker's own JVM settings every 15 s to a small JVM once a minute. Only this
+# exact change is accepted, and one way as for Postgres below: the base's old check is read as the new one, so
+# a head that goes back to the old check fails.
+KAFKA_HEALTHCHECK = (
+    {"test": ["CMD", "bash", "-c", "kafka-broker-api-versions --bootstrap-server localhost:9092"],
+     "interval": "15s", "timeout": "10s", "retries": 10, "start_period": "20s"},
+    {"test": ["CMD", "bash", "-c", "KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS= "
+                                   "kafka-broker-api-versions --bootstrap-server localhost:9092"],
+     "interval": "1m0s", "timeout": "10s", "retries": 3, "start_period": "2m0s", "start_interval": "5s"},
+)
 HARDENING_SCRATCH_VOLUMES = {"media-service": "/tmp"}
 # Web image CSP connect-src (CL-F39.4, B9), rendered in Compose from Caddy's inputs.
 WEB_ALLOWED = {"PARKIO_WEB_CSP_CONNECT_SRC"}
@@ -640,6 +659,8 @@ def strip_allowlisted_env(model, from_base=False):
         kenv = m["services"]["kafka"].get("environment", {})
         for k in KAFKA_ALLOWED:
             kenv.pop(k, None)
+        if from_base and m["services"]["kafka"].get("healthcheck") == KAFKA_HEALTHCHECK[0]:
+            m["services"]["kafka"]["healthcheck"] = KAFKA_HEALTHCHECK[1]
     for name, target in HARDENING_SCRATCH_VOLUMES.items():
         svc = m.get("services", {}).get(name)
         if not svc or "volumes" not in svc:
@@ -658,15 +679,17 @@ def strip_allowlisted_env(model, from_base=False):
 # the image; any other image change, and any later change of these pins, still fails.
 # N-17 (#378): the authorized one-way move of infra services from mutable tags to the digest pins of
 # docker/docker-compose.infra-release-pins.yml (infra_pin_moves.py). Base and head images are both
-# dropped for an accepted move (base still names a tag). Later digest retargets still fail.
+# dropped for an accepted move (base still names a tag). A later digest change is accepted only from the
+# digest the pin file records as previous to its pin; any other one still fails.
 # N-17 also accepts adding pull_policy: never when the base had none (provenance lock).
 sys.dont_write_bytecode = True
 sys.path.insert(0, f"{root}/scripts/slack_biz/deploy/civo")
 from app_pin_moves import APP_PIN_FILE, accepted_moves
-from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves
+from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves, accepted_upgrades
 # #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
 # that exact move, and only that key, is compared away; any other healthcheck change still fails.
 from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
+import edge_memory_move
 import media_storage_account_move
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
@@ -682,6 +705,9 @@ for svc, pin in sorted(moves.items()):
 infra_moves = accepted_infra_moves(base["services"], dis["services"], infra_pin_text)
 for svc, pin in sorted(infra_moves.items()):
     print(f"      accepted N-17 infra pin: {svc} -> {pin}")
+infra_upgrades = accepted_upgrades(base["services"], dis["services"], infra_pin_text)
+for svc, (old, new) in sorted(infra_upgrades.items()):
+    print(f"      accepted infra pin change: {svc} {old} -> {new}")
 start_period_moves = accepted_start_period_moves(base["services"], dis["services"])
 for svc, (old, new) in sorted(start_period_moves.items()):
     print(f"      accepted #617 healthcheck start_period: {svc} {old} -> {new}")
@@ -689,6 +715,9 @@ for svc, (old, new) in sorted(start_period_moves.items()):
 media_account_move = media_storage_account_move.accepted(base["services"], dis["services"])
 if media_account_move:
     print("      accepted media storage account: media-service root -> the account minio-setup creates")
+edge_memory_moved = edge_memory_move.accepted(base["services"], dis["services"])
+if edge_memory_moved:
+    print("      accepted memory limit: caddy 96 MiB -> 256 MiB")
 
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
@@ -696,7 +725,7 @@ check("same service set", set(base["services"]) == set(dis["services"]),
 base_cmp, dis_cmp = strip_allowlisted_env(base, from_base=True), strip_allowlisted_env(dis)
 for svc in moves:
     dis_cmp["services"][svc].pop("image", None)
-for svc in infra_moves:
+for svc in (*infra_moves, *infra_upgrades):
     base_cmp["services"][svc].pop("image", None)
     dis_cmp["services"][svc].pop("image", None)
 base_cmp["services"] = without_start_period(base_cmp["services"], start_period_moves)
@@ -704,6 +733,9 @@ dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_mov
 if media_account_move:
     base_cmp["services"] = media_storage_account_move.without_move(base_cmp["services"])
     dis_cmp["services"] = media_storage_account_move.without_move(dis_cmp["services"])
+if edge_memory_moved:
+    base_cmp["services"] = edge_memory_move.without_limit(base_cmp["services"])
+    dis_cmp["services"] = edge_memory_move.without_limit(dis_cmp["services"])
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):
@@ -718,7 +750,7 @@ images = {s: dis["services"][s].get("image") for s in dis["services"] if s not i
 base_images = {s: base["services"][s].get("image") for s in base["services"] if s not in MINIO_IMAGE_SERVICES}
 for svc in moves:
     images[svc] = base_images.get(svc)
-for svc in infra_moves:
+for svc in (*infra_moves, *infra_upgrades):
     images[svc] = base_images.get(svc)
 check("all images/pins identical to base", images == base_images)
 for svc in ("gateway-service", "auth-service", "web"):
@@ -841,6 +873,8 @@ check("gamification-service neither gets Redis settings nor waits for Redis",
       not gam_left, ", ".join(gam_left) or "none")
 check("kafka GC logs capped for the tmpfs",
       dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_GC_LOG_OPTS") == KAFKA_GC_LOG_OPTS)
+check("kafka writes each batch to the disk before it answers",
+      dis["services"].get("kafka", {}).get("environment", {}).get("KAFKA_LOG_FLUSH_INTERVAL_MESSAGES") == "1")
 if "web" in dis["services"]:
     def expected_web_csp(model):
         # The same source list as the Caddyfile SPA policy, including its map default.
