@@ -305,7 +305,7 @@ class GeocodingServiceTest {
     void theWholeNameOfACarParkIsAnsweredWithoutTheProvider() {
         when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), true));
 
-        assertThat(service().search("Eski Salı Pazarı Otoparkı", 5, null, ANONYMOUS))
+        assertThat(service().search("Eski Salı Pazarı Otoparkı", 5, new GeocodeNear(40.99, 29.03), ANONYMOUS))
                 .isEqualTo(GeocodeSearchOutcome.answered(List.of(CAR_PARK)));
 
         verifyNoInteractions(provider, cache, anonymousShare);

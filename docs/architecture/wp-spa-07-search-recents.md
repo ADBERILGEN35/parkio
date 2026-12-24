@@ -148,6 +148,7 @@ or be the district or the province: folded (`FoldedText`), whole or as a beginni
 word of five letters or more. Words that car parks share ("otopark", "katlı", "zemin altı", "caddesi") find none
 alone. Part of a name counts within 50 km of the near point, a whole name anywhere. When the whole name of a car
 park within those 50 km is typed with a word that says so ("Bostanlı Katlı Otopark"), the provider is not asked.
+Without a near point it always is: the person may be in the other city, where a place of that name can lie.
 The names are read once a minute and kept in memory; without the database the search for places goes on.
 
 Districts and quarters stand in `geocoding/known-places.txt`. One of them alone finds places only. A text for
