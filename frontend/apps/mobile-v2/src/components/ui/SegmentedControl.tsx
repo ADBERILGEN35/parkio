@@ -52,7 +52,7 @@ export function SegmentedControl<T extends string>({
           >
             <AppText
               variant="bodySm"
-              numberOfLines={1}
+              align="center"
               color={
                 selected
                   ? danger
