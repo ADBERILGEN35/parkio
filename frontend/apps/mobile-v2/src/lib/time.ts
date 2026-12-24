@@ -108,6 +108,13 @@ export function formatDateTime(iso: string, locale: 'tr' | 'en'): string {
   });
 }
 
+/** "14:32" for today, with the date for any other day: a time alone reads as today's. */
+export function formatMoment(iso: string, now: number, locale: 'tr' | 'en'): string {
+  return new Date(iso).toDateString() === new Date(now).toDateString()
+    ? formatClock(iso)
+    : formatDateTime(iso, locale);
+}
+
 /** Relative "x dk önce / x min ago" for notification rows. */
 export function formatRelative(iso: string, now: number, locale: 'tr' | 'en'): string {
   const then = Date.parse(iso);

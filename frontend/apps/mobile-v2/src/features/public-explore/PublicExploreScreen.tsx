@@ -28,14 +28,15 @@ import {
   discoveryLoadState,
   type DiscoveryFailureKind,
 } from '@/features/map/discoveryQueryState';
+import { MapListFallback } from '@/features/map/MapListFallback';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
 import { useLocation } from '@/features/map/hooks';
-import { promptLocationSettings } from '@/features/map/locationSettingsPrompt';
 import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
 import { SearchAreaChip } from '@/features/map/SearchAreaChip';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
+import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import {
   municipalAccessLabels,
   toMapMunicipalMarkers,
@@ -96,7 +97,14 @@ export function PublicExploreScreen() {
   // the effects below send everything again. Zero until the first document is ready.
   const [mapRevision, setMapRevision] = useState(0);
   const mapReady = mapRevision > 0;
-  const [locateFailed, setLocateFailed] = useState(false);
+  // Without a map the car parks show as a list in its place, as on the signed-in map (#683).
+  const [mapFailed, setMapFailed] = useState(false);
+  const {
+    failed: locateFailed,
+    searching: locating,
+    clear: endLocate,
+    locate: findMe,
+  } = useGoToMyLocation(location);
   const [topOverlayHeight, setTopOverlayHeight] = useState(0);
   // The cards over the top of the map must not hide pins (CSS px equal dp in the WebView); a
   // centred place goes in the free part below them, like the fitted frame.
@@ -282,22 +290,22 @@ export function PublicExploreScreen() {
   }, []);
 
   const searchThisArea = useCallback(() => {
-    setLocateFailed(false);
+    endLocate();
     setSelectedDestination(null);
     // A first fix that arrives now no longer moves the search away from the chosen area.
     setGpsAdopted(true);
     applyDiscoveryOrigin(mapCenter);
     keepCameraRef.current = true;
-  }, [applyDiscoveryOrigin, mapCenter]);
+  }, [applyDiscoveryOrigin, endLocate, mapCenter]);
 
   const onPickPlace = useCallback(
     (place: GeocodeResult) => {
-      setLocateFailed(false);
+      endLocate();
       setSelectedDestination(place);
       setSelectedId(null);
       applyDiscoveryOrigin({ lat: place.lat, lng: place.lng });
     },
-    [applyDiscoveryOrigin],
+    [applyDiscoveryOrigin, endLocate],
   );
 
   const onClearDestination = useCallback(() => {
@@ -312,24 +320,18 @@ export function PublicExploreScreen() {
   }, [applyDiscoveryOrigin, centreOn, userLocation]);
 
   const locate = useCallback(async () => {
-    // Only a denial that was already final: on iOS the first refusal in the system dialog makes
-    // it final at once, and the settings would then follow that dialog straight away.
-    const couldAsk = location.getCanAskAgain();
-    const position = (await location.request()) ?? (await location.refresh());
-    if (!position) {
-      // Keep what is shown (a destination or an earlier fix) and say why nothing moved.
-      setLocateFailed(true);
-      if (!couldAsk && !location.getCanAskAgain()) promptLocationSettings(t);
-      return;
-    }
+    // A second press waits for the same answer.
+    if (locating) return;
+    const position = await findMe({ pressed: true });
+    // None: what is shown stays (a destination or an earlier fix), and the hint says why.
+    if (!position) return;
     // Successful locate clears destination and rediscovers around user.
-    setLocateFailed(false);
     setSelectedDestination(null);
     setGpsAdopted(true);
     applyDiscoveryOrigin(position);
     mapRef.current?.setUserLocation(position, { approximate: approximateLocation });
     centreOn(position, LOCATED_ZOOM);
-  }, [applyDiscoveryOrigin, approximateLocation, centreOn, location, t]);
+  }, [applyDiscoveryOrigin, approximateLocation, centreOn, findMe, locating]);
 
   const onMunicipalTap = useCallback((id: string) => {
     setSelectedId(id);
@@ -430,15 +432,36 @@ export function PublicExploreScreen() {
           // A first fix must then not move the search away from what the map shows.
           if (movedAway) setGpsAdopted(true);
           setMapRevision((revision) => revision + 1);
+          setMapFailed(false);
         }}
+        onError={() => setMapFailed(true)}
         onMunicipalTap={onMunicipalTap}
         onMapTap={clearSelection}
         onMoveEnd={(event) => {
           setMapCenter({ lat: event.lat, lng: event.lng });
           setMapZoom(event.zoom);
+          // After the notice the user has gone on by hand: a late position leaves the map there.
+          if (event.byGesture && locateFailed) endLocate();
         }}
         style={styles.map}
       />
+
+      {mapFailed ? (
+        <MapListFallback
+          facilities={municipalFacilities}
+          freshnessClock={freshnessClock}
+          spots={[]}
+          distanceFrom={userLocation}
+          topInset={insets.top + 16 + topOverlayHeight}
+          searched
+          communityState={null}
+          municipalState={exploreState}
+          onRetryLoad={() => void exploreQuery.refetch()}
+          onRetryMap={() => mapRef.current?.retry()}
+          onOpenFacility={(facility) => onMunicipalTap(facility.id)}
+          onOpenSpot={() => undefined}
+        />
+      ) : null}
 
       <View
         style={[styles.topOverlay, { top: insets.top + 8 }]}
@@ -538,6 +561,11 @@ export function PublicExploreScreen() {
             size={48}
             variant="surface"
             elevated
+            // Also while the first position is on its way.
+            busy={
+              locating ||
+              (location.status === 'granted' && userLocation === null && location.error == null)
+            }
             accessibilityLabel={t('share.location.useMyLocation')}
             onPress={() => void locate()}
           />

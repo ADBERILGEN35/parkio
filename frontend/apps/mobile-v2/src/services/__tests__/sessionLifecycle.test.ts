@@ -247,6 +247,92 @@ describe('session lifecycle through the real api client (#672)', () => {
       expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
     });
 
+    // MB-13: a network that takes the request and then hangs (a garage, a lift).
+    describe('whose refresh gets no answer', () => {
+      let answers: ((reply: GatewayReply) => void)[];
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        answers = [];
+      });
+
+      afterEach(() => {
+        // One still out would hold up the refresh of the next test.
+        for (const answer of answers) answer({ status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') });
+        jest.useRealTimers();
+      });
+
+      const silent: GatewayRoute = () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        });
+
+      it('leaves the start picture after five seconds, and opens when the answer comes', async () => {
+        const seen = gateway({ 'POST /auth/refresh-token': silent });
+
+        const start = bootstrapSession();
+        await jest.advanceTimersByTimeAsync(4_900);
+        expect(useAuthStore.getState().status).toBe('bootstrapping');
+        await jest.advanceTimersByTimeAsync(200);
+        expect(useAuthStore.getState().status).toBe('restorePending');
+
+        answers[0](rotated);
+        await start;
+
+        expect(useAuthStore.getState().status).toBe('authenticated');
+        expect(tokenStorage.getRefreshToken()).toBe('refresh-new');
+        expect(seen).toHaveLength(1);
+      });
+
+      it('says that the session ended when the late answer refuses it', async () => {
+        gateway({ 'POST /auth/refresh-token': silent });
+        const start = bootstrapSession();
+        await jest.advanceTimersByTimeAsync(5_100);
+
+        answers[0]({ status: 401, data: gatewayErrorBody('INVALID_REFRESH_TOKEN') });
+        await start;
+
+        expectSignedOut();
+        expect(useAuthStore.getState().sessionEndReason).toBe('expired');
+      });
+
+      it('sends "try again" once the hanging request has failed, never beside it', async () => {
+        const seen = gateway({ 'POST /auth/refresh-token': silent });
+        const start = bootstrapSession();
+        await jest.advanceTimersByTimeAsync(5_100);
+
+        const retry = retrySessionRestore();
+        await jest.advanceTimersByTimeAsync(1_000);
+        expect(seen).toHaveLength(1);
+
+        answers[0]({ status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') });
+        await start;
+        await jest.advanceTimersByTimeAsync(0);
+        expect(seen).toHaveLength(2);
+        answers[1](rotated);
+        await retry;
+
+        expect(useAuthStore.getState().status).toBe('authenticated');
+      });
+
+      it('stays signed out when the person signs out on the waiting page and the answer comes late', async () => {
+        gateway({
+          'POST /auth/refresh-token': silent,
+          'POST /auth/logout': () => ({ status: 204 }),
+        });
+        const start = bootstrapSession();
+        await jest.advanceTimersByTimeAsync(5_100);
+
+        await signOut();
+        answers[0](rotated);
+        await start;
+
+        expect(useAuthStore.getState().status).toBe('anonymous');
+        expect(tokenStorage.getRefreshToken()).toBeNull();
+        expect(backend.map.has(SESSION_KEY)).toBe(false);
+      });
+    });
+
     it('stays pending while the retries keep failing', async () => {
       gateway({
         'POST /auth/refresh-token': () => ({ status: 503, data: gatewayErrorBody('SERVICE_UNAVAILABLE') }),

@@ -52,6 +52,23 @@ function afterEnd(meta: Record<string, string>, t: Translator): string {
   return meta.appliedAfterEnd === 'true' ? t('notifications.message.spotRejected.afterEnd') : '';
 }
 
+/** System notices about a decision on the user's own share or account; the web has the same list. */
+const MODERATION_SYSTEM_KEYS = new Set([
+  'spotPublished',
+  'spotRejected',
+  'spotReviewFailed',
+  'moderationCaseResolved',
+  'appealResolved',
+  'appealAccepted',
+  'appealAcceptedNotRestored',
+  'accountRestored',
+]);
+
+/** What the filter "Moderasyon" finds: not every notice of the system, such as a parking reminder. */
+export function isModerationNotification({ type, metadata }: AppNotification): boolean {
+  return type === 'WARNING' || (type === 'SYSTEM' && MODERATION_SYSTEM_KEYS.has(metadata?.messageKey ?? ''));
+}
+
 /**
  * Title and body in the app's language. notification-service stores the text in the language the
  * user had when it was created, plus `messageKey` and its variables in the metadata; the keys below

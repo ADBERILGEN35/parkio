@@ -8,14 +8,16 @@ import { promptLocationSettings } from './locationSettingsPrompt';
 const LOCATE_NOTICE_MS = 10_000;
 
 /**
- * "Konumuma git" of the pickers. `failed` holds until the next try or `clear()`, which the picker
- * calls once the user has chosen a place by hand.
+ * "Konumuma git" of the maps and the pickers. `searching` holds until the answer or the notice;
+ * `failed` until the next try or `clear()`, which the screen calls once the user has chosen a
+ * place by hand.
  */
 export function useGoToMyLocation(
   device: Pick<ReturnType<typeof useLocation>, 'status' | 'getCanAskAgain' | 'request' | 'refresh'>,
 ) {
   const t = useT();
   const [failed, setFailed] = useState(false);
+  const [searching, setSearching] = useState(false);
   const attemptRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
@@ -29,7 +31,11 @@ export function useGoToMyLocation(
   const startNotice = useCallback(() => {
     clearTimeout(timerRef.current);
     setFailed(false);
-    timerRef.current = setTimeout(() => setFailed(true), LOCATE_NOTICE_MS);
+    setSearching(true);
+    timerRef.current = setTimeout(() => {
+      setFailed(true);
+      setSearching(false);
+    }, LOCATE_NOTICE_MS);
   }, []);
 
   // The search only begins with the permission: its dialog may have been open for a while.
@@ -43,6 +49,7 @@ export function useGoToMyLocation(
     searchingRef.current = false;
     clearTimeout(timerRef.current);
     setFailed(false);
+    setSearching(false);
   }, []);
 
   /**
@@ -61,10 +68,11 @@ export function useGoToMyLocation(
     if (attempt !== attemptRef.current) return null;
     searchingRef.current = false;
     clearTimeout(timerRef.current);
+    setSearching(false);
     setFailed(position === null);
     if (pressed && !position && blocked && !device.getCanAskAgain()) promptLocationSettings(t);
     return position;
   };
 
-  return { failed, clear, locate };
+  return { failed, searching, clear, locate };
 }

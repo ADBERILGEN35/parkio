@@ -1,7 +1,7 @@
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import React from 'react';
 import { BackHandler } from 'react-native';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockNearbyMunicipal = jest.fn();
@@ -652,6 +652,158 @@ describe('MapScreen chosen place', () => {
 
     expect(mockMap.flyTo).not.toHaveBeenCalled();
     expect(mockNearbySpots.mock.calls.at(-1)?.[0]).toEqual({ lat: place.lat, lng: place.lng });
+  });
+});
+
+// MB-21: the wait for a position had no sign and no end.
+// MB-27: the card of the place left behind stood over the new one until its answer came.
+it('says "no places here" only about the area that was answered', () => {
+  mockLocation.mockReturnValue(location());
+  mockPolicy.mockReturnValue(POLICY);
+  mockNearbyMunicipal.mockReturnValue(settled([]));
+  mockNearbySpots.mockReturnValue(settled([], { isPlaceholderData: true, isFetching: true }));
+  const view = renderWithProviders(<MapScreen />);
+  expect(screen.queryByTestId('map-area-status-sheet')).toBeNull();
+
+  mockNearbySpots.mockReturnValue(settled([]));
+  view.rerender(<MapScreen />);
+  expect(screen.getByTestId('map-area-status-sheet')).toBeOnTheScreen();
+});
+
+describe('MapScreen "Konumuma git"', () => {
+  const NO_POSITION = 'Konumunuz alınamadı. Haritayı kaydırıp bu bölgede arayabilirsiniz.';
+  const ELSEWHERE = { lat: 38.47, lng: 27.2 };
+  const never = () => jest.fn(() => new Promise<null>(() => undefined));
+  const locateButton = () =>
+    within(screen.getByTestId('map-locate-column')).getByLabelText('Konumuma git');
+  const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+  const moveMap = (byGesture: boolean) =>
+    act(() =>
+      (mockMapProps.current.onMoveEnd as (event: unknown) => void)({ ...ELSEWHERE, zoom: 14, byGesture }),
+    );
+  const pickPlace = () =>
+    act(() =>
+      (mockOverlayProps.current.onPickPlace as (place: unknown) => void)({
+        id: 'place-x',
+        displayName: 'Sentetik Yer, İzmir',
+        primary: 'Sentetik Yer',
+        secondary: 'İzmir',
+        ...ELSEWHERE,
+      }),
+    );
+  const lastSearch = () => mockNearbySpots.mock.calls.at(-1)?.[0];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: OBSERVED_MS });
+    mockFocusEffects.current = [];
+    mockLocation.mockReturnValue(location());
+    mockPolicy.mockReturnValue(POLICY);
+    mockNearbySpots.mockReturnValue(settled([spot]));
+    mockNearbyMunicipal.mockReturnValue(settled([]));
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('shows that it is looking, and says after ten seconds that no position came', async () => {
+    const refresh = never();
+    mockLocation.mockReturnValue(location({ refresh }));
+    renderWithProviders(<MapScreen />);
+
+    fireEvent.press(locateButton());
+    await wait(0);
+    expect(locateButton()).toBeBusy();
+    expect(screen.queryByText(NO_POSITION)).toBeNull();
+    // An impatient second press waits for the same answer.
+    fireEvent.press(locateButton());
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    await wait(10_000);
+    expect(screen.getByText(NO_POSITION)).toBeOnTheScreen();
+    expect(locateButton()).not.toBeBusy();
+
+    // The next try starts without the old notice.
+    fireEvent.press(locateButton());
+    await wait(0);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(NO_POSITION)).toBeNull();
+  });
+
+  it('offers the visible area when the position never comes after the permission was given', async () => {
+    mockLocation.mockReturnValue(location({ status: 'unknown', position: null, request: never() }));
+    const view = renderWithProviders(<MapScreen />);
+    act(() => void (mockOverlayProps.current.onLocate as () => Promise<void>)());
+    mockLocation.mockReturnValue(location({ position: null }));
+    view.rerender(<MapScreen />);
+    expect(mockOverlayProps.current.showSearchArea).toBe(false);
+
+    await wait(10_000);
+    expect(screen.getByText(NO_POSITION)).toBeOnTheScreen();
+    expect(mockOverlayProps.current.showSearchArea).toBe(true);
+  });
+
+  it('leaves the map at a place that was chosen while it was still looking', async () => {
+    let deliver: (position: typeof HERE) => void = () => undefined;
+    mockLocation.mockReturnValue(
+      location({ refresh: jest.fn(() => new Promise((resolve) => { deliver = resolve; })) }),
+    );
+    renderWithProviders(<MapScreen />);
+    fireEvent.press(locateButton());
+    pickPlace();
+    mockMap.flyTo.mockClear();
+
+    await act(async () => deliver(HERE));
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+    expect(lastSearch()).toEqual(ELSEWHERE);
+  });
+
+  it.each([
+    ['still goes to a position that comes after the notice', false],
+    ['stays where the user moved the map after the notice', true],
+  ])('%s', async (_name, byGesture) => {
+    let deliver: (position: typeof HERE) => void = () => undefined;
+    mockLocation.mockReturnValue(
+      location({ refresh: jest.fn(() => new Promise((resolve) => { deliver = resolve; })) }),
+    );
+    renderWithProviders(<MapScreen />);
+    fireEvent.press(locateButton());
+    await wait(10_000);
+    expect(screen.getByText(NO_POSITION)).toBeOnTheScreen();
+    moveMap(byGesture);
+    mockMap.flyTo.mockClear();
+
+    await act(async () => deliver(HERE));
+    expect(mockMap.flyTo).toHaveBeenCalledTimes(byGesture ? 0 : 1);
+    expect(screen.queryByText(NO_POSITION)).toBeNull();
+  });
+
+  it('searches around the last known position at once, and again when the first fix is elsewhere', () => {
+    mockLocation.mockReturnValue(location({ provisional: true }));
+    const view = renderWithProviders(<MapScreen />);
+    expect(lastSearch()).toEqual(HERE);
+
+    mockLocation.mockReturnValue(location({ position: ELSEWHERE }));
+    view.rerender(<MapScreen />);
+    expect(lastSearch()).toEqual(ELSEWHERE);
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(ELSEWHERE));
+  });
+
+  it.each([
+    ['moved the map', () => moveMap(true)],
+    ['opened a pin', () => act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id))],
+  ])('does not leave the last known position once the user has %s', (_name, use) => {
+    mockLocation.mockReturnValue(location({ provisional: true }));
+    const view = renderWithProviders(<MapScreen />);
+    use();
+    mockMap.flyTo.mockClear();
+
+    mockLocation.mockReturnValue(location({ position: { lat: 38.5, lng: 27.3 } }));
+    view.rerender(<MapScreen />);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+    expect(lastSearch()).toEqual(HERE);
   });
 });
 

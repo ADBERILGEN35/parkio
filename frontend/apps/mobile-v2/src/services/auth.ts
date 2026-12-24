@@ -1,4 +1,4 @@
-import { refreshSession } from '@parkio/api-client';
+import { isRefreshInFlight, refreshSession } from '@parkio/api-client';
 import type { AuthResponse } from '@parkio/types';
 import { runRegisteredSessionQueryCleanup } from '@/data/sessionQueryCleanup';
 import { clearPendingAuthGateIntent } from '@/features/auth/authGateIntents';
@@ -27,6 +27,12 @@ export class SessionPersistenceFailure extends Error {
   }
 }
 
+/**
+ * The start picture waits at most this long for the refresh. A network that takes the request and
+ * then hangs (a garage, a lift) would hold it for the whole 30 s of the api client (MB-13).
+ */
+export const START_REFRESH_WAIT_MS = 5_000;
+
 /** The cold start could not read the keystore: a retry reads it again before refreshing. */
 let storedSessionUnread = false;
 
@@ -37,9 +43,11 @@ let storedSessionUnread = false;
  * A transient failure (offline, timeout, 5xx, 429) keeps the stored session and
  * leaves the app in `restorePending` instead of looking signed out, where a new
  * sign-in would make a second session (#672). {@link retrySessionRestore} then
- * runs on reconnect, on return to the foreground, or on request.
+ * runs on reconnect, on return to the foreground, or on request. An answer that takes longer than
+ * {@link START_REFRESH_WAIT_MS} leaves it pending too, and still counts when it comes.
  */
 export async function bootstrapSession(): Promise<void> {
+  let slow: ReturnType<typeof setTimeout> | undefined;
   try {
     // One failed keystore read is retried at once; if it keeps failing, the record is kept and
     // the restore stays pending like an offline one.
@@ -56,14 +64,23 @@ export async function bootstrapSession(): Promise<void> {
     if (!tokenStorage.getRefreshToken()) {
       return;
     }
-    await refreshSession();
+    slow = setTimeout(() => useAuthStore.getState().markRestorePending(), START_REFRESH_WAIT_MS);
+    finishPendingRestore(await refreshSession());
   } catch (error) {
     console.warn('[auth] bootstrap failed', error instanceof Error ? error.name : 'error');
     if (tokenStorage.getRefreshToken()) {
       useAuthStore.getState().markRestorePending();
     }
   } finally {
+    clearTimeout(slow);
     useAuthStore.getState().finishBootstrap();
+  }
+}
+
+/** Nothing left to restore (e.g. the stored token is gone): show the signed-out app. */
+function finishPendingRestore(accessToken: string | null): void {
+  if (!accessToken && useAuthStore.getState().status === 'restorePending') {
+    useAuthStore.getState().clearSession();
   }
 }
 
@@ -91,11 +108,7 @@ export function retrySessionRestore(): Promise<void> {
           return;
         }
       }
-      const accessToken = await refreshSession();
-      if (!accessToken && useAuthStore.getState().status === 'restorePending') {
-        // Nothing left to restore (e.g. the stored token is gone): show the signed-out app.
-        useAuthStore.getState().clearSession();
-      }
+      finishPendingRestore(await refreshOnceMore());
     } catch (error) {
       console.warn('[auth] session restore retry failed', error instanceof Error ? error.name : 'error');
     }
@@ -103,6 +116,20 @@ export function retrySessionRestore(): Promise<void> {
     restoreAttempt = null;
   });
   return restoreAttempt;
+}
+
+/**
+ * The cold start's request may still wait for its answer, and its token works once: a second request
+ * never runs beside it. This attempt joins it, and sends its own only when that one has failed.
+ */
+async function refreshOnceMore(): Promise<string | null> {
+  const joined = isRefreshInFlight();
+  try {
+    return await refreshSession();
+  } catch (error) {
+    if (!joined || useAuthStore.getState().status !== 'restorePending') throw error;
+    return refreshSession();
+  }
 }
 
 /**
@@ -133,8 +160,9 @@ export async function adoptSession(response: AuthResponse): Promise<void> {
 }
 
 /**
- * Each server call of a sign-out waits at most this long. The local sign-out never depends on
- * them, and the sign-out window (no "session ended" notice) closes when the sign-out ends.
+ * Logout-all is waited for at most this long: the person is told whether it worked. The local
+ * sign-out never depends on it, and the sign-out window (no "session ended" notice) closes when
+ * the sign-out ends.
  */
 export const SIGN_OUT_SERVER_CALL_LIMIT_MS = 8_000;
 
@@ -172,7 +200,8 @@ export interface SignOutResult {
  * 1. invalidate persistence generation + clear in-memory tokens
  * 2. cancel + remove SESSION_PRIVATE queries
  * 3. clear AuthGate intents + UI session (anonymous)
- * 4. best-effort server revoke of this device's refresh token (unless step 0 revoked it)
+ * 4. best-effort server revoke of this device's refresh token (unless step 0 revoked it); its
+ *    answer changes nothing, so nobody waits for it
  * 5. await durable SecureStore clear
  */
 export async function signOut(options?: { allDevices?: boolean }): Promise<SignOutResult> {
@@ -200,22 +229,28 @@ async function signOutSteps(options?: { allDevices?: boolean }): Promise<SignOut
   useAuthStore.getState().clearSession();
   clearPendingAuthGateIntent();
 
-  if (refreshToken) {
-    try {
-      await withinServerCallLimit(authApi.logout(refreshToken));
-    } catch (error) {
-      console.warn(
-        '[auth] server-side logout failed (local sign-out already applied)',
-        error instanceof Error ? error.name : 'error',
-      );
-    }
-  }
+  if (refreshToken) void revokeThisDevice(refreshToken);
 
   const result = await durable;
   if (!result.ok) {
     console.warn('[auth] durable clear reported', result.error.code);
   }
   return { allDevicesRevoked };
+}
+
+/**
+ * Not awaited by the sign-out: the start page shows at once, and a caller that went on only after a
+ * slow answer took the person out of the sign-in form opened meanwhile (MB-27).
+ */
+async function revokeThisDevice(refreshToken: string): Promise<void> {
+  try {
+    await authApi.logout(refreshToken);
+  } catch (error) {
+    console.warn(
+      '[auth] server-side logout failed (local sign-out already applied)',
+      error instanceof Error ? error.name : 'error',
+    );
+  }
 }
 
 async function revokeAllSessions(): Promise<boolean> {

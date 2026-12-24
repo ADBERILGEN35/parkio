@@ -61,7 +61,6 @@ export default function SessionRestoreScreen() {
           label={t('auth.restorePending.signOut')}
           variant="ghost"
           loading={signingOut}
-          disabled={retrying}
           onPress={async () => {
             setSigningOut(true);
             try {

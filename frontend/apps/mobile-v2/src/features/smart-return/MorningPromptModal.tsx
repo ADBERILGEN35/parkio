@@ -9,7 +9,7 @@ import { useT } from '@/i18n/LocaleProvider';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
-  answerErrorKey,
+  answerErrorMessage,
   formatReturnMinutes,
   initialReturnMinutes,
   isSelectableReturnMinutes,
@@ -81,7 +81,7 @@ export function MorningPromptModal({
     try {
       await send();
     } catch (failure) {
-      setError(t(answerErrorKey(failure)));
+      setError(answerErrorMessage(failure, t));
     } finally {
       setAnswering(false);
     }

@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolvePostLoginHref } from '@/features/auth/resolvePostLoginHref';
 
 const appRoot = path.join(__dirname, '../../../../app');
 
@@ -15,7 +16,9 @@ describe('public Explore routing boundaries', () => {
   it('index routes anonymous post-onboarding to public Explore', () => {
     const source = readApp('index.tsx');
     expect(source).toContain("href=\"/(public)/explore\"");
-    expect(source).toContain("href=\"/(main)/(tabs)/map\"");
+    // Signed in: the map, unless a link or a press from before the sign-in is waiting (MB-6).
+    expect(source).toContain('href={resolvePostLoginHref(peekPendingAuthGateIntent())}');
+    expect(resolvePostLoginHref(null)).toBe('/(main)/(tabs)/map');
   });
 
   it('main layout still redirects anonymous away from private shell', () => {

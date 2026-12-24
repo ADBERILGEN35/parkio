@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ParkingSessionResponse } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { IconButton } from '@/components/ui/IconButton';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -12,12 +13,16 @@ import {
   formatTerminalSessionStarted,
   isTerminalParkingSessionStatus,
 } from './parkingHistoryModel';
+import { isValidParkingDestination } from './parkingLocationLinks';
 
 export interface ParkingSessionHistoryRowProps {
   session: ParkingSessionResponse;
   deleteDisabled: boolean;
   deleting: boolean;
   onDeletePress: (sessionId: string) => void;
+  /** Where the car was: in the maps app, or in a share sheet. */
+  onOpenPlace: (session: ParkingSessionResponse) => void;
+  onSharePlace: (session: ParkingSessionResponse) => void;
 }
 
 const SOURCE_LABEL_KEYS: Record<string, TranslationKey | undefined> = {
@@ -28,12 +33,14 @@ const SOURCE_LABEL_KEYS: Record<string, TranslationKey | undefined> = {
   AUTO: 'parkingSession.history.source.auto',
 };
 
-/** Terminal history row — never shows coordinates or session UUID. */
+/** Terminal history row — opens and shares the place, but never shows coordinates or session UUID. */
 export function ParkingSessionHistoryRow({
   session,
   deleteDisabled,
   deleting,
   onDeletePress,
+  onOpenPlace,
+  onSharePlace,
 }: ParkingSessionHistoryRowProps) {
   const theme = useTheme();
   const t = useT();
@@ -67,6 +74,18 @@ export function ParkingSessionHistoryRow({
     Boolean,
   );
   const accessibilityLabel = a11yParts.join(', ');
+  // The same two words stand in every row: a screen reader also hears whose they are.
+  const placeAction = (key: TranslationKey, onPress: (session: ParkingSessionResponse) => void) => (
+    <Button
+      label={t(key)}
+      accessibilityLabel={[t(key), startedLabel].filter(Boolean).join(', ')}
+      variant="tonal"
+      size="sm"
+      wrapLabel
+      disabled={deleting}
+      onPress={() => onPress(session)}
+    />
+  );
 
   return (
     <View
@@ -93,6 +112,12 @@ export function ParkingSessionHistoryRow({
         <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
           {[durationLabel, sourceLabel, completionLabel].filter(Boolean).join(' · ')}
         </AppText>
+        {isValidParkingDestination(session.latitude, session.longitude) ? (
+          <View style={styles.placeActions}>
+            {placeAction('parkingSession.history.openPlace', onOpenPlace)}
+            {placeAction('parkingSession.history.sharePlace', onSharePlace)}
+          </View>
+        ) : null}
       </View>
       <IconButton
         icon="trash-can-outline"
@@ -124,6 +149,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   labels: { flex: 1, gap: 2 },
+  placeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
 });
