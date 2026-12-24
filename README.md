@@ -28,8 +28,8 @@ Registration is closed; the waiting list for new accounts is on <https://parkio.
 |-------|--------|
 | Web app | Live at <https://app.parkio.dev>, registration closed |
 | Landing page and waiting list | Live at <https://parkio.dev> |
-| Phone app | [`frontend/apps/mobile-v2`](frontend/apps/mobile-v2/README.md); not in the app stores yet |
-| Releases | Recorded in [docs/releases](docs/releases/README.md). The release candidate `v1.0.0-rc1` of July 2026 is history |
+| Phone app | [`frontend/apps/mobile-v2`](https://github.com/ADBERILGEN35/parkio/blob/api/frontend/apps/mobile-v2/README.md); not in the app stores yet |
+| Releases | Recorded in [docs/releases](https://github.com/ADBERILGEN35/parkio/blob/api/docs/releases/README.md). The release candidate `v1.0.0-rc1` of July 2026 is history |
 | Public launch | Not yet |
 | Open-source license | Not selected yet; see [License](#license) |
 
@@ -39,10 +39,10 @@ partnerships, awards, production HA, or a public launch.
 ## Public Surfaces
 
 The canonical, directly deployable `parkio.dev` marketing source lives in
-[`web/marketing`](web/marketing/). The authenticated product and its independently
-declared public explore route live in [`frontend/apps/web`](frontend/apps/web/).
+[`web/marketing`](https://github.com/ADBERILGEN35/parkio/tree/api/web/marketing/). The authenticated product and its independently
+declared public explore route live in [`frontend/apps/web`](https://github.com/ADBERILGEN35/parkio/tree/api/frontend/apps/web/).
 
-![Parkio social preview](web/marketing/assets/social-preview.png)
+![Parkio social preview](https://raw.githubusercontent.com/ADBERILGEN35/parkio/api/web/marketing/assets/social-preview.png)
 
 ## Why Parkio Exists
 
@@ -82,10 +82,10 @@ Spring Cloud Gateway              PostgreSQL (waiting list)
     +-- Prometheus, Grafana, Loki, Alertmanager
 ```
 
-Start with [Architecture Overview](docs/architecture/README.md), then read
-[Service Boundaries](docs/ai-context/03-service-boundaries.md),
-[Security Guidelines](docs/ai-context/07-security-guidelines.md), and the
-[Hosted Beta Runbook](HOSTED-BETA-RUNBOOK.md), the guide for production.
+Start with [Architecture Overview](https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/README.md), then read
+[Service Boundaries](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/03-service-boundaries.md),
+[Security Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/07-security-guidelines.md), and the
+[Hosted Beta Runbook](https://github.com/ADBERILGEN35/parkio/blob/api/HOSTED-BETA-RUNBOOK.md), the guide for production.
 
 ## Features
 
@@ -124,19 +124,19 @@ Implemented:
 
 | Path | Purpose |
 |------|---------|
-| [`services/`](services/) | Spring Boot microservices |
-| [`frontend/`](frontend/) | Web app, phone app (`apps/mobile-v2`), shared TypeScript packages |
-| [`docker/`](docker/) | Local and hosted-beta Compose stack |
-| [`scripts/`](scripts/) | Developer, deploy, preflight, backup, smoke scripts |
-| [`docs/`](docs/) | Architecture, operations, release, startup, brand docs |
-| [`docs/startup/`](docs/startup/) | Accelerator/investor/startup narrative package |
-| [`docs/brand/`](docs/brand/) | Brand, voice, visual identity, copy guidance |
-| [`web/marketing/`](web/marketing/) | The landing page <https://parkio.dev> |
-| [`docs/design/`](docs/design/) | Drafts of the first landing page (history) and the design file of the phone app |
-| [`docs/certification/`](docs/certification/) | Certification reports of July 2026 (history) |
-| [`benchmarks/`](benchmarks/) | k6 smoke/load harness |
-| [`tools/`](tools/) | Operational utilities such as DLT redrive |
-| [`platform/`](platform/) | Service-agnostic infrastructure helpers only |
+| [`services/`](https://github.com/ADBERILGEN35/parkio/tree/api/services/) | Spring Boot microservices |
+| [`frontend/`](https://github.com/ADBERILGEN35/parkio/tree/api/frontend/) | Web app, phone app (`apps/mobile-v2`), shared TypeScript packages |
+| [`docker/`](https://github.com/ADBERILGEN35/parkio/tree/api/docker/) | Local and hosted-beta Compose stack |
+| [`scripts/`](https://github.com/ADBERILGEN35/parkio/tree/api/scripts/) | Developer, deploy, preflight, backup, smoke scripts |
+| [`docs/`](https://github.com/ADBERILGEN35/parkio/tree/api/docs/) | Architecture, operations, release, startup, brand docs |
+| [`docs/startup/`](https://github.com/ADBERILGEN35/parkio/tree/api/docs/startup/) | Accelerator/investor/startup narrative package |
+| [`docs/brand/`](https://github.com/ADBERILGEN35/parkio/tree/api/docs/brand/) | Brand, voice, visual identity, copy guidance |
+| [`web/marketing/`](https://github.com/ADBERILGEN35/parkio/tree/api/web/marketing/) | The landing page <https://parkio.dev> |
+| [`docs/design/`](https://github.com/ADBERILGEN35/parkio/tree/api/docs/design/) | Drafts of the first landing page (history) and the design file of the phone app |
+| [`docs/certification/`](https://github.com/ADBERILGEN35/parkio/tree/api/docs/certification/) | Certification reports of July 2026 (history) |
+| [`benchmarks/`](https://github.com/ADBERILGEN35/parkio/tree/api/benchmarks/) | k6 smoke/load harness |
+| [`tools/`](https://github.com/ADBERILGEN35/parkio/tree/api/tools/) | Operational utilities such as DLT redrive |
+| [`platform/`](https://github.com/ADBERILGEN35/parkio/tree/api/platform/) | Service-agnostic infrastructure helpers only |
 
 ## Quick Start
 
@@ -151,7 +151,7 @@ git clone -b api https://github.com/ADBERILGEN35/parkio.git
 - JDK 21
 - Docker Desktop or Docker Engine with Compose v2
 - Node.js 24.15 or later (`.node-version`) and Corepack
-- pnpm version pinned by [`frontend/package.json`](frontend/package.json)
+- pnpm version pinned by [`frontend/package.json`](https://github.com/ADBERILGEN35/parkio/blob/api/frontend/package.json)
 
 ### Backend Build
 
@@ -192,10 +192,10 @@ cp .env.example .env          # then set PARKIO_JWT_PRIVATE_KEY_PEM in it
 docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build
 ```
 
-[How to make that key](docker/BETA_RUNBOOK.md#generate-the-jwt-signing-key-required). With Docker Desktop add `--scale node-exporter=0` to the last line: the host
+[How to make that key](https://github.com/ADBERILGEN35/parkio/blob/api/docker/BETA_RUNBOOK.md#generate-the-jwt-signing-key-required). With Docker Desktop add `--scale node-exporter=0` to the last line: the host
 exporter needs a Linux host, and there it stops the whole start.
 
-Read [docker/README.md](docker/README.md) before running the full stack. It
+Read [docker/README.md](https://github.com/ADBERILGEN35/parkio/blob/api/docker/README.md) before running the full stack. It
 documents required secrets, service ports, health checks, the hosted beta overlay and
 its proxy, and common troubleshooting.
 
@@ -215,16 +215,16 @@ Common commands:
 | `scripts/preflight-hosted-beta.sh` | Validate hosted-beta env before deploy |
 
 Contributor rules live in [CONTRIBUTING.md](CONTRIBUTING.md) and
-[`docs/ai-context/`](docs/ai-context/).
+[`docs/ai-context/`](https://github.com/ADBERILGEN35/parkio/tree/api/docs/ai-context/).
 
 ## Production
 
 One machine with Docker Compose, behind Caddy. Its guide is the
-[Hosted Beta Runbook](HOSTED-BETA-RUNBOOK.md).
+[Hosted Beta Runbook](https://github.com/ADBERILGEN35/parkio/blob/api/HOSTED-BETA-RUNBOOK.md).
 
-- What ran, and since when: [docs/releases](docs/releases/README.md).
-- Making a release: [Production release](docs/operations/production-release-runbook.md).
-- In an incident: [Operations](docs/operations/README.md).
+- What ran, and since when: [docs/releases](https://github.com/ADBERILGEN35/parkio/blob/api/docs/releases/README.md).
+- Making a release: [Production release](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/production-release-runbook.md).
+- In an incident: [Operations](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/README.md).
 
 ## Roadmap
 
@@ -238,18 +238,18 @@ One machine with Docker Compose, behind Caddy. Its guide is the
 
 | Need | Start here |
 |------|------------|
-| Product overview | [Startup README](docs/startup/README.md) |
-| Architecture map | [Architecture README](docs/architecture/README.md) |
-| Service boundaries | [Service Boundaries](docs/ai-context/03-service-boundaries.md) |
-| Security model | [Security Guidelines](docs/ai-context/07-security-guidelines.md) |
-| Event transport | [Kafka Transport](docs/architecture/kafka-transport.md) |
-| Observability | [Observability Metrics](docs/architecture/observability-metrics.md) |
-| Operations and incidents | [Operations](docs/operations/README.md) |
-| Production | [Hosted Beta Runbook](HOSTED-BETA-RUNBOOK.md) |
-| Releases | [Releases](docs/releases/README.md) |
-| Brand and copy | [Brand docs](docs/brand/) |
-| Landing page and waiting list | [`web/marketing`](web/marketing/), [how it is put online](docs/releases/MARKETING-SOURCE-DEPLOYMENT.md) |
-| Phone app | [`frontend/apps/mobile-v2`](frontend/apps/mobile-v2/README.md) |
+| Product overview | [Startup README](https://github.com/ADBERILGEN35/parkio/blob/api/docs/startup/README.md) |
+| Architecture map | [Architecture README](https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/README.md) |
+| Service boundaries | [Service Boundaries](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/03-service-boundaries.md) |
+| Security model | [Security Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/07-security-guidelines.md) |
+| Event transport | [Kafka Transport](https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/kafka-transport.md) |
+| Observability | [Observability Metrics](https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/observability-metrics.md) |
+| Operations and incidents | [Operations](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/README.md) |
+| Production | [Hosted Beta Runbook](https://github.com/ADBERILGEN35/parkio/blob/api/HOSTED-BETA-RUNBOOK.md) |
+| Releases | [Releases](https://github.com/ADBERILGEN35/parkio/blob/api/docs/releases/README.md) |
+| Brand and copy | [Brand docs](https://github.com/ADBERILGEN35/parkio/tree/api/docs/brand/) |
+| Landing page and waiting list | [`web/marketing`](https://github.com/ADBERILGEN35/parkio/tree/api/web/marketing/), [how it is put online](https://github.com/ADBERILGEN35/parkio/blob/api/docs/releases/MARKETING-SOURCE-DEPLOYMENT.md) |
+| Phone app | [`frontend/apps/mobile-v2`](https://github.com/ADBERILGEN35/parkio/blob/api/frontend/apps/mobile-v2/README.md) |
 
 ## Contributing
 
@@ -271,9 +271,9 @@ Do not open public issues for vulnerabilities. Follow [SECURITY.md](SECURITY.md)
 
 Security-relevant documentation:
 
-- [Security Guidelines](docs/ai-context/07-security-guidelines.md)
-- [Security Boundaries](docs/operations/security-boundaries.md)
-- [Supply Chain Security](docs/operations/supply-chain-security.md)
+- [Security Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/07-security-guidelines.md)
+- [Security Boundaries](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/security-boundaries.md)
+- [Supply Chain Security](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/supply-chain-security.md)
 
 ## License
 

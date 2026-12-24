@@ -10,7 +10,7 @@ issues and what is supported.
 | What runs at <https://app.parkio.dev>, and the branch `api` | Yes |
 | `v1.0.0-rc1` of July 2026 and older | No |
 
-What ran in production, and since when: [docs/releases](docs/releases/README.md).
+What ran in production, and since when: [docs/releases](https://github.com/ADBERILGEN35/parkio/blob/api/docs/releases/README.md).
 
 ## Reporting a Vulnerability
 
@@ -50,9 +50,9 @@ Parkio uses defense in depth across the application and operator surface:
 
 Useful references:
 
-- [Security Guidelines](docs/ai-context/07-security-guidelines.md)
-- [Security Boundaries](docs/operations/security-boundaries.md)
-- [Supply Chain Security](docs/operations/supply-chain-security.md)
+- [Security Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/07-security-guidelines.md)
+- [Security Boundaries](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/security-boundaries.md)
+- [Supply Chain Security](https://github.com/ADBERILGEN35/parkio/blob/api/docs/operations/supply-chain-security.md)
 
 ## Secret Handling
 
