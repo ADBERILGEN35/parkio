@@ -14,7 +14,8 @@ import { adminKeys } from '@/data/keys';
 import { withRetryWait } from '@/i18n/map-api-error';
 import { formatInstant, formatInstantWithSeconds } from '@/lib/format';
 import { isValidRouteParameter } from '@/routing/route-manifest';
-import { showSuccess } from '@/lib/toast';
+import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { AuditEventDetails } from './AuditEventDetails';
 import { RefreshFailed } from './RefreshFailed';
@@ -30,9 +31,15 @@ type PendingAction =
   | { type: 'role'; role: AdminRoleName; action: 'GRANT' | 'REVOKE' };
 
 export function AdminUserDetailPage() {
+  const { id = '' } = useParams();
+  // The browser's Back menu can lead from one account straight to another: that one starts afresh. An open dialog,
+  // or its reason, would act on the wrong account.
+  return <AdminUserDetail key={id} id={id} />;
+}
+
+function AdminUserDetail({ id }: { id: string }) {
   const { adminApi } = useParkioSdk();
   const { t } = useTranslation('admin');
-  const { id = '' } = useParams();
   // A malformed id can never name an account: no request, no retry that cannot work (VWB-02).
   const idValid = isValidRouteParameter('uuid', id);
   const backToUsers = usersListSearch(useLocation().state);
@@ -40,6 +47,7 @@ export function AdminUserDetailPage() {
   const signedInUserId = useAuthStore((s) => s.user?.id);
   const isSuper = hasSuperAdminRole(roles);
   const qc = useQueryClient();
+  const onPage = useOnPage();
   const [pending, setPending] = useState<PendingAction | null>(null);
   // A refusal that means the account changed meanwhile; shown above the refreshed account.
   const [refusal, setRefusal] = useState<unknown>(null);
@@ -88,7 +96,9 @@ export function AdminUserDetailPage() {
       await qc.invalidateQueries({ queryKey: adminKeys.all });
     },
     onError: async (error) => {
-      // Shown, and announced, by the alert in the dialog or above the account: no second toast.
+      // Shown, and announced, by the alert in the dialog or above the account: no second toast. Once this account
+      // is no longer on the page, only a toast can still say it.
+      if (!onPage.current) showError(t('users.toast.actionFailed'));
       // The account (or the admin's rights) changed meanwhile, e.g. in another tab: auth-service
       // says so with 400 INVALID_ADMIN_ACTION ("already suspended", "being deleted", ...) or with
       // 403 / 404 / 409. Close the dialog and show the account as it is now, with the refusal

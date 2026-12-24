@@ -4502,6 +4502,15 @@ describe('MapPage keeps discovery results current (#669)', () => {
       expect(preview).toHaveFocus();
     });
 
+    it('is no longer said once another place is chosen', async () => {
+      const user = await loseTheChosenSpot();
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-spot' }));
+      expect(await screen.findByTestId('selected-spot-preview')).toBeInTheDocument();
+
+      // By itself it would stay for ten seconds, longer than this waits.
+      await waitFor(() => expect(screen.queryByText(goneMessage)).not.toBeInTheDocument());
+    });
+
     it('is not announced when the user searches somewhere that does not hold it', async () => {
       server.use(
         http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
