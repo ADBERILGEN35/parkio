@@ -17,6 +17,11 @@ export const meKeys = {
   accountDeletion: () => [...meKeys.all, 'account-deletion'] as const,
 };
 
+/** Whether registration is open: the server's setting, the same for everybody. */
+export const registrationKeys = {
+  mode: () => ['registration', 'mode'] as const,
+};
+
 export type NearbyParkingFilters = NearbySearchParams;
 
 /**

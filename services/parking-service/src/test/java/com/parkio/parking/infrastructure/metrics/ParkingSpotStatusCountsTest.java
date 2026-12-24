@@ -27,8 +27,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
  * Every spot status gauge reads one cached {@code GROUP BY}: a scrape of all of them runs one statement
- * over {@code parking_spots} for the statuses and one for the never-published invariant, at most once a
- * minute, instead of one count per gauge per scrape.
+ * over {@code parking_spots} for the statuses, one for the never-published invariant and one for the spots
+ * that ended but are still open, at most once a minute, instead of one count per gauge per scrape.
  */
 class ParkingSpotStatusCountsTest {
 
@@ -41,6 +41,7 @@ class ParkingSpotStatusCountsTest {
             "parkio.parking.verified.count",
             "parkio.parking.suspicious.count",
             "parkio.parking.expired.count",
+            "parkio.parking.expiry.overdue.count",
             "parkio.parking.moderation.pending.count",
             "parkio.parking.moderation.pending_review.count",
             "parkio.parking.moderation.review_failed.count",
@@ -62,7 +63,9 @@ class ParkingSpotStatusCountsTest {
                 CREATE TABLE parking_spots (
                     id UUID PRIMARY KEY,
                     status VARCHAR(32) NOT NULL,
-                    activated_at TIMESTAMP WITH TIME ZONE
+                    activated_at TIMESTAMP WITH TIME ZONE,
+                    end_reason VARCHAR(32),
+                    expires_at TIMESTAMP WITH TIME ZONE
                 )
                 """);
         clock = new MutableClock(NOW);
@@ -74,7 +77,7 @@ class ParkingSpotStatusCountsTest {
     }
 
     @Test
-    void aScrapeOfEveryStatusGaugeReadsTheTableTwiceAndGivesEachStatusItsCount() {
+    void aScrapeOfEveryStatusGaugeReadsTheTableThreeTimesAndGivesEachStatusItsCount() {
         insert(ParkingSpotStatus.ACTIVE, 3, true);
         insert(ParkingSpotStatus.VERIFIED, 2, true);
         insert(ParkingSpotStatus.SUSPICIOUS, 1, true);
@@ -92,9 +95,24 @@ class ParkingSpotStatusCountsTest {
         assertThat(gauge("parkio.parking.moderation.pending_review.count")).isEqualTo(6.0);
         assertThat(gauge("parkio.parking.moderation.review_failed.count")).isEqualTo(7.0);
         assertThat(gauge("parkio.parking.expired_before_approved.total")).isZero();
+        assertThat(gauge("parkio.parking.expiry.overdue.count")).isZero();
 
         assertThat(jdbc.statements).containsExactlyInAnyOrder(
-                ParkingSpotStatusCounts.COUNT_BY_STATUS_SQL, ParkingSpotStatusCounts.EXPIRED_NEVER_ACTIVATED_SQL);
+                ParkingSpotStatusCounts.COUNT_BY_STATUS_SQL, ParkingSpotStatusCounts.EXPIRED_NEVER_ACTIVATED_SQL,
+                ParkingSpotStatusCounts.EXPIRY_OVERDUE_SQL);
+    }
+
+    /** The expiry job runs every minute: a spot that ended five minutes ago and is still open was missed. */
+    @Test
+    void anOpenSpotIsOverdueOnceItEndedMoreThanFiveMinutesAgo() {
+        for (ParkingSpotStatus status : ParkingSpotStatus.values()) {
+            insertEnding(status, NOW.minus(Duration.ofMinutes(5)).minusSeconds(1));
+        }
+        insertEnding(ParkingSpotStatus.ACTIVE, NOW.minus(Duration.ofMinutes(5)));
+        insertEnding(ParkingSpotStatus.ACTIVE, NOW.plusSeconds(60));
+
+        assertThat(gauge("parkio.parking.expiry.overdue.count"))
+                .as("one ACTIVE, one VERIFIED and one SUSPICIOUS spot").isEqualTo(3.0);
     }
 
     @Test
@@ -115,8 +133,19 @@ class ParkingSpotStatusCountsTest {
 
         clock.advance(Duration.ofSeconds(1));
         scrape();
-        assertThat(jdbc.statements).hasSize(2);
+        assertThat(jdbc.statements).hasSize(3);
         assertThat(gauge("parkio.parking.active.count")).isEqualTo(3.0);
+        assertThat(gauge("parkio.parking.expired_before_approved.total")).isEqualTo(1.0);
+    }
+
+    /** A spot its owner withdrew during the review expired as well, but no review used up its lifetime. */
+    @Test
+    void aSpotWithdrawnDuringItsReviewIsNoSpotThatExpiredBeforeItWasPublished() {
+        insert(ParkingSpotStatus.EXPIRED, 2, false);
+        jdbc.update("UPDATE parking_spots SET end_reason = 'WITHDRAWN_BY_OWNER'");
+        insert(ParkingSpotStatus.EXPIRED, 1, false);
+
+        assertThat(gauge("parkio.parking.expired.count")).isEqualTo(3.0);
         assertThat(gauge("parkio.parking.expired_before_approved.total")).isEqualTo(1.0);
     }
 
@@ -154,6 +183,11 @@ class ParkingSpotStatusCountsTest {
         }
     }
 
+    private void insertEnding(ParkingSpotStatus status, Instant expiresAt) {
+        jdbc.update("INSERT INTO parking_spots (id, status, expires_at) VALUES (?, ?, ?)",
+                UUID.randomUUID(), status.name(), Timestamp.from(expiresAt));
+    }
+
     /** Records each read statement; can fail the next one. */
     private static final class CountingJdbcTemplate extends JdbcTemplate {
         private final List<String> statements = new ArrayList<>();
@@ -173,6 +207,12 @@ class ParkingSpotStatusCountsTest {
         public <T> T queryForObject(String sql, Class<T> requiredType) throws DataAccessException {
             record(sql);
             return super.queryForObject(sql, requiredType);
+        }
+
+        @Override
+        public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) throws DataAccessException {
+            record(sql);
+            return super.queryForObject(sql, requiredType, args);
         }
 
         private void record(String sql) {

@@ -7,7 +7,7 @@ This matrix reflects the five-file `azure-hosted-beta` Compose model and the exp
 | Service | State | Purpose / dependency chain | Port exposure | Storage / health | Limit | Principal environment |
 |---|---|---|---|---|---:|---|
 | web | Enabled | hosted SPA -> API | internal 80 via Caddy | image; HTTP health | 64 MiB | baked `VITE_*`, waitlist `api` |
-| caddy | Enabled | TLS -> web/gateway/MinIO | **public 80,443 TCP; 443 UDP** | cert/config volumes; admin health | 96 MiB | web/API/media hosts, ACME, upload cap |
+| caddy | Enabled | TLS -> web/gateway/MinIO | **public 80,443 TCP; 443 UDP** | cert/config volumes; admin health | 256 MiB | web/API/media hosts, ACME, upload cap |
 | gateway-service | Enabled | edge -> auth/user/all domain services; Redis + gateway DB | private 8080 | gateway DB; readiness | 640 MiB | CORS, JWT/JWKS, route URIs, gateway/waitlist secrets |
 | auth-service | Enabled | auth; Kafka + auth DB + Redis | private 8081 | auth DB; readiness | 768 MiB | JWT private key, email, Redis |
 | user-service | Enabled | profiles; Kafka + user DB | private 8082 | user DB; readiness | 640 MiB | DB, smart return |

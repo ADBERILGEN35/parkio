@@ -113,7 +113,7 @@ Reimport required after changing policy for existing rows to refresh `display_na
 | parkio.municipal.izelman.roadside-import-enabled | false | Roadside CSV import |
 | parkio.municipal.izelman.tariff-import-enabled | false | Tariff CSV import |
 | parkio.municipal.izelman.facility-publication-enabled | false | Hide IZELMAN-attributed facilities from public discovery |
-| parkio.municipal.izelman.roadside-publication-enabled | false | Disable roadside nearby controller |
+| parkio.municipal.izelman.roadside-publication-enabled | false | Hide the streets: no roadside nearby controller, no street in public Explore, 404 for a street's detail |
 | parkio.municipal.izelman.tariff-publication-enabled | false | Do not expose tariffs as public current prices |
 | parkio.municipal.izelman.scheduler-enabled | false | No scheduled IZELMAN import |
 | parkio.municipal.izelman.candidate-generation-enabled | false | No automatic candidate linking |
@@ -136,7 +136,7 @@ Hosted-beta Compose maps PARKIO_MUNICIPAL_IZELMAN_* with defaults false.
 
 | Flag | Default | Effect |
 |------|---------|--------|
-| `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` | Nearby-only presentation suppression (DATA-WP-12; kill-switch to `false` restores legacy nearby result set/order; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
+| `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` | One car park, one row in nearby, in the streets and in public Explore: the rule for OpenStreetMap rows and the reviewed list of İZELMAN rows (DATA-WP-12; kill-switch to `false` shows every row again in all three; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
 
 Independent of provenance publication, candidate generation, review API, linking, and
 İZELMAN publication. Detail lookup is never suppressed. Zero suppressions is valid;
@@ -165,6 +165,6 @@ the leave-on gate is DATA-WP-15A and is not started by this package.
 
 DATA-WP-05 adds the bounded ADMIN generation endpoint behind the existing
 `candidate-generation-enabled` switch; it adds no scheduler or new enablement
-flag. Disabling the switch removes the controller (HTTP 404) after restart.
+flag. Disabling the switch removes the controller (HTTP 404) once parking-service is recreated.
 Generation never applies links. All hosted-beta registry values remain `false`,
 and DATA-WP-05A is not started.

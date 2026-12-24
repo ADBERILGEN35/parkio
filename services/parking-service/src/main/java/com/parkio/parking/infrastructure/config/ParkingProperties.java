@@ -59,11 +59,15 @@ public class ParkingProperties {
         }
     }
 
-    /** Taking back a mistaken claim ("Buraya park ettim"). */
+    /** Claims of community spots ("Buraya park ettim"): how many an account may make, and taking one back. */
     public static class Claim {
 
-        /** How long after a claim cancelling its parking record re-opens the spot; zero switches it off. */
+        /** How long after a claim ending its parking record re-opens the spot; zero switches it off. */
         private Duration undoWindow = Duration.ofMinutes(5);
+        /** How many spots one account may claim in any 60 minutes, given back or not. */
+        private int maxPerHour = 6;
+        /** How many spots one account may claim in any 24 hours, given back or not. */
+        private int maxPerDay = 20;
 
         public Duration getUndoWindow() {
             return undoWindow;
@@ -71,6 +75,22 @@ public class ParkingProperties {
 
         public void setUndoWindow(Duration undoWindow) {
             this.undoWindow = undoWindow;
+        }
+
+        public int getMaxPerHour() {
+            return maxPerHour;
+        }
+
+        public void setMaxPerHour(int maxPerHour) {
+            this.maxPerHour = maxPerHour;
+        }
+
+        public int getMaxPerDay() {
+            return maxPerDay;
+        }
+
+        public void setMaxPerDay(int maxPerDay) {
+            this.maxPerDay = maxPerDay;
         }
     }
 

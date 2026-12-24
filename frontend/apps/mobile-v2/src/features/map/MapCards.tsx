@@ -9,7 +9,10 @@ import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** Inline location-permission card over the map (pen `x6vdz`). */
+/**
+ * Inline location-permission card over the map (pen `x6vdz`). While the system can still ask,
+ * its question is the only way on (App Store rule for a view shown before it).
+ */
 export function LocationPermissionCard({
   canAskAgain,
   onAllow,
@@ -39,18 +42,20 @@ export function LocationPermissionCard({
         {t('map.permission.body')}
       </AppText>
       <Button
-        label={canAskAgain ? t('common.allow') : t('map.permission.openSettings')}
+        label={canAskAgain ? t('common.next') : t('map.permission.openSettings')}
         size="md"
         style={styles.centerCta}
         onPress={canAskAgain ? onAllow : onOpenSettings}
       />
-      <Button
-        label={t('common.notNow')}
-        variant="ghost"
-        size="sm"
-        style={styles.centerCta}
-        onPress={onDismiss}
-      />
+      {canAskAgain ? null : (
+        <Button
+          label={t('common.notNow')}
+          variant="ghost"
+          size="sm"
+          style={styles.centerCta}
+          onPress={onDismiss}
+        />
+      )}
     </Glass>
   );
 }

@@ -89,4 +89,13 @@ describe('SpotSheet community warning', () => {
     expect(screen.getByText(new RegExp(`^${tr['status.SUSPICIOUS']}`))).toBeTruthy();
     expect(screen.queryByText(/^\d{2}:\d{2}$/)).toBeNull();
   });
+
+  // An installed app outlives the server's next status: what it cannot name, it does not offer.
+  it('shows a spot of a status this build does not know as closed, without actions', () => {
+    renderSheet(makeSpot({ status: 'ADDED_LATER' as PublicSpot['status'] }));
+    expect(screen.getByText(new RegExp(`^${tr['status.UNKNOWN']}`))).toBeTruthy();
+    expect(screen.queryByText(/ADDED_LATER/)).toBeNull();
+    expect(screen.queryByText(/^\d{2}:\d{2}$/)).toBeNull();
+    expect(mockActionProps).toHaveLength(0);
+  });
 });

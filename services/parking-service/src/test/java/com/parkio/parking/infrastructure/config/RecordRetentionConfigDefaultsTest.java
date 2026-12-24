@@ -38,6 +38,14 @@ class RecordRetentionConfigDefaultsTest {
     }
 
     @Test
+    void aCleanUpOfTheMunicipalReadingsMayTakeHalfAnHourUnlessTheOperatorSaysOtherwise() {
+        String maxRun = "parkio.lifecycle.municipal-occupancy-retention.max-run";
+        assertThat(environment(Map.of()).getProperty(maxRun)).isEqualTo("PT30M");
+        assertThat(environment(Map.of("PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN", "PT5M")).getProperty(maxRun))
+                .isEqualTo("PT5M");
+    }
+
+    @Test
     void endedSpotsAreKeptAYearAndOnlyCountedUntilTheOwnerSwitches() {
         StandardEnvironment env = environment(Map.of());
         assertThat(env.getProperty("parkio.parking.retention.ended-spots")).isEqualTo("P365D");

@@ -10,8 +10,9 @@ package com.parkio.parking.domain;
  *   <li>{@code VERIFIED} - at least one user confirmed it as available.</li>
  *   <li>{@code SUSPICIOUS} - one negative signal (a filled report / low confidence).</li>
  *   <li>{@code FILLED} - taken (claimed) or confirmed full by reports (terminal).</li>
- *   <li>{@code EXPIRED} - validity window elapsed, or the owner's account was erased while
- *       the spot was published (terminal).</li>
+ *   <li>{@code EXPIRED} - validity window elapsed, the owner withdrew the spot
+ *       ({@link SpotEndReason#WITHDRAWN_BY_OWNER}), or the owner's account was suspended or erased
+ *       while the spot was published (terminal).</li>
  *   <li>{@code REJECTED} - found illegal/risky or rejected by AI (terminal).</li>
  *   <li>{@code REVIEW_FAILED} - not published before {@code max-publishable-age} (still
  *       pending at that age, or approved too late), bounded validation retries were

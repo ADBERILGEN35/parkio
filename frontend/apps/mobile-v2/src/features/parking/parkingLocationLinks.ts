@@ -78,6 +78,22 @@ export function buildParkingNavigationUrl(
   }
 }
 
+/**
+ * The place on a map without a route: a past parking is looked up, not driven back to. Android's geo
+ * link does that already; on the iPhone `ll` centres the map where `daddr` would start directions.
+ */
+export function buildParkingPlaceUrl(
+  latitude: number,
+  longitude: number,
+  platform: ParkingNavPlatform,
+  label: string,
+): string {
+  if (platform !== 'ios') return buildParkingNavigationUrl(latitude, longitude, platform, label);
+  const dest = requireParkingDestination(latitude, longitude);
+  const place = `${formatParkingCoordinate(dest.latitude)},${formatParkingCoordinate(dest.longitude)}`;
+  return `maps://?ll=${place}&q=${encodeURIComponent(label)}`;
+}
+
 export type ParkingShareContent = {
   message: string;
   url: string;

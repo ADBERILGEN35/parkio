@@ -64,6 +64,7 @@ function staleMapLocation(overrides: Partial<LocationState> = {}): LocationState
     position: HOME,
     accuracy: 30,
     getAccuracy: () => 30,
+    requestPermission: jest.fn(async () => true),
     request: jest.fn(async () => GRANT_FIX),
     refresh: jest.fn(async () => HOME),
     ...overrides,
@@ -159,7 +160,7 @@ describe('useStartParkingSession never submits a stale location (#668)', () => {
       await result.current.retry();
     });
 
-    expect(location.request).toHaveBeenCalledTimes(1);
+    expect(location.requestPermission).toHaveBeenCalledTimes(1);
     expect(Location.getCurrentPositionAsync).toHaveBeenLastCalledWith({ accuracy: 4 });
     expect(startMock).toHaveBeenCalledTimes(1);
     expect(startMock.mock.calls[0][0]).toEqual(CAR);

@@ -75,10 +75,13 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|---|
 | Sign in | Giriş yap | Sign in | |
 | Register (link) | Kayıt ol | Create account | The form's button is "Hesap oluştur". |
+| Waitlist | Bekleme listesi | Waitlist | The landing page's list, while registration is closed. The link is "Bekleme listesine katıl" / "Join the waitlist", as there. |
 | Sign out | Çıkış yap | Sign out | |
+| Display name | Görünen ad | Display name | The name other users can read. Not "Ad soyad" / "Full name", which only the landing page's waitlist asks for. |
 | Email | E-posta | Email | |
 | Password | Şifre | Password | |
 | Change password | Şifreyi değiştir | Change password | |
+| Help and contact | Yardım ve iletişim | Help and contact | The address people can write to, with the terms and the privacy policy. |
 | Terms of use | Kullanım Koşulları | Terms of use | Document title. |
 | Privacy policy | Gizlilik Politikası | Privacy policy | Document title. |
 
@@ -88,9 +91,12 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|---|
 | Parking spot | Park yeri | Spot, parking spot | "Topluluk park yeri" when it must be told apart from a municipal facility. Not "park noktası". |
 | Municipal facility | Belediye otoparkı, belediye tesisi | Municipal facility | |
+| Kind of facility `OFF_STREET` | Otopark | Car park | Not "Cadde dışı" / "Off-street". `ON_STREET` is "Cadde üzeri" / "On-street". |
+| No live occupancy (a facility) | Boş yer sayısı bilinmiyor | Free spaces not known | Not "Statik tesis bilgisi" / "Static facility information". |
 | A share (the act, or the shared spot) | Paylaşım | Share | |
 | Take an own share back | Paylaşımı geri çek | Withdraw listing | Only before the spot is taken or ends. Its state is then "Geri çekildi" / "Withdrawn", not "Süresi doldu". |
 | View spot | Park yerini görüntüle | View spot | |
+| Directions (to a spot) | Yol tarifi | Directions | Opens the place in an external map. Only for a live spot of another driver. |
 | Verify a spot | Doğrula | Verify | |
 | Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
 | Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). |
@@ -99,13 +105,16 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Driving (Smart Return question) | Araç kullanmak, araçla | Driving; the answer "Not by car" | Not "arabayla": the vehicle can be a motorcycle. Mobile asks "Bugün araçla mı çıktınız?" / "Did you leave by car today?". The control "Arabamı bul" keeps its name. |
 | Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
 | Appeal | İtiraz | Appeal | |
-| Moderation case | Vaka | Case | |
+| Moderation case | Vaka | Case | A notice to the person whose account it is about says "inceleme" / "review". |
+| Automatic check (who rejected a share) | Otomatik kontrol | Automatic check | Not "AI kararı" / "AI decision". |
 | Points | Puan | Points | |
 | Level | Seviye | Level | |
 | Trust score | Güven puanı | Trust score | |
 | You (badge) | Siz | You | Not "Sen". |
 | Locked | Kilitli | Locked | |
 | Fresh (trust) | Yeni | Fresh | |
+| `UNTRUSTED` (trust level) | Çok düşük güven | Very low trust | Read by its owner. Not "Güvenilmez" / "Untrusted". |
+| Recent (trust, 10 to 30 minutes) | Az önce | Recent | Not "Yakın": beside a distance it reads as "near". |
 
 ### Spot status
 
@@ -113,7 +122,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|
 | `PENDING_VALIDATION` | Doğrulanıyor | Validating |
 | `PENDING_REVIEW` | İncelemede | Under review |
-| `REVIEW_FAILED` | İnceleme başarısız | Review failed |
+| `REVIEW_FAILED` | Zamanında incelenemedi | Not reviewed in time |
 | `ACTIVE` | Aktif | Active |
 | `VERIFIED` | Doğrulandı | Verified |
 | `SUSPICIOUS` | Şüpheli | Suspicious |
@@ -133,6 +142,8 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 
 ### Parking context
 
+The apps call this "Park yerinin türü" / "Kind of place", never "Park bağlamı" / "Parking context".
+
 | Value | Turkish | English |
 |---|---|---|
 | `STREET_PARKING` | Cadde parkı | Street parking |
@@ -141,6 +152,18 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 | `MALL_PARKING` | AVM otoparkı | Mall parking |
 | `RESIDENTIAL_AREA` | Konut alanı | Residential area |
 | `OFFICE_AREA` | Ofis alanı | Office area |
+
+### Car parks of the cities
+
+| Concept | Turkish | English | Notes |
+|---|---|---|---|
+| Closed now | Şu anda kapalı | Closed now | Only while the city says so on a fresh reading. A street: "Şu anda hizmet vermiyor" / "Not in service now". |
+| Access `PUBLIC`, `PERMISSIVE` | Herkese açık | Public access, Open to the public | Not "İzinli erişim", which reads as "with a permit only". |
+| Row from a list of the city | Belediye listesi, Kasım 2022 | City list, November 2022 | The month of the list, never the time of our import. |
+| İZELMAN's streets (source) | İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı) | İzmir Büyükşehir Belediyesi / İZELMAN (street parking) | An institution keeps its Turkish name; only the note is translated. |
+| Credits of the data | Veri kaynakları ve lisanslar | Data sources and licences | Beside the source line of a car park. |
+| Opening hours | 07:00–23:00, 24 saat açık | 07:00–23:00, Open 24 hours | The two times alone: most lists name no day. "24 saat açık" is left out while the car park is closed. |
+| Payment | Ücretli, Belediyeye göre ücretsiz, İlk 15 dakika ücretsiz | Paid parking; Free, according to the city; First 15 min free | What the city says, never an amount. |
 
 ### Vehicle types
 
@@ -176,7 +199,7 @@ The forms add a second line or a hint so each option can be matched to the other
 |---|---|---|
 | `AVAILABLE` | Müsait | Available |
 | `FILLED` | Dolu | Filled |
-| `INVALID` | Geçersiz | Invalid |
+| `INVALID` | Burada park yeri yok | No parking spot here |
 | `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
 | `WRONG_VEHICLE_SIZE` | Araç boyutu uymuyor | Vehicle size doesn't fit |
 

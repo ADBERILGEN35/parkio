@@ -1,7 +1,8 @@
 # Alert response runbook (R5.2)
 
 Operator guide for Prometheus alerts on hosted-beta. Alerts route through Alertmanager
-when `PARKIO_ALERT_SLACK_WEBHOOK_URL` or `PARKIO_ALERT_WEBHOOK_URL` is set in `docker/.env`.
+when `PARKIO_ALERT_SLACK_WEBHOOK_URL` or `PARKIO_ALERT_WEBHOOK_URL` is set in the host's env file
+(`docker/.env.azure-hosted-beta`).
 Paging architecture, secrets, silences, and the synthetic probe:
 [alerting.md](./alerting.md).
 
@@ -10,6 +11,7 @@ Paging architecture, secrets, silences, and the synthetic probe:
 1. `docker ps -a --filter name=parkio` on the host: what is not running or not healthy.
 2. The firing alert in Prometheus (`http://127.0.0.1:9090`, **Alerts**) or Alertmanager (`http://127.0.0.1:9093`), both through an SSH tunnel.
 3. The query of the alert in Prometheus. **Grafana is off in production** (decided 2026-12-22): where a runbook names a board, take the query of the panel from `docker/grafana/provisioning/dashboards/`. Whoever wants the boards starts it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB, needs `GRAFANA_ADMIN_PASSWORD` in the env file) and opens `http://127.0.0.1:3000` through an SSH tunnel.
+4. A runbook tells you to recreate a container or to use `scripts/parkio-prod-compose.sh up`: first the registry sign-in and the rehearsal of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). Without them the command is refused.
 
 On the production host no service, database, Redis or MinIO publishes a port, and Loki, Promtail and Tempo are off. Ask a service from inside its container (`docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/...`) and read logs with `docker logs`.
 
@@ -21,6 +23,9 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
 - `docker logs parkio-gateway-service-1 --since 30m`.
 - If OOM: check **Parkio - JVM** and host memory alerts.
+- The waiting list's database is not a reason for this alert, only for [PublicAddressDown](#publicaddressdown). When `postgres-gateway` is away, stays silent, refuses the password or cannot be migrated, the gateway starts all the same: `/api/v1/waitlist/**` answers 503, the log says `The waitlist is not available` with the cause, and `parkio_waitlist_available` is 0. The gateway tries again every 30 seconds and logs `The waitlist is available now`. Its readiness says nothing about it, so look at one of the three after a release that migrates this database.
+- Compose waits for a healthy `postgres-gateway` before it starts the gateway. To start the gateway without that database, recreate only `gateway-service`, with `--no-deps`.
+- Wrong keys of the waiting list do refuse the start: `parkio.waitlist.hash-secret-previous is required` or `parkio.waitlist.hash-token-secret is required`. Put the former key back; the order of a rotation is in [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
 
 <a id="coreservicedown"></a>
 
@@ -29,7 +34,7 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - Identify which core service is down from the alert label.
 - `docker logs parkio-<service>-1 --tail 200`
 - Common causes: Flyway migration failure, DB unreachable, Kafka down, bad env secret.
-- If a bad deploy caused it, recover with a forward fix: a deploy of corrected pins. Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
+- If a bad deploy caused it, recover with a forward fix, a deploy of corrected pins: [Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist). Since U13 every app service is digest-pinned, so `scripts/rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point). Committed migrations are forward-fix only: a deploy of earlier pins is not an accepted rollback unless schema compatibility with the live databases is proven first ([rollback runbook](../beta/rollback-runbook.md)).
 
 <a id="gateway5xx"></a>
 
@@ -113,7 +118,10 @@ What a refused write means (checked against the services at e4bfef6a):
 - waitlist sign-ups fail **closed**, as with Redis down;
 - password logins fail with 500 (the login-throttle counters cannot be written), as with Redis
   down; refresh-token rotation keeps working;
-- password-reset and verification e-mails are not sent; the responses stay the same;
+- a request for a password-reset link or for a new verification link answers 503
+  (`EMAIL_DELIVERY_UNAVAILABLE`) for every address and sends nothing; a registration's own mail
+  still goes out, without its waiting time and without the limits of mails, and registrations are
+  not limited per client;
 - the geocoding cache degrades to misses.
 
 Both Redis memory alerts read the `parkio_redis_*` gauges that auth-service reports; both
@@ -137,8 +145,10 @@ limit is 0.
    Rate-limit and throttle keys expire on their own; a family without a TTL is a bug to report.
 3. Raise the limit when the growth is real load: set `PARKIO_REDIS_MAXMEMORY` (for example
    `300mb`) in the host env file, run the preflight and the Compose validator (both refuse a value
-   at or above the container limit), then recreate only redis:
-   `docker compose ... up -d --no-deps redis`. A larger value than the container allows needs the
+   at or above the container limit), then recreate only redis, in the shell of
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+   `scripts/parkio-prod-compose.sh up -d --no-build --no-deps redis`.
+   A larger value than the container allows needs the
    `mem_limit` in `docker/docker-compose.hosted-beta.yml` raised first (`runtime-sizing.md`).
 4. To switch the limit off in an emergency, set `PARKIO_REDIS_MAXMEMORY=0` and recreate redis; the
    preflight warns. The container limit then applies again, as before this change.
@@ -159,17 +169,26 @@ real load, raise the limit (step 3) before looking further.
 
 | Alert | Check |
 |-------|--------|
-| PostgresDown | `docker compose ps postgres-*`; disk space; volume mounts |
+| PostgresDown | `docker ps -a --filter name=parkio-postgres`; disk space; volume mounts |
 | RedisDown | `docker exec parkio-redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'` |
 | RedisMemoryHigh, RedisWritesRefused | See [RedisMemoryHigh](#redismemoryhigh) below |
 | MinIODown | `docker inspect --format '{{.State.Health.Status}}' parkio-minio` |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
 
+## BlackboxExporterDown
+
+Means: for 2 minutes Prometheus has not reached `parkio-blackbox-exporter`, which asks the databases, Redis, MinIO, ClamAV and the public addresses whether they answer. They may be well, but until it is back none of [their alerts](#infra-postgres--redis--minio--clamav), [PublicAddressDown](#publicaddressdown) and [PublicCertificateExpiresSoon](#publiccertificateexpiressoon) can fire.
+
+1. Look for yourself at what it watched: `docker ps -a --filter name=parkio` (what is not healthy), and open the app from outside.
+2. `docker logs parkio-blackbox-exporter --tail 100`. Right after a release: a mistake in `docker/blackbox/blackbox.yml`.
+3. `docker restart parkio-blackbox-exporter`. It also starts one that was stopped by hand, and reads the file again.
+4. Only when there is no such container any more, in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host): `scripts/parkio-prod-compose.sh up -d --no-build --no-deps blackbox-exporter`. It leaves a running one as it is, also when that does not answer.
+
 ## GatewayRateLimitSpike
 
 Means: the gateway answered more than 60 requests a minute with 429 for 10 minutes.
 
-1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too.
+1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too; `increase(parkio_media_limited_count_total{limit="hourly"}[15m])` shows how many are its limit of upload attempts per account and hour.
 2. One client in a loop, or an attack on the sign-in ([AuthLoginFailuresHigh](../architecture/observability-metrics.md#runbook--authloginfailureshigh) fires with it): the limits do their work; block the address at the firewall if it goes on.
 3. Many ordinary people (an office, a campus or a mobile carrier shares one address): the limit is too tight. A changed `PARKIO_RL_*` value needs a recreated gateway-service.
 
@@ -187,7 +206,8 @@ Means: this host has asked a public address every minute through DNS, TLS and Ca
 1. `curl -sSI https://app.parkio.dev/`, `https://api.parkio.dev/actuator/health` and `https://media.parkio.dev/` from another network. An answer there means that only the way from the host to its own address is broken.
 2. All three at once: Caddy, DNS or the firewall. `docker ps --filter name=caddy`, `docker logs parkio-caddy --tail 100`, then the DNS records and the firewall rule for 443.
 3. One of them: what is behind it. The web container, gateway-service ([GatewayDown](#gatewaydown)) or MinIO.
-4. The reason that the probe saw: `curl -s 'http://127.0.0.1:9115/probe?module=http_2xx&debug=true&target=https://app.parkio.dev/'` on the host.
+4. Only the API host, while the app works: the waiting list's database. The routes do not use it, but `/actuator/health` asks for it and answers 503 while `postgres-gateway` is away, stays silent or refuses the password. `docker logs parkio-gateway-service-1 --since 5m 2>&1 | grep -E 'health check failed|^Caused by'` names it (`DataSource`) and the cause; then `docker ps --filter name=parkio-postgres-gateway` and `docker logs parkio-postgres-gateway --tail 50`. When it can be used again, the address answers 200 and the waiting list opens by itself, within about a minute.
+5. The reason that the probe saw: `curl -s 'http://127.0.0.1:9115/probe?module=http_2xx&debug=true&target=https://app.parkio.dev/'` on the host.
 
 ## PublicCertificateExpiresSoon
 
@@ -201,10 +221,30 @@ Means: less than 14 days are left. Caddy renews 30 days before the end and tries
 Means: auth-service could not hand at least three letters to the e-mail provider in 30 minutes. People who register or reset a password see the usual answer and wait for a letter that does not come.
 
 1. `docker logs parkio-auth-service-1 --since 1h 2>&1 | grep -i 'resend\|email'`: 401 or 403 means the API key, 422 or "domain is not verified" the sender domain, 429 the limit of the plan, a timeout the network.
-2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container (`scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service`); a restart keeps the old one.
+2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container, a restart keeps the old one: `scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service` in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 3. Nothing is sent again by itself. People ask for a new letter in the app.
 
-The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.
+A letter that a limit kept back is not among them: `email_withheld_total` counts it, and the log says `Mail withheld, its limit is reached`. `limit="address"`: one address had 5 letters in 24 hours, or two without a link; it has a link that works until the next letter can go out. `limit="all"`: 60 letters in an hour. On a busy day raise `PARKIO_AUTH_MAIL_HOURLY_LIMIT` as far as the provider's plan allows; with many addresses that nobody has asked for, look at the registrations (`registration_client_limited_total`, `Registration refused, its client sent too many`) first.
+
+The waitlist letters of the gateway have no counter of failures; look for `Waitlist confirmation delivery failed` in the log of gateway-service. Their number a day is limited too (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40, from 00:00 UTC). `parkio_waitlist_mail_queued` shows the sign-ups that wait for their letter; while admissions are open, the gateway sends these letters every ten minutes, the longest waiting first:
+
+- Without a connection, with 429 or with 503 a run ends and everybody keeps their place. After any other refusal the letter is tried again an hour later, and nobody waits for it.
+- `Waitlist confirmation got no clear answer and counts as sent`: the provider answered too late, so the letter may have arrived, and it is not sent again. Who got none signs up again.
+- `Waitlist confirmation given up, the provider does not accept the mail` (400 or 422) takes one sign-up out of the queue. If the sender's setting was wrong and not the address, correct it and queue them again:
+
+```sql
+UPDATE waitlist_interest SET confirmation_queued_at = created_at
+WHERE status = 'PENDING' AND verification_sent_at IS NULL AND confirmation_queued_at IS NULL;
+```
+
+Made-up addresses in the queue hold up everybody who signs up after them: one client address can add 60 in an hour, more than a day's letters. Look for one that added many, and take its sign-ups out of the queue. A real person among them signs up again and gets the letter then:
+
+```sql
+SELECT ip_hash, count(*), min(created_at), max(created_at) FROM waitlist_interest
+WHERE status = 'PENDING' AND confirmation_queued_at IS NOT NULL GROUP BY ip_hash ORDER BY count(*) DESC LIMIT 10;
+UPDATE waitlist_interest SET confirmation_queued_at = NULL
+WHERE status = 'PENDING' AND ip_hash = '<the value from above>';
+```
 
 ## MediaScanFailing
 
@@ -219,7 +259,7 @@ Means: ClamAV takes connections, so [ClamAVDown](#postgresdown) stays quiet, but
 ## Host disk / memory
 
 - See `docs/architecture/observability-metrics.md` host runbooks.
-- Prune Docker images/logs, verify backup retention, check the growth of the Docker volumes (`docker system df -v`).
+- Make room in the order of [hosted-beta-disk-cleanup.md](hosted-beta-disk-cleanup.md), which also says what must stay. Look at the growth of the volumes: `docker system df -v`.
 
 <a id="parkingsessionschedulerfailures"></a>
 
@@ -237,8 +277,7 @@ Quick checks:
 ```bash
 docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/actuator/prometheus | grep parking_sessions_
 docker logs parkio-parking-service-1 --tail 200 | grep -iE 'Stale parking-session|AUTO_COMPLETED|REMINDER_SENT'
-docker compose -f docker/docker-compose.yml -f docker/docker-compose.apps.yml -f docker/docker-compose.hosted-beta.yml \
-  ps parking-service notification-service analytics-service kafka postgres-parking
+docker ps -a --filter name=parkio
 ```
 
 ```promql
@@ -267,7 +306,7 @@ auto-complete individually (see stale runbook).
 
 - Meaning: last backup **attempt metrics** say failed, stale, offsite-failed, or encryption off in production mode. File existence is not success.
 - Inspect: `parkio_backup_*` in Prometheus, `/var/log/parkio-backup.log`, `backup-artifacts/`.
-- Safe first action: re-run `scripts/backup-hosted-beta.sh` with the intended `BACKUP_PRODUCTION_MODE` still set.
+- Safe first action: run the nightly job again: `sudo flock -n /var/lock/parkio-backup.lock /opt/parkio/scripts/run-production-backup.sh`. After an offsite outage first read [Offsite outage](./backup-runbook.md#offsite-outage).
 - Do not: disable encryption, skip offsite, or "fix" the alert by writing a fake `parkio_backup.prom`.
 - Escalation: [backup-runbook.md](./backup-runbook.md), [restore-runbook.md](./restore-runbook.md).
 
@@ -286,15 +325,15 @@ auto-complete individually (see stale runbook).
 ## Watchdog / heartbeat silence
 
 - Meaning: the external dead-man's switch reports that the `Watchdog` heartbeat stopped. The alerting pipeline (host, Prometheus, Alertmanager or egress) is down or misconfigured. The `Watchdog` alert itself is never a page; it is meant to fire forever.
-- Inspect, in order: is the host reachable (SSH)? `docker compose ps` for `parkio-prometheus` and `parkio-alertmanager`; Alertmanager `/-/healthy` and `/api/v2/alerts` through the SSH tunnel (the list must contain `Watchdog`); `alertmanager_notifications_failed_total{integration="webhook"}` and the Alertmanager log for the heartbeat receiver error. **That log is not safe to share as is:** on a non-2xx answer (404 deleted check, 401/403 bad token, 429) Alertmanager v0.27.0 logs the full heartbeat URL, which for a ping-style switch is the credential; only transport errors are redacted. Redact before pasting it anywhere, for example `docker logs parkio-alertmanager 2>&1 | sed -E 's#https?://[^[:space:]"]+#<url>#g'`; the Bearer `PARKIO_ALERT_HEARTBEAT_SECRET` never appears in the log. Then check outbound HTTPS from the host to the switch, and whether `PARKIO_ALERT_HEARTBEAT_URL` or the switch's URL changed.
-- Safe first action: start the stopped component (`docker compose up -d alertmanager` or `prometheus` through the deployment wrapper). If the URL or token changed, update the host env and recreate Alertmanager so `render-config.sh` re-runs.
+- Inspect, in order: is the host reachable (SSH)? `docker ps -a` for `parkio-prometheus` and `parkio-alertmanager`; Alertmanager `/-/healthy` and `/api/v2/alerts` through the SSH tunnel (the list must contain `Watchdog`); `alertmanager_notifications_failed_total{integration="webhook"}` and the Alertmanager log for the heartbeat receiver error. **That log is not safe to share as is:** on a non-2xx answer (404 deleted check, 401/403 bad token, 429) Alertmanager v0.27.0 logs the full heartbeat URL, which for a ping-style switch is the credential; only transport errors are redacted. Redact before pasting it anywhere, for example `docker logs parkio-alertmanager 2>&1 | sed -E 's#https?://[^[:space:]"]+#<url>#g'`; the Bearer `PARKIO_ALERT_HEARTBEAT_SECRET` never appears in the log. Then check outbound HTTPS from the host to the switch, and whether `PARKIO_ALERT_HEARTBEAT_URL` or the switch's URL changed.
+- Safe first action: start the stopped component (`docker start parkio-alertmanager` or `parkio-prometheus`). If the URL or token changed, update the host env and recreate Alertmanager so `render-config.sh` re-runs.
 - Do not: silence `Watchdog`, point a drill or test stack at the production switch, or lengthen the switch's grace to make the page stop.
 - While the heartbeat is silent, no other alert reaches the operator: check backups, disk and service health by hand until it is back.
 - Procedure and contract: [alerting.md#heartbeat](./alerting.md#heartbeat).
 
 ## Escalation
 
-- Capture alert labels, Grafana screenshots, and `docker compose ps`.
+- Capture alert labels, the graph of the alert's query in Prometheus, and `docker ps -a --filter name=parkio`.
 - If data loss suspected, stop writes and follow the [DR runbook's incident response](./disaster-recovery-runbook.md#incident-response-while-data-recovery-is-blocked) (production restore is BLOCKED).
 - Do not paste webhook URLs, tokens, or DB passwords into tickets or chat.
 
@@ -475,7 +514,7 @@ The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-
 
 ## GeocodingCircuitBreakerOpen
 
-The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address returns no suggestions; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
+The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address suggests nothing, except car parks of the cities whose name matches; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
 
 Each failed search logs the cause's class name:
 
@@ -484,11 +523,11 @@ docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'geocoding provider 
 ```
 
 - `Forbidden`: the provider blocks Parkio's User-Agent or the host address. Check `PARKIO_GEOCODING_USER_AGENT` names a contact the provider can reach; a block on the public server needs a request to its operators or another provider (an account with a geocoding provider, then `PARKIO_GEOCODING_BASE_URL`).
-- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server.
+- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server. Searches without an account get at most one of them per `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` (2 seconds).
 - A timeout or a 5xx: a provider outage. The breaker tries again every 30s and closes once searches succeed.
 - `CallNotPermittedException` only: the open breaker turns searches away; the cause is in the lines from before it opened.
 
-Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`), so searches made before still answer.
+Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`; 1h for searches without an account, `PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL`), so searches made before still answer.
 
 ## ParkioSpotReviewOverdue
 
@@ -499,7 +538,7 @@ Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`)
 - a backlog of more than about a thousand overdue spots is still draining, for example after the job was off;
 - the job skips some spots because it cannot load or update them. Each spot runs in its own transaction, so the rest of the batch goes on, but every run logs `Moderation timeout skipped spotId=<id>` at WARN with the cause and adds one to `parkio_parking_moderation_timeout_job_skipped_count_total`. A skipped spot stays pending, and the gauge counts it, until a reviewed fix repairs or removes it. Do not edit such rows by hand. Open an issue with the cause and the counts from the check below. Never put spot ids in a public issue. If a whole batch (100) of them exists, they fill every run and nothing behind them fails.
 
-An open spot without a photo (`media_id` NULL) is one known cause. Account erasure clears the photo of every spot the user owns, and parking-service cannot load an open spot without one. Since #816, erasure first ends the user's open spots in the same transaction: a spot waiting on moderation becomes `REVIEW_FAILED` and a published one `EXPIRED`, each with history reason `OWNER_ERASED`. Neither this alert nor [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for them: the ended spots leave the overdue gauge, since they are no longer pending, and erasure records no failure counter. Migration V44 ended the rows an erasure left open before that release. An open spot without a photo found after that release has another cause and needs an issue. An erased owner's spot that was in review keeps its moderation case open, and a decision on that case does not change the spot; see [An erased owner's spots](./spot-moderation-lifecycle-runbook.md#an-erased-owners-spots).
+An open spot without a photo (`media_id` NULL) is one known cause. Account erasure clears the photo of every spot the user owns, and parking-service cannot load an open spot without one. Since #816, erasure first ends the user's open spots in the same transaction: a spot waiting on moderation becomes `REVIEW_FAILED` and a published one `EXPIRED`, each with history reason `OWNER_ERASED`. Neither this alert nor [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for them: the ended spots leave the overdue gauge, since they are no longer pending, and erasure records no failure counter. Migration V44 ended the rows an erasure left open before that release. A later erasure could still leave a published spot open when a driver gave it back at the same moment; erasure now waits for the driver, and the expiry job ends such a row once its time is up (`Ended an open spot without a photo` in the log). Any other open spot without a photo has another cause and needs an issue. An erased owner's spot that was in review keeps its moderation case open, and a decision on that case does not change the spot; see [An erased owner's spots](./spot-moderation-lifecycle-runbook.md#an-erased-owners-spots).
 
 Until the job fails them, their owners see these spots as under review. Fix the cause. The next runs fail the backlog, the gauge drops to 0 within a minute after that (except for skipped spots), and [ParkioSpotReviewExpired](#parkiospotreviewexpired) fires for the failed spots.
 
@@ -534,7 +573,7 @@ FROM trust_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
 - `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. After rolling forward, each such outcome goes through at its next daily run.
 - Another stage: the trust update keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts. Never put user or spot ids in a public issue.
 
-An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. An outcome whose spot owner erased the account is never claimed again; the next shadow job run deletes its attempts row (in all three attempts tables), so it leaves the gauge within about two minutes of the erasure. Deleting an attempts row by hand only makes the job try that outcome at its next run instead of the next day. Do not edit `outcome_history` by hand.
+An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. An outcome whose spot owner erased the account is never claimed again; the next shadow job run deletes its attempts row (in all three attempts tables), so it leaves the gauge within about two minutes of the erasure. To have a set-aside outcome tried at the next run instead of the next day, set its `next_attempt_at` to `now()`. Do not delete the row: the trust job reads on from the first outcome that is pending, and would find an older one without its row only when it looks at all of them, once a day and after a restart. Do not edit `outcome_history` by hand.
 
 ## ParkioRewardOutcomesSetAside
 

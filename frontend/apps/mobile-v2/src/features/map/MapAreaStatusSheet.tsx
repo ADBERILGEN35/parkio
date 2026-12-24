@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
@@ -258,6 +259,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
+    maxWidth: PAGE_MAX_WIDTH,
     zIndex: 4,
   },
   panel: {

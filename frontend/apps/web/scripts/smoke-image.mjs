@@ -15,6 +15,8 @@
  *   5. the service worker in another mode than expected (D-F2; `on` unless --service-worker-mode
  *      says otherwise): the served VITE_SERVICE_WORKER_MODE, which /sw.js the image serves, and
  *      whether the page registers a worker
+ *   6. a script or stylesheet that a browser with Brotli does not get as Brotli, gets with another
+ *      type or content, or that a browser without Brotli cannot read
  *
  * Browser mount checks use locators (not page.evaluate / waitForFunction) so nginx
  * `script-src 'self'` stays enforced. bypassCSP is not used for acceptance.
@@ -35,7 +37,9 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import http from 'node:http';
 import { createRequire } from 'node:module';
+import { brotliDecompressSync } from 'node:zlib';
 
 const require = createRequire(import.meta.url);
 
@@ -268,6 +272,63 @@ async function checkPublicStaticSurface() {
     if (response.status !== 302 || response.headers.get('location') !== location) {
       failures.push(`${path} did not return the authoritative 302 redirect`);
     }
+  }
+}
+
+/** An asset as the server sends it to a browser that accepts `encodings`. fetch would decode it. */
+function sentAsset(path, encodings) {
+  return new Promise((resolve, reject) => {
+    http
+      .get(`${baseUrl}${path}`, { headers: { 'accept-encoding': encodings } }, (response) => {
+        const parts = [];
+        response.on('data', (part) => parts.push(part));
+        response.on('error', reject);
+        response.on('end', () => {
+          const { headers, statusCode: status } = response;
+          resolve({ status, headers, encoding: headers['content-encoding'] ?? 'none', body: Buffer.concat(parts) });
+        });
+      })
+      .on('error', reject);
+  });
+}
+
+/**
+ * The first script and the first stylesheet that the page names. nginx has no Brotli module: it sends
+ * the copy that the build wrote beside the file, and a wrong rule there sends a browser bytes that it
+ * cannot read. Nothing else notices a copy that is missing: the page works, only slower.
+ */
+async function checkBrotliAssets() {
+  const page = await (await fetch(`${baseUrl}/`)).text();
+  const named = [/src="(\/assets\/[^"]+\.js)"/, /href="(\/assets\/[^"]+\.css)"/].map((link) => link.exec(page)?.[1]);
+  for (const path of named.filter(Boolean)) {
+    const plain = await sentAsset(path, 'gzip');
+    const brotli = await sentAsset(path, 'gzip, deflate, br, zstd');
+    console.log(
+      `smoke-image: brotli ${path} = ${brotli.encoding} ${brotli.body.length} of ${plain.body.length} bytes, without br ${plain.encoding}`,
+    );
+    if (plain.status !== 200 || plain.encoding !== 'none') {
+      failures.push(`${path} must be sent as it is to a browser without Brotli, got HTTP ${plain.status} ${plain.encoding}`);
+      continue;
+    }
+    if (brotli.status !== 200 || brotli.encoding !== 'br') {
+      failures.push(`${path} must be sent as Brotli to a browser that accepts it, got HTTP ${brotli.status} ${brotli.encoding}`);
+      continue;
+    }
+    for (const header of ['content-type', 'cache-control', 'vary']) {
+      if (brotli.headers[header] !== plain.headers[header]) {
+        failures.push(`${path} has another ${header} as Brotli: ${brotli.headers[header]} instead of ${plain.headers[header]}`);
+      }
+    }
+    if (!/\baccept-encoding\b/i.test(plain.headers.vary ?? '')) {
+      failures.push(`${path} must say "Vary: Accept-Encoding", or a shared cache hands Brotli to everyone`);
+    }
+    let decoded;
+    try {
+      decoded = brotliDecompressSync(brotli.body);
+    } catch {
+      /* not Brotli at all: reported below */
+    }
+    if (!decoded?.equals(plain.body)) failures.push(`${path} as Brotli is not the same file`);
   }
 }
 
@@ -512,6 +573,7 @@ async function main() {
 
     // ---- 4: crawler/static files and legal redirects must be readable in the image ----
     await checkPublicStaticSurface();
+    await checkBrotliAssets();
 
     await checkLogPrivacy();
 

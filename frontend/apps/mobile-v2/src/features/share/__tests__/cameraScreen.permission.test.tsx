@@ -1,5 +1,5 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
-import { AppState, type AppStateStatus } from 'react-native';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { AppState, ScrollView, type AppStateStatus } from 'react-native';
 import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -9,9 +9,11 @@ import ShareCameraScreen from '../../../../app/(main)/share/camera';
 interface MockPermission {
   granted: boolean;
   canAskAgain: boolean;
+  status: 'undetermined' | 'denied' | 'granted';
 }
 
-const mockPermission: { current: MockPermission } = { current: { granted: false, canAskAgain: false } };
+const REFUSED_FOR_GOOD: MockPermission = { granted: false, canAskAgain: false, status: 'denied' };
+const mockPermission: { current: MockPermission } = { current: REFUSED_FOR_GOOD };
 const mockRequestPermission = jest.fn();
 const mockGetPermission = jest.fn();
 const mockTakePicture = jest.fn();
@@ -30,6 +32,7 @@ jest.mock('expo-camera', () => {
   });
   return {
     CameraView,
+    PermissionStatus: { UNDETERMINED: 'undetermined', DENIED: 'denied', GRANTED: 'granted' },
     useCameraPermissions: () => [mockPermission.current, mockRequestPermission, mockGetPermission],
   };
 });
@@ -54,8 +57,27 @@ jest.mock('@/features/share/prepareImage', () => ({
 describe('share camera screen without the camera permission', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPermission.current = { granted: false, canAskAgain: false };
+    mockPermission.current = REFUSED_FOR_GOOD;
     mockPrepareImage.mockResolvedValue({ uri: 'file:///prepared.jpg', width: 800, height: 600 });
+  });
+
+  // App Store: a page shown before the system's question has one button, which leads to it.
+  it('has one button before the first question, and pressing it asks the system', () => {
+    mockPermission.current = { granted: false, canAskAgain: true, status: 'undetermined' };
+    renderWithProviders(<ShareCameraScreen />);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName(tr['common.next']);
+    fireEvent.press(buttons[0]);
+    expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+    expect(mockOpenSettings).not.toHaveBeenCalled();
+  });
+
+  it('keeps its buttons within reach at a large text size: the page scrolls', () => {
+    renderWithProviders(<ShareCameraScreen />);
+    const page = within(screen.UNSAFE_getByType(ScrollView));
+    expect(page.getByText(tr['share.camera.permissionTitle'])).toBeOnTheScreen();
+    expect(page.getByRole('button', { name: tr['common.back'] })).toBeOnTheScreen();
   });
 
   it('opens Settings when the system will not ask again', () => {
@@ -65,10 +87,12 @@ describe('share camera screen without the camera permission', () => {
     expect(mockRequestPermission).not.toHaveBeenCalled();
   });
 
-  it('asks the system while it still can', () => {
-    mockPermission.current = { granted: false, canAskAgain: true };
+  it('asks the system again while it still can, and names the other ways to a photo', () => {
+    mockPermission.current = { granted: false, canAskAgain: true, status: 'denied' };
     renderWithProviders(<ShareCameraScreen />);
-    fireEvent.press(screen.getByRole('button', { name: tr['common.allow'] }));
+    expect(screen.getByRole('button', { name: tr['share.source.gallery'] })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: tr['common.back'] })).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: tr['common.next'] }));
     expect(mockRequestPermission).toHaveBeenCalledTimes(1);
     expect(mockOpenSettings).not.toHaveBeenCalled();
   });
@@ -105,7 +129,7 @@ describe('share camera screen without the camera permission', () => {
 describe('share camera screen shutter', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPermission.current = { granted: true, canAskAgain: true };
+    mockPermission.current = { granted: true, canAskAgain: true, status: 'granted' };
     mockPrepareImage.mockResolvedValue({ uri: 'file:///prepared.jpg', width: 800, height: 600 });
   });
 

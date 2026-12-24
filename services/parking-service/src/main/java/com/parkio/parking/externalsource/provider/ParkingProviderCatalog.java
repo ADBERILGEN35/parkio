@@ -49,6 +49,9 @@ public final class ParkingProviderCatalog {
             "Includes public sector information from Kayseri Buyuksehir Belediyesi Acik Veri Portali "
                     + "licensed under Attribution 4.0 International (CC BY 4.0). "
                     + "Parkio is not affiliated with or endorsed by Kayseri Metropolitan Municipality.";
+    /** ASCII catalog label; clients may localize diacritics for display. */
+    public static final String IZELMAN_DISPLAY_NAME = "Izmir Buyuksehir Belediyesi / IZELMAN";
+    public static final String IZELMAN_ATTRIBUTION = "İzmir Metropolitan Municipality / İZELMAN A.Ş.";
     public static final String OSM_DISPLAY_NAME = "OpenStreetMap contributors / Geofabrik GmbH";
     public static final String OSM_ATTRIBUTION = "OpenStreetMap contributors";
 
@@ -117,8 +120,8 @@ public final class ParkingProviderCatalog {
                     MunicipalSourceIdentity.FAMILY_IZELMAN,
                     Set.of(ProviderCapability.FACILITY_INVENTORY),
                     ReconciliationMode.UPSERT_ONLY,
-                    "IZELMAN inventory (unpublished by default)",
-                    "IZELMAN",
+                    IZELMAN_DISPLAY_NAME,
+                    IZELMAN_ATTRIBUTION,
                     false));
         }
         put(map, new ParkingDataSourceDescriptor(

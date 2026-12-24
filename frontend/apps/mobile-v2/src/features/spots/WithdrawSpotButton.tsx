@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ParkingStatus, PublicSpot, Spot } from '@parkio/types';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { spotTitle } from '@/components/spots/spotChips';
 import { parkingKeys } from '@/data/keys';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { useToast } from '@/providers/ToastProvider';
@@ -27,7 +28,7 @@ export function WithdrawSpotButton({ spot, inList }: { spot: PublicSpot; inList?
   const toast = useToast();
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
-  const withdraw = useMutation({
+  const withdraw = useSessionMutation({
     mutationFn: () => parkingApi.withdrawSpot(spot.id),
     onSuccess: (withdrawn) => {
       // Shown at once, not only after the next read.

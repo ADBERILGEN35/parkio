@@ -85,7 +85,7 @@ test('a refused-details answer on a phone is told by the page box alone, in view
   await page.getByLabel('Longitude').fill('28.97');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Upload & create spot' }).click();
@@ -124,7 +124,7 @@ test('a double submit of a new spot uploads once and creates one spot (en)', asy
   await page.getByLabel('Longitude').fill('28.97');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Upload & create spot' }).dblclick();
@@ -158,7 +158,7 @@ test('Cancel during the photo upload keeps the draft on a phone, and the next tr
   await page.getByLabel('Longitude').fill('28.97');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByLabel('Description (optional)').fill('Near the gate');
   await page.getByRole('button', { name: 'Continue' }).click();

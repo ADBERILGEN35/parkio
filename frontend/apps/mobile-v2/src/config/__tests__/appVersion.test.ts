@@ -24,10 +24,10 @@ jest.mock('expo-constants', () => ({
 /** About and analytics name the installed build, not the `app.json` version. */
 describe('installed app version', () => {
   it('reads the version and build of the installed native app', () => {
-    mockApplication.nativeApplicationVersion = '0.1.2-backnav';
-    mockApplication.nativeBuildVersion = '3';
+    mockApplication.nativeApplicationVersion = '1.4.2';
+    mockApplication.nativeBuildVersion = '17';
 
-    expect(installedAppVersion()).toEqual({ version: '0.1.2-backnav', build: '3' });
+    expect(installedAppVersion()).toEqual({ version: '1.4.2', build: '17' });
   });
 
   it('falls back to the app config only where the platform has no native version', () => {

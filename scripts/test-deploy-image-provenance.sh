@@ -173,6 +173,10 @@ case "$img" in
     echo "error: invalid attestation for $img" >&2
     exit 1
     ;;
+  *registry-refused*)
+    echo "Error: GET https://ghcr.io/token?scope=repository%3Aparkio%3Apull&service=ghcr.io: UNAUTHORIZED: authentication required" >&2
+    exit 1
+    ;;
 esac
 if [ -f "$S/cosign-fail-all" ]; then
   echo "error: injected cosign failure" >&2
@@ -263,10 +267,26 @@ rm -rf "$STATE/images"; mkdir -p "$STATE/images"
 have_image "$BAD_IMG"
 have_image "$INFRA_IMG"
 run_up
-if [ "$(ups)" = "0" ] && grep -qi 'attestation/identity failed\|invalid attestation' "$WORK/err"; then
+if [ "$(ups)" = "0" ] && grep -qi 'attestation/identity failed\|invalid attestation' "$WORK/err" \
+  && ! grep -q 'DOCKER_CONFIG' "$WORK/err"; then
   ok "invalid attestation refuses up"
 else
   bad "invalid attestation refuses up (ups=$(ups))"
+  sed 's/^/  | /' "$WORK/err" | tail -20
+fi
+
+# --- Case 4b: the registry does not know this shell -> zero ups, and the way out is named ---
+REFUSED_IMG="ghcr.io/adberilgen35/parkio/gateway-service-registry-refused@${DIGEST_OK}"
+write_model gateway-service "$REFUSED_IMG" never - \
+            redis "$INFRA_IMG" never -
+rm -rf "$STATE/images"; mkdir -p "$STATE/images"
+have_image "$REFUSED_IMG"
+have_image "$INFRA_IMG"
+run_up
+if [ "$(ups)" = "0" ] && grep -q 'UNAUTHORIZED' "$WORK/err" && [ "$(grep -c 'export DOCKER_CONFIG' "$WORK/err")" = 1 ]; then
+  ok "a missing registry sign-in refuses up and names DOCKER_CONFIG"
+else
+  bad "a missing registry sign-in refuses up and names DOCKER_CONFIG (ups=$(ups))"
   sed 's/^/  | /' "$WORK/err" | tail -20
 fi
 

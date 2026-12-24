@@ -23,7 +23,7 @@ Scripts and CI checks that prove the edge is the only ingress and unsafe paths a
 
 Do not treat the current compose stack as Kafka-zero-trust.
 
-## Manual probes (running stack)
+## Manual probes (running local stack)
 
 ```bash
 # --path-as-is: without it curl resolves the dots itself, and the answer is 401

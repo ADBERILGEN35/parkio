@@ -36,6 +36,13 @@
 - No coordinates in row UI; no session UUID shown
 - No client deletion analytics (`parking_history_deleted` remains R22 FAIL)
 
+## Where the car was (2026-12-24)
+
+- Each row opens its place in the maps app, or in the browser when the phone has none, and shares it
+  as a link, as the web's history does
+- The position goes to that app or share sheet only: not into the row's text, a log, an event or storage
+- A row without a valid position has neither button
+
 ## Verification
 
 ```bash

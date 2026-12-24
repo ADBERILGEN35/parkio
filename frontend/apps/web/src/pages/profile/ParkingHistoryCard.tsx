@@ -112,6 +112,10 @@ function formatDurationLabel(
   });
 }
 
+function historyRow(sessionId: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-history-session-id="${sessionId}"]`);
+}
+
 /**
  * Profile → Parking History: terminal ParkingSession list with open/share/delete.
  */
@@ -140,12 +144,7 @@ export function ParkingHistoryCard() {
   const hasEligibleHistory = items.length > 0;
 
   const focusAfterRowDelete = useCallback((neighborId: string | null) => {
-    focusWhenReady(() => {
-      const next = neighborId
-        ? document.querySelector<HTMLElement>(`[data-history-session-id="${neighborId}"]`)
-        : null;
-      return next ?? emptyFocusRef.current;
-    });
+    focusWhenReady(() => (neighborId ? historyRow(neighborId) : null) ?? emptyFocusRef.current);
   }, []);
 
   const loadMore = useCallback(async () => {
@@ -154,11 +153,16 @@ export function ParkingHistoryCard() {
     }
     loadMoreInFlight.current = true;
     try {
-      await historyQuery.fetchNextPage();
+      const { data, hasNextPage } = await historyQuery.fetchNextPage();
+      if (hasNextPage) return;
+      // The button goes away with the last page: the keyboard goes on from the first new record.
+      const all = flattenTerminalHistoryPages(data?.pages);
+      const next = all[items.length] ?? all.at(-1);
+      focusWhenReady(() => (next ? historyRow(next.id) : null), { onlyIfLost: true });
     } finally {
       loadMoreInFlight.current = false;
     }
-  }, [historyQuery]);
+  }, [historyQuery, items.length]);
 
   const confirmDeleteAll = useCallback(async () => {
     if (sectionPhase !== 'confirming' || deleteAll.isPending || deletingId !== null) return;
@@ -219,8 +223,7 @@ export function ParkingHistoryCard() {
               type="button"
               variant="destructive-soft"
               className="min-w-0 flex-1"
-              disabled={sectionBusy}
-              aria-busy={sectionBusy}
+              busy={sectionBusy}
               data-testid="parking-history-confirm-delete-all"
               onClick={() => void confirmDeleteAll()}
             >
@@ -312,8 +315,7 @@ export function ParkingHistoryCard() {
               <Button
                 type="button"
                 variant="secondary"
-                disabled={historyQuery.isFetchingNextPage}
-                aria-busy={historyQuery.isFetchingNextPage}
+                busy={historyQuery.isFetchingNextPage}
                 data-testid="parking-history-load-more"
                 onClick={() => void loadMore()}
               >
@@ -500,8 +502,7 @@ function ParkingHistoryRow({
               type="button"
               variant="destructive-soft"
               className="min-w-0 flex-1"
-              disabled={busy}
-              aria-busy={busy}
+              busy={busy}
               data-testid="parking-history-confirm-delete"
               onClick={() => void confirmDelete()}
             >

@@ -21,7 +21,14 @@ function session(parkingSource: string): ParkingSessionResponse {
 
 function renderRow(source: string) {
   renderWithProviders(
-    <ParkingSessionHistoryRow session={session(source)} deleteDisabled={false} deleting={false} onDeletePress={jest.fn()} />,
+    <ParkingSessionHistoryRow
+      session={session(source)}
+      deleteDisabled={false}
+      deleting={false}
+      onDeletePress={jest.fn()}
+      onOpenPlace={jest.fn()}
+      onSharePlace={jest.fn()}
+    />,
   );
 }
 

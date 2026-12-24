@@ -1,12 +1,12 @@
 # MinIO upgrade runbook: September 2024 to the Chainguard fork
 
-**Status (2026-12-24):** published as `2026-12-21-2` (run 51446533677), and every pin of the repository names the pair. The production host still runs the September 2024 images until step 3.
+**Status:** done. Published as `2026-12-21-2` (run 51446533677), pinned in #1145, and on the production host since 2026-12-23, 23:18Z. The next version takes the same steps.
 
 | Step | Where | Interruption |
 |---|---|---|
 | [1. Publish the images](#1-publish-the-images) | GitHub Actions, with the owner's approval | none |
 | [2. Move the pins](#2-move-the-pins) | pull request into `api` | none |
-| [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads |
+| [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads (2 min 46 s on 2026-12-23) |
 | [4. Going back](#4-going-back) | production host | about the same again |
 
 ## Why
@@ -73,10 +73,13 @@ The two printed digests are the only names used from here on. Scan and drill wha
 export MINIO_NEW_IMAGE=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
 export MINIO_NEW_MC_IMAGE=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 docker pull "$MINIO_NEW_IMAGE" && docker pull "$MINIO_NEW_MC_IMAGE"
+TRIVY_IMAGE="$(sed -n 's/^FROM //p' .github/actions/trivy-image/Dockerfile)"
 for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
-  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.64.1 \
-    image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image" || echo "STOP: $image"
+  docker save "$image" -o scan.tar
+  docker run --rm -v "$PWD/scan.tar:/scan.tar:ro" "$TRIVY_IMAGE" \
+    image --input /scan.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 || echo "STOP: $image"
 done
+rm -f scan.tar
 bash scripts/ci/minio-upgrade-drill.sh
 ```
 

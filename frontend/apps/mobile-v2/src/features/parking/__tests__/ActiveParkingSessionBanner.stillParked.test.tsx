@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ConflictError, NetworkError } from '@parkio/api-client';
+import { parkingKeys } from '@/data/keys';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -49,6 +50,15 @@ function staleSession() {
   };
 }
 
+/** The server's refusal to confirm a session that has ended meanwhile. */
+const hasEnded = () =>
+  new ConflictError({
+    code: PARKING_SESSION_NOT_ACTIVE,
+    message: 'not active',
+    traceId: 't1',
+    timestamp: '2026-07-21T09:00:00Z',
+  });
+
 function renderBanner() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -67,7 +77,7 @@ function renderBanner() {
       </ThemeProvider>
     </SafeAreaProvider>
   );
-  return render(<ActiveParkingSessionBanner />, { wrapper });
+  return { ...render(<ActiveParkingSessionBanner />, { wrapper }), client };
 }
 
 /** "Hâlâ parkta" must not swallow a failed confirmation (#677). */
@@ -117,12 +127,7 @@ describe('ActiveParkingSessionBanner still parked', () => {
     );
     (api.parkingApi.confirmActiveParkingSession as jest.Mock).mockImplementationOnce(async () => {
       ended = true;
-      throw new ConflictError({
-        code: PARKING_SESSION_NOT_ACTIVE,
-        message: 'not active',
-        traceId: 't1',
-        timestamp: '2026-07-21T09:00:00Z',
-      });
+      throw hasEnded();
     });
     renderBanner();
     const stillParked = await screen.findByTestId('active-parking-still-parked');
@@ -134,5 +139,44 @@ describe('ActiveParkingSessionBanner still parked', () => {
 
     await waitFor(() => expect(screen.queryByTestId('active-parking-session')).toBeNull());
     expect(screen.queryByText(CONFIRM_ERROR)).toBeNull();
+  });
+
+  // The request can outlast the session, and the next person on this phone pressed nothing.
+  it.each<[string, () => unknown]>([
+    ['the record', () => staleSession()],
+    ['that the record has ended', () => Promise.reject(hasEnded())],
+    ['a failure', () => Promise.reject(new NetworkError('offline'))],
+  ])('leaves the next account alone when the answer comes after a change of account: %s', async (_case, answer) => {
+    let arrive: () => void = () => undefined;
+    const sent = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(staleSession());
+    (api.parkingApi.confirmActiveParkingSession as jest.Mock).mockReturnValueOnce(sent.then(answer));
+    const { client } = renderBanner();
+    fireEvent.press(await screen.findByTestId('active-parking-still-parked'));
+    expect(api.parkingApi.confirmActiveParkingSession).toHaveBeenCalledTimes(1);
+
+    const carOfTheNext = {
+      ...staleSession(),
+      id: 'a0c3d1f0-0000-4000-8000-000000000002',
+      latitude: 38.4237,
+      longitude: 27.1428,
+    };
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockReturnValue(new Promise(() => undefined));
+    act(() => {
+      useAuthStore.setState({
+        user: { id: 'user-2', email: 'b@b.c', displayName: 'B', roles: ['USER'] } as never,
+        sessionEpoch: 2,
+      });
+      client.setQueryData(parkingKeys.activeSession(), carOfTheNext);
+    });
+    await act(async () => {
+      arrive();
+      await new Promise((done) => setTimeout(done, 0));
+    });
+
+    expect(client.getQueryData(parkingKeys.activeSession())).toEqual(carOfTheNext);
+    expect(screen.queryByText(CONFIRM_ERROR)).not.toBeOnTheScreen();
   });
 });

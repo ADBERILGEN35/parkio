@@ -9,6 +9,9 @@ export const geocodeResultResponseSchema = z
     primary: z.string(),
     secondary: z.string(),
     province: z.string().nullish(),
+    // Any text: a kind that this build does not know is read as a place.
+    kind: z.string().nullish(),
+    facilityId: z.string().nullish(),
     lat: finiteNumberSchema.min(-90).max(90),
     lng: finiteNumberSchema.min(-180).max(180),
   })

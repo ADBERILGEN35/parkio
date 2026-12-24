@@ -8,6 +8,7 @@ import {
   CIVO_NONROOT_USERS,
   evaluateCivoNonroot,
   evaluateHardening,
+  evaluateKafkaBroker,
   expectedTmpfs,
 } from './assert-compose-hardening.mjs';
 
@@ -168,6 +169,49 @@ test('the CLI exits non-zero with the failures and passes a hardened model', () 
   });
   assert.equal(good.status, 0, good.stderr);
   assert.match(good.stdout, /compose_hardening\[fixture\]=PASS services=1/);
+});
+
+const KAFKA_CHECK = 'kafka-broker-api-versions --bootstrap-server localhost:9092';
+const broker = (test, environment = { KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: '1' }) => ({
+  services: { kafka: { environment, healthcheck: { test } } },
+});
+
+test('the JVM of the Kafka health check has a small heap and stays out of the broker\'s GC log', () => {
+  const own = `KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS= ${KAFKA_CHECK}`;
+  assert.deepEqual(evaluateKafkaBroker(broker(['CMD', 'bash', '-c', own])).failures, []);
+  assert.deepEqual(evaluateKafkaBroker(broker(['CMD-SHELL', own])).failures, []);
+  // Without a Kafka tool there is no second JVM.
+  assert.deepEqual(evaluateKafkaBroker(broker(['CMD', 'bash', '-c', '</dev/tcp/localhost/9092'])).failures, []);
+  assert.deepEqual(evaluateKafkaBroker({ services: {} }).failures, []);
+
+  const heap = 'kafka: the health check needs a heap of its own of at most 128 MB (KAFKA_HEAP_OPTS=-Xmx64m)';
+  const gcLog = 'kafka: the health check needs an empty KAFKA_GC_LOG_OPTS, or it moves the broker\'s GC log away';
+  for (const [check, expected] of [
+    [KAFKA_CHECK, [heap, gcLog]],
+    [`KAFKA_HEAP_OPTS=-Xmx640m KAFKA_GC_LOG_OPTS= ${KAFKA_CHECK}`, [heap]],
+    [`KAFKA_HEAP_OPTS=-Xmx64m ${KAFKA_CHECK}`, [gcLog]],
+    [`KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS=-Xlog:gc:file=/tmp/gc.log ${KAFKA_CHECK}`, [gcLog]],
+  ]) {
+    assert.deepEqual(evaluateKafkaBroker(broker(['CMD', 'bash', '-c', check])).failures, expected, check);
+  }
+});
+
+test('the only broker writes each batch to the disk before it answers', () => {
+  const test = ['CMD', 'bash', '-c', '</dev/tcp/localhost/9092'];
+  assert.deepEqual(evaluateKafkaBroker(broker(test, { KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: 1 })).failures, []);
+  for (const environment of [undefined, {}, { KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: '10000' }]) {
+    const { failures } = evaluateKafkaBroker({ services: { kafka: { environment, healthcheck: { test } } } });
+    assert.deepEqual(failures, ['kafka: KAFKA_LOG_FLUSH_INTERVAL_MESSAGES must be 1']);
+  }
+});
+
+test('the CLI refuses a hardened broker with the wrong settings', () => {
+  const run = spawnSync(process.execPath, [helper, '--label', 'fixture'], {
+    input: JSON.stringify({ services: hardenedAs('kafka', { healthcheck: { test: ['CMD', 'bash', '-c', KAFKA_CHECK] } }) }),
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /compose_hardening_failed\[fixture\]=3/);
 });
 
 test('Civo Option C requires the recorded user: values and empty cap_add', () => {

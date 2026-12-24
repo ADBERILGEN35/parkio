@@ -117,7 +117,7 @@ async function registerThroughForm(account: User) {
   );
   const rendered = renderAuthFlow('/register');
   const user = userEvent.setup();
-  await user.type(await screen.findByLabelText('Full name'), 'Registrant A');
+  await user.type(await screen.findByLabelText('Display name'), 'Registrant A');
   await user.type(screen.getByLabelText('Email'), account.email);
   await user.type(screen.getByLabelText('Password'), 'SaferPass123');
   await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');

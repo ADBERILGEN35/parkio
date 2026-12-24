@@ -54,14 +54,14 @@ jobs:
           python3 -m pip install PyYAML==6.0.2
           python3 -m unittest scripts.test_scheduled_staging_dispatch scripts.test_staging_restore_acceptance
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -123,6 +123,9 @@ jobs:
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
 
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       - name: Run WP-06.2 governance tests
         run: |
           ./gradlew :services:parking-service:test --tests "com.parkio.parking.infrastructure.metrics.StagingVerificationGovernanceTest" \
@@ -156,14 +159,14 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -178,16 +181,13 @@ jobs:
           sed -i '/^PARKIO_LOGIN_THROTTLE_HMAC_KEY=/d' docker/.env
           echo "PARKIO_LOGIN_THROTTLE_HMAC_KEY=$(openssl rand -base64 48)" >> docker/.env
 
+      # The drill needs all ten databases; it can go on without Redis, Kafka and MinIO.
       - name: Start database stack
         run: |
-          docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait \
-            postgres-auth postgres-user postgres-parking postgres-media \
-            postgres-gamification postgres-notification postgres-moderation \
-            postgres-analytics postgres-ai-validation postgres-gateway redis kafka minio || \
-          docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait \
-            postgres-auth postgres-user postgres-parking postgres-media \
-            postgres-gamification postgres-notification postgres-moderation \
-            postgres-analytics postgres-ai-validation
+          # shellcheck source=scripts/lib/restore-drill-services.sh
+          source scripts/lib/restore-drill-services.sh
+          start=(docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait "${PARKIO_POSTGRES_COMPOSE_SERVICES[@]}")
+          "${start[@]}" redis kafka minio || "${start[@]}"
 
       - name: Note journey capability
         if: env.PARKIO_STAGING_RUN_JOURNEYS == 'yes'

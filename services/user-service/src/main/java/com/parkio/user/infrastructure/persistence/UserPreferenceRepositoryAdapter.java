@@ -15,6 +15,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class UserPreferenceRepositoryAdapter implements UserPreferenceRepository {
 
+    /** PostgreSQL compares ids byte by byte, so every id stands behind this one. */
+    private static final UUID BEFORE_EVERY_ID = new UUID(0L, 0L);
+
     private final UserPreferenceJpaRepository jpa;
 
     public UserPreferenceRepositoryAdapter(UserPreferenceJpaRepository jpa) {
@@ -32,8 +35,9 @@ public class UserPreferenceRepositoryAdapter implements UserPreferenceRepository
     }
 
     @Override
-    public List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, int limit) {
-        return jpa.claimDueSmartReturnPrompts(promptDate, limit).stream()
+    public List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, UUID afterProfileId, int limit) {
+        UUID after = afterProfileId == null ? BEFORE_EVERY_ID : afterProfileId;
+        return jpa.claimDueSmartReturnPrompts(promptDate, after, limit).stream()
                 .map(UserPersistenceMapper::toDomain)
                 .toList();
     }

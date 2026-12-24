@@ -1,7 +1,12 @@
 // MapLibre GL ships the styles for its canvas, controls, popups and attribution
 // as a stylesheet. Importing this module once from any map component pulls the
 // bundled CSS into the build (Vite handles the asset URL rewriting).
-import { setWorkerUrl } from 'maplibre-gl';
+import {
+  Map as MapLibreMap,
+  setWorkerUrl,
+  type RequestTransformFunction,
+  type StyleSpecification,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 does not find its worker file in a bundled app, so the app names it. On the dev
 // server Vite's `?worker&url` serves the file as it is. The production build answers this exact
@@ -10,6 +15,73 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
 setWorkerUrl(workerUrl);
+
+/**
+ * Whether the browser hands back what was drawn on a canvas. One that hides from trackers (Tor,
+ * Firefox with `resistFingerprinting`) hands back something else, and letters that MapLibre draws on a
+ * canvas and reads from it would be noise. Brave and Firefox's private windows change the last bits
+ * only, which no letter shows.
+ */
+function readsCanvas(): boolean {
+  const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!context) return false;
+  context.fillStyle = '#0050cb';
+  context.fillRect(0, 0, 4, 4);
+  const { data } = context.getImageData(0, 0, 4, 4);
+  return data.every((value, index) => Math.abs(value - [0, 80, 203, 255][index % 4]!) <= 8);
+}
+
+/**
+ * How much closer the device's letters stand than its font sets them, in parts of their size. The
+ * provider cuts the width of each of its letters to whole 24ths, and Arial and Helvetica are wider than
+ * its Roboto: every label would be 5 to 6 % longer, and a street that its name just fits would lose it.
+ */
+const CLOSER = 0.03;
+
+/** MapLibre draws the letters with the device's fonts when a style names no address for `glyphs`. */
+function withDeviceFonts(_previous: StyleSpecification | undefined, provided: StyleSpecification): StyleSpecification {
+  // The browser can take the drawing surface away from a page in the background. When it gives one back,
+  // MapLibre gives the map its own style again: that one is changed already.
+  if (!provided.glyphs) return provided;
+  const layers = provided.layers.map((layer) => {
+    if (layer.type !== 'symbol') return layer;
+    const spacing = layer.layout?.['text-letter-spacing'] ?? 0;
+    // An expression stays as it is: MapLibre refuses some inside another. This style has one, for
+    // district names, whose letters stand far apart anyway.
+    if (typeof spacing !== 'number') return layer;
+    return { ...layer, layout: { ...layer.layout, 'text-letter-spacing': spacing - CLOSER } };
+  });
+  const style = { ...provided, layers };
+  delete style.glyphs;
+  return style;
+}
+
+/**
+ * On a screen of double size MapLibre asks for the icon sheet of that size, 348 kB, and draws nothing
+ * until it is there. The single size has a third of the bytes; its icons look a little softer.
+ */
+const smallIcons: RequestTransformFunction = (url, type) =>
+  type?.startsWith('Sprite') ? { url: url.replace('@2x.', '.') } : undefined;
+
+/** Whether fewer bytes are worth softer icons: the visitor saves data, or the connection is slower than 4G. */
+function prefersSmallFiles(): boolean {
+  const { connection } = navigator;
+  return connection?.saveData === true || /[23]g$/.test(connection?.effectiveType ?? '');
+}
+
+const { setStyle } = MapLibreMap.prototype;
+
+/**
+ * Every map gets its style here, from its constructor too. The provider sends its label fonts without
+ * a cache header: each new map downloaded them again, up to half a megabyte, and showed no street until
+ * they were there. The request for the style stays MapLibre's own, and so do its failure and the retry.
+ */
+MapLibreMap.prototype.setStyle = function (style, options) {
+  if (style && prefersSmallFiles()) this.setTransformRequest(smallIcons);
+  // No style: the map is being removed, perhaps while its style still loads. A transform would wait for that.
+  if (!style || !readsCanvas()) return setStyle.call(this, style, options);
+  return setStyle.call(this, style, { ...options, transformStyle: withDeviceFonts });
+};
 
 /** An address that no browser can parse: a worker asked for with it fails before anything is fetched. */
 const UNPARSABLE_ADDRESS = 'http://[';

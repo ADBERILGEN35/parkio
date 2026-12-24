@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Least-privilege GHCR login for private parkio/minio and parkio/mc pulls.
-# Workflows should prefer docker/login-action + GITHUB_TOKEN. This helper is
-# for local operators and isolated fixtures. It never prints the token.
+# GHCR login with a read-only credential: registry-pull-recovery.yml proves the recovery credential
+# with it. Workflows that pull with GITHUB_TOKEN use docker/login-action. It never prints the token.
 set -euo pipefail
 
 if [[ "${GITHUB_EVENT_NAME:-}" == "pull_request" &&

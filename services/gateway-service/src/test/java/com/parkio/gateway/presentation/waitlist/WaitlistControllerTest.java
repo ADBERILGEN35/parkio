@@ -58,6 +58,7 @@ class WaitlistControllerTest {
     @MockitoBean
     private UserStatusClient userStatusClient;
 
+    private final String adminId = UUID.randomUUID().toString();
     private final AtomicReference<String> lastVerificationToken = new AtomicReference<>();
     private final AtomicReference<String> lastWithdrawToken = new AtomicReference<>();
 
@@ -68,7 +69,7 @@ class WaitlistControllerTest {
         when(sessionEpochClient.fetchCurrentEpoch(anyString())).thenReturn(Mono.just(0L));
         when(userStatusClient.fetchStatus(anyString())).thenReturn(Mono.just(UserStatusLookup.found("ACTIVE")));
         when(tokenValidator.validate("admin-token")).thenReturn(Mono.just(
-                new AuthenticatedUser(UUID.randomUUID().toString(), "admin@parkio.test",
+                new AuthenticatedUser(adminId, "admin@parkio.test",
                         List.of("ADMIN"), "ACTIVE", 0L)));
         when(tokenValidator.validate("user-token")).thenReturn(Mono.just(
                 new AuthenticatedUser(UUID.randomUUID().toString(), "user@parkio.test",
@@ -632,6 +633,32 @@ class WaitlistControllerTest {
             org.assertj.core.api.Assertions.assertThat(body).containsPattern(
                     "\"tr-export@parkio.dev\",\"\",\"Eskisehir; Merkez, TR\",\"tester\",\"parkio.dev-landing\",");
         }
+    }
+
+    /** The log says who took people's data out of the list, and holds none of that data itself. */
+    @Test
+    void everyExportAndAdminPageLeavesALogLineWithoutPersonalData(CapturedOutput output) {
+        postAccepted("logged.person@parkio.dev", "Eskisehir Merkez");
+        jdbcTemplate.update("UPDATE waitlist_interest SET status = 'CONFIRMED', full_name = 'Deniz Ornek', "
+                + "confirmed_at = TIMESTAMP WITH TIME ZONE '2026-10-16 12:00:00+00'");
+
+        org.assertj.core.api.Assertions.assertThat(exportBody("?confirmedFrom=2026-10-01T00:00:00Z"))
+                .contains("logged.person@parkio.dev", "Deniz Ornek");
+        webTestClient.get()
+                .uri("/api/v1/waitlist/admin?status=CONFIRMED&size=50")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer admin-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.content[0].email").isEqualTo("logged.person@parkio.dev");
+
+        List<String> lines = output.getOut().lines().filter(line -> line.contains("actorUserId=" + adminId)).toList();
+        org.assertj.core.api.Assertions.assertThat(lines).hasSize(2);
+        org.assertj.core.api.Assertions.assertThat(lines.get(0))
+                .contains("Waitlist export", "confirmedFrom=2026-10-01T00:00:00Z", "confirmedTo=null", "rows=1");
+        org.assertj.core.api.Assertions.assertThat(lines.get(1))
+                .contains("Waitlist admin page", "status=CONFIRMED", "page=0", "size=50", "rows=1");
+        org.assertj.core.api.Assertions.assertThat(lines).allSatisfy(line -> org.assertj.core.api.Assertions
+                .assertThat(line).doesNotContain("logged.person", "Deniz", "Eskisehir", "admin@parkio.test"));
     }
 
     private String exportBody(String query) {

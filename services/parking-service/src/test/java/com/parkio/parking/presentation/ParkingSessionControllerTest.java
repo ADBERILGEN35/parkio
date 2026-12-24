@@ -597,8 +597,7 @@ class ParkingSessionControllerTest {
 
     /**
      * The cancel answer says what happened to a claimed spot: re-opened inside the undo window, taken for
-     * good when no undo is left (this user already took a claim on it back), and nothing for a record no
-     * claim started.
+     * good when its owner was suspended meanwhile, and nothing for a record no claim started.
      */
     @Test
     void cancelAnswerSaysWhetherTheClaimedSpotReopened() throws Exception {
@@ -618,11 +617,15 @@ class ParkingSessionControllerTest {
                 .andExpect(jsonPath("$.claimUndoableUntil").value(nullValue()))
                 .andExpect(jsonPath("$.claimUndoResult").value("SPOT_REOPENED"));
 
-        String secondClaim = claim(claimer, spotId)
+        UUID secondClaimer = UUID.randomUUID();
+        String secondClaim = claim(secondClaimer, spotId)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.claimUndoableUntil").value(nullValue()))
                 .andReturn().getResponse().getContentAsString();
-        transition(claimer, JsonPath.read(secondClaim, "$.parkingSessionId"), "cancel", UUID.randomUUID().toString())
+        jdbc.update("INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, created_at)"
+                + " VALUES (?, ?, 'FILLED', 'FILLED', 'OWNER_SUSPENDED', ?)",
+                UUID.randomUUID(), spotId, java.sql.Timestamp.from(Instant.parse("2026-07-21T09:00:01Z")));
+        transition(secondClaimer, JsonPath.read(secondClaim, "$.parkingSessionId"), "cancel",
+                UUID.randomUUID().toString())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.claimUndoResult").value("SPOT_STAYS_TAKEN"));
 

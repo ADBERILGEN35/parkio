@@ -248,6 +248,9 @@ parkio:
       max-wait: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:20s}
       # Uploads one account may make in any 24 hours; the next is answered 429. 0 switches it off.
       daily-limit: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:50}
+      # Uploads one account may attempt in any hour, refused and repeated photos included; the next is
+      # answered 429 before its photo is read. Counted in memory, by each instance. 0 switches it off.
+      hourly-attempts: ${PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS:30}
     # Only types the runtime can decode for normalization (ImageIO has no WebP reader);
     # the clients' allow-lists mirror this one.
     allowed-content-types:

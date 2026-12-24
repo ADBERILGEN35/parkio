@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { isParkioApiError } from '@parkio/api-client';
 import { MODERATION_REASONS, type ModerationReason } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
@@ -9,6 +9,7 @@ import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Sheet } from '@/components/ui/Sheet';
 import { TextArea } from '@/components/ui/TextArea';
 import { parkingKeys, reportsKeys } from '@/data/keys';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { useToast } from '@/providers/ToastProvider';
@@ -30,7 +31,7 @@ export function useSpotReport(spotId: string) {
   const [reason, setReason] = useState<ModerationReason | null>(null);
   const [note, setNote] = useState('');
 
-  const mutation = useMutation({
+  const mutation = useSessionMutation({
     mutationFn: (input: { reason: ModerationReason; description?: string }) =>
       moderationApi.createReport({
         targetType: 'PARKING_SPOT',

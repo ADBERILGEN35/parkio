@@ -67,6 +67,18 @@ describe('ResetPasswordPage', () => {
     expect(confirmation).toHaveAttribute('type', 'password');
   });
 
+  // Its line turned green while typing, and only the sign-up form also said so (AY-25).
+  it('announces a password rule as soon as it is met', async () => {
+    renderPage();
+    const password = await screen.findByLabelText('New password');
+    const rule = screen.getByText('Needed: At least 12 characters');
+    expect(rule).toHaveAttribute('aria-live', 'polite');
+
+    await userEvent.setup().type(password, 'Testtest-testtest-1A');
+
+    expect(rule).toHaveTextContent('Met: At least 12 characters');
+  });
+
   it('validates confirmation before submitting', async () => {
     renderPage();
     const user = userEvent.setup();
@@ -97,6 +109,13 @@ describe('ResetPasswordPage', () => {
     expect(await screen.findByText('Login page')).toBeInTheDocument();
     expect(body).toEqual({ token: 'reset-token-1', newPassword: 'FreshStrong123' });
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('names the way to a new link under the form as it does for a link that is no longer valid', async () => {
+    renderPage();
+
+    await screen.findByLabelText('New password');
+    expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute('href', '/forgot-password');
   });
 
   it('explains a link without a token and points to a new one, instead of a dead form', async () => {

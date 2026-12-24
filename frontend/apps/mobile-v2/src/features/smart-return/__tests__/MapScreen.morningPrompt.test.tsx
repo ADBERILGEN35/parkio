@@ -3,7 +3,7 @@ import { AppState, Modal, type AppStateStatus } from 'react-native';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import type { SmartReturnSettings } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
-import { ValidationError } from '@parkio/api-client';
+import { NetworkError, ValidationError } from '@parkio/api-client';
 import { useAuthStore } from '@/state/authStore';
 import { usersApi } from '@/services/api';
 import { readJson, writeJson } from '@/services/jsonStore';
@@ -268,12 +268,12 @@ describe('MapScreen morning prompt (#682 SHARE-09)', () => {
   });
 
   it('a failed no does not mark the prompt as shown either', async () => {
-    mockMutations.notByCar = failingMutation(new Error('offline'));
+    mockMutations.notByCar = failingMutation(new NetworkError('offline'));
     const view = renderWithProviders(<MapScreen />);
 
     fireEvent.press(await view.findByText('Hayır'));
 
-    expect(await view.findByText('Yanıtınız kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.')).toBeTruthy();
+    expect(await view.findByText('Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.')).toBeTruthy();
     expect(shownMarks()).toEqual([]);
   });
 

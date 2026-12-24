@@ -21,6 +21,7 @@ public class MunicipalOccupancyRetentionMetrics implements MunicipalOccupancyRet
     private final AtomicLong lastSuccessEpochSeconds = new AtomicLong(-1);
     private final AtomicLong lastDeletedRows = new AtomicLong(0);
     private final AtomicLong lastDurationMs = new AtomicLong(0);
+    private final AtomicLong stoppedWithRowsLeft = new AtomicLong(0);
     private Counter failureCounter;
     private Counter skippedCounter;
     private Counter batchTimeoutCounter;
@@ -42,6 +43,10 @@ public class MunicipalOccupancyRetentionMetrics implements MunicipalOccupancyRet
         Gauge.builder("parkio.municipal.occupancy.retention.last_duration_ms",
                         lastDurationMs, AtomicLong::get)
                 .register(registry);
+        Gauge.builder("parkio.municipal.occupancy.retention.stopped_with_rows_left",
+                        stoppedWithRowsLeft, AtomicLong::get)
+                .description("1 while the last completed run ended at its time limit with expired rows left")
+                .register(registry);
         failureCounter = Counter.builder("parkio.municipal.occupancy.retention.failures")
                 .register(registry);
         skippedCounter = Counter.builder("parkio.municipal.occupancy.retention.skipped")
@@ -56,11 +61,22 @@ public class MunicipalOccupancyRetentionMetrics implements MunicipalOccupancyRet
 
     @Override
     public void recordSuccess(int deletedRows, long durationMs, Instant successAt) {
-        lastDeletedRows.set(Math.max(0, deletedRows));
-        lastDurationMs.set(Math.max(0, durationMs));
+        recordRun(deletedRows, durationMs);
+        stoppedWithRowsLeft.set(0);
         if (successAt != null) {
             lastSuccessEpochSeconds.set(successAt.getEpochSecond());
         }
+    }
+
+    @Override
+    public void recordStoppedWithRowsLeft(int deletedRows, long durationMs) {
+        recordRun(deletedRows, durationMs);
+        stoppedWithRowsLeft.set(1);
+    }
+
+    private void recordRun(int deletedRows, long durationMs) {
+        lastDeletedRows.set(Math.max(0, deletedRows));
+        lastDurationMs.set(Math.max(0, durationMs));
         deletedCounter.increment(Math.max(0, deletedRows));
         durationTimer.record(Duration.ofMillis(Math.max(0, durationMs)));
     }

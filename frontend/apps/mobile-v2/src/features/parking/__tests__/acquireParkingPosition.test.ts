@@ -122,11 +122,22 @@ describe('acquireParkingPosition (#668)', () => {
     expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
   });
 
-  it('refuses a new fix that is not accurate enough', async () => {
+  it('refuses a new fix that is not accurate enough, and hands it back for the driver to judge', async () => {
     Location.getLastKnownPositionAsync.mockResolvedValue(null);
     Location.getCurrentPositionAsync.mockResolvedValue(fix(FRESH, 1_500, 0));
 
-    await expect(acquireParkingPosition()).resolves.toEqual({ ok: false, reason: 'inaccurate' });
+    await expect(acquireParkingPosition()).resolves.toEqual({
+      ok: false,
+      reason: 'inaccurate',
+      rough: { ...FRESH, accuracy: 1_500 },
+    });
+  });
+
+  it.each([null, -1, Number.NaN])('hands back nothing of a new fix with the accuracy %s', async (accuracy) => {
+    Location.getLastKnownPositionAsync.mockResolvedValue(null);
+    Location.getCurrentPositionAsync.mockResolvedValue(fix(FRESH, accuracy as number, 0));
+
+    await expect(acquireParkingPosition()).resolves.toEqual({ ok: false, reason: 'inaccurate', rough: null });
   });
 
   it.each(['ERR_LOCATION_UNAUTHORIZED', 'ERR_DENIED_FOREGROUND_LOCATION_PERMISSION'])(
