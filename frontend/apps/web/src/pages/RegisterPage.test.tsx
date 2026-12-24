@@ -467,6 +467,17 @@ describe('RegisterPage', () => {
     expect(screen.getByLabelText('Password')).toHaveValue('');
   });
 
+  it('offers the way back to the filled form for a mistyped address (PG-6)', async () => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+    await fillAndSubmit();
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Change it' }));
+
+    expect(await screen.findByLabelText('Display name')).toHaveValue('New Driver');
+    expect(screen.getByLabelText('Email')).toHaveValue('newcomer@parkio.dev');
+  });
+
   it.each([
     ['a sign-in', (runtime: WebAppRuntime) => runtime.authStore.getState().setSession('access-1', newcomer)],
     [

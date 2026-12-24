@@ -192,7 +192,9 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_api_succeeded');
       showSuccess(t('auth:register.success'));
       // The address travels in navigation state, never in the URL (CL-F39.1).
-      navigate('/check-email', { state: { email: values.email.trim() } satisfies CheckEmailState });
+      navigate('/check-email', {
+        state: { email: values.email.trim(), fromRegister: true } satisfies CheckEmailState,
+      });
     } catch (error) {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
