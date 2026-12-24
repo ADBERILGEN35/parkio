@@ -162,7 +162,7 @@ export const tr = {
     'Yeriniz doğrulanınca ve Akıllı Dönüş hatırlatmaları için.',
   'onboarding.permission.camera.title': 'Kamera',
   'onboarding.permission.camera.body': 'Park yerini fotoğraflayıp paylaşmak için.',
-  'onboarding.welcome.tagline': 'Gerçek sürücülerden gerçek park zekâsı.',
+  'onboarding.welcome.tagline': 'Boş park yerini sürücüler haber verir.',
   'onboarding.welcome.signIn': 'Giriş yap',
   'onboarding.welcome.register': 'Hesap oluştur',
   'onboarding.welcome.explore': 'Haritada keşfet',
@@ -671,7 +671,7 @@ export const tr = {
   // #811: names the two sizes that differ from the profile's list (docs/ai-context/02).
   'share.details.vehicleFitHint':
     'Uyanların tümünü seçin. Hatchback, profildeki küçük araçtır; kamyonete yalnızca “Tüm araçlar” uyar.',
-  'share.details.context': 'Bağlam',
+  'share.details.context': 'Park yerinin türü',
   'share.details.legal': 'Yasal durum',
   'share.details.legal.LEGAL': 'Yasal görünüyor',
   'share.details.legal.UNCERTAIN': 'Belirsiz',
@@ -748,9 +748,9 @@ export const tr = {
   'leaderboard.error': 'Sıralama yüklenemedi. Yeniden deneyin.',
   'leaderboard.retry': 'Yeniden dene',
   'leaderboard.solo.selfTitle': 'İlk sıradasınız',
-  'leaderboard.solo.selfBody': 'Henüz sizi takip eden başka bir katkıcı yok.',
+  'leaderboard.solo.selfBody': 'Listede henüz başka sürücü yok.',
   'leaderboard.solo.selfCta': 'Yeni bir park yeri paylaşarak liderliğinizi koruyun.',
-  'leaderboard.solo.otherTitle': 'İlk katkıcı',
+  'leaderboard.solo.otherTitle': 'Listenin ilk sürücüsü',
   'leaderboard.solo.otherBody': 'Topluluk büyüdükçe burası dolacak.',
   'leaderboard.howTitle': 'Nasıl puan kazanılır?',
   'leaderboard.how.upload': 'Geçerli bir park yeri paylaşın',
@@ -862,7 +862,7 @@ export const tr = {
   // ── Reports & appeals ────────────────────────────────────────────────────
   'reports.title': 'Raporlarım',
   'reports.tab.sent': 'Gönderdiğim',
-  'reports.tab.penalties': 'Cezalar & itirazlar',
+  'reports.tab.penalties': 'Kararlar ve itirazlar',
   'reports.sent.empty': 'Henüz rapor göndermediniz.',
   'reports.sent.loadError': 'Gönderdiğiniz raporlar yüklenemedi.',
   'reports.sent.caseOpened': 'Vaka açıldı',
@@ -1081,7 +1081,7 @@ export const tr = {
   'profile.prefs.enabled': 'Anlık bildirimler',
   'profile.prefs.enabledHint':
     'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur. Uygulamadaki bildirim listesi her zaman açık kalır.',
-  'profile.prefs.analytics': 'Anonim ürün analitikleri (isteğe bağlı)',
+  'profile.prefs.analytics': 'Anonim kullanım istatistikleri (isteğe bağlı)',
   'profile.prefs.saved': 'Tercihler kaydedildi.',
   'profile.prefs.loadError': 'Tercihleriniz yüklenemedi.',
   'profile.password.title': 'Şifreyi değiştir',
@@ -1282,7 +1282,7 @@ export const tr = {
   'parkingSession.history.deleteAll.success': 'Park geçmişi silindi',
   'parkingSession.history.deleteAll.failed': 'Park geçmişi silinemedi. Tekrar deneyin.',
   'parkingSession.history.deleteAll.confirmTitle': 'Tüm park geçmişi silinsin mi?',
-  'parkingSession.history.deleteAll.confirmBody': 'Tamamlanan ve iptal edilen tüm park kayıtlarınız kalıcı olarak silinir. Bu işlem geri alınamaz. Varsa aktif park oturumunuz korunur. Paylaşılan yerler, puanlar veya analitik silinmez.',
+  'parkingSession.history.deleteAll.confirmBody': 'Tamamlanan ve iptal edilen tüm park kayıtlarınız kalıcı olarak silinir. Bu işlem geri alınamaz. Varsa aktif park oturumunuz korunur. Paylaştığınız yerler ve puanlarınız silinmez.',
   'parkingSession.history.deleteAll.confirmCta': 'Tümünü sil',
 
   // --- Manual ParkingSession start (S1-P0-03) ---
@@ -1504,7 +1504,7 @@ export const en: Record<TranslationKey, string> = {
     'For verification updates and Smart Return reminders.',
   'onboarding.permission.camera.title': 'Camera',
   'onboarding.permission.camera.body': 'To photograph and share parking spots.',
-  'onboarding.welcome.tagline': 'Parking intelligence powered by real drivers.',
+  'onboarding.welcome.tagline': 'Drivers tell each other where a spot is free.',
   'onboarding.welcome.signIn': 'Sign in',
   'onboarding.welcome.register': 'Create account',
   'onboarding.welcome.explore': 'Explore the map',
@@ -1993,7 +1993,7 @@ export const en: Record<TranslationKey, string> = {
   'share.details.vehicleFit': 'Vehicle fit',
   'share.details.vehicleFitHint':
     'Select all that fit. In your profile, a hatchback is “Small car”; only “All vehicles” fits a truck.',
-  'share.details.context': 'Context',
+  'share.details.context': 'Kind of place',
   'share.details.legal': 'Legal status',
   'share.details.legal.LEGAL': 'Looks legal',
   'share.details.legal.UNCERTAIN': 'Uncertain',
@@ -2067,9 +2067,9 @@ export const en: Record<TranslationKey, string> = {
   'leaderboard.error': 'Could not load the leaderboard. Try again.',
   'leaderboard.retry': 'Retry',
   'leaderboard.solo.selfTitle': "You're in first place",
-  'leaderboard.solo.selfBody': 'No other contributors are on the board yet.',
+  'leaderboard.solo.selfBody': 'No other driver is on the board yet.',
   'leaderboard.solo.selfCta': 'Share a new spot to keep the lead.',
-  'leaderboard.solo.otherTitle': 'First contributor',
+  'leaderboard.solo.otherTitle': 'First driver on the board',
   'leaderboard.solo.otherBody': 'This board will fill as the community grows.',
   'leaderboard.howTitle': 'How to earn points',
   'leaderboard.how.upload': 'Share a valid spot',
@@ -2175,7 +2175,7 @@ export const en: Record<TranslationKey, string> = {
 
   'reports.title': 'My reports',
   'reports.tab.sent': 'Sent',
-  'reports.tab.penalties': 'Penalties & appeals',
+  'reports.tab.penalties': 'Decisions and appeals',
   'reports.sent.empty': "You haven't sent any reports.",
   'reports.sent.loadError': 'The reports you sent could not be loaded.',
   'reports.sent.caseOpened': 'Case opened',
@@ -2383,7 +2383,7 @@ export const en: Record<TranslationKey, string> = {
   'profile.prefs.enabled': 'Push notifications',
   'profile.prefs.enabledHint':
     'When off, no push notification is sent to your phone, and Smart Return reminders stop too. The in-app notification list always stays on.',
-  'profile.prefs.analytics': 'Anonymous product analytics (optional)',
+  'profile.prefs.analytics': 'Anonymous usage statistics (optional)',
   'profile.prefs.saved': 'Preferences saved.',
   'profile.prefs.loadError': 'Your preferences could not be loaded.',
   'profile.password.title': 'Change password',
@@ -2580,7 +2580,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.history.deleteAll.success': 'Parking history deleted',
   'parkingSession.history.deleteAll.failed': 'Could not delete parking history. Try again.',
   'parkingSession.history.deleteAll.confirmTitle': 'Delete all parking history?',
-  'parkingSession.history.deleteAll.confirmBody': 'All completed and cancelled parking records will be permanently deleted. This cannot be undone. Your active parking session, if any, is preserved. Shared spots, rewards, and analytics are not deleted.',
+  'parkingSession.history.deleteAll.confirmBody': 'All completed and cancelled parking records will be permanently deleted. This cannot be undone. Your active parking session, if any, is preserved. The spots you shared and your points are not deleted.',
   'parkingSession.history.deleteAll.confirmCta': 'Delete all',
 
   // --- Manual ParkingSession start (S1-P0-03) ---

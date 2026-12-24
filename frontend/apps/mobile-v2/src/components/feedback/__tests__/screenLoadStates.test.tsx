@@ -152,7 +152,7 @@ describe('error branch of each screen (#677)', () => {
     (moderationApi.getCasesAboutMe as jest.Mock).mockRejectedValue(failure());
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
     expect(screen.queryByText(tr['reports.penalties.empty'])).toBeNull();
@@ -253,7 +253,7 @@ describe('offline start (#677)', () => {
     (moderationApi.getCasesAboutMe as jest.Mock).mockResolvedValue([]);
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
 
     expect(await screen.findByText('Bağlantı yok')).toBeTruthy();
     expect(screen.queryByText(tr['reports.penalties.empty'])).toBeNull();
