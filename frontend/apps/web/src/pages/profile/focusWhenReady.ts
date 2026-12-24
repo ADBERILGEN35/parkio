@@ -1,5 +1,8 @@
 import { focusTarget, isFocusLost } from '@/components/routeFocus';
 
+/** The call that may move the focus: only one element can be the next one. */
+let latest = 0;
+
 /** Ends the wait; two or three frames are enough for it. */
 const MAX_FRAMES = 30;
 
@@ -10,10 +13,13 @@ const MAX_FRAMES = 30;
  * control has gone, and leaves the focus where the user has moved it in the meantime.
  */
 export function focusWhenReady(find: () => HTMLElement | null, { onlyIfLost = false } = {}) {
+  latest += 1;
+  const call = latest;
   const pressed = document.activeElement;
   let moved = false;
   let framesLeft = MAX_FRAMES;
   const look = () => {
+    if (call !== latest) return;
     framesLeft -= 1;
     const element = find();
     if (element !== null && !element.matches(':disabled')) {

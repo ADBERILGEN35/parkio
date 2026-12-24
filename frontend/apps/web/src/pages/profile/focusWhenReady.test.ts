@@ -111,6 +111,24 @@ describe('focusWhenReady', () => {
     expect(waiting).toHaveLength(0);
   });
 
+  it('leaves the rest to a later call', () => {
+    const first = addButton('first');
+    focusWhenReady(() => first, { onlyIfLost: true });
+    frame();
+    expect(first).toHaveFocus();
+
+    // Pressed at once: its view goes before the first call has seen that its own element keeps the focus.
+    const pressed = addButton('pressed');
+    pressed.focus();
+    focusWhenReady(target, { onlyIfLost: true });
+    pressed.remove();
+    const next = addButton('target');
+    frame();
+    expect(next).toHaveFocus();
+    frame();
+    expect(waiting).toHaveLength(0);
+  });
+
   it('gives up when the element does not come', () => {
     focusWhenReady(target);
     let frames = 0;
