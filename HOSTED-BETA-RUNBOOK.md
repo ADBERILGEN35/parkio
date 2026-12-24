@@ -589,26 +589,42 @@ Scope options:
 
 Every app service is pinned by digest, so there is no quick way back: on a live host
 `scripts/rollback-hosted-beta.sh` is refused (exit 3) before it changes anything. Recover from a bad
-release with a **forward fix**: put corrected digests into the pin files and merge. Then on the host, as root:
+release with a **forward fix**: put corrected digests into the pin files and merge. Then on the host, in a
+root shell (`sudo -i`), first the files. No container changes in this step:
 
 ```bash
-cd /opt/parkio
-owner="$(stat -c %U .git)"                        # git runs as the owner of the checkout, not as root
-sudo -u "$owner" git fetch origin api
-sudo -u "$owner" git checkout --detach <merge commit of the pin pull request>
-export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
-export DOCKER_CONFIG=/home/<account>/.docker      # the account that is signed in to the registry
+cd /opt/parkio && umask 022
+pins=<merge commit of the pin pull request>
+owner="$(stat -c %U .git)"                             # git runs as the owner of the checkout, never as root
+g() { sudo -u "$owner" git -C /opt/parkio "$@"; }
+g fetch -q --no-tags origin api && g merge-base --is-ancestor "$pins" FETCH_HEAD && echo "on api"
+cp -a /opt/parkio "/opt/parkio.pre-${pins:0:12}"       # the way back
+units="parkio-slack-biz-textfile-export.timer parkio-slack-biz-worker.service parkio-slack-biz-waitlist-consumer.service"
+systemctl stop $units                                  # they run out of this folder
+find . -path ./.git -prune -o -type d -not -user "$owner" -printf '%u:%g %m %p\n' > /root/folders.txt
+while read -r who mode dir; do chown "$owner" "$dir"; chmod u+rwx "$dir"; done < /root/folders.txt
+g checkout -q -f --detach "$pins"; g rev-parse HEAD
+while read -r who mode dir; do [ ! -d "$dir" ] || { chown "$who" "$dir"; chmod "$mode" "$dir"; }; done < /root/folders.txt
+line=docker/docker-compose.waitlist-ops-inbox.yml      # only on this host, the checkout has just taken it away
+grep -qx "$line" docker/compose.production.files || echo "$line" >> docker/compose.production.files
+./scripts/preflight-hosted-beta.sh --env-file docker/.env.azure-hosted-beta | tail -3      # PREFLIGHT: PASS
+systemctl start $units; sleep 20; systemctl is-active $units                              # active, three times
+```
+
+- Some folders belong to root, `docker/prometheus` for one. They are handed over **before** the checkout: otherwise git leaves
+  their old files in place, moves to the new commit all the same and ends with exit 0. A second checkout then changes nothing.
+- Something is wrong: `rsync -ac --delete "/opt/parkio.pre-${pins:0:12}/" /opt/parkio/`, then start the three units again.
+
+Then the images and the service, in the shell of [Commands on the production host](#commands-on-the-production-host):
+
+```bash
 # `up` never pulls, and is refused while the image of any service is missing
 scripts/parkio-prod-compose.sh config --images | sort -u | while read -r image; do
   docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" || echo "MISSING: $image"
 done
+scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps <service>      # ends without ERROR
 scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
 ```
-
-- Stay signed in until the last `up`: it reads the signatures of the images from the registry. Nobody is signed in:
-  [registry-pull-recovery.md](docs/operations/registry-pull-recovery.md#fresh-host-procedure).
-- `Permission denied` during the checkout: a folder belongs to root. `find . -path ./.git -prune -o -type d -not -user "$owner" -print`
-  lists them; give them to `$owner` and check out again.
 
 An older digest is a forward fix too, but only when the table
 [Per-service acceptable rollback](docs/operations/disaster-recovery-runbook.md#per-service-acceptable-rollback-n-16)
