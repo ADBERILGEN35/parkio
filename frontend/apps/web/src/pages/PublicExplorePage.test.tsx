@@ -65,7 +65,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     municipalFreshnessClock,
     center,
     zoom,
+    selectionSummary,
   }: {
+    selectionSummary?: string | null;
     showFloatingControls?: boolean;
     onStyleRecovered?: () => void;
     tileNoticeTarget?: HTMLElement | null;
@@ -166,6 +168,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         Locate
       </button>
       <span data-testid="community-spot-marker-count">{spots.length}</span>
+      <span data-testid="stub-map-selection">{selectionSummary}</span>
       {destinationMarker ? (
         <div data-testid="destination-marker">{destinationMarker.label}</div>
       ) : null}
@@ -304,6 +307,78 @@ describe('PublicExplorePage', () => {
     expect(within(main).getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(within(main).queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();
+  });
+
+  describe('choosing a car park with the keyboard (AY-6)', () => {
+    async function explore() {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse({ facilities: [facility, farFacility], municipalTotalInScope: 2 })),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      return { user: userEvent.setup(), markers: await screen.findAllByTestId('municipal-facility-marker') };
+    }
+    const card = () => screen.queryByTestId('selected-municipal-facility-preview');
+
+    it('moves to its card, and Escape goes back to the marker', async () => {
+      const { user, markers } = await explore();
+      act(() => markers[1].focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+      expect(card()).toHaveAccessibleName('Selected municipal facility: Alsancak Liman Otoparki');
+
+      await user.keyboard('{Escape}');
+      expect(card()).not.toBeInTheDocument();
+      expect(markers[1]).toHaveFocus();
+    });
+
+    it('goes back to the row of the list, when that stands in for the map, from the close button', async () => {
+      const { user } = await explore();
+      await user.click(screen.getByTestId('fail-map-style'));
+      const [row] = await screen.findAllByTestId('public-explore-list-item');
+      act(() => row.focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+
+      const close = screen.getByRole('button', { name: 'Close preview' });
+      act(() => close.focus());
+      await user.keyboard('{Enter}');
+      expect(card()).not.toBeInTheDocument();
+      expect(row).toHaveFocus();
+    });
+
+    it('goes to the number of car parks when the marker has gone in the meantime', async () => {
+      const { user, markers } = await explore();
+      act(() => markers[0].focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+      // The list takes the place of the markers.
+      act(() => screen.getByTestId('fail-map-style').click());
+      expect(markers[0]).not.toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+      expect(card()).not.toBeInTheDocument();
+      expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus();
+    });
+
+    it('leaves the focus alone after a click, and says which car park was chosen', async () => {
+      const { user, markers } = await explore();
+      await user.click(markers[0]);
+      expect(card()).toBeInTheDocument();
+      expect(markers[0]).toHaveFocus();
+      expect(screen.getByTestId('stub-map-selection')).toHaveTextContent(
+        'Selected municipal facility: Konak Katli Otoparki',
+      );
+    });
+
+    it('keeps the card when Escape is meant for the search field', async () => {
+      const { user, markers } = await explore();
+      await user.click(markers[0]);
+      await user.click(screen.getByRole('combobox'));
+      await user.keyboard('{Escape}');
+      expect(card()).toBeInTheDocument();
+    });
   });
 
   it('says that a car park is closed, on its card and in the list without a map (DQ-1)', async () => {

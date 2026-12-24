@@ -24,7 +24,7 @@ import {
   type BrowserGeolocationFailure,
 } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
-import { hasMunicipalSource } from '@/lib/carParkKind';
+import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { focusIsLost } from '@/lib/focusIsLost';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
@@ -39,6 +39,7 @@ import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
+import { usePreviewFocus } from '@/lib/usePreviewFocus';
 import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
 
 const NearbySpotsMap = lazy(
@@ -232,6 +233,20 @@ export function PublicExplorePage() {
   // A refresh no longer holds the selected car park: its card is gone, and so is the selection, which
   // keeps the map's buttons away on a phone.
   if (selectedId !== null && selected === null && query.data !== undefined) setSelectedId(null);
+  const clearSelection = useCallback(() => setSelectedId(null), []);
+  const resultsTop = useCallback(() => summaryRef.current ?? emptyStatusRef.current ?? listFallbackRef.current, []);
+  const { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
+    cardKey: selected?.id ?? null,
+    onClose: clearSelection,
+    fallback: resultsTop,
+  });
+  const selectFacility = useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      if (id !== null) moveFocusToPreview();
+    },
+    [moveFocusToPreview],
+  );
   const selectedDistanceMeters =
     selected && userLocation
       ? haversineMeters(userLocation, {
@@ -417,6 +432,8 @@ export function PublicExplorePage() {
 
   return (
     <div
+      ref={pageRef}
+      onClickCapture={rememberKeyboardPress}
       className="relative h-dvh overflow-hidden bg-background text-on-background"
       data-testid="public-explore-product"
     >
@@ -684,19 +701,13 @@ export function PublicExplorePage() {
                               type="button"
                               data-testid="public-explore-list-item"
                               aria-pressed={selectedId === facility.id}
-                              onClick={() => setSelectedId(facility.id)}
+                              onClick={() => selectFacility(facility.id)}
                               className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                             >
                               <Icon name="garage" className="shrink-0 text-[1.125rem] leading-none text-secondary" />
                               <span className="flex min-w-0 flex-1 flex-col">
                                 <span className="truncate tight:whitespace-normal">
-                                  {facility.displayName?.trim() ||
-                                    facility.addressText?.trim() ||
-                                    t(
-                                      hasMunicipalSource(facility)
-                                        ? 'map:municipal.unnamedFacility'
-                                        : 'map:assistant.titleFallback.offStreet',
-                                    )}
+                                  {carParkName(facility, t)}
                                 </span>{' '}
                                 <span className="text-label-sm text-on-surface-variant">
                                   {municipalOccupancyText(facility, freshnessClock, t).text}
@@ -757,7 +768,8 @@ export function PublicExplorePage() {
                 onPickCenter={() => undefined}
                 selectedId={null}
                 selectedMunicipalId={selectedId}
-                onSelectMunicipalFacility={setSelectedId}
+                selectionSummary={selected && carParkSelectedText(selected, t)}
+                onSelectMunicipalFacility={selectFacility}
                 height="100%"
                 showFloatingControls={isDesktop || selectedId === null}
                 floatingControlsSidebarOpen={false}
@@ -780,13 +792,13 @@ export function PublicExplorePage() {
             </Suspense>
 
             {selected ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 tight:max-h-[70%] tight:overflow-y-auto p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[23.75rem] md:p-0">
+              <div ref={previewRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-40 tight:max-h-[70%] tight:overflow-y-auto p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[23.75rem] md:p-0">
                 <SelectedMunicipalFacilityPreview
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
                   parkHereEnabled={false}
                   freshnessClock={freshnessClock}
-                  onClose={() => setSelectedId(null)}
+                  onClose={() => closePreview()}
                   onViewDetails={() => {
                     // Roadside has no facility detail route — gate to authenticated /map.
                     if (isIzelmanRoadsideFacility(selected)) {
