@@ -214,7 +214,7 @@
     "access": {
       "PUBLIC": "Herkese açık",
       "CUSTOMERS": "Yalnızca müşteriler",
-      "PERMISSIVE": "İzinli erişim",
+      "PERMISSIVE": "Herkese açık",
       "PRIVATE": "Özel",
       "RESIDENTS": "Yalnızca sakinler",
       "RESTRICTED": "Kısıtlı / abone",

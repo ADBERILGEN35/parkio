@@ -117,6 +117,20 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(access).toHaveTextContent(text);
   });
 
+  it.each([
+    ['tr', 'Herkese açık'],
+    ['en', 'Open to the public'],
+  ] as const)('says that a car park with access until further notice is open to everybody, %s (AY-1)', async (locale, text) => {
+    await withLocale(locale);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ accessClassification: 'PERMISSIVE' })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-access-restriction')).toHaveTextContent(text);
+  });
+
   it('links to the dedicated municipal facility detail route', () => {
     const facility = makeMunicipalFacility();
     renderWithProviders(

@@ -214,7 +214,7 @@
     "access": {
       "PUBLIC": "Public access",
       "CUSTOMERS": "Customers only",
-      "PERMISSIVE": "Permissive access",
+      "PERMISSIVE": "Open to the public",
       "PRIVATE": "Private",
       "RESIDENTS": "Residents only",
       "RESTRICTED": "Restricted / subscribers",
