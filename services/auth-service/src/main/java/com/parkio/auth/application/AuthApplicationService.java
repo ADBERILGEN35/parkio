@@ -1324,6 +1324,9 @@ public class AuthApplicationService {
                 auditDecision(AdminAuditAction.ADMIN_USER_SUSPENDED, AdminAuditResult.FAILURE, event.moderatorId(),
                         user.id(), AdminAuditDetails.ofModerationCase(event.caseId(), event.caseReason())
                                 .withErrorCode(refusal.name()));
+                if (user.status() == AuthUserStatus.ACTIVE || user.status() == AuthUserStatus.PENDING_VERIFICATION) {
+                    takeBackSuspension(user.id(), event.occurredAt());
+                }
                 return;
             }
             if (user.suspend(event.occurredAt(), event.caseId())) {
@@ -1364,6 +1367,7 @@ public class AuthApplicationService {
                 auditDecision(AdminAuditAction.ADMIN_USER_REACTIVATED, AdminAuditResult.FAILURE, event.moderatorId(),
                         user.id(), AdminAuditDetails.ofModerationCase(namedCase(event), event.caseReason())
                                 .withErrorCode(refusal.name()));
+                takeBackRestore(user.id(), event.occurredAt());
                 return;
             }
             if (!user.suspensionLiftableBy(event.caseId())) {
@@ -1405,6 +1409,33 @@ public class AuthApplicationService {
         boolean lastActive = suspends && user.status() == AuthUserStatus.ACTIVE
                 && authUsers.countByRoleAndStatus(RoleName.SUPER_ADMIN, AuthUserStatus.ACTIVE) <= 1;
         return lastActive ? AuthErrorCode.LAST_SUPER_ADMIN : null;
+    }
+
+    /**
+     * Only auth-service knows an account's roles: the other services have applied the decision it refuses, and the
+     * gateway would keep turning a SUPER_ADMIN away who is active here. In the transaction of the refusal they are
+     * sent the status the account keeps.
+     */
+    private void takeBackSuspension(UUID userId, Instant refusedAt) {
+        UUID eventId = UUID.randomUUID();
+        claimEvent(eventId, UserRestoredEvent.TYPE);
+        outbox.append(new UserRestoredEvent(
+                eventId, UserRestoredEvent.NO_CASE, userId, null, justAfter(refusedAt)));
+    }
+
+    private void takeBackRestore(UUID userId, Instant refusedAt) {
+        UUID eventId = UUID.randomUUID();
+        claimEvent(eventId, UserSuspendedEvent.TYPE);
+        outbox.append(new UserSuspendedEvent(
+                eventId, UserRestoredEvent.NO_CASE, userId, null, justAfter(refusedAt), null));
+    }
+
+    /**
+     * Services order status events by time. This one wins over the refused decision in whichever order they read the
+     * two, and loses against a decision made since, which "now" would override.
+     */
+    private static Instant justAfter(Instant refusedAt) {
+        return refusedAt.plusMillis(1);
     }
 
     /** The all-zero id of an explicit restore names no case. */

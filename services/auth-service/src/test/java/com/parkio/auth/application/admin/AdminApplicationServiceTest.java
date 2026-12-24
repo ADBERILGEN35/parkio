@@ -540,6 +540,92 @@ class AdminApplicationServiceTest {
                 .containsExactly(AdminAuditResult.FAILURE, AdminAuditResult.SUCCESS);
     }
 
+    /** The other services do not know the role and have applied the decision; the correction undoes it there. */
+    @Test
+    void aRefusedSuspensionOfASuperAdminIsTakenBackForTheOtherServices() {
+        UserSuspendedEvent refused = new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, adminId, NOW.minusSeconds(5), null, "ABUSE_REPORT");
+
+        authService.handleUserSuspended(refused);
+        authService.handleUserSuspended(refused);
+
+        assertThat(authUsers.findById(superAdminId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(outbox.suspended).isEmpty();
+        assertThat(outbox.restored).singleElement().satisfies(correction -> {
+            assertThat(correction.userId()).isEqualTo(superAdminId);
+            assertThat(correction.caseId()).isEqualTo(UserRestoredEvent.NO_CASE);
+            assertThat(correction.moderatorId()).isNull();
+            assertThat(correction.caseReason()).isNull();
+            // Later than the refused decision, whichever of the two a service reads first, and no later than that:
+            // a decision made since, which may already be on its way, has to win over the correction.
+            assertThat(correction.occurredAt()).isAfter(refused.occurredAt())
+                    .isBeforeOrEqualTo(refused.occurredAt().plusMillis(1));
+            assertThat(inbox.claimed).as("its own consumer skips it").contains(correction.eventId());
+        });
+    }
+
+    @Test
+    void theRefusedSuspensionOfTheLastSuperAdminIsTakenBackToo() {
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, superAdminId, NOW, null));
+
+        assertThat(outbox.restored).singleElement()
+                .satisfies(correction -> assertThat(correction.userId()).isEqualTo(superAdminId));
+    }
+
+    /** The other services hold the account as suspended already, which is what it is. */
+    @Test
+    void aRefusedSuspensionOfASuspendedSuperAdminNeedsNoCorrection() {
+        UUID suspended = seedUser("suspended-super@parkio.example", Set.of(SUPER_ADMIN_ROLE),
+                AuthUserStatus.SUSPENDED, true);
+
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), suspended, adminId, NOW, null));
+
+        assertThat(auditEvents.saved).singleElement()
+                .satisfies(row -> assertThat(row.result()).isEqualTo(AdminAuditResult.FAILURE));
+        assertThat(outbox.suspended).isEmpty();
+        assertThat(outbox.restored).isEmpty();
+    }
+
+    @Test
+    void aRefusedRestoreOfASuperAdminIsTakenBackForTheOtherServices() {
+        UUID suspended = seedUser("suspended-super@parkio.example", Set.of(SUPER_ADMIN_ROLE),
+                AuthUserStatus.SUSPENDED, true);
+        UserRestoredEvent refused = new UserRestoredEvent(
+                UUID.randomUUID(), UUID.randomUUID(), suspended, adminId, NOW.minusSeconds(5));
+
+        authService.handleUserRestored(refused);
+        authService.handleUserRestored(refused);
+
+        assertThat(authUsers.findById(suspended).orElseThrow().status()).isEqualTo(AuthUserStatus.SUSPENDED);
+        assertThat(outbox.restored).isEmpty();
+        assertThat(outbox.suspended).singleElement().satisfies(correction -> {
+            assertThat(correction.userId()).isEqualTo(suspended);
+            assertThat(correction.caseId()).isEqualTo(UserRestoredEvent.NO_CASE);
+            assertThat(correction.moderatorId()).isNull();
+            // Not the panel's origin: moderation-service would record a decision that nobody made.
+            assertThat(correction.origin()).isNull();
+            assertThat(correction.occurredAt()).isAfter(refused.occurredAt())
+                    .isBeforeOrEqualTo(refused.occurredAt().plusMillis(1));
+            assertThat(inbox.claimed).as("its own consumer skips it").contains(correction.eventId());
+        });
+    }
+
+    @Test
+    void aDecisionThatAppliesIsNotTakenBack() {
+        UUID caseId = UUID.randomUUID();
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), caseId, regularUserId, adminId, NOW, null));
+        authService.handleUserRestored(new UserRestoredEvent(
+                UUID.randomUUID(), caseId, regularUserId, adminId, NOW.plusSeconds(60)));
+        UUID otherSuper = seedUser("other-super@parkio.example", Set.of(SUPER_ADMIN_ROLE), AuthUserStatus.ACTIVE, true);
+        authService.handleUserSuspended(new UserSuspendedEvent(
+                UUID.randomUUID(), UUID.randomUUID(), superAdminId, otherSuper, NOW, null));
+
+        assertThat(outbox.suspended).isEmpty();
+        assertThat(outbox.restored).isEmpty();
+    }
     /** A suspension decided on a moderation case was in no audit log an admin can read. */
     @Test
     void aModerationDecisionOnAnAccountIsInTheAuditLog() {
