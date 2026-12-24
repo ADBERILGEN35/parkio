@@ -497,7 +497,8 @@ spot in review with its submission age.
 Account erasure ([PRIV-001](../architecture/priv-001-account-data-erasure.md)) moves every spot
 the user owns to the erased-user sentinel and clears its photo, description and address.
 parking-service cannot load an open spot without its photo, so erasure first ends the user's open
-spots, in the same transaction (#816):
+spots, in the same transaction (#816). It locks all of the user's spots before that, the taken ones
+too, so a driver who gives one back at the same moment comes before the deletion or after it:
 
 - A spot waiting on moderation (`PENDING_VALIDATION`, `PENDING_REVIEW`) moves to `REVIEW_FAILED`.
   Its decision watermark (`moderation_decided_at`) becomes at least its last update (a later

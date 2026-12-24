@@ -185,6 +185,9 @@ public class AccountErasureHandler {
      * (docs/operations/spot-moderation-lifecycle-runbook.md, "An erased owner's spots").
      */
     private void endOpenSpots(UUID authUserId) {
+        // All of them, the taken ones too: a driver may be giving one back right now. The select below would not
+        // see that the spot is open again, and it would stay open without its photo.
+        jdbc.queryForList("SELECT id FROM parking_spots WHERE owner_user_id = ? ORDER BY id FOR UPDATE", authUserId);
         List<Map<String, Object>> open = jdbc.queryForList(
                 "SELECT id, status FROM parking_spots WHERE owner_user_id = ? AND status IN (" + OPEN_STATUSES
                         + ") FOR UPDATE",
