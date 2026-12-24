@@ -178,7 +178,7 @@ class PushDeliverySchedulerIsolationTest {
             RETURN_CHECK.exit();
             return List.of();
         });
-        when(users.claimDuePrompts(any(), anyInt())).thenAnswer(invocation -> {
+        when(users.claimDuePrompts(any(), any(), anyInt())).thenAnswer(invocation -> {
             MORNING_PROMPT.enter();
             MORNING_PROMPT.exit();
             return List.of();

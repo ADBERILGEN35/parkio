@@ -66,6 +66,11 @@ query). The `parkio.outbox.publish.success` / `parkio.outbox.publish.failed` /
 suffix rule above; `parkio.outbox.publish.duration` and `parkio.outbox.batch.size`
 are recorded once per published row / per poll in the relay (no extra query).
 
+notification- and user-service read four counts that no alert needs within the minute from the
+database at most once a minute, however often they are scraped: `parkio.inbox.processed.count`,
+`parkio.outbox.deadlettered.acknowledged.count`, `parkio.outbox.recovery.retry.count` and
+`parkio.outbox.recovery.acknowledged.count`.
+
 > **notification-service** and **analytics-service** relay their U05 erasure ACKs (and, for
 > notification, its own events) through an outbox. Since B11 they export the same backlog and
 > dead-letter gauges as the other relay-owning services, and their relays emit the counters
@@ -95,6 +100,7 @@ due users in batches until a batch comes back short; see the "Smart Return morni
 | `parkio_smart_return_morning_prompt_last_runs_stopped_early_total{reason}` | counter | The day's last runs that stopped at a bound (`batches`, `time`) or on a failure (`failure`) with users possibly left; those users get no prompt that day. `first_claim` (#779): the first claim failed, and as far as notification-service knows no users were still due: no earlier run that day stopped with a full batch, or a later batch came back short. Possibly no one was due. |
 | `parkio_smart_return_morning_prompt_runs_failed_total` | counter | Runs with a failure (a failed claim or prompt, or a user handed out twice), once per run. |
 | `parkio_smart_return_scheduler_failures_total` | counter | Each morning-prompt failure, and each failed return-check run. |
+| `parkio_smart_return_return_checks_too_late_total` | counter | Return checks that had their turn more than `return-check-max-late` (60m) after the planned return, after an outage: ended without a search and without a notice (FL-7). They do not count in `parkio_smart_return_return_checks_no_spots_total`. |
 
 Alerts (`docker/prometheus/alerts.yml` group `parkio-smart-return`):
 

@@ -11,10 +11,10 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  * The scheduler of the push delivery worker (#641). The outbox relay and the retention cleanup keep Spring Boot's
  * default {@code taskScheduler} (one {@code scheduling-} thread); the Smart Return jobs have their own
  * ({@link SmartReturnSchedulingConfig}), and so does the Expo receipt job ({@link PushReceiptSchedulingConfig}). A
- * delivery tick sends its batch
- * one attempt after another, so while Expo does not answer every send waits out the read timeout: about 8 minutes
- * with the defaults (100 sends x 5 s), about 100 minutes with the 60 s read-timeout limit. On the shared thread every
- * other job waited that long.
+ * delivery tick sends one attempt after another, for up to {@code max-run} (5 minutes) while the queue is long, and
+ * while Expo does not answer every send waits out the read timeout: about 8 minutes for a batch with the defaults
+ * (100 sends x 5 s), about 100 minutes with the 60 s read-timeout limit. On the shared thread every other job waited
+ * that long.
  *
  * <p>One thread is enough: the worker is the only job on it, and it never overlaps itself, because its fixed delay
  * counts from the end of the previous tick.
