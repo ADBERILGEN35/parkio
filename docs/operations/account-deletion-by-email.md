@@ -3,8 +3,8 @@
 Terms, privacy page and store texts let people ask for their deletion by e-mail. This runbook is for those who cannot
 sign in: a suspended or banned person, one who never verified the address, or one who lost the password and does not
 want a new one. An operator runs a one-shot command on the host. There is no button for it in the admin panel. Whoever
-can sign in deletes the account themselves once a released app offers it; the server part (`DELETE /api/v1/account`)
-exists and needs the same switch.
+can sign in deletes the account themselves, in the profile of the web app or of the phone app
+(`DELETE /api/v1/account`); that needs the same switch.
 
 What a deletion does, and how it completes, is described in
 [priv-001-account-data-erasure.md](../architecture/priv-001-account-data-erasure.md). It cannot be undone.
