@@ -4,3 +4,4 @@
  */
 export { ActiveParkingBar, ActiveParkingSessionDetails } from './ActiveParkingSessionDetails';
 export { ParkHerePinDialog } from './ParkHerePinDialog';
+export { PlaceJustLeft } from './PlaceJustLeft';

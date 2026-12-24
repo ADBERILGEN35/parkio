@@ -389,7 +389,7 @@ Allowed future telemetry: operation type, online/offline boolean, ambiguous vs o
 ## 24. Testable invariants
 
 1. Clearly offline start never submits and never schedules later auto-submit.
-2. Precise start coordinates are never written to jsonStore/SecureStore/AsyncStorage/SQLite, except in the read-only copy of the running record in SecureStore and as the pin of a share draft that starts with the place just left (additions of 2026-12-24).
+2. Precise start coordinates are never written to jsonStore/SecureStore/AsyncStorage/SQLite, except in the read-only copy of the running record in SecureStore and as the pin of a share draft that starts with the place just left, on the web in `sessionStorage` (additions of 2026-12-24).
 3. Ambiguous retry of the same logical attempt reuses the same idempotency key (and fingerprint body for start).
 4. Complete/cancel never execute against a different `sessionId` than the bound target.
 5. Logout/user switch removes pending attempt state and session query cache.
@@ -503,28 +503,29 @@ Code, in `frontend/apps/mobile-v2/src/features/parking`: `parkedCarCopy.ts`, `Pa
 ## Addition (2026-12-24): the place just left as the pin of a share
 
 **Decision.** After "Ayrıldım" the map of mobile-v2 offers to share the place just left, with its position
-filled in. Decided on the product owner's authority. The record has ended and is not touched; nothing is
-queued or replayed.
+filled in. The map of the web app does the same after "Parktan ayrılıyorum". Decided on the product owner's
+authority. The record has ended and is not touched; nothing is queued or replayed.
 
 **Why.** "As a driver leaving a spot, I want to share it quickly" (`docs/startup/02-problem.md`) had no
 screen, although the app knows at that moment where the place is.
 
 | Question | Decision |
 |---|---|
-| What | The position of the record that has just ended and the time of "Ayrıldım" |
+| What | The position of the record that has just ended and the time of "Ayrıldım" (web: "Parktan ayrılıyorum") |
 | Offered | Only when the server says that the record ended as `COMPLETED`, for five minutes after "Ayrıldım" |
-| Where | In memory. In the share draft (`jsonStore`) only after the driver has started a share with it and added a photo or words. Android's cloud backup is off for the app; an iPhone's own backup can take the draft along, like every share draft |
-| Removed from memory | With "Kapat", after the five minutes (when its share sheet is open: with that sheet), with the next record, when the share starts, at sign-out, when the session ends, and when another account signs in |
-| Removed from the draft | With the share when it is published or cancelled, at sign-out, when another account signs in, at the first start of the app more than 24 hours after the last change, together with a photo that is too old to publish, and by a photo that comes more than 30 minutes after "Ayrıldım". When only the session ends, the draft stays for the same account, like every share draft |
+| Where | In memory. In the share draft (`jsonStore`) only after the driver has started a share with it and added a photo or words. Android's cloud backup is off for the app; an iPhone's own backup can take the draft along, like every share draft. Web: in the memory of the tab. In the share draft (`sessionStorage` of the tab) only when the server ends the session while the share form is open |
+| Removed from memory | With "Kapat", after the five minutes (when its share sheet is open: with that sheet), with the next record, when the share starts, at sign-out, when the session ends, and when another account signs in. Web: the same, but with the photo of the share instead of its start, and when the tab closes |
+| Removed from the draft | With the share when it is published or cancelled, at sign-out, when another account signs in, at the first start of the app more than 24 hours after the last change, together with a photo that is too old to publish, and by a photo that comes more than 30 minutes after "Ayrıldım". When only the session ends, the draft stays for the same account, like every share draft. Web: when the share form opens again, at sign-out, when another account signs in, when the tab closes, and by such a late photo |
 | Seen by others | Only when the driver publishes the share, like every shared spot |
-| Logs, events, error reports | Never the position |
+| Logs, events, error reports | Never the position. Web: neither do the address and the history of the page |
 
 **What it changes above.** Hard rule 1 and invariant 2 have this second exception, and in sections 15, 16
 and 28 this pin is the second stored start position. The draft that holds it stays one of the share
 product: it holds no id of the record and starts, ends or changes none.
 
 Code, in `frontend/apps/mobile-v2/src/features/share`: `placeJustLeftStore.ts`, `PlaceJustLeftCard.tsx`,
-`state/shareDraftStore.ts`.
+`state/shareDraftStore.ts`. In `frontend/apps/web/src`: `data/parking/placeJustLeft.ts`,
+`components/parking/PlaceJustLeft.tsx`, `pages/UploadPageDraft.ts`.
 
 ---
 

@@ -26,5 +26,11 @@
     "spotReopened": "Park kaydı iptal edildi. Park yeri yeniden açıldı.",
     "spotStaysTaken": "Park kaydı iptal edildi. Park yeri dolu kaldı.",
     "ended": "Park oturumu sona erdi."
+  },
+  "justLeft": {
+    "title": "Ayrıldığınız park yerini paylaşın",
+    "text": "Yer hâlâ boşsa fotoğrafını çekin; konumu hazır.",
+    "share": "Paylaş",
+    "pin": "Ayrıldığınız park yeri"
   }
 }

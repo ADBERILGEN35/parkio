@@ -1,4 +1,5 @@
 import type { PublicSpot } from '@parkio/types';
+import type { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
@@ -88,6 +89,16 @@ function renderPage() {
   );
 }
 
+/** The spot changes on the server, and the page reads it again. */
+async function change(queryClient: QueryClient, patch: Partial<PublicSpot>) {
+  stored = { ...stored, ...patch };
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: parkingKeys.spot(SPOT_ID), exact: true });
+    // The page hears of the answer a task later.
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+}
+
 const offer = () => screen.queryByRole('button', { name: 'Withdraw listing' });
 const question = () => screen.getByRole('dialog', { name: 'Withdraw this listing?' });
 const actions = () => screen.getByRole('heading', { name: 'Actions' });
@@ -168,14 +179,6 @@ describe('taking an own spot back on its page (PG-2)', () => {
     expect(await screen.findByRole('button', { name: 'I parked here' })).toBeInTheDocument();
     expect(offer()).not.toBeInTheDocument();
 
-    const show = async (patch: Partial<PublicSpot>) => {
-      stored = { ...ownSpot, ...patch };
-      await act(async () => {
-        await queryClient.refetchQueries({ queryKey: parkingKeys.spot(SPOT_ID), exact: true });
-        // The page hears of the answer a task later.
-        await new Promise((resolve) => setTimeout(resolve));
-      });
-    };
     // The last one is an older server, which does not send the field.
     for (const over of [
       { status: 'FILLED' },
@@ -184,9 +187,9 @@ describe('taking an own spot back on its page (PG-2)', () => {
       { status: 'REVIEW_FAILED' },
       { endReason: undefined },
     ] as const) {
-      await show({});
+      await change(queryClient, ownSpot);
       expect(offer()).toBeInTheDocument();
-      await show(over);
+      await change(queryClient, over);
       expect(screen.getByText('You shared this spot')).toBeInTheDocument();
       expect.soft(offer(), JSON.stringify(over)).not.toBeInTheDocument();
     }
@@ -256,6 +259,39 @@ describe('taking an own spot back on its page (PG-2)', () => {
     expect(screen.queryByText(new RegExp(code))).not.toBeInTheDocument();
     expect(toast.showError).not.toHaveBeenCalled();
     expect(toast.showSuccess).not.toHaveBeenCalled();
+  });
+
+  it('takes the refusal back once the spot can be withdrawn after all', async () => {
+    serve({}, () => {
+      stored = { ...stored, status: 'FILLED' };
+      return refuse(409, 'SPOT_NOT_WITHDRAWABLE');
+    });
+    const { queryClient } = renderPage();
+    await withdraw();
+    expect(await screen.findByRole('alert')).toHaveTextContent('can no longer be withdrawn');
+    await waitFor(() => expect(offer()).not.toBeInTheDocument());
+
+    // Whoever took the spot gives it back within the undo time.
+    await change(queryClient, { status: 'ACTIVE' });
+
+    expect(offer()).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('still says a refusal that comes after the spot was gone and back', async () => {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    serve({}, async () => {
+      await released;
+      return refuse(429, 'RATE_LIMITED');
+    });
+    const { queryClient } = renderPage();
+    await withdraw();
+    await change(queryClient, { status: 'FILLED' });
+    await change(queryClient, { status: 'ACTIVE' });
+    release();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts.');
   });
 
   it.each([
