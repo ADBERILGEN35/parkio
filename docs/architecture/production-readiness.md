@@ -614,7 +614,9 @@ Security CI runs on PRs, pushes to `master`, weekly, and on demand:
   daily dispatch onto api) keeps failing on every
   finding that is uncertain or real until it is rotated or removed.
 - **SAST:** CodeQL for Java/Kotlin and JavaScript/TypeScript, uploading SARIF to GitHub code scanning
-  (gated behind the `CODEQL_ENABLED` repository variable — see below).
+  (gated behind the `CODEQL_ENABLED` repository variable — see below). A pull request that changes no Java,
+  Kotlin or Gradle file has the JavaScript analysis only; GitHub's own *CodeQL* check then says that one
+  configuration was not found. Every push to `api` and every scheduled run has both.
 - **Dependency scanning:** Trivy filesystem scan over dependency manifests, blocking HIGH/CRITICAL
   library vulnerabilities.
 - **Container scanning:** every runtime service image with a Dockerfile is built and scanned with
