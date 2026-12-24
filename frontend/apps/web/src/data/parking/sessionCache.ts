@@ -10,22 +10,29 @@ import { activeParkingSessionQueryOptions } from '@/data/query-options/parking';
  * key hierarchy across hooks/components.
  */
 
+/** A read that is not answered yet can still tell the state before the last command: once cancelled, it writes nothing. */
+function dropRunningRead(queryClient: QueryClient): void {
+  void queryClient.cancelQueries({ queryKey: parkingKeys.activeSession() });
+}
+
 /** Set (or clear with `null`) the authoritative active-session cache entry. */
 export function setActiveParkingSession(
   queryClient: QueryClient,
   session: ParkingSessionResponse | null,
 ): void {
+  dropRunningRead(queryClient);
   queryClient.setQueryData(parkingKeys.activeSession(), session);
 }
 
 /**
- * Ask the server for the active session even when the cached answer is fresh: right after a
- * claim, a start conflict or a terminal transition, a "no session" read from seconds ago is wrong.
+ * Ask the server for the active session even when the cached answer is fresh, or a read is running that
+ * left before: right after a claim, a start conflict or a terminal transition, both can be wrong.
  */
 export function refetchActiveParkingSession(
   queryClient: QueryClient,
   sdk: ParkioSdk,
 ): Promise<ParkingSessionResponse | null> {
+  dropRunningRead(queryClient);
   return queryClient.fetchQuery({ ...activeParkingSessionQueryOptions(sdk), staleTime: 0 });
 }
 
