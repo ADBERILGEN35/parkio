@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - "docker/**"
+      # No stack loads a release's image pins or reads a document (scripts/ci/test_workflow_path_filters.py).
+      - "!docker/**/*.md"
+      - "!docker/docker-compose.*-release-pin*.yml"
       - "scripts/chaos-compose-validation.sh"
       - "services/**/Dockerfile"
       - "gradle/image-build.sh"

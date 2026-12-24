@@ -6,12 +6,16 @@ on:
     paths:
       - "benchmarks/**"
       - "docker/**"
+      # No stack loads a release's image pins or reads a document (scripts/ci/test_workflow_path_filters.py).
+      - "!docker/**/*.md"
+      - "!docker/docker-compose.*-release-pin*.yml"
       - "services/**/Dockerfile"
       - "gradle/image-build.sh"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/performance-smoke.yml"
       - "scripts/ci/compose_image_identity.py"
       - "scripts/ci/gradle_ro_dep_cache.py"
+      - "scripts/seed-real-e2e.sh"
       - "benchmarks/scripts/**"
 permissions:
   contents: read
