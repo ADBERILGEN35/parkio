@@ -95,17 +95,19 @@ class WorkflowSafetyTest(unittest.TestCase):
             self.assertNotIn("SECRET NOT AVAILABLE", result.stderr)
 
     def test_normal_ci_keeps_non_delivery_coverage_without_real_secret(self):
-        workflow = load(ROOT / ".github/workflows/observability-validation.yml")
-        self.assertIn("push", workflow["on"])
-        self.assertIn("pull_request", workflow["on"])
-        self.assertNotIn("secrets.", str(workflow))
-        # The delivery proof runs in its own job next to the checks. No job has a condition, so every
-        # job runs whenever the workflow does and none of these scripts can be skipped.
-        self.assertEqual([name for name, job in workflow["jobs"].items() if "if" in job], [])
-        steps = str([job["steps"] for job in workflow["jobs"].values()])
-        for script in ("test_alerting_workflow_safety.py", "observability-validate.sh", "./scripts/alerting-acceptance.sh"):
-            self.assertIn(script, steps)
-        self.assertNotIn("./scripts/alerting-operator-acceptance.sh", steps)
+        # The delivery proof has a workflow of its own next to the checks. No job of either has a condition,
+        # so every job runs whenever its workflow does and none of these scripts can be skipped.
+        for name, scripts in (("observability-validation", ("test_alerting_workflow_safety.py", "observability-validate.sh")),
+                              ("alerting-delivery", ("./scripts/alerting-acceptance.sh",))):
+            workflow = load(ROOT / f".github/workflows/{name}.yml")
+            self.assertIn("push", workflow["on"])
+            self.assertIn("pull_request", workflow["on"])
+            self.assertNotIn("secrets.", str(workflow))
+            self.assertEqual([job_id for job_id, job in workflow["jobs"].items() if "if" in job], [])
+            steps = str([job["steps"] for job in workflow["jobs"].values()])
+            for script in scripts:
+                self.assertIn(script, steps)
+            self.assertNotIn("./scripts/alerting-operator-acceptance.sh", steps)
         source = (ROOT / "scripts/alerting-acceptance.sh").read_text()
         self.assertIn('export PARKIO_ALERT_WEBHOOK_URL="http://alerting-webhook:8080/webhook"', source)
         self.assertLess(source.index("unset PARKIO_ALERT_SLACK_WEBHOOK_URL"), source.index('"${COMPOSE[@]}" up'))

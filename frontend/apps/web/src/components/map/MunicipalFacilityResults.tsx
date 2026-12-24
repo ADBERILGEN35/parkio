@@ -5,7 +5,7 @@ import type {
 } from '@parkio/types';
 import {
   displaySourceLabelForFilter,
-  formatMunicipalDataSourcesLine,
+  municipalClosedNow,
   summarizeMunicipalOccupancy,
   type MunicipalFreshnessClock,
 } from '@parkio/geo';
@@ -33,8 +33,10 @@ import {
   type MunicipalFacilityFilters,
 } from '@/lib/spotDiscovery';
 import { hasMunicipalSource } from '@/lib/carParkKind';
+import { outsideCoveredCities } from '@/lib/coveredCities';
 import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
+import { municipalSourceTexts, sourceLabelText } from '@/lib/municipalSourceText';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 export interface MunicipalFacilityResultsProps {
@@ -43,6 +45,8 @@ export interface MunicipalFacilityResultsProps {
   /** Active municipal search radius (always sent as radiusMeters). */
   radiusMeters?: number;
   onRadiusMetersChange?: (radiusMeters: number) => void;
+  /** Leads from a place without car park data to a city that has it. */
+  onShowCoveredCity?: () => void;
   /** Already filtered facilities ready to render. */
   facilities: MunicipalFacility[];
   /** Count before presentation filters (for "x of y"). */
@@ -72,6 +76,8 @@ export interface MunicipalFacilityResultsProps {
    * the sheet instead, where a collapsed sheet cannot hide it.
    */
   showRefreshFailedNotice?: boolean;
+  /** Say the number of results to a screen reader. The phone map leaves that to the grip of its sheet. */
+  announceCount?: boolean;
 }
 
 function facilityTypeLabelKey(type: MunicipalFacilityType): string {
@@ -95,6 +101,7 @@ export function MunicipalFacilityResults({
   params,
   radiusMeters = DEFAULT_MUNICIPAL_RADIUS_METERS,
   onRadiusMetersChange,
+  onShowCoveredCity,
   facilities,
   totalCount,
   resultsCapped = false,
@@ -109,6 +116,7 @@ export function MunicipalFacilityResults({
   selectionFromMap = false,
   freshnessClock,
   showRefreshFailedNotice = true,
+  announceCount = true,
 }: MunicipalFacilityResultsProps) {
   const { t } = useTranslation('map');
   const filtersActive = hasActiveMunicipalFilters(filters);
@@ -116,6 +124,10 @@ export function MunicipalFacilityResults({
   // included, so the summary counts what the count line counts.
   const occupancySummary = useMemo(
     () => summarizeMunicipalOccupancy(facilities, freshnessClock),
+    [facilities, freshnessClock],
+  );
+  const closedCount = useMemo(
+    () => facilities.filter((facility) => municipalClosedNow(facility, freshnessClock)).length,
     [facilities, freshnessClock],
   );
   // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
@@ -126,7 +138,8 @@ export function MunicipalFacilityResults({
   const sectionRef = useRef<HTMLElement>(null);
   const activeRadius =
     params?.radiusMeters ?? params?.radius ?? radiusMeters ?? DEFAULT_MUNICIPAL_RADIUS_METERS;
-  const expandTo = nextMunicipalRadiusMeters(activeRadius);
+  // Far from the cities with car parks a wider search finds nothing either.
+  const expandTo = params && outsideCoveredCities(params) ? null : nextMunicipalRadiusMeters(activeRadius);
   const reduceTo = previousMunicipalRadiusMeters(activeRadius);
   const radiusLabel = formatMunicipalRadiusLabel(activeRadius);
   const selectValue = MUNICIPAL_RADIUS_PRESETS_METERS.includes(
@@ -134,6 +147,12 @@ export function MunicipalFacilityResults({
   )
     ? String(activeRadius)
     : String(DEFAULT_MUNICIPAL_RADIUS_METERS);
+  const emptyDescription = [
+    t('municipal.emptyDescriptionWithRadius', { radius: radiusLabel }),
+    expandTo == null && t('municipal.coverage'),
+  ]
+    .filter(Boolean)
+    .join(' ');
   // Each list is cut at its own limit: the merged total says nothing about either.
   const showCapped = resultsCapped;
 
@@ -149,6 +168,14 @@ export function MunicipalFacilityResults({
       data-testid="municipal-facility-results"
       className="flex flex-col gap-sm border-b border-outline-variant/30 pb-md focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
     >
+      {/* One status, there before the answer: a text that comes together with its status is not read out everywhere. */}
+      <span className="sr-only" role="status" aria-live="polite">
+        {!announceCount || !hasResults
+          ? ''
+          : totalCount === 0
+            ? `${t('municipal.emptyTitle')}. ${emptyDescription}`
+            : t('municipal.filterStateAria', { count: facilities.length })}
+      </span>
       <div className="flex items-center gap-sm">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary/15 text-secondary">
           <Icon name="garage" className="text-[1.125rem] leading-none" filled />
@@ -170,7 +197,7 @@ export function MunicipalFacilityResults({
           id="municipal-radius-select"
           data-testid="municipal-radius-select"
           aria-label={t('municipal.radiusSelectAria')}
-          className="rounded-full border border-outline-variant/40 bg-surface-container-lowest px-sm py-xs text-label-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          className="rounded-full border border-control-border bg-surface-container-lowest px-sm py-xs text-label-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
           value={selectValue}
           disabled={!onRadiusMetersChange || search.isPending}
           onChange={(event) => {
@@ -228,7 +255,7 @@ export function MunicipalFacilityResults({
           <EmptyState
             icon="garage"
             title={t('municipal.emptyTitle')}
-            description={t('municipal.emptyDescriptionWithRadius', { radius: radiusLabel })}
+            description={emptyDescription}
           />
           {expandTo != null && onRadiusMetersChange ? (
             <div className="mt-sm">
@@ -249,6 +276,21 @@ export function MunicipalFacilityResults({
               </button>
             </div>
           ) : null}
+          {expandTo == null && onShowCoveredCity ? (
+            <div className="mt-sm">
+              <button
+                type="button"
+                className="inline-flex items-center gap-xs rounded-full border border-secondary/40 bg-secondary/10 px-md py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                onClick={() => {
+                  sectionRef.current?.focus({ preventScroll: true });
+                  onShowCoveredCity();
+                }}
+              >
+                <Icon name="travel_explore" className="text-[1rem] leading-none" />
+                {t('municipal.showCoveredCity')}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -257,7 +299,6 @@ export function MunicipalFacilityResults({
           <p
             className="m-0 text-label-sm font-semibold text-on-surface"
             data-testid="municipal-facility-count"
-            aria-live="polite"
           >
             {filtersActive
               ? t('municipal.resultsOf', { visible: facilities.length, total: totalCount })
@@ -317,14 +358,15 @@ export function MunicipalFacilityResults({
                 ? t('municipal.summaryBreakdownWithStale', {
                     total: occupancySummary.total,
                     live: occupancySummary.live + occupancySummary.aging,
-                    staticOnly: occupancySummary.staticOnly,
+                    staticOnly: occupancySummary.staticOnly - closedCount,
                     staleLive: occupancySummary.staleLive,
                   })
                 : t('municipal.summaryBreakdown', {
                     total: occupancySummary.total,
                     live: occupancySummary.live + occupancySummary.aging,
-                    staticOnly: occupancySummary.staticOnly,
+                    staticOnly: occupancySummary.staticOnly - closedCount,
                   })}
+              {closedCount > 0 ? ` · ${t('municipal.summaryClosed', { closed: closedCount })}` : null}
             </p>
           ) : null}
 
@@ -334,10 +376,6 @@ export function MunicipalFacilityResults({
             availableSourceLabels={availableSourceLabels}
             availableFacilityTypes={availableFacilityTypes}
           />
-
-          <span className="sr-only" role="status" aria-live="polite">
-            {t('municipal.filterStateAria', { count: facilities.length })}
-          </span>
 
           {facilities.length === 0 ? (
             <div data-testid="municipal-facility-filtered-empty">
@@ -371,7 +409,8 @@ export function MunicipalFacilityResults({
   );
 }
 
-function occupancyTextClass({ kind, full }: MunicipalOccupancyText): string {
+function occupancyTextClass({ kind, closed, full }: MunicipalOccupancyText): string {
+  if (closed) return 'font-semibold text-error';
   if (kind === 'aging') return 'font-semibold text-tertiary';
   if (kind === 'live') return full ? 'font-semibold text-error' : 'font-semibold text-secondary';
   return '';
@@ -408,7 +447,11 @@ function MunicipalFacilityListItem({
       ),
     [facility.latitude, facility.longitude, params.lat, params.lng],
   );
-  const source = formatMunicipalDataSourcesLine(facility);
+  const source = municipalSourceTexts(facility, t).join(' · ');
+  const access =
+    facility.accessClassification && !occupancy.closed
+      ? t(`municipal.access.${facility.accessClassification}`)
+      : null;
 
   useEffect(() => {
     if (selected && selectionFromMap) scrollIntoList(ref.current);
@@ -419,12 +462,17 @@ function MunicipalFacilityListItem({
       <button
         type="button"
         data-testid="municipal-facility-result"
-        aria-label={t('municipal.resultAria', {
-          name: title,
-          inventory: t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet'),
-          distance: formatDistance(distance),
-          occupancy: occupancy.text,
-        })}
+        aria-label={[
+          t('municipal.resultAria', {
+            name: title,
+            inventory: t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet'),
+            distance: formatDistance(distance),
+            occupancy: occupancy.text,
+          }),
+          access,
+        ]
+          .filter(Boolean)
+          .join(', ')}
         aria-pressed={selected}
         onClick={onSelect}
         className={cn(
@@ -450,13 +498,13 @@ function MunicipalFacilityListItem({
               </span>
             </span>
           </span>
-          {source || facility.accessClassification ? (
+          {source || access ? (
             <span className="mt-xs block text-label-sm text-on-surface-variant">
               {source ? <span title={source}>{source}</span> : null}
-              {source && facility.accessClassification ? ' · ' : null}
-              {facility.accessClassification ? (
-                <span data-testid="municipal-access-restriction" title={t(`municipal.access.${facility.accessClassification}`)}>
-                  {t(`municipal.access.${facility.accessClassification}`)}
+              {source && access ? ' · ' : null}
+              {access ? (
+                <span data-testid="municipal-access-restriction" title={access}>
+                  {access}
                 </span>
               ) : null}
             </span>
@@ -525,8 +573,9 @@ function MunicipalFilterBar({
 
       {availableSourceLabels.map((label) => {
         const pressed = filters.sourceLabels.includes(label);
-        const displayLabel = displaySourceLabelForFilter(label);
-        if (!displayLabel) return null;
+        const canonical = displaySourceLabelForFilter(label);
+        if (!canonical) return null;
+        const displayLabel = sourceLabelText(canonical, t);
         return (
           <FilterChip
             key={label}

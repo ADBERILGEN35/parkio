@@ -119,6 +119,7 @@ const statusOf = (id: string) => loaded().flat().find((item) => item.id === id)?
 /** Past the server's 50 most recent, the list goes on (E2E-WC-19). */
 describe('older notifications', () => {
   let announce: jest.SpyInstance;
+  let clock: jest.SpyInstance | undefined;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -134,6 +135,7 @@ describe('older notifications', () => {
 
   afterEach(() => {
     announce.mockRestore();
+    clock?.mockRestore();
     client.clear();
     act(() => useAuthStore.getState().clearSession());
   });
@@ -259,6 +261,18 @@ describe('older notifications', () => {
 
     await waitFor(() => expect(loaded()).toHaveLength(2));
     expect(statusOf('n-0')).toBe('READ');
+  });
+
+  it('says to a screen reader which one is unread, and when each one came', async () => {
+    clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-21T09:42:00Z'));
+    const all = readThenUnread(1, 1);
+    serve(all);
+    renderScreen();
+
+    const read = await screen.findByLabelText('Bildirim 0. Parkio');
+    expect(read.props.accessibilityValue).toEqual({ text: '42 dk önce' });
+    const unread = screen.getByLabelText('Bildirim 1. Parkio');
+    expect(unread.props.accessibilityValue).toEqual({ text: 'Okunmamış, 42 dk önce' });
   });
 
   it('keeps the list, says that they could not be loaded, and offers them again', async () => {

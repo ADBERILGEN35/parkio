@@ -1,4 +1,5 @@
 import { Redirect, Stack, usePathname } from 'expo-router';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { accountDeletionOutcome } from '@/features/account/deleteAccount';
 import { useSpotLinkAfterSignIn } from '@/features/auth/authGateIntents';
 import { useAuthStore } from '@/state/authStore';
@@ -6,6 +7,8 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 // Inside the signed-in shell the app's providers are still there: a failed screen keeps them.
 export { AppErrorScreen as ErrorBoundary } from '@/providers/AppErrorBoundary';
+
+const pageLayout = pageColumn(['(tabs)', 'share']);
 
 /** Authenticated shell — everything inside requires a session. */
 export default function MainLayout() {
@@ -42,6 +45,7 @@ export default function MainLayout() {
 
   return (
     <Stack
+      screenLayout={pageLayout}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },

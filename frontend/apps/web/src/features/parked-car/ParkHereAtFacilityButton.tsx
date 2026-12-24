@@ -61,8 +61,7 @@ export function ParkHereAtFacilityButton({
       type="button"
       variant={size === 'compact' ? 'secondary' : 'primary'}
       className={cn(size === 'compact' ? 'w-full' : 'mt-sm w-full', className)}
-      disabled={busy}
-      aria-busy={busy}
+      busy={busy}
       aria-label={t('parkedCar.parkHere.a11y')}
       data-testid="park-here-at-facility"
       onClick={() => void onClick()}

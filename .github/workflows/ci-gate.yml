@@ -38,7 +38,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y python3-yaml
 
       - name: Gate unit tests
-        run: python3 -m unittest scripts/ci/test_ci_gate.py scripts/ci/test_junit_summary.py scripts/ci/test_detect_path_scope.py scripts/ci/test_path_filtered_summary_gate.py scripts/ci/test_check_public_host_details.py scripts/ci/test_check_script_modes.py scripts/ci/test_integration_shards.py scripts/ci/test_runbook_settings.py scripts/ci/test_operator_health_references.py scripts/ci/test_prometheus_metric_names.py scripts/ci/test_outbox_redrive_sql.py scripts/ci/test_production_overlays_required.py scripts/ci/test_operator_documents.py scripts/ci/test_operator_scripts.py scripts/ci/test_package_marketing_bundles.py scripts/ci/test_script_tests_are_run.py
+        run: python3 -m unittest scripts/ci/test_ci_gate.py scripts/ci/test_junit_summary.py scripts/ci/test_detect_path_scope.py scripts/ci/test_path_filtered_summary_gate.py scripts/ci/test_check_public_host_details.py scripts/ci/test_check_script_modes.py scripts/ci/test_integration_shards.py scripts/ci/test_runbook_settings.py scripts/ci/test_operator_health_references.py scripts/ci/test_prometheus_metric_names.py scripts/ci/test_outbox_redrive_sql.py scripts/ci/test_production_overlays_required.py scripts/ci/test_operator_documents.py scripts/ci/test_operator_scripts.py scripts/ci/test_package_marketing_bundles.py scripts/ci/test_script_tests_are_run.py scripts/ci/test_workflow_path_filters.py
 
       # The repository is public: docs/ and agent-tools/ name roles, not personal addresses or SSH logins (G-05, #487),
       # and no tracked file names a mailbox at a private mail provider.
@@ -49,9 +49,20 @@ jobs:
       - name: The dead-letter redrive reaches Kafka from inside the stack
         run: python3 -m unittest scripts/ci/test_kafka_dlt_redrive.py
 
+      # The wrapper checks the Gradle it downloads. CI's builds ask a copy of Maven Central first, published images never.
+      # An image builds from every file that a service's jar is made of.
+      - name: What the Gradle builds get
+        run: python3 -m unittest scripts/ci/test_gradle_supply.py
+
       # A fresh clone runs these by path; the mode git recorded must allow it (H-14, #549).
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
+
+      # HEAD^1 is the base commit, so only the migrations that this pull request adds are read.
+      - name: New migrations do not hold a whole table without a limit
+        run: |
+          python3 -m unittest scripts/ci/test_check_migration_locks.py
+          python3 scripts/ci/check_migration_locks.py HEAD^1
 
       # HEAD is GitHub's merge of the pull request into its base, so HEAD^1 is the base commit. Only the
       # two gate files come from there. The workflows are those of the merge, read as data: they say
@@ -79,7 +90,7 @@ jobs:
             cmp -s "$file" "$gate/$file" || own=true
           done
           cp -R .github/workflows "$gate/.github/workflows"
-          git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
+          git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
           echo "own=$own" >> "$GITHUB_OUTPUT"
           echo "The gate of $BASE_REF at $base decides. This pull request changes it: $own."
 

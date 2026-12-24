@@ -308,55 +308,78 @@ class ParkingSessionPostgisIntegrationTest {
     }
 
     @Test
-    void postgresCandidateQueriesHandleOptionalReminderThresholdBoundariesAndBatching() {
+    void postgresCandidateQueriesHandleThresholdBoundariesAndBatching() {
         Instant boundary = clock.instant().minus(Duration.ofHours(24));
+        Instant dayBefore = boundary.minus(Duration.ofDays(1));
         ParkingSession oldest = saveActiveSession(boundary.minusSeconds(2));
         ParkingSession exactBoundary = saveActiveSession(boundary);
         ParkingSession tooRecent = saveActiveSession(boundary.plusSeconds(1));
 
-        assertThat(sessions.findReminderCandidates(0, boundary, null, 2))
+        assertThat(sessions.findFirstReminderCandidates(boundary, dayBefore, 2))
                 .extracting(ParkingSession::getId)
                 .containsExactly(oldest.getId(), exactBoundary.getId());
-        assertThat(sessions.findReminderCandidates(0, boundary, null, 1))
+        assertThat(sessions.findFirstReminderCandidates(boundary, dayBefore, 1))
                 .extracting(ParkingSession::getId)
                 .containsExactly(oldest.getId());
+        assertThat(sessions.findFirstReminderCandidates(boundary, boundary.minusSeconds(2), 10))
+                .extracting(ParkingSession::getId)
+                .containsExactly(exactBoundary.getId());
 
-        assertThat(sessions.findReminderCandidates(0, boundary, boundary.minusSeconds(1), 10))
+        assertThat(sessions.findSecondReminderCandidates(boundary, boundary.minusSeconds(1), 10))
                 .extracting(ParkingSession::getId)
                 .containsExactly(oldest.getId());
-        assertThat(sessions.findReminderCandidates(0, boundary, boundary, 10))
+        assertThat(sessions.findSecondReminderCandidates(boundary, boundary, 10))
                 .extracting(ParkingSession::getId)
                 .containsExactly(oldest.getId(), exactBoundary.getId());
 
         assertThat(sessions.findStaleActiveCandidates(boundary, boundary, 10))
                 .extracting(ParkingSession::getId)
                 .containsExactly(oldest.getId(), exactBoundary.getId());
-        assertThat(sessions.findStaleActiveCandidates(
-                        boundary.minus(Duration.ofDays(1)),
-                        boundary.minus(Duration.ofDays(1)),
-                        10))
-                .isEmpty();
-        assertThat(sessions.findReminderCandidates(0, boundary.minus(Duration.ofDays(1)), null, 10))
+        assertThat(sessions.findStaleActiveCandidates(dayBefore, dayBefore, 10)).isEmpty();
+        assertThat(sessions.findFirstReminderCandidates(dayBefore, dayBefore.minus(Duration.ofDays(1)), 10))
                 .isEmpty();
 
-        assertThat(sessions.findReminderCandidates(0, boundary, null, 10))
+        assertThat(sessions.findFirstReminderCandidates(boundary, dayBefore, 10))
                 .extracting(ParkingSession::getId)
                 .doesNotContain(tooRecent.getId());
+    }
+
+    @Test
+    void postgresCandidateQueriesFollowTheReminderStage() {
+        Instant now = clock.instant();
+        Instant started = now.minus(Duration.ofHours(90));
+        Instant dayAgo = now.minus(Duration.ofHours(24));
+        ParkingSession neverReminded = saveActiveSession(started);
+        ParkingSession remindedOnce = saveRemindedSession(
+                started.plusSeconds(1), ParkingSessionReminderStage.FIRST, dayAgo);
+        ParkingSession remindedTwice = saveRemindedSession(
+                started.plusSeconds(2), ParkingSessionReminderStage.SECOND, dayAgo);
+
+        assertThat(sessions.findFirstReminderCandidates(now, started.minusSeconds(1), 10))
+                .extracting(ParkingSession::getId)
+                .containsExactly(neverReminded.getId());
+        assertThat(sessions.findSecondReminderCandidates(now, now, 10))
+                .extracting(ParkingSession::getId)
+                .containsExactly(neverReminded.getId(), remindedOnce.getId());
+        assertThat(sessions.findRemindedStaleCandidates(dayAgo, now, now, 10))
+                .extracting(ParkingSession::getId)
+                .containsExactly(remindedTwice.getId());
+        assertThat(sessions.findRemindedStaleCandidates(dayAgo.minusMillis(1), now, now, 10)).isEmpty();
+        assertThat(sessions.findRemindedStaleCandidates(dayAgo, started, now, 10)).isEmpty();
+        assertThat(sessions.findRemindedStaleCandidates(dayAgo, now, started, 10)).isEmpty();
+        assertThat(sessions.findStaleActiveCandidates(now, now, 10))
+                .extracting(ParkingSession::getId)
+                .containsExactly(neverReminded.getId(), remindedOnce.getId(), remindedTwice.getId());
     }
 
     @Test
     void staleSchedulerRunsRepeatedTicksWithoutSqlState42P18OrFailureCounterIncrease() {
         Instant now = clock.instant();
         ParkingSession firstReminder = saveActiveSession(now.minus(Duration.ofHours(25)));
-        ParkingSession secondReminder = saveActiveSession(now.minus(Duration.ofHours(50)));
-        transaction.executeWithoutResult(status -> {
-            ParkingSession loaded = sessions.findById(secondReminder.getId()).orElseThrow();
-            loaded.markReminderSent(
-                    com.parkio.parking.domain.ParkingSessionReminderStage.FIRST,
-                    now.minus(Duration.ofHours(25)));
-            sessions.save(loaded);
-        });
-        ParkingSession autoComplete = saveActiveSession(now.minus(Duration.ofHours(73)));
+        ParkingSession secondReminder = saveRemindedSession(
+                now.minus(Duration.ofHours(50)), ParkingSessionReminderStage.FIRST, now.minus(Duration.ofHours(25)));
+        ParkingSession autoComplete = saveRemindedSession(
+                now.minus(Duration.ofHours(73)), ParkingSessionReminderStage.SECOND, now.minus(Duration.ofHours(24)));
 
         double failuresBefore = meterRegistry
                 .get("parking.sessions.scheduler.failed")
@@ -410,6 +433,66 @@ class ParkingSessionPostgisIntegrationTest {
                 .isEqualTo(2);
     }
 
+    /** After an outage a session is past every window at once, and nobody has been asked about it yet. */
+    @Test
+    void aSessionPastEveryWindowGetsOneReminderAndADayToAnswer() {
+        ParkingSession forgotten = saveActiveSession(clock.instant().minus(Duration.ofHours(73)));
+
+        staleCompletionJob.processStaleSessions();
+        staleCompletionJob.processStaleSessions();
+
+        assertThat(publishedFor(forgotten)).containsExactly("ParkingSessionReminderRequested SECOND");
+        assertThat(storedStatus(forgotten)).isEqualTo("ACTIVE");
+
+        jdbc.update("UPDATE parking_sessions SET updated_at = updated_at - interval '24 hours' WHERE id = ?",
+                forgotten.getId());
+        staleCompletionJob.processStaleSessions();
+
+        assertThat(publishedFor(forgotten)).containsExactly(
+                "ParkingSessionReminderRequested SECOND", "ParkingSessionCompleted");
+        assertThat(storedStatus(forgotten)).isEqualTo("COMPLETED");
+    }
+
+    /** A page without a success ends the run, so a session that is not ready may not take up a place in it. */
+    @Test
+    void aSessionThatIsNotReadyDoesNotHoldUpTheOnesBehindIt() {
+        Instant now = clock.instant();
+        ParkingSession waitingForItsDay = saveRemindedSession(
+                now.minus(Duration.ofHours(100)), ParkingSessionReminderStage.SECOND, now.minus(Duration.ofHours(1)));
+        ParkingSession readyToEnd = saveRemindedSession(
+                now.minus(Duration.ofHours(80)), ParkingSessionReminderStage.SECOND, now.minus(Duration.ofHours(24)));
+        ParkingSession dueForBoth = saveActiveSession(now.minus(Duration.ofHours(60)));
+        ParkingSession dueForTheFirst = saveActiveSession(now.minus(Duration.ofHours(30)));
+        ParkingSessionStaleBatchResult oneOfOne = new ParkingSessionStaleBatchResult(1, 1);
+
+        assertThat(sessionService.autoCompleteStaleSessionsPage(1)).isEqualTo(oneOfOne);
+        assertThat(storedStatus(waitingForItsDay)).isEqualTo("ACTIVE");
+        assertThat(storedStatus(readyToEnd)).isEqualTo("COMPLETED");
+
+        assertThat(sessionService.sendDueRemindersPage(ParkingSessionReminderStage.FIRST, 1)).isEqualTo(oneOfOne);
+        assertThat(sessionService.sendDueRemindersPage(ParkingSessionReminderStage.SECOND, 1)).isEqualTo(oneOfOne);
+        assertThat(reminderStage(dueForTheFirst)).isEqualTo(1);
+        assertThat(reminderStage(dueForBoth)).isEqualTo(2);
+    }
+
+    private ParkingSession saveRemindedSession(
+            Instant startedAt, ParkingSessionReminderStage stage, Instant remindedAt) {
+        UUID id = saveActiveSession(startedAt).getId();
+        return transaction.execute(status -> {
+            ParkingSession session = sessions.findById(id).orElseThrow();
+            session.markReminderSent(stage, remindedAt);
+            return sessions.save(session);
+        });
+    }
+
+    /** The session's events in order, a reminder with its stage. */
+    private List<String> publishedFor(ParkingSession session) {
+        return jdbc.queryForList("""
+                SELECT event_type || coalesce(' ' || (payload::jsonb ->> 'stage'), '')
+                FROM outbox_events WHERE aggregate_id = ? ORDER BY occurred_at
+                """, String.class, session.getId());
+    }
+
     /** PC-4: the person confirms in the moment the job writes; only that session is left out of the page. */
     @Test
     void aSessionChangedWhileTheJobRemindsLeavesTheRestOfThePageAlone() {
@@ -430,8 +513,11 @@ class ParkingSessionPostgisIntegrationTest {
     @Test
     void aSessionChangedWhileTheJobEndsItLeavesTheRestOfThePageAlone() {
         Instant due = clock.instant().minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter());
-        ParkingSession contested = saveActiveSession(due.minusSeconds(120));
-        ParkingSession next = saveActiveSession(due.minusSeconds(60));
+        Instant reminded = due.plus(ParkingSessionStalePolicy.defaults().reminder2After());
+        ParkingSession contested = saveRemindedSession(
+                due.minusSeconds(120), ParkingSessionReminderStage.SECOND, reminded);
+        ParkingSession next = saveRemindedSession(
+                due.minusSeconds(60), ParkingSessionReminderStage.SECOND, reminded);
         confirmedDuringTheNextSaveOf(contested);
 
         assertThat(sessionService.autoCompleteStaleSessionsPage(10))
@@ -465,12 +551,11 @@ class ParkingSessionPostgisIntegrationTest {
 
     @Test
     void manualCompleteRacesSchedulerAutoCompleteAndExactlyOneWins() throws Exception {
-        UUID userId = UUID.randomUUID();
-        Instant started = Instant.now().minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minus(Duration.ofMinutes(5));
-        ParkingSession created = transaction.execute(status -> sessions.save(ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started)));
-        assertThat(created).isNotNull();
+        ParkingSession created = saveRemindedSession(
+                Instant.now().minus(Duration.ofHours(73)),
+                ParkingSessionReminderStage.SECOND,
+                Instant.now().minus(Duration.ofHours(25)));
+        UUID userId = created.getUserId();
         UUID sessionId = created.getId();
 
         CyclicBarrier barrier = new CyclicBarrier(2);
@@ -489,7 +574,7 @@ class ParkingSessionPostgisIntegrationTest {
             Future<String> auto = executor.submit(() -> {
                 await(barrier);
                 try {
-                    return staleRows.tryAutoComplete(sessionId, Instant.now()) ? "AUTO" : "SKIPPED";
+                    return staleRows.tryAutoComplete(sessionId, true, Instant.now()) ? "AUTO" : "SKIPPED";
                 } catch (OptimisticLockingFailureException lostTheRace) {
                     return "SKIPPED";
                 }
@@ -528,12 +613,11 @@ class ParkingSessionPostgisIntegrationTest {
 
     @Test
     void confirmActiveRacesSchedulerAutoCompleteAndExactlyOneMutationWins() throws Exception {
-        UUID userId = UUID.randomUUID();
-        Instant started = Instant.now().minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
-                .minus(Duration.ofMinutes(5));
-        ParkingSession created = transaction.execute(status -> sessions.save(ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started)));
-        assertThat(created).isNotNull();
+        ParkingSession created = saveRemindedSession(
+                Instant.now().minus(Duration.ofHours(73)),
+                ParkingSessionReminderStage.SECOND,
+                Instant.now().minus(Duration.ofHours(25)));
+        UUID userId = created.getUserId();
         UUID sessionId = created.getId();
 
         CyclicBarrier barrier = new CyclicBarrier(2);
@@ -552,7 +636,7 @@ class ParkingSessionPostgisIntegrationTest {
             Future<String> auto = executor.submit(() -> {
                 await(barrier);
                 try {
-                    return staleRows.tryAutoComplete(sessionId, Instant.now()) ? "AUTO" : "SKIPPED";
+                    return staleRows.tryAutoComplete(sessionId, true, Instant.now()) ? "AUTO" : "SKIPPED";
                 } catch (OptimisticLockingFailureException lostTheRace) {
                     return "SKIPPED";
                 }
@@ -1214,24 +1298,25 @@ class ParkingSessionPostgisIntegrationTest {
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         try {
             ParkingExpiryJob expiryJob = new ParkingExpiryJob(
-                    parkingApplicationService, meterRegistry, 1);
+                    parkingApplicationService, meterRegistry, 1, Duration.ZERO);
             Future<?> expiry = executor.submit(expiryJob::expireElapsedSpots);
             assertThat(expirySaveEntered.await(10, TimeUnit.SECONDS)).isTrue();
 
             Future<MvcResult> claim = executor.submit(() ->
                     claimApi(userId, spot.id(), claimKey).andReturn());
-            // The claim is answered while the expiry job still holds its uncommitted write.
-            MvcResult claimResult = claim.get(30, TimeUnit.SECONDS);
-            assertThat(expiry.isDone()).isFalse();
-            assertThat(claimResult.getResponse().getStatus()).isEqualTo(409);
-            assertThat((String) JsonPath.read(
-                    claimResult.getResponse().getContentAsString(), "$.code"))
-                    .isEqualTo("SPOT_EXPIRED");
+            // The claim waits for the row the expiry job holds, and then finds the spot ended.
+            awaitRequestWaitingForASpot();
+            assertThat(claim.isDone()).isFalse();
             assertRolledBackCommunityClaim(spot.id(), userId, claimKey, 0);
-            assertThat(otherExpiredSaves).hasValue(0);
 
             releaseExpirySave.countDown();
             expiry.get(30, TimeUnit.SECONDS);
+            MvcResult claimResult = claim.get(30, TimeUnit.SECONDS);
+            assertThat(claimResult.getResponse().getStatus()).isEqualTo(409);
+            assertThat((String) JsonPath.read(
+                    claimResult.getResponse().getContentAsString(), "$.code"))
+                    .isEqualTo("SPOT_NOT_CLAIMABLE");
+            assertThat(otherExpiredSaves).hasValue(0);
         } finally {
             releaseExpirySave.countDown();
             executor.shutdownNow();
@@ -1277,11 +1362,11 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.randomUUID(), ParkingSpotStatus.ACTIVE, clock.instant().plusSeconds(600));
         String firstKey = UUID.randomUUID().toString();
         String secondKey = UUID.randomUUID().toString();
-        CyclicBarrier sessionBarrier = new CyclicBarrier(2);
+        // Whichever claim comes first holds the spot until the other one waits for it.
         doAnswer(invocation -> {
             ParkingSession candidate = invocation.getArgument(0);
             if (candidate.getParkingSource() == ParkingSource.COMMUNITY) {
-                await(sessionBarrier);
+                awaitRequestWaitingForASpot();
             }
             return invocation.callRealMethod();
         }).when(repositoryAdapter).save(any(ParkingSession.class));
@@ -1308,7 +1393,7 @@ class ParkingSessionPostgisIntegrationTest {
                 : secondResult;
         assertThat((String) JsonPath.read(
                 conflict.getResponse().getContentAsString(), "$.code"))
-                .isEqualTo("ACTIVE_PARKING_SESSION_EXISTS");
+                .isEqualTo("SPOT_NOT_CLAIMABLE");
         String committedKey = firstResult.getResponse().getStatus() == 200 ? firstKey : secondKey;
         String rolledBackKey = firstResult.getResponse().getStatus() == 409 ? firstKey : secondKey;
 
@@ -1394,11 +1479,11 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.randomUUID(), ParkingSpotStatus.ACTIVE, clock.instant().plusSeconds(600));
         UUID firstUser = UUID.randomUUID();
         UUID secondUser = UUID.randomUUID();
-        CyclicBarrier spotSaveBarrier = new CyclicBarrier(2);
+        // The first claim is not stored before the second one waits for the spot.
         doAnswer(invocation -> {
             ParkingSpot candidate = invocation.getArgument(0);
             if (candidate.id().equals(spot.id()) && candidate.status() == ParkingSpotStatus.FILLED) {
-                await(spotSaveBarrier);
+                awaitRequestWaitingForASpot();
             }
             return invocation.callRealMethod();
         }).when(spotRepositoryAdapter).save(any(ParkingSpot.class));
@@ -1420,7 +1505,7 @@ class ParkingSessionPostgisIntegrationTest {
                     .orElseThrow();
             assertThat((String) JsonPath.read(
                     conflict.getResponse().getContentAsString(), "$.code"))
-                    .isEqualTo("CONFLICT");
+                    .isEqualTo("SPOT_NOT_CLAIMABLE");
         } finally {
             executor.shutdownNow();
         }
@@ -1551,7 +1636,11 @@ class ParkingSessionPostgisIntegrationTest {
                 UUID.class,
                 claimerId);
         assertThat(communitySessionId).isNotNull();
-        transitionApi(claimerId, communitySessionId, "complete").andExpect(status().isOk());
+        // Past the undo window: ending the record earlier would give the spot back.
+        jdbc.update("UPDATE parking_sessions SET claim_undo_until = started_at WHERE id = ?", communitySessionId);
+        transitionApi(claimerId, communitySessionId, "complete")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         UUID completedId = UUID.randomUUID();
         UUID cancelledId = UUID.randomUUID();
@@ -1899,23 +1988,32 @@ class ParkingSessionPostgisIntegrationTest {
     }
 
     private void awaitBlockedIdempotencyClaim() {
+        awaitBlockedStatement("%idempotency_records%", "The retry did not block on the in-flight idempotency claim");
+    }
+
+    private void awaitRequestWaitingForASpot() {
+        awaitBlockedStatement("SELECT * FROM parking_spots WHERE id = % FOR UPDATE",
+                "The second request did not wait for the spot");
+    }
+
+    private void awaitBlockedStatement(String statement, String failure) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < deadline) {
-            Integer blockedClaims = jdbc.queryForObject(
+            Integer blocked = jdbc.queryForObject(
                     """
                     SELECT count(*)
                     FROM pg_stat_activity
                     WHERE datname = current_database()
                       AND pid <> pg_backend_pid()
                       AND wait_event_type = 'Lock'
-                      AND query ILIKE '%idempotency_records%'
+                      AND query ILIKE ?
                     """,
-                    Integer.class);
-            if (blockedClaims != null && blockedClaims > 0) {
+                    Integer.class, statement);
+            if (blocked != null && blocked > 0) {
                 return;
             }
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
         }
-        throw new AssertionError("The retry did not block on the in-flight idempotency claim");
+        throw new AssertionError(failure);
     }
 }

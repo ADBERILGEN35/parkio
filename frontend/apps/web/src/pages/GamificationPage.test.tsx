@@ -107,7 +107,7 @@ describe('GamificationPage', () => {
   });
 
   it.each([
-    ['tr', '.', ['Toplam 110.100 puan', 'Sonraki seviyeye 18.300 puan (10)', 'Sonraki seviyeye 110.100 / 128.400 puan.', '+1.200', '10.000 m']],
+    ['tr', '.', ['Toplam 110.100 puan', '10. seviyeye 18.300 puan kaldı', 'Sonraki seviyeye 110.100 / 128.400 puan.', '+1.200', '10.000 m']],
     ['en', ',', ['110,100 total points', '18,300 pts to level 10', '110,100 / 128,400 points toward the next level.', '+1,200', '10,000 m']],
   ] as const)('groups the digits of long numbers (%s)', async (locale, mark, texts) => {
     await withLocale(locale);
@@ -254,6 +254,41 @@ describe('GamificationPage', () => {
         'Not applied yet: these level limits and priorities do not change your searches today. Map search offers the same radius and result limits at every level.',
       ),
     ).toHaveLength(2);
+  });
+
+  // The rewards that gamification-service seeds (V4__create_reward_rules.sql).
+  it.each([
+    [
+      'en',
+      'How to earn points',
+      [
+        ['Share a valid spot', '+5'],
+        ['Your spot gets verified', '+20'],
+        ["Verify someone else's spot", '+5'],
+        ['Someone takes your spot', '+30'],
+        ['Mark that you took a spot', '+10'],
+      ],
+    ],
+    [
+      'tr',
+      'Nasıl puan kazanılır?',
+      [
+        ['Geçerli bir park yeri paylaşın', '+5'],
+        ['Paylaştığınız yer doğrulansın', '+20'],
+        ['Başka bir paylaşımı doğrulayın', '+5'],
+        ['Paylaştığınız yer alınsın', '+30'],
+        ['Aldığınız yeri işaretleyin', '+10'],
+      ],
+    ],
+  ] as const)('lists the five actions that earn points, with their points (%s, PG-17)', async (locale, title, actions) => {
+    await withLocale(locale);
+    useGamificationHandlers();
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+    for (const [action, points] of actions) {
+      expect(screen.getByText(action).closest('li')).toHaveTextContent(`${action}${points}`);
+    }
   });
 
   it('highlights the current level in the roadmap', async () => {

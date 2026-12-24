@@ -109,7 +109,7 @@ public class AuditedAdminActions {
             return AuthErrorCode.CONFLICT.name();
         }
         if (ex instanceof EmailDeliveryFailure) {
-            return "EMAIL_DELIVERY_UNAVAILABLE";
+            return AuthErrorCode.EMAIL_DELIVERY_UNAVAILABLE.name();
         }
         return "INTERNAL_ERROR";
     }

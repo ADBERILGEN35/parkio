@@ -54,6 +54,7 @@ describe('parking API path ids', () => {
     );
     await expect(api.claimSpot(id, 'claim-key')).rejects.toBeInstanceOf(ValidationError);
     await expect(api.getMySpot(id)).rejects.toBeInstanceOf(ValidationError);
+    await expect(api.withdrawSpot(id)).rejects.toBeInstanceOf(ValidationError);
     expect(requests).toEqual([]);
   });
 
@@ -84,6 +85,20 @@ describe('parking API path ids', () => {
     expect((error as ValidationError).fieldErrors).toEqual([
       { field: 'spotId', message: 'must be a UUID' },
     ]);
+  });
+
+  it('withdraws a spot without a body, and answers the owner’s view of it', async () => {
+    const withdrawn = { id: SPOT_ID, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' };
+    let sent = '';
+    server.use(
+      http.post(`${BASE}/parking/spots/:id/withdraw`, async ({ request }) => {
+        sent = await request.text();
+        return HttpResponse.json(withdrawn);
+      }),
+    );
+    await expect(parkingApi().withdrawSpot(SPOT_ID)).resolves.toEqual(withdrawn);
+    expect(requests).toEqual([`POST /api/v1/parking/spots/${SPOT_ID}/withdraw`]);
+    expect(sent).toBe('');
   });
 
   it('still sends valid session ids', async () => {

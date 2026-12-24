@@ -1,7 +1,8 @@
-# Private GHCR linux/amd64 MinIO pins
+# MinIO images: pins and where they come from (linux/amd64)
 
 The September 2024 images get no more fixes. The compose files, scripts, workflows and tests name their replacement,
-which `minio-upgrade-drill.yml` built from source, scanned, drilled and published (run 51446533677):
+which `minio-upgrade-drill.yml` built from source, scanned, drilled and published (run 51446533677). Production runs it since
+2026-12-23. Both packages are public, on purpose:
 
 | Role | Version | Published GHCR platform manifest |
 | --- | --- | --- |
@@ -9,7 +10,12 @@ which `minio-upgrade-drill.yml` built from source, scanned, drilled and publishe
 | mc | `RELEASE.2025-08-13T08-35-41Z` with updated dependencies | `ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51` |
 
 How to publish, move the pins, upgrade the host and go back: [minio-upgrade-runbook.md](minio-upgrade-runbook.md).
-The rest of this page is about the September 2024 images. They stay the way back.
+
+The jobs that start the photo store still refuse pull requests from forks. A fork could read these two images,
+but not the September 2024 images below; to let forks in is a decision of its own.
+
+The rest of this page is about the September 2024 images. They stay the way back, but never on the volume that the new
+server has used ([Going back](minio-upgrade-runbook.md#4-going-back)).
 
 Upstream attribution: MinIO is AGPLv3. The server image license extracted from
 layer `sha256:7eb10b7b511b26d3be66c93054882f00f38464bebba2026a18fed0d37af6a3f0`
@@ -60,9 +66,7 @@ Unresolved compatibility constraints (no working supported path yet):
   build/smoke/backup/restore run would be required before treating ARM as
   supported. That artifact does not exist.
 
-The previous isolated offsite fixture
-`quay.io/minio/minio@sha256:7d80fd232a2f7108aa6f133fcfe5fade3f1626d92d31ae1318076e7aa61928a2`
-returns `unauthorized` from Quay. `scripts/restore-drill-offsite.sh` now starts
-the ephemeral offsite container from the verified private GHCR dest (or
-`BACKUP_OFFSITE_MINIO_IMAGE` / `MINIO_IMAGE`). Isolation remains a second
-container, credentials, and network role — not a second unpullable digest.
+The offsite drill (`scripts/restore-drill-offsite.sh`, local or CI only) starts its second server from
+`BACKUP_OFFSITE_MINIO_IMAGE`, else from the image of the stack (`MINIO_IMAGE`). Its isolation is a second container,
+credentials and network role, not a second image: the one it had,
+`quay.io/minio/minio@sha256:7d80fd232a2f7108aa6f133fcfe5fade3f1626d92d31ae1318076e7aa61928a2`, answers `unauthorized`.

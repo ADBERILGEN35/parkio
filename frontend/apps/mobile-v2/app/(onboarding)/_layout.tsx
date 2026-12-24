@@ -1,6 +1,9 @@
 import { Redirect, Stack } from 'expo-router';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
+
+const pageLayout = pageColumn();
 
 export default function OnboardingLayout() {
   const theme = useTheme();
@@ -19,6 +22,7 @@ export default function OnboardingLayout() {
 
   return (
     <Stack
+      screenLayout={pageLayout}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },

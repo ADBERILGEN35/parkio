@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_PICKER_ZOOM, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -225,10 +226,13 @@ function Picker({
   );
 }
 
+/** The map is as wide as the window; words, search and button keep to a page's width, as elsewhere. */
+const column = { width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center' } as const;
+
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   search: { flexGrow: 0, flexShrink: 1 },
-  searchContent: { padding: 16, paddingTop: 4, gap: 12 },
+  searchContent: { ...column, padding: 16, paddingTop: 4, gap: 12 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -251,5 +255,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  footer: { padding: 16, gap: 12 },
+  footer: { ...column, padding: 16, gap: 12 },
 });

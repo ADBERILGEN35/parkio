@@ -124,6 +124,8 @@ public class AccountErasureHandler {
                 ERASED_USER_SENTINEL, authUserId);
         jdbc.update("UPDATE moderation_decisions SET moderator_id = ? WHERE moderator_id = ?",
                 ERASED_USER_SENTINEL, authUserId);
+        jdbc.update("UPDATE sharer_case_links SET opened_by = ? WHERE opened_by = ?",
+                ERASED_USER_SENTINEL, authUserId);
         // Unconditional rewrites: V14 exempts sentinel rows from the reporter/appellant uniqueness,
         // so a second erased user whose rows coincide with existing sentinel rows is still fully
         // anonymized (the former NOT EXISTS guards skipped such rows and left the user id behind).

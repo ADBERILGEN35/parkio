@@ -6,7 +6,8 @@
  * dependency in this framework-agnostic package.
  */
 
-export const DEFAULT_RASTER_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+/** The one address that OpenStreetMap's tile usage policy names; its a/b/c hosts are the old way. */
+export const DEFAULT_RASTER_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 export const DEFAULT_OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 

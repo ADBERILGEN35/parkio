@@ -59,6 +59,8 @@ public class RecommendationController {
     @Operation(
             summary = "Recommend parking candidates near a destination",
             description = "Composes municipal facilities and community spots around a Destination. "
+                    + "A car park that its city calls closed now, or that is not open to the public (restricted, "
+                    + "residents, private), is left out. "
                     + "Order is distance-ascending when ranking is disabled; deterministic "
                     + "weighted ranking when parkio.spa.ranking.enabled=true. "
                     + "When ranking evaluation is enabled, response may include an opaque "

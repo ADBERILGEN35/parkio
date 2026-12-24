@@ -19,7 +19,7 @@ export interface MapFloatingControlsProps {
 }
 
 const railButtonClass =
-  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 focus-visible:ring-inset motion-safe:active:scale-95 disabled:opacity-60';
+  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-inset motion-safe:active:scale-95 aria-disabled:opacity-60';
 
 /**
  * Locate + zoom stack — DESIGN_SYSTEM §2.5 map controls.
@@ -60,7 +60,7 @@ export function MapFloatingControls({
           title={t('parkingSession.recenterAria')}
           data-testid="parked-car-recenter"
           onClick={onFocusParkedCar}
-          className="pointer-events-auto flex h-touch w-touch items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-lg transition-all duration-std hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+          className="pointer-events-auto flex h-touch w-touch items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-lg transition-all duration-std hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
         >
           <Icon name="directions_car" className="text-[min(1.25rem,28px)] leading-none text-primary" />
         </button>
@@ -74,9 +74,12 @@ export function MapFloatingControls({
           aria-label={t('locateAria')}
           title={t('locateAria')}
           data-testid="map-floating-locate"
-          disabled={locating}
+          // Not `disabled`: the pressed button would drop the keyboard to the page.
+          aria-disabled={locating || undefined}
           aria-busy={locating || undefined}
-          onClick={onLocate}
+          onClick={() => {
+            if (!locating) onLocate();
+          }}
           className={railButtonClass}
         >
           <Icon
@@ -92,6 +95,8 @@ export function MapFloatingControls({
               aria-label={t('zoomIn')}
               title={t('zoomIn')}
               data-testid="map-floating-zoom-in"
+              // A held Enter goes on zooming (app/heldEnter.ts).
+              data-hold-enter
               // The press goes with the move, as MapLibre's own zoom buttons do: the page counts a move
               // that carries a browser event as the user's.
               onClick={(event) => map?.zoomIn(undefined, { originalEvent: event.nativeEvent })}
@@ -105,6 +110,7 @@ export function MapFloatingControls({
               aria-label={t('zoomOut')}
               title={t('zoomOut')}
               data-testid="map-floating-zoom-out"
+              data-hold-enter
               onClick={(event) => map?.zoomOut(undefined, { originalEvent: event.nativeEvent })}
               className={railButtonClass}
             >

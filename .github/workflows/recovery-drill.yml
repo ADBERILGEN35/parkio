@@ -32,6 +32,8 @@ on:
       - "scripts/backup-minio.sh"
       - "scripts/lib/backup-common.sh"
       - "scripts/lib/erasure-tombstones.sh"
+      - "scripts/ci/gradle_ro_dep_cache.py"
+      - "gradle/image-build.sh"
       - "docker/docker-compose.recovery-drill.yml"
       - "docker/docker-compose.recovery-drill-isolated.yml"
       - "services/auth-service/src/main/java/com/parkio/auth/infrastructure/recovery/**"
@@ -61,14 +63,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -95,6 +97,9 @@ jobs:
           key: gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
+
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
 
       - name: Run the drill
         run: |

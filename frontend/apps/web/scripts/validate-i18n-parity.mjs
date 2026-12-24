@@ -28,17 +28,18 @@ function extractPlaceholders(value) {
 }
 
 function listNamespaceFiles() {
-  const dir = path.join(localesRoot, 'tr');
-  return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+  const files = ['tr', 'en'].flatMap((language) => fs.readdirSync(path.join(localesRoot, language)));
+  return [...new Set(files)].filter((f) => f.endsWith('.json')).sort();
 }
 
 let failed = false;
+let compared = 0;
 
 for (const file of listNamespaceFiles()) {
   const trPath = path.join(localesRoot, 'tr', file);
   const enPath = path.join(localesRoot, 'en', file);
-  if (!fs.existsSync(enPath)) {
-    console.error(`Missing English file for ${file}`);
+  if (!fs.existsSync(enPath) || !fs.existsSync(trPath)) {
+    console.error(`Missing ${fs.existsSync(enPath) ? 'Turkish' : 'English'} file for ${file}`);
     failed = true;
     continue;
   }
@@ -70,6 +71,7 @@ for (const file of listNamespaceFiles()) {
     }
   }
 
+  compared += trMap.size;
   for (const [key, trVal] of trMap) {
     const enVal = enMap.get(key);
     if (typeof trVal === 'string' && trVal.trim() === '') {
@@ -98,8 +100,13 @@ for (const file of listNamespaceFiles()) {
   }
 }
 
+if (compared === 0) {
+  console.error('No texts found to compare');
+  failed = true;
+}
+
 if (failed) {
   process.exit(1);
 }
 
-console.log('i18n parity OK');
+console.log(`i18n parity OK: ${compared} texts in each language`);

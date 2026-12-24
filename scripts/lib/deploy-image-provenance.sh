@@ -129,6 +129,13 @@ for name, svc in sorted(services.items()):
 if errors:
     for e in errors:
         print(f"ERROR: image provenance: {e}", file=sys.stderr)
+    # root is not signed in to the registry on the production host.
+    if any("UNAUTHORIZED" in e or "DENIED" in e for e in errors):
+        print(
+            "HINT: the registry does not know this shell. export DOCKER_CONFIG as in HOSTED-BETA-RUNBOOK.md, "
+            "\"Commands on the production host\", and repeat.",
+            file=sys.stderr,
+        )
     sys.exit(1)
 print(f"image provenance: ok ({len(services)} services)")
 sys.exit(0)

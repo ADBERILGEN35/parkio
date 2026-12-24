@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast, type ExternalToast } from 'sonner';
 
 type ToastKind = 'success' | 'error' | 'warning' | 'info' | 'copyable';
 
@@ -6,12 +6,18 @@ function toastId(kind: ToastKind, message: string) {
   return `${kind}:${message}`;
 }
 
+/** Time to notice a message and to read it at the pace of subtitles, about 17 characters a second. */
+const readingTime = (message: string) => Math.max(4_000, 2_000 + 60 * message.length);
+
+/** The least for an error: often nothing else on the page says that something did not happen. */
+export const ERROR_TIME = 10_000;
+
 export function showSuccess(message: string) {
-  toast.success(message, { id: toastId('success', message) });
+  toast.success(message, { id: toastId('success', message), duration: readingTime(message) });
 }
 
 export function showError(message: string) {
-  toast.error(message, { id: toastId('error', message) });
+  toast.error(message, { id: toastId('error', message), duration: Math.max(ERROR_TIME, readingTime(message)) });
 }
 
 /**
@@ -49,9 +55,19 @@ export function showErrorWithReload(message: string, reloadLabel: string) {
 }
 
 export function showWarning(message: string) {
-  toast.warning(message, { id: toastId('warning', message) });
+  toast.warning(message, { id: toastId('warning', message), duration: readingTime(message) });
 }
 
-export function showInfo(message: string) {
-  toast.info(message, { id: toastId('info', message) });
+/** With `more`, a second line and a button, it stays longer: there has to be time to read and press. */
+export function showInfo(message: string, more?: Pick<ExternalToast, 'description' | 'action'>) {
+  toast.info(message, {
+    id: toastId('info', message),
+    duration: readingTime(message),
+    ...(more && { ...more, duration: 10_000 }),
+  });
+}
+
+/** Takes an info off the screen before its time, once what it says or offers no longer fits. */
+export function dismissInfo(message: string) {
+  toast.dismiss(toastId('info', message));
 }

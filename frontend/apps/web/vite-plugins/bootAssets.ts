@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import type { Logger, Plugin, Rollup } from 'vite';
+import type { HtmlTagDescriptor, Logger, Plugin, Rollup } from 'vite';
 
 type OutputBundle = Rollup.OutputBundle;
 type OutputChunk = Rollup.OutputChunk;
@@ -138,6 +138,16 @@ export const STAFF_ONLY: readonly RegExp[] = [
 export const ENGLISH_CATALOGUE: readonly RegExp[] = [
   /\/src\/i18n\/catalogues\/en\.ts$/,
   /\/src\/i18n\/locales\/en\//,
+];
+
+/**
+ * Small parts of pages behind the sign-in that the build keeps out of small-chunk folding as well
+ * (vite-plugins/staffOnDemand.ts). Rollup folded the first into a file of the signed-out Explore page,
+ * and a piece of that page into the file of the second: every visitor downloaded both.
+ */
+export const SIGNED_IN_PARTS: readonly RegExp[] = [
+  /\/src\/components\/parking\/InlineConfirmPanel\.tsx$/,
+  /\/packages\/validation\/src\/quick-actions\.ts$/,
 ];
 
 /**
@@ -305,12 +315,13 @@ const ASSISTANT_CODE: readonly RegExp[] = [
 ];
 
 /**
- * Every path rule a build check relies on: the protected on-demand code, the code never at start-up,
- * the page pattern of the page-chunk check and the assistant, whose file every build has. A rule that
- * matches nothing (a file or folder renamed) would turn its check off.
+ * Every path rule a build check relies on: the protected on-demand code, the parts kept out of the
+ * folding, the code never at start-up, the page pattern of the page-chunk check and the assistant, whose
+ * file every build has. A rule that matches nothing (a file or folder renamed) would turn its check off.
  */
 export const PATH_RULES: readonly RegExp[] = [
   ...PROTECTED_ON_DEMAND,
+  ...SIGNED_IN_PARTS,
   ...NEVER_AT_START_UP,
   PAGE_MODULE,
   ASSISTANT_ON_THE_MAP,
@@ -493,6 +504,37 @@ export function bootPreloadTags(bundle: OutputBundle, entry: OutputChunk, base: 
 }
 
 /**
+ * PF-8: links to everything that a signed-in visitor of /map needs besides the start-up files, in a
+ * template, where the browser leaves them alone. The sign-in page takes them out while the visitor
+ * types (src/pages/auth/useMapFilesAhead.ts): only the page's HTML names the files of its own build.
+ */
+export function mapFilesTemplate(
+  bundle: OutputBundle,
+  entry: OutputChunk,
+  base: string,
+  paths: readonly VisitorPath[] = VISITOR_PATHS,
+): HtmlTagDescriptor {
+  const startUp = new Set(visitorPathFiles(bundle, entry, []));
+  const roots = paths.filter(({ key }) => key === 'signedInMapGzip').flatMap((path) => path.roots);
+  return {
+    tag: 'template',
+    attrs: { id: 'parkio-map-files' },
+    children: visitorPathFiles(bundle, entry, roots)
+      .filter((fileName) => !startUp.has(fileName))
+      .map((fileName) => ({
+        tag: 'link',
+        attrs: {
+          rel: 'prefetch',
+          as: fileName.endsWith('.css') ? 'style' : 'script',
+          crossorigin: true,
+          href: `${base}${fileName}`,
+        },
+      })),
+    injectTo: 'head',
+  };
+}
+
+/**
  * Gives each entry HTML the full list of what the first screen needs, and fails the build when
  * the output grows past bundle-budget.json.
  */
@@ -511,12 +553,14 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
     },
     transformIndexHtml: {
       order: 'post',
-      handler(_html, { bundle, chunk }) {
+      handler(_html, { bundle, chunk, path }) {
         if (!bundle || !chunk) return [];
         entry = chunk;
         // Vite links the entry's static imports itself; a duplicate link would fetch nothing new.
         const existing = new Set(chunk.imports.map((fileName) => `${base}${fileName}`));
-        return bootPreloadTags(bundle, chunk, base).filter((tag) => !existing.has(tag.attrs.href));
+        const boot = bootPreloadTags(bundle, chunk, base).filter((tag) => !existing.has(tag.attrs.href));
+        // Not on the Explore page: whoever goes to the sign-in from there has the map already.
+        return path === '/index.html' ? [...boot, mapFilesTemplate(bundle, chunk, base, paths)] : boot;
       },
     },
     generateBundle: {
@@ -547,8 +591,8 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (stale.length > 0) {
           this.error(
             `path rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
-              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, NEVER_AT_START_UP, ' +
-              'PAGE_MODULE or the rules of the assistant in vite-plugins/bootAssets.ts.',
+              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, SIGNED_IN_PARTS, ' +
+              'NEVER_AT_START_UP, PAGE_MODULE or the rules of the assistant in vite-plugins/bootAssets.ts.',
           );
         }
         const pathRoots = paths.flatMap(({ roots }) => roots);

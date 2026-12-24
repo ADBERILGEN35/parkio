@@ -245,9 +245,9 @@ gateway-service README for the edge enforcement and fail-closed behavior.
 
 ## Account recovery and credential rotation
 
-`POST /api/v1/auth/forgot-password` accepts an email address and always returns
-`200 OK`. Unknown users, accounts that may not reset and cooldown-limited requests
-are indistinguishable to the caller. These accounts may reset: verified active ones;
+`POST /api/v1/auth/forgot-password` accepts an email address and returns `200 OK`
+whatever the account. Unknown users, accounts that may not reset and cooldown-limited
+requests are indistinguishable to the caller. These accounts may reset: verified active ones;
 those still pending verification (see below); and verified suspended ones, because an
 appeal needs the password. A suspended account stays suspended: sign-in is refused as
 before, and only the appeal session opens with the new password. Banned accounts and
@@ -255,9 +255,43 @@ those deleted or being deleted get no mail. Outside the cooldown window auth-ser
 generates a new secure random token, sends it through the password reset email sender,
 and once the provider has taken the mail consumes the user's previous active reset
 tokens and stores the new one's one-way hash in `password_reset_tokens`. Reset tokens expire after
-`parkio.security.password-reset.token-ttl` (1 hour by default). Request
+`parkio.security.password-reset.token-ttl` (1 hour by default); the last one that an address gets
+for now lives longer (see [the limits](#limits-of-mails-and-registrations)). Request
 cooldown is Redis-backed through `parkio.security.password-reset.request-cooldown`
-(5 minutes by default), keyed by normalized email.
+(5 minutes by default), keyed by normalized email. It is taken before the answer and
+before the account is looked up: while Redis is away or refuses writes, every address
+gets the same `503 EMAIL_DELIVERY_UNAVAILABLE` and no mail goes out. A new verification
+link (below) follows the same rule.
+
+### Limits of mails and registrations
+
+| Setting | Default | Above it |
+|---|---|---|
+| `parkio.auth.mail.daily-limit-per-address` | 5 mails to one address in any 24 hours, all kinds together | nothing is sent and the answer stays the same; the mailbox has a link that works, see below |
+| `parkio.auth.mail.hourly-limit` | 60 mails to all addresses in any hour | nothing is sent and the answer stays the same |
+| `parkio.auth.registration.client-hourly-limit` | 20 registrations of one client address (an IPv6 /64) in any hour | `429 RATE_LIMITED` with `Retry-After`, before the address is looked up |
+
+`0` is no limit. The counts are rolling windows in Redis, shared by all instances and kept under keyed
+digests, so no count starts afresh at midnight. A mail counts from the moment it is handed to the provider;
+it is taken back when the provider refuses it or cannot be reached, not when its answer is missing, because
+the mail may have gone out then. A request whose mail was withheld starts no cooldown, and an
+account registered meanwhile gets its link by registering or asking again. An administrator who resends a
+verification mail does see the limit: `429 RATE_LIMITED` with `Retry-After`. Each withheld mail is one log line
+with a pseudonym of the address and one count in `email_withheld_total` (`limit="address"` or `"all"`);
+refused registrations count in `registration_client_limited_total`.
+
+Whoever knows an address can use up its mails. That does not keep its owner out:
+
+- The last mail an address gets for now has a link that works until the next mail can go out, at most 24 hours,
+  and the mail names that time.
+- A notice without a link ("you already have an account") goes out at most twice in 24 hours and never as the
+  last mail.
+- An address without a reset link that works gets one above its five, at most two more in 24 hours: when another
+  password has just ended the links of an unverified account, and when somebody asks for a reset. The hourly
+  limit holds for these too. A link whose mail failed is ended, so it does not count as one that works.
+
+While Redis is away, nothing is limited: a registration goes on and mails its link (as without its cooldown),
+the other two mails are refused already by their cooldown (`503`).
 
 `POST /api/v1/auth/reset-password` accepts the raw reset token and a new password.
 The token is hashed before lookup, must be unexpired and unused, and is marked
@@ -310,8 +344,8 @@ stored hash and expiry, then marks the account verified and, when it was pending
 `ACTIVE`. A link works once: a used, invalid or expired one returns the safe
 `400 INVALID_VERIFICATION_TOKEN` error.
 
-`POST /api/v1/auth/resend-verification` accepts an email address and always
-returns `202 Accepted`. It is enumeration-safe: unknown, already verified and
+`POST /api/v1/auth/resend-verification` accepts an email address and returns
+`202 Accepted` whatever the account. It is enumeration-safe: unknown, already verified and
 cooldown-limited requests are not distinguishable to the caller. For pending
 accounts outside the cooldown window, the old verification hash is replaced with
 a newly generated token hash.
@@ -340,7 +374,8 @@ With `PARKIO_EMAIL_PROVIDER=resend`, missing API key or from address fails
 startup. With the `prod` or `hosted-beta` profile active, auth-service also fails startup if the
 logging provider is selected or raw-token logging is enabled. Delivery counters
 are exported at `/actuator/prometheus` as `email_sent_total`,
-`email_failed_total`, and `email_verification_sent_total`.
+`email_failed_total`, and `email_verification_sent_total`; `email_withheld_total` counts
+the mails that a limit kept back.
 
 **Send failure / ambiguous acceptance semantics:** Auth sends transactional email
 synchronously, outside any database transaction, so no pooled connection is held during
@@ -355,12 +390,14 @@ token intentionally uses a new key and is a distinct send. Provider HTTP accepta
 Finite Resend HTTP timeouts default to connect **2s** and read **5s**
 (`parkio.email.resend.connect-timeout` / `read-timeout`).
 
-Public `POST /resend-verification` and `POST /forgot-password` absorb
-`EmailDeliveryException` **after** the service method exits and always return
-`202` / `200` respectively — eligible, unknown and ineligible accounts stay
-indistinguishable. Both send first and store the new token only once the provider has
-taken the message. The request cooldown is given back only when the provider answered
-with an error status, which says it did not take the message. After a time-out, a
+Public `POST /resend-verification` and `POST /forgot-password` look the account up and
+send **after** the answer (`202` / `200`), so a failed delivery is only logged and
+eligible, unknown and ineligible accounts stay indistinguishable. Only the request
+cooldown is asked before the answer; without its store both return `503` for every
+address. Both send first and store the new token only once the provider has
+taken the message. The request cooldown is given back only when it is certain that nothing
+went out: the provider answered with an error status, which says it did not take the
+message, or there was no connection to it (refused, unknown host). After a time-out, a
 broken connection or a `502`, `504` or `524` (sent by a proxy in front of the provider)
 the message may still have gone out, so the cooldown stays and a repeated request
 cannot send a second one.
@@ -372,9 +409,9 @@ after a refusal mails a new link.
 
 | Outcome | Account / token state |
 |---|---|
-| Provider 4xx/5xx or transport error | Resend keeps the previous verification hash; forgot-password keeps the prior active reset token; register keeps the committed account and outbox row, whose first link was not delivered |
+| Provider 4xx/5xx or transport error | Resend keeps the previous verification hash; forgot-password keeps the prior active reset token; register keeps the committed account and outbox row, whose first link was not delivered; the reset link of a "choose a password" mail is ended |
 | Provider HTTP 2xx | Token hash is stored (on register it was committed with the new pending account before the send); inbox delivery is separate |
-| Ambiguous timeout after provider may have accepted | Resend / forgot-password store no new token: a delivered message, if any, carries a token that was never stored and cannot verify; treat as a failed send and use a fresh resend. Register: the committed link works if the message arrived |
+| Ambiguous timeout after provider may have accepted | Resend / forgot-password store no new token: a delivered message, if any, carries a token that was never stored and cannot verify; treat as a failed send and use a fresh resend. Register: the committed verification link works if the message arrived; the reset link of a "choose a password" mail is ended, and the owner asks for another one |
 
 **Retry / outbox plan (R5.4):** If delivery volume or reliability requirements grow,
 introduce an `email_outbox` table (same pattern as notification-service push attempts):

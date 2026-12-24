@@ -57,6 +57,9 @@ require_contains "$ROOT/docker/docker-compose.yml" "$EXPECTED_SERVER" "compose m
 require_contains "$ROOT/docker/docker-compose.yml" "$EXPECTED_MC" "compose mc default"
 require_contains "$ROOT/docker/.env.example" "$EXPECTED_SERVER" ".env.example MINIO_IMAGE"
 require_contains "$ROOT/docker/.env.example" "$EXPECTED_MC" ".env.example MINIO_MC_IMAGE"
+# Without these lines a rollback starts the server of the older release on an upgraded volume.
+require_contains "$ROOT/docker/.env.invite-production.example" "$EXPECTED_SERVER" ".env.invite-production.example MINIO_IMAGE"
+require_contains "$ROOT/docker/.env.invite-production.example" "$EXPECTED_MC" ".env.invite-production.example MINIO_MC_IMAGE"
 
 for wf in backup-restore-drill.yml runtime-validation.yml performance-smoke.yml chaos-validation.yml restore-drill-01-procedure.yml; do
   require_contains "$ROOT/.github/workflows/$wf" "$EXPECTED_SERVER" "workflow $wf MINIO_IMAGE"

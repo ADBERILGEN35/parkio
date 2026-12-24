@@ -228,7 +228,7 @@ function StartCard({
           />
         ) : phase === 'permissionDeniedAsk' ? (
           <Button
-            label={t('common.allow')}
+            label={t('common.next')}
             size="sm"
             variant="tonal"
             loading={busy}

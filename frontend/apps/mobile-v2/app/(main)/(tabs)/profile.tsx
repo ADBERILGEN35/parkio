@@ -189,7 +189,7 @@ export default function ProfileScreen() {
           )}
           <ListRow icon="tune-variant" label={t('profile.menu.notifications')} onPress={() => router.push('/(main)/profile/preferences')} />
           {appConfig.features.smartReturn && (
-            <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={t('smartReturn.beta')} onPress={() => router.push('/(main)/smart-return')} />
+            <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={appConfig.appEnv !== 'production' ? t('smartReturn.beta') : undefined} onPress={() => router.push('/(main)/smart-return')} />
           )}
           <ListRow icon="lock-outline" label={t('profile.menu.changePassword')} onPress={() => router.push('/(main)/profile/change-password')} />
           {/* Only while the server offers deletion; no word about it otherwise. */}

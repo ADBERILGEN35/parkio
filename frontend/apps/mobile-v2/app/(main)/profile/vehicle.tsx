@@ -185,5 +185,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1 },
   loading: { padding: 20, gap: 12 },
   scroll: { padding: 20, paddingTop: 8, gap: 14 },
-  chips: { gap: 8, paddingVertical: 2 },
+  // The scroll view cuts what lies outside of it, also the room around a chip that takes presses.
+  chips: { gap: 8, paddingVertical: 6 },
 });

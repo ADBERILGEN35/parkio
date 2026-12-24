@@ -85,7 +85,7 @@ function LanguageSwitch() {
           className={
             locale === language.locale
               ? 'min-h-11 rounded-full bg-primary-container px-md text-label-md font-semibold text-on-primary-container'
-              : 'min-h-11 rounded-full px-md text-label-md font-medium text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+              : 'min-h-11 rounded-full px-md text-label-md font-medium text-on-surface-variant hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary'
           }
         >
           {language.name}

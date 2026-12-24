@@ -30,9 +30,14 @@ public enum MediaErrorCode {
     SERVICE_UNAVAILABLE,
     /**
      * The account reached its daily upload limit; nothing was stored (mapped to 429, with the
-     * time until a place comes free). Not the gateway's {@code RATE_LIMITED}, which passes in seconds.
+     * time until a place comes free).
      */
     MEDIA_QUOTA_EXCEEDED,
+    /**
+     * The account made too many upload attempts within an hour; the photo was not looked at (mapped to
+     * 429, with the time until the next attempt). The gateway's limiter answers with the same code.
+     */
+    RATE_LIMITED,
     /**
      * The photo belongs to a parking spot (or parking-service says a spot uses it), so the owner may
      * not delete it (mapped to 409). Account erasure does not go through this check.

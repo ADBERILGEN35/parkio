@@ -7,8 +7,9 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 /**
- * V2 design-system text input: near-borderless field on a `surface` background
- * with a soft shadow; focus swaps the hairline ring for a 2px primary ring.
+ * V2 design-system text input: a field on a `surface` background with a soft shadow. Its fill is the page's
+ * own colour, so the edge is what shows where to type. The edge is a border, which a contrast theme keeps (it
+ * drops shadows, and a ring is one); with the focus in the field it is a 2px primary line.
  */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   { label, error, id, className, ...props },
@@ -28,10 +29,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : props['aria-describedby']}
         className={cn(
-          'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
+          'w-full rounded-lg border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
           'placeholder:text-outline transition-shadow duration-std',
-          'focus:outline-none focus:ring-2',
-          error ? 'ring-1 ring-error focus:ring-error' : 'ring-1 ring-outline-variant/40 focus:ring-primary',
+          'focus:outline-none focus:ring-1',
+          error ? 'border-error focus:ring-error' : 'border-control-border focus:border-primary focus:ring-primary',
           className,
         )}
         {...props}

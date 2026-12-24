@@ -311,6 +311,7 @@ describe('ReportsPage', () => {
     const user = userEvent.setup();
     useReportsHandlers([], [appealableDecision]);
     let casesCalls = 0;
+    let appeals = 0;
     server.use(
       http.get(`${API_BASE}/moderation/cases/me`, () => {
         casesCalls += 1;
@@ -318,9 +319,10 @@ describe('ReportsPage', () => {
           casesCalls === 1 ? [appealableDecision] : [{ ...appealableDecision, appealable: false, appealStatus: 'OPEN' }],
         );
       }),
-      http.post(`${API_BASE}/moderation/appeals`, () =>
-        HttpResponse.json(apiErrorBody('DUPLICATE_APPEAL', 'Already appealed.'), { status: 409 }),
-      ),
+      http.post(`${API_BASE}/moderation/appeals`, () => {
+        appeals += 1;
+        return HttpResponse.json(apiErrorBody('DUPLICATE_APPEAL', 'Already appealed.'), { status: 409 });
+      }),
     );
     renderWithProviders(<ReportsPage />, { authRoles: ['USER'], initialEntries: [address] });
 
@@ -332,7 +334,13 @@ describe('ReportsPage', () => {
     expect(await screen.findByText('You have already appealed this case.')).toBeInTheDocument();
     expect(await screen.findByText('Your appeal is being reviewed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Appeal this decision' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Submit appeal' })).toBeDisabled();
+    // The form is over: it keeps the keyboard and the note, and sends nothing more.
+    const submit = screen.getByRole('button', { name: 'Submit appeal' });
+    expect(submit).toHaveFocus();
+    expect(submit).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByLabelText('Why should this decision be reconsidered? (optional)')).toHaveAttribute('readonly');
+    await user.click(submit);
+    expect(appeals).toBe(1);
     expect(screen.queryByText('Could not submit appeal.')).not.toBeInTheDocument();
   });
 
@@ -607,7 +615,7 @@ describe('from a sanction notification to a submitted appeal', () => {
       { authRoles: ['USER'], initialEntries: ['/notifications'] },
     );
 
-    expect(await screen.findByText('Update')).toBeInTheDocument();
+    expect(await screen.findByText('The review of your account is over')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View the decision' })).not.toBeInTheDocument();
   });
 });

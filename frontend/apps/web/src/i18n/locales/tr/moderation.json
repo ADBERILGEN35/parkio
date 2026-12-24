@@ -9,7 +9,7 @@
     "submitted": "{{when}} gönderildi · {{time}}",
     "windowOpen": "{{time}} tarihine kadar yayınlanabilir · {{remaining}}",
     "lessThanAMinute": "1 dk'dan az kaldı",
-    "windowClosed": "Yayınlamak için geç: inceleme başarısız olarak işaretlenecek.",
+    "windowClosed": "Yayınlamak için geç: “Zamanında incelenemedi” olarak işaretlenecek.",
     "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkında karar veremezsiniz; kararı başka bir moderatör verir.",
     "manualLocation": "Konum elle belirlendi",
     "photoAlt": "İnceleme bekleyen yerin fotoğrafı",
@@ -27,7 +27,6 @@
     "approved": "Onay kaydedildi. Yayınlanma süresi dolmadıysa Parkio yeri yayınlar.",
     "approvedTooLate": "Onay, yayınlanma süresi dolduktan sonra kaydedildi: yer yayınlanmayacak.",
     "rejected": "Ret kaydedildi.",
-    "alreadyDecided": "Bu yer için zaten karar verilmiş.",
     "decidedByOther": "Bu yer için başka bir yetkili zaten karar verdi; sizin kararınız ve notunuz kaydedilmedi.",
     "dismissDecided": "Listeden kaldır"
   },
@@ -80,7 +79,8 @@
     "resolveHint": "ONAYLA vakayı işlem yapmadan kapatır (bildirilen yer olduğu gibi kalır); diğer eylemler vakayı onaylar.",
     "selectAction": "Bir eylem seçin…",
     "actionRequired": "Vakayı çözmek için bir eylem seçin.",
-    "noteOptional": "Not (isteğe bağlı)",
+    "noteOptional": "İç not (isteğe bağlı)",
+    "noteHint": "Kararla birlikte saklanır. Yalnızca ekip okur; ilgili kişi bu notu değil, kararı ve gerekçesini görür.",
     "noteFieldLabel": "Not",
     "noteCounter": "{{count}}/{{max}} karakter",
     "resolveCase": "Vakayı çöz",
@@ -119,7 +119,8 @@
     "reject": "Reddet",
     "decisionFieldLabel": "Karar",
     "choiceRequired": "Kabul veya ret seçin.",
-    "resolutionNoteOptional": "Çözüm notu (isteğe bağlı)",
+    "resolutionNoteOptional": "İç not (isteğe bağlı)",
+    "noteHint": "İtirazla birlikte saklanır. Yalnızca ekip okur; itiraz eden kişi sonucu görür.",
     "resolveAppeal": "İtirazı çöz",
     "resolving": "Çözülüyor…",
     "resolveSuccess": "İtiraz çözüldü.",
@@ -164,14 +165,16 @@
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
     "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
     "AI_REJECTED": "otomatik kontrol bu yeri reddetti",
-    "OWNER_ERASED": "sahibinin hesabı silindi"
+    "OWNER_ERASED": "sahibinin hesabı silindi",
+    "WITHDRAWN_BY_OWNER": "sahibi geri çekti"
   },
   "spotEndReason": {
     "EXPIRED": "süresi doldu",
     "FILLED": "dolu olarak bildirildi",
     "CLAIMED": "alındı",
     "OWNER_SUSPENDED": "sahibinin hesabı askıya alındı",
-    "OWNER_ERASED": "sahibinin hesabı silindi"
+    "OWNER_ERASED": "sahibinin hesabı silindi",
+    "WITHDRAWN_BY_OWNER": "sahibi geri çekti"
   },
   "severity": {
     "LOW": "Düşük",
@@ -216,6 +219,23 @@
     "you": "siz",
     "openAccount": "{{id}} hesabını aç",
     "erased": "silinmiş hesap"
+  },
+  "sharer": {
+    "title": "Paylaşan kişi",
+    "description": "Bu vaka kişi hakkında değil. Yayınlanmış bir yeri reddetmek kişiye zaten puan ve güven puanı kaybettirir; kişiyi askıya almak ya da puanlarını daha da düşürmek için hakkında vaka açın.",
+    "open": "Kişi hakkında vaka aç",
+    "confirmTitle": "Bu yeri paylaşan kişi hakkında vaka açılsın mı?",
+    "confirmDescription": "Hesabın kime ait olduğunu yalnızca yeni vaka gösterir. Vakayı sizin açtığınız ve nedeni kayda geçer. Karardan önce kişiye bir şey bildirilmez; yer için ayrıca karar verilmesi gerekir.",
+    "reason": "Neden",
+    "selectReason": "Bir neden seçin…",
+    "confirm": "Vakayı aç",
+    "opened": "Kişi hakkındaki vaka açıldı.",
+    "alreadyOpen": "Bu kişi hakkında zaten açık bir vaka vardı. Bu yer artık ona bağlı.",
+    "openedBy": "açan",
+    "showPersonCase": "Kişi hakkındaki vakayı göster",
+    "originTitle": "Bir yer nedeniyle açıldı",
+    "showSpotCase": "Yer hakkındaki vakayı göster",
+    "showSpot": "Yeri göster"
   },
   "reports": {
     "caseTitle": "Bu vakanın arkasındaki bildirimler",

@@ -9,7 +9,7 @@
     "submitted": "Submitted {{when}} · {{time}}",
     "windowOpen": "Can be published until {{time}} · {{remaining}}",
     "lessThanAMinute": "less than a minute left",
-    "windowClosed": "Too late to publish: it will be marked as review failed.",
+    "windowClosed": "Too late to publish: it will be marked as “Not reviewed in time”.",
     "ownSpot": "You shared this spot, so you cannot decide on it. Another moderator decides.",
     "manualLocation": "Location set by hand",
     "photoAlt": "Photo of the spot waiting for review",
@@ -27,7 +27,6 @@
     "approved": "Approval recorded. Parkio publishes the spot if its time to publish has not run out.",
     "approvedTooLate": "Approval recorded after the time to publish ran out: the spot will not be published.",
     "rejected": "Rejection recorded.",
-    "alreadyDecided": "This spot already has a decision.",
     "decidedByOther": "Someone else already decided this spot; your decision and note were not saved.",
     "dismissDecided": "Remove from list"
   },
@@ -80,7 +79,8 @@
     "resolveHint": "APPROVE closes the case without action (a reported spot stays as it is); any other action upholds it.",
     "selectAction": "Select an action…",
     "actionRequired": "Choose an action to resolve the case.",
-    "noteOptional": "Note (optional)",
+    "noteOptional": "Internal note (optional)",
+    "noteHint": "Kept with the decision. Only staff can read it; the person concerned sees the decision and its reason, not this note.",
     "noteFieldLabel": "Note",
     "noteCounter": "{{count}}/{{max}} characters",
     "resolveCase": "Resolve case",
@@ -119,7 +119,8 @@
     "reject": "Reject",
     "decisionFieldLabel": "Decision",
     "choiceRequired": "Choose accept or reject.",
-    "resolutionNoteOptional": "Resolution note (optional)",
+    "resolutionNoteOptional": "Internal note (optional)",
+    "noteHint": "Kept with the appeal. Only staff can read it; the person who appealed sees the result.",
     "resolveAppeal": "Resolve appeal",
     "resolving": "Resolving…",
     "resolveSuccess": "Appeal resolved.",
@@ -164,14 +165,16 @@
     "MODERATION_RETRIES_EXHAUSTED": "the automatic check could not finish",
     "MODERATION_REVIEW_TIMEOUT": "the review window ran out",
     "AI_REJECTED": "the automatic check refused this spot",
-    "OWNER_ERASED": "its owner's account was deleted"
+    "OWNER_ERASED": "its owner's account was deleted",
+    "WITHDRAWN_BY_OWNER": "its owner withdrew it"
   },
   "spotEndReason": {
     "EXPIRED": "its time ran out",
     "FILLED": "it was reported filled",
     "CLAIMED": "it was taken",
     "OWNER_SUSPENDED": "its owner’s account was suspended",
-    "OWNER_ERASED": "its owner’s account was deleted"
+    "OWNER_ERASED": "its owner’s account was deleted",
+    "WITHDRAWN_BY_OWNER": "its owner withdrew it"
   },
   "severity": {
     "LOW": "Low",
@@ -216,6 +219,23 @@
     "you": "you",
     "openAccount": "Open account {{id}}",
     "erased": "deleted account"
+  },
+  "sharer": {
+    "title": "The person who shared it",
+    "description": "This case is not about the person. Rejecting a published spot already costs them points and trust; to suspend them or to take more, open a case about them.",
+    "open": "Open a case about the person",
+    "confirmTitle": "Open a case about the person who shared this spot?",
+    "confirmDescription": "Only the new case shows whose account it is. Your name and the reason are recorded with it. The person is told nothing before a decision, and the spot still needs its own decision.",
+    "reason": "Reason",
+    "selectReason": "Select a reason…",
+    "confirm": "Open the case",
+    "opened": "The case about the person is open.",
+    "alreadyOpen": "There was already an open case about this person. This spot is now linked to it.",
+    "openedBy": "opened by",
+    "showPersonCase": "Show the case about the person",
+    "originTitle": "Opened because of a spot",
+    "showSpotCase": "Show the case about the spot",
+    "showSpot": "Show the spot"
   },
   "reports": {
     "caseTitle": "Reports behind this case",

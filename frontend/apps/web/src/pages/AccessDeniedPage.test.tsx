@@ -9,7 +9,7 @@ import { createWebAppRuntime } from '@/app/runtime';
 import i18n from '@/i18n';
 import { createMemoryAppRouter } from '@/routing/create-app-router';
 import { DisposeTestRuntime } from '@/test/DisposeTestRuntime';
-import { renderWithProviders, signInAs } from '@/test/utils';
+import { renderWithProviders, signInAs, withLocale } from '@/test/utils';
 import { AccessDeniedPage } from './AccessDeniedPage';
 
 describe('AccessDeniedPage (E2E-WD-01)', () => {
@@ -38,6 +38,17 @@ describe('AccessDeniedPage (E2E-WD-01)', () => {
     expect(screen.getByText('This area requires a moderator or admin role.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to map' })).toBeInTheDocument();
+  });
+
+  // The card was headed "Yasak" / "Forbidden" (AY-24).
+  it.each([
+    ['tr', 'Bu sayfa hesabınıza açık değil'],
+    ['en', 'Your account cannot open this page'],
+  ] as const)('says in a sentence what is refused (%s)', async (locale, sentence) => {
+    await withLocale(locale);
+    renderWithProviders(<AccessDeniedPage requirement="admin" />, { authRoles: ['USER'] });
+
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(sentence);
   });
 });
 

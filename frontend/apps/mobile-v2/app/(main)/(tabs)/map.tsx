@@ -19,6 +19,7 @@ import type {
   MunicipalFacility,
   ParkingCandidate,
 } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { appConfig } from '@/config/env';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
@@ -1211,7 +1212,7 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  topOverlay: { position: 'absolute', left: 12, right: 12, gap: 8 },
+  topOverlay: { position: 'absolute', left: 12, right: 12, maxWidth: PAGE_MAX_WIDTH, gap: 8 },
   municipalChrome: { gap: 8 },
   fabColumn: { position: 'absolute', right: 14, bottom: 24 },
   fabAboveEmpty: { bottom: 128 },

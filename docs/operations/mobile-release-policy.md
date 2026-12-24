@@ -130,6 +130,25 @@ The invite-production column is web only; no mobile profile mirrors it yet.
 - **Releases.** Changing these flags does not build or publish a mobile release. Building and
   publishing the mobile app stays a separate owner decision.
 
+## Old versions of the app
+
+An installed app stays on phones for years, and nothing on the server can teach it a new answer
+later. The app therefore carries both halves of one rule from its first store build on:
+
+- **It names itself.** Every request has `X-Parkio-Client-Version: <platform>/<version>+<build>`,
+  for example `android/1.4.2+17`. The build number is the one to compare (`versionCode` on
+  Android, the build number on iOS); the version is for people. A request with
+  `X-Parkio-Client: mobile` and without this header comes from a test build older than the rule.
+- **It knows one answer.** HTTP 426 with the error code `CLIENT_UPDATE_REQUIRED`, in the usual
+  error body and on any request, leads to a page that asks for the update and, on Android, opens
+  the app's page in Google Play. The page takes the place of every screen until the driver presses
+  "Try again". The session and a started share stay. A 426 without the code, from a proxy for
+  example, changes nothing.
+
+No server sends this answer today. Before one does, the newer version has to be in the stores long
+enough to be installed, on both platforms if the rule names both. A build older than this rule
+shows such an answer as an ordinary error.
+
 ## Retiring legacy mobile
 
 Deletion is intentionally **out of scope** of this policy — the port is not

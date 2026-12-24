@@ -117,6 +117,7 @@
     --color-on-surface-variant: 66 70 86; /* #424656 */
     --color-outline: 103 107 124; /* #676b7c */
     --color-outline-variant: 194 198 216; /* #c2c6d8 */
+    --color-control-border: 127 132 150; /* #7f8496, as on the phone: 3:1 on every surface a field stands on */
     --color-inverse-surface: 33 49 69; /* #213145 */
     --color-inverse-on-surface: 234 241 255; /* #eaf1ff */
 
@@ -309,5 +310,26 @@
     animation: none !important;
     transform: none !important;
     opacity: 0;
+  }
+}
+
+/*
+ * Contrast themes of the system (Windows: forced colours). The browser takes the shadows away and gives every fill,
+ * border and text its own colour. So a chosen option looked like the others, and the cards and chips of the share form,
+ * whose boxes are hidden, showed no focus. What is chosen gets a thick edge in the theme's colour for it; the outline
+ * stays with the focus. A field keeps its edge because that is a border.
+ */
+@media (forced-colors: active) {
+  [aria-pressed='true'],
+  [aria-checked='true'],
+  [aria-selected='true'],
+  [aria-current='page'],
+  .peer:checked + span {
+    border: 3px solid Highlight;
+  }
+
+  .peer:focus-visible + span {
+    outline: 2px solid;
+    outline-offset: 2px;
   }
 }
