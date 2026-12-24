@@ -17,9 +17,11 @@ function createSandbox({ search = '', fetchImpl, locale = 'tr', mode = 'api' } =
     hidden: true,
   };
   const button = {
-    textContent: locale === 'en' ? 'Remove me' : 'Listeden çıkar',
+    textContent: locale === 'en' ? 'Leave the list' : 'Listeden çık',
     disabled: false,
     dataset: {},
+    setAttribute() {},
+    removeAttribute() {},
   };
   const form = {
     querySelector(sel) {
@@ -96,8 +98,8 @@ function createSandbox({ search = '', fetchImpl, locale = 'tr', mode = 'api' } =
 
 // The link of an older sign-up answers with success too, although a later sign-up stays on the list.
 const WITHDRAWN = {
-  tr: 'E-posta adresiniz bildirim listesinden silindi. Daha sonra yeniden kaydolduysanız en son e-postadaki bağlantıyı kullanın.',
-  en: 'Your email was removed from the notification list. If you signed up again later, use the link in our most recent email.',
+  tr: 'E-posta adresiniz bekleme listesinden silindi. Sonradan yeniden katıldıysanız en son e-postadaki bağlantıyı kullanın.',
+  en: 'Your email address was deleted from the waitlist. If you joined again later, use the link in our most recent email.',
 };
 
 test('withdraw success renders TR and EN from semantic keys', async () => {

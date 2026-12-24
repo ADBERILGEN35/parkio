@@ -188,7 +188,8 @@ And the [heartbeat](#heartbeat):
 - it halts while Alertmanager is stopped and resumes after the restart;
 - it halts after Prometheus is stopped, once Alertmanager times the alert out.
 
-CI: `.github/workflows/observability-validation.yml` (no `continue-on-error`).
+CI (no `continue-on-error`): `.github/workflows/alerting-delivery.yml` runs the isolated delivery when a file that it
+reads changes, and `.github/workflows/observability-validation.yml` runs the other checks.
 
 ## Recovery
 

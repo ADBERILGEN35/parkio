@@ -37,18 +37,24 @@ guess additional social profiles.
 Public Explore is live. Marketing CTAs must use:
 
 ```text
-CTA: Explore parking / Park alanı keşfet
+CTA: Open map / Haritayı aç
 Target: https://app.parkio.dev/explore
-Context: Account registration remains closed. · no account required for Explore.
-Secondary: Sign in → https://app.parkio.dev/
-Secondary (registration notify): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
+Context: the map needs no account; registration is closed right now.
+Secondary: Sign in → https://app.parkio.dev/login
+Secondary (waitlist): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
 ```
 
 Turkish is the default document language for a fresh visit. Persist explicit language choice in
-`localStorage` key `parkio.marketing.locale`. Keep Explore as the primary acquisition CTA.
-The waitlist collects email only for “notify when registration opens” with double opt-in via
-gateway APIs (`/waitlist`, `/waitlist/confirm`, `/waitlist/withdraw`). Do not use create-account
-as the primary CTA.
+`localStorage` key `parkio.marketing.locale`. Keep the map as the primary acquisition CTA.
+The waitlist collects the full name and the email address, only to tell people when registration
+opens, with double opt-in via gateway APIs (`/waitlist`, `/waitlist/confirm`, `/waitlist/withdraw`).
+Do not use create-account as the primary CTA. The day registration opens, and the mail to the waitlist:
+[waitlist-registration-opens.md](../operations/waitlist-registration-opens.md).
+
+The texts stand in `web/marketing/i18n.js` in both languages, and the Turkish ones also in the HTML,
+for readers without JavaScript. `web/marketing/landing.texts.test.mjs` keeps the two the same and
+refuses inside words, city names and a second name for the waitlist. A changed shared asset needs a
+new `?v=` on all six pages.
 
 ## Manual deployment boundary
 
@@ -69,7 +75,9 @@ When 01E is authorized:
    `Content-Security-Policy` and `Strict-Transport-Security` with `web/marketing/.htaccess`;
    load both pages in a browser and confirm the console shows no CSP violation. Confirm that
    `http://parkio.dev/` redirects to HTTPS: browsers ignore HSTS sent over plain HTTP. Confirm
-   that `https://www.parkio.dev/privacy/?x=1` answers 301 to `https://parkio.dev/privacy/?x=1`.
+   that `https://www.parkio.dev/privacy/?x=1` answers 301 to `https://parkio.dev/privacy/?x=1`,
+   and that both pages answer `Cache-Control: no-cache`: otherwise browsers keep an old page for
+   days and load the scripts of the next upload into it.
 
 No credential, FTP secret, resolved environment file, or Hostinger token belongs in Git.
 
@@ -162,7 +170,7 @@ Rollback / containment:
 
 
 The deterministic validator checks the required `.htaccess` directives statically, including
-a `script-src` without `'unsafe-inline'`, an HSTS header, the `www` → apex redirect, and no
+a `script-src` without `'unsafe-inline'`, an HSTS header, `no-cache` for HTML, the `www` → apex redirect, and no
 executable inline script, inline event handler or `javascript:` URL in any page (CL-F39.5).
 Its local Node server validates routes, content types, links, assets, crawler equivalence, and
 responsive rendering, and sends the `Header always set` directives of `.htaccess`, so the
