@@ -103,9 +103,10 @@ for (const ctaId of ['header-product-cta', 'primary-product-cta', 'today-product
   );
   check(pattern.test(index), `Post-enable Explore CTA contract failed for ${ctaId}.`);
 }
+// The bare address shows a signed-out visitor the map, not the sign-in form.
 check(
-  /href="https:\/\/app\.parkio\.dev\/"[^>]*>[\s\S]*?Giriş yap/i.test(index),
-  'Secondary Sign in link to app.parkio.dev is required.',
+  (index.match(/href="https:\/\/app\.parkio\.dev\/login"[^>]*>Giriş yap</g) ?? []).length === 2 && !index.includes('href="https://app.parkio.dev/"'),
+  'Both Sign in links must go to app.parkio.dev/login.',
 );
 check(!/Pre-enable product state/i.test(index), 'Pre-enable product state copy must be removed.');
 check(!/pending final enablement/i.test(index), 'Pending enablement copy must be removed.');

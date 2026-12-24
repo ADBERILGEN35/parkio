@@ -40,7 +40,7 @@ Public Explore is live. Marketing CTAs must use:
 CTA: Open map / Haritayı aç
 Target: https://app.parkio.dev/explore
 Context: the map needs no account; registration is closed right now.
-Secondary: Sign in → https://app.parkio.dev/
+Secondary: Sign in → https://app.parkio.dev/login
 Secondary (waitlist): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
 ```
 

@@ -75,7 +75,7 @@
       'how.s2.p': 'Fotoğraf otomatik olarak kontrol edilir. Uygunsa yer haritada görünür.',
       'how.s3.h': 'Güncel kalır',
       'how.s3.p':
-        'Yer haritada yaklaşık 10 dakika kalır. Başka bir sürücü hâlâ boş derse süre uzar, park ederse yer kalkar.',
+        'Yer haritada yaklaşık 10 dakika kalır. Başka bir sürücü hâlâ boş derse süre uzar, oraya park ettiğini bildirirse yer kalkar.',
       'how.s4.h': 'Puan kazanın',
       'how.s4.p': 'Yer paylaştıkça ve başkalarının paylaştığı yerleri doğruladıkça puan kazanırsınız.',
       'trust.kicker': 'Kaynaklar',
@@ -281,7 +281,7 @@
       'how.s2.p': 'The photo is checked automatically. If it is fine, the place appears on the map.',
       'how.s3.h': 'It stays up to date',
       'how.s3.p':
-        'The place stays on the map for about 10 minutes. If another driver says it is still free, it stays longer; if someone parks there, it goes.',
+        'The place stays on the map for about 10 minutes. If another driver says it is still free, it stays longer; if they say they have parked there, it goes.',
       'how.s4.h': 'Earn points',
       'how.s4.p': 'You earn points when you share places and when you confirm the places others share.',
       'trust.kicker': 'Sources',
