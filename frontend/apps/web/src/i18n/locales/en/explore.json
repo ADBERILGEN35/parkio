@@ -20,6 +20,7 @@
   "destinationSearchPlaceholder": "Where are you going?",
   "destinationSearchClear": "Clear destination",
   "queryErrorBody": "We couldn't load parking data. Check your connection and try again.",
+  "queryErrorServer": "Our server can't answer right now. Try again in a moment.",
   "retry": "Try again",
   "retrySucceeded": "Parking data loaded.",
   "retryFailed": "Parking data still couldn't be loaded.",

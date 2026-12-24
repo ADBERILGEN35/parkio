@@ -26,7 +26,7 @@ function press(target: Element, { after = 0, detail = 1, x = 100, lyingThere = t
 }
 
 /** The pointer that the next presses come from. */
-function use(pointerType: 'mouse' | 'touch') {
+function use(pointerType: 'mouse' | 'pen' | 'touch') {
   document.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType }));
 }
 
@@ -55,6 +55,8 @@ describe('a double click', () => {
     ['a button', '<button>Yes, cancel</button>'],
     ['a link', '<a href="/map">Map</a>'],
     ['a control of another kind', '<div role="button" tabindex="0">Photo</div>'],
+    ['a choice card', '<label><input type="checkbox" /> All vehicles</label>'],
+    ['the line that opens an explanation', '<summary>Details</summary>'],
   ])('does not press %s that has come to the place of the first control', (_name, html) => {
     expect(press(control('<button>Cancel</button>'))).toBe(true);
     const next = control(html);
@@ -93,6 +95,15 @@ describe('a double click', () => {
   ])('leaves alone what %s', (_what, init) => {
     press(control('<button>Cancel</button>'));
     expect(press(control('<button>Yes</button>'), init)).toBe(true);
+  });
+
+  it('of a pen is what the browser counts as one, as with a mouse', () => {
+    use('pen');
+    press(control('<button>Cancel</button>'));
+    expect(press(control('<button>Yes</button>'), { after: 120, detail: 2 })).toBe(false);
+
+    press(control('<button>Cancel</button>'), { after: 1_000 });
+    expect(press(control('<button>Yes</button>'), { after: 120 })).toBe(true);
   });
 });
 

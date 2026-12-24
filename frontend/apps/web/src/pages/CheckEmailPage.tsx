@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { describeAuthError } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { describeWait } from '@/i18n/map-api-error';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { mailPauseSeconds, startMailPause } from '@/pages/auth/mailPause';
 import { showError, showSuccess } from '@/lib/toast';
@@ -39,6 +40,7 @@ export function CheckEmailPage() {
   const [traceId, setTraceId] = useState<string | undefined>();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const onPage = useOnPage();
+  const { isAnotherSignedIn } = useSignedInAccount();
 
   async function resend() {
     if (!email.trim()) return;
@@ -64,10 +66,13 @@ export function CheckEmailPage() {
         locale: i18n.language === 'en' ? 'en' : 'tr',
       });
       startMailPause(authApi, 'verification', checked.data.email);
+      // Whoever has signed in since is told nothing of it, nor of a failure.
+      if (isAnotherSignedIn()) return;
       const resent = t('auth:checkEmail.resent');
       setMessage(resent);
       showSuccess(resent);
     } catch (error) {
+      if (isAnotherSignedIn()) return;
       const friendly = describeAuthError(error, t('errors:auth.resendFailed'), t, {
         timeoutMessage: t('errors:auth.timedOutMailMaySend'),
       });
