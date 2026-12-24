@@ -157,19 +157,19 @@ so its case stays open and staff decide it.
 
 ### A case about the person who shared a spot
 
-A decision on a spot's case reaches the spot only. To suspend the person, or to take points or
-trust from them, an administrator opens a case about them: **Admin › Moderation**, "Open a case
-about the person", on the case about the spot or its photo (open or closed) or on the spot in the
-review queue. The page asks for a reason, and shows whose account it is only in the new case, which
-offers the account decisions.
+A decision on a spot's case is about the spot. Rejecting a published spot through a case already
+costs the person the documented points and trust. To suspend them, or to take more, an administrator
+opens a case about them: **Admin › Moderation**, "Open a case about the person", on the case about the
+spot or its photo (open or closed) or on the spot in the review queue. The page asks for a reason, and
+shows whose account it is only in the new case, which offers the account decisions.
 
 - ADMIN or SUPER_ADMIN only; a MODERATOR sees neither the step nor what it led to.
 - An account has at most one open case: when there already is one, the page shows that one, and its
   reason stays.
 - Every step is a row of `sharer_case_links` (who, when, why, both cases and the spot). The two
   cases show each other, so an appeal can be traced back to the spot.
-- The spot is still decided by itself, and the person is told nothing before a decision about their
-  account.
+- The spot is still decided by itself, and the person is told nothing about the new case before a
+  decision in it.
 - "It is no longer known who shared this spot" (`409 SPOT_OWNER_UNKNOWN`): the account was deleted,
   the spot is from before moderation V20, or its notes were deleted 90 days after its last case
   closed (D-P1). Nothing brings that back.
