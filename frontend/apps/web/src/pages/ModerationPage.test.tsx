@@ -8,7 +8,9 @@ import {
 import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { RouteAccessibility } from '@/components/RouteAccessibility';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -3236,5 +3238,102 @@ describe('ModerationPage choosing the selected case again (RVP-20)', () => {
     await user.click(await screen.findByRole('button', { name: `${CASE_ID.slice(0, 8)}…` }));
     expect(detail).toHaveFocus();
     expect(scrollIntoView).toHaveBeenCalledTimes(3);
+  });
+});
+
+// PG-19: the numbers on the admin start page lead here. On a phone the appeals stand under up to fifty cases.
+describe('ModerationPage opened at one of its lists', () => {
+  /** The elements that were scrolled into view, in order. */
+  function watchScrolling(): Element[] {
+    const scrolledTo: Element[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolledTo.push(this);
+    };
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = before;
+    });
+    return scrolledTo;
+  }
+
+  /** The cases answer only once they are released, so the lists under them still move. */
+  function holdCases() {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, async () => {
+        await held;
+        return HttpResponse.json([openCase]);
+      }),
+    );
+    return release;
+  }
+
+  const openAt = (address: string) =>
+    renderWithProviders(
+      <Routes>
+        <Route element={<RouteAccessibility />}>
+          <Route path="/admin/moderation" element={<ModerationPage />} />
+        </Route>
+      </Routes>,
+      { authRoles: ['ADMIN'], initialEntries: [address] },
+    );
+
+  it.each([
+    ['#spot-reviews', 'Spots waiting for review'],
+    ['#cases', 'Cases'],
+    ['#appeals', 'Appeals'],
+  ])('puts the keyboard on the list named by %s, and shows it once the lists above are there', async (hash, title) => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const release = holdCases();
+    const { queryClient } = openAt(`/admin/moderation${hash}`);
+
+    const heading = await screen.findByRole('heading', { name: title });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(await screen.findByText('Please reconsider.')).toBeInTheDocument();
+    expect(scrolledTo).toEqual([]);
+
+    release();
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(scrolledTo).toEqual([heading]));
+    expect(heading).toHaveFocus();
+
+    // Who reads on with the wheel leaves the focus here: the next refresh of the lists does not take them back.
+    // Awaited outside act(), inside which the page never renders that its lists are loading again.
+    const releaseRefresh = holdCases();
+    const refreshed = queryClient.invalidateQueries();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+    releaseRefresh();
+    await refreshed;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scrolledTo).toEqual([heading]);
+  });
+
+  it('leaves a reader alone who went on while the lists were loading', async () => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const release = holdCases();
+    const { queryClient } = openAt('/admin/moderation#appeals');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Appeals' })).toHaveFocus());
+    const filter = within(screen.getByRole('heading', { name: 'Cases' }).parentElement!).getByRole('combobox');
+    act(() => filter.focus());
+
+    release();
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scrolledTo).toEqual([]);
+    expect(filter).toHaveFocus();
+  });
+
+  it.each(['', '#unknown', '#a"]b'])('starts at the title with "%s"', async (hash) => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const { queryClient } = openAt(`/admin/moderation${hash}`);
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scrolledTo).toEqual([]);
   });
 });
