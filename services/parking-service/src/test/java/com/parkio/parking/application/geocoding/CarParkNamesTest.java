@@ -221,6 +221,15 @@ class CarParkNamesTest {
     }
 
     @Test
+    void visitorsFindNoCarParkWhileExploreIsSwitchedOff() {
+        explore.setEnabled(false);
+        explore.setAllowedSourceFamilies(List.of("IZUM", "IZELMAN"));
+
+        assertThat(names.find("Pelikan", null, ANONYMOUS)).isEqualTo(Found.NOTHING);
+        verifyNoInteractions(facilities);
+    }
+
+    @Test
     void aCarParkThatAnotherSourceServesIsFoundOnce() {
         UUID listed = carParks().stream().filter(carPark -> carPark.name().equals("Pelikan"))
                 .findFirst().orElseThrow().id();

@@ -363,6 +363,19 @@ class GeocodingServiceTest {
         verify(provider, times(2)).search(anyString(), anyInt(), isNull());
     }
 
+    @Test
+    void notAskedAgainWhenSomethingWasFoundOrNobodyAnswered() {
+        GeocodeResult shop = place("1", "Alsncak Büfe", 38.43, 27.14);
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search("Alsncak", 5, null)).thenReturn(List.of(shop))
+                .thenThrow(new GeocodingUnavailableException("down", null));
+
+        assertThat(service().search("Alsncak", 5, null, SIGNED_IN))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(shop)));
+        assertThat(service().search("Alsncak", 5, null, SIGNED_IN)).isEqualTo(GeocodeSearchOutcome.unanswered());
+        verify(provider, never()).search("Alsancak", 5, null);
+    }
+
     /** The second question costs a visitor another place of the share; the first one is in the cache by then. */
     @Test
     void aVisitorsNextTryGoesOnWhereTheShareRanOut() {
