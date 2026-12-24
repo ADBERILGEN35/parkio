@@ -1,5 +1,7 @@
 # Ordered release package — #108 then #109
 
+> Kept as history: a plan of October 2026. Today: [production-release-runbook.md](production-release-runbook.md).
+
 Draft coordination only. Not authorization to merge, undraft, install, deploy,
 decrypt, restore, or change production.
 

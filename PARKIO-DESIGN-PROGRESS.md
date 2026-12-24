@@ -1,5 +1,8 @@
 # Parkio design build — progress & Pencil ID map
 
+> Kept as history: the design work of July 2026. The built design is in `frontend/apps/web` and `frontend/apps/mobile-v2`;
+> the map of the drawing's ids below still helps whoever opens `docs/design/parkio-app-design.pen`.
+
 File: `docs/design/parkio-app-design.pen`. Brief: `PARKIO-DESIGN-BRIEF.md`.
 Theme axis `mode: light | dark` is registered on all core color variables (dark = mobile only).
 

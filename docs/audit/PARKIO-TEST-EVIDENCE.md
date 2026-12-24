@@ -1,5 +1,7 @@
 # Parkio Audit — Test & Verification Evidence (Sprint A1)
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Date:** 2026-07-12
 **Commit:** `f5efa0ddae1aadbbe3a8d9209f3587c62a392d7a` (master, `deployment-readiness`)
 **Environment:** WSL2 (Linux 6.6.87.2) on Windows, repo on `/mnt/c` (slow I/O — durations are inflated vs CI), OpenJDK 21.0.11, Node 22.18.0, pnpm 9.15.0. **Docker daemon unreachable** (Docker Desktop not running) — all container-dependent verification is BLOCKED, not skipped-as-passed.

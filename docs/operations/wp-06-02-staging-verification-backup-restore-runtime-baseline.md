@@ -1,5 +1,7 @@
 # WP-06.2 — Staging Verification, Backup/Restore Automation & Runtime Baseline
 
+> Kept as history: work of July 2026. Today: [staging-verification-runbook.md](staging-verification-runbook.md) and [backup-restore-readiness.md](backup-restore-readiness.md).
+
 **Status:** Current (WP-06.2). Does not claim production-ready or approved SLO/RPO/RTO.
 
 ## Executive summary

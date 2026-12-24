@@ -32,6 +32,15 @@ NO_ORDER = re.compile(r"\b(local|CI|staging|invite|your own|never|cannot|refuse[
                       re.IGNORECASE)
 
 
+# Pages of finished phases, besides the "Records" of the operations index. A reader who comes from a search has to see it.
+FINISHED = ("docs/azure/*.md", "docs/audit/*.md", "docs/certification/*.md", "docs/planning/*.md", "docs/releases/RC*.md",
+            "docs/releases/KNOWN-ISSUES.md", "docs/releases/HOSTINGER-LANDING-DEPLOYMENT.md",
+            "docs/releases/PUBLIC-EXPLORE-CUTOVER-INPUTS.md", "docs/architecture/production-readiness.md",
+            "docs/architecture/wp-07-*.md", "docs/beta/parking-session-web-status.md", "docs/beta/CLOSED_BETA_CHECKLIST.md",
+            "docs/beta/TESTER_INVITE_MESSAGE.md", "infra/README.md", "SECURITY_AND_QUALITY_AUDIT.md",
+            "PARKIO-DESIGN-PROGRESS.md", "PARKIO-PROJECT-DEFINITION.md")
+
+
 def read(path):
     raw = path.read_bytes()
     if b"\0" in raw[:100]:
@@ -114,6 +123,18 @@ class OperatorDocumentsTest(unittest.TestCase):
                 title = next((line for line in read(path).lstrip("\ufeff").splitlines() if line.strip()), "")
                 self.assertRegex(title, r"^(# \w|<!--|---)")
                 self.assertNotRegex(title, r"\.Value|ToUpper")
+
+    def test_every_operations_page_is_in_the_index(self):
+        linked = set(re.findall(r"\]\(([^)#]+\.md)", read(OPERATIONS / "README.md")))
+        pages = {path.relative_to(OPERATIONS).as_posix() for path in OPERATIONS.rglob("*.md")} - {"README.md"}
+        self.assertEqual([], sorted(pages - linked))
+
+    def test_a_page_of_a_finished_phase_says_so_in_its_first_lines(self):
+        records = re.findall(r"\]\(([^)#/]+\.md)\)", read(OPERATIONS / "README.md").split("\n## Records", 1)[1].split("\n## ", 1)[0])
+        self.assertGreater(len(records), 30)
+        for path in [OPERATIONS / name for name in records] + [path for pattern in FINISHED for path in sorted(ROOT.glob(pattern))]:
+            with self.subTest(document=path.relative_to(ROOT).as_posix()):
+                self.assertRegex(read(path)[:900], r"(?im)^> .*\bhistory\b")
 
     def test_every_incident_runbook_names_alerts_that_exist(self):
         known = alert_names()

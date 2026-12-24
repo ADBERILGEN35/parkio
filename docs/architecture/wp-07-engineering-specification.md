@@ -1,5 +1,7 @@
 # WP-07 Engineering Specification -- Mobile Application Foundation & Sprint 01 Closure
 
+> Kept as history: the specification of July 2026 of a work package that is done.
+
 > **Status:** WP-07.1–WP-07.3 **complete** on branch `decision`; WP-07.4–WP-07.5 **deferred / operator-gated**
 > **Derived from:** repository state as of 2026-07-29
 > **Prerequisite:** WP-05 COMPLETE, WP-06 (through 06.2B.2) COMPLETE
@@ -391,7 +393,7 @@ None beyond existing hosted-beta VPS.
 - **Kafka topics:** `parkio.parking.session` (existing -- new event type)
 - **Database tables:** `outbox_events` (parking-service), `inbox_events` (analytics-service) -- existing
 - **Tests required:** Unit -- event creation, privacy fields; Contract -- wire format; Integration -- consumer ingestion
-- **Evidence required:** `./gradlew :parking-service:test` exit 0, `./gradlew :analytics-service:test` exit 0
+- **Evidence required:** `./gradlew :services:parking-service:test` exit 0, `./gradlew :services:analytics-service:test` exit 0
 - **Governance required:** Event contract documented in `docs/architecture/event-contracts.md`
 - **Completion criteria:** R22 status changes from FAIL to PASS
 

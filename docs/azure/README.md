@@ -1,5 +1,7 @@
 # Parkio Azure Hosted-Beta Plan
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 **Audit date:** 2026-07-12
 
 **Scope:** planning and repository verification only; no Azure resource was created and no deployment was attempted.

@@ -1,5 +1,7 @@
 # Follow-up: truthful post-upload offsite receipt
 
+> Kept as history: done in November 2026. Today: [backup-runbook.md](backup-runbook.md).
+
 **Status:** implemented in source (U14): a post-upload receipt beside the stamp.
 Stamps written before this change have no receipt. Their sealed manifests still say
 `offsite.uploaded=false`.

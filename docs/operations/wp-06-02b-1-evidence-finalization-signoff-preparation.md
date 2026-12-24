@@ -1,5 +1,7 @@
 # WP-06.2B.1 — Verification Evidence Finalization & Human Sign-off Preparation
 
+> Kept as history: work of July 2026. Today: [staging-verification-runbook.md](staging-verification-runbook.md) and [backup-restore-readiness.md](backup-restore-readiness.md).
+
 **Status:** COMPLETE for evidence finalization / sign-off package preparation  
 **Date:** 2026-07-29  
 **Branch:** `decision`  

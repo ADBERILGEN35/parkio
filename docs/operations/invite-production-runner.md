@@ -1,5 +1,7 @@
 # Invite-production self-hosted runner
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 This runner is a repository-scoped execution boundary for the isolated
 `invite-production` VM. It is not a shared CI runner and must never execute
 untrusted pull-request code.

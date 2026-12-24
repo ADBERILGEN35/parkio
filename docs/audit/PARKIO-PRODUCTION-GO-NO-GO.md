@@ -1,5 +1,7 @@
 # Parkio GO / NO-GO Decisions (Sprint A1 audit)
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [README.md](../README.md).
+
 **Date:** 2026-07-12 · **Commit:** `f5efa0dd` · Evidence base: [PARKIO-TEST-EVIDENCE.md](PARKIO-TEST-EVIDENCE.md), [PARKIO-FINDINGS.md](PARKIO-FINDINGS.md)
 
 Decisions are independent per track. "CONDITIONAL GO" means GO once the listed conditions are met and evidenced; nothing else blocks.

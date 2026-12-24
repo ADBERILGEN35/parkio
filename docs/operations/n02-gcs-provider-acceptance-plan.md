@@ -1,5 +1,7 @@
 # N-02 — Real GCS provider acceptance (#483): plan, harness and execution proposal
 
+> Kept as history: the test of October and November 2026 against Google Cloud Storage. Today: [production-recovery-coverage-design.md](production-recovery-coverage-design.md).
+
 **Status (2026-10-22):** harness and operator script independently reviewed and re-reviewed (three
 reviewers; findings addressed in #491); **nothing provisioned**. No project, bucket, IAM change, retention lock
 or upload has been made. §7 is the exact operation awaiting owner approval.

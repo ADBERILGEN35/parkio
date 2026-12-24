@@ -1,5 +1,7 @@
 # Civo web-map-guard installation contract (#108 follow-up)
 
+> Kept as history: done in October 2026. A release brings the wrapper and its checks along today: [production-release-runbook.md](production-release-runbook.md).
+
 Activation on `parkio-civo-prod` is a separately authorized copy of four files.
 This contract is the reviewed upgrade path from the wrapper that is actually
 on the host. It is not a blanket hash-check override.

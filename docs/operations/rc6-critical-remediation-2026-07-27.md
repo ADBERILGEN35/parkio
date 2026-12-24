@@ -1,5 +1,7 @@
 # v1.0.0-rc6 critical remediation evidence
 
+> Kept as history: state of July 2026.
+
 Date: 2026-07-27
 
 Scope: I11 web bootstrap white-screen, I12 PostgreSQL stale-session scheduler failure

@@ -1,5 +1,7 @@
 # Invite-production foundation
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 This is the dedicated controlled-invite target created by `PROD-DEPLOY-01A`.
 It is not hosted-beta, is not public production traffic, and must remain dark
 until separately authorized `PROD-DEPLOY-01B`.

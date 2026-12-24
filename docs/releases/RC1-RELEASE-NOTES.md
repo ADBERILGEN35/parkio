@@ -1,5 +1,7 @@
 # Parkio v1.0.0-rc1 — Release Notes
 
+> Kept as history: `v1.0.0-rc1` of July 2026. Releases since then: [README.md](README.md).
+
 **Release candidate:** `v1.0.0-rc1`  
 **Date:** 2026-07-06  
 **Track:** Hosted beta (closed / operator-run)  

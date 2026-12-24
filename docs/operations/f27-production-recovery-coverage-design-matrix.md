@@ -1,5 +1,7 @@
 # N-02 / F-27 / #365 — Production recovery coverage design matrix
 
+> Kept as history: state of October 2026. The design that came out of it: [production-recovery-coverage-design.md](production-recovery-coverage-design.md).
+
 **Status:** design record. Does **not** authorize production restore, real backup
 transfer/decrypt, or change `verifiedCoverage=false`.
 **Preserves:** [#104](https://github.com/ADBERILGEN35/parkio/pull/104) HOLD; D-DP1 boundary.

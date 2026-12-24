@@ -1,5 +1,7 @@
 # Later release note — ISPARK closed-occupancy publication
 
+> Kept as history: a note of September 2026 for a release that is long done. Today: [production-release-runbook.md](production-release-runbook.md).
+
 This note is for a later, separately authorized parking-service-only release. The source
 correction and draft PR do **not** authorize an image publish, a compose pin, a host
 deploy, a production sync trigger, or any production setting change.

@@ -1,5 +1,7 @@
 # FU-1 post-install production backup acceptance (read-only)
 
+> Kept as history: the backup of 2026-09-24, still on Azure. Today: [backup-runbook.md](backup-runbook.md).
+
 **Install cutoff:** 2026-09-23T19:01:12Z
 **First scheduled fire:** 2026-09-24T03:30:00Z
 **Acceptance stamp:** `2026-09-24T03-30-01Z`

@@ -1,5 +1,7 @@
 # Azure Architecture Options
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## Option comparison
 
 | Option | Feasibility and performance | Cost / credit | Operations, security, backup | Migration / lock-in | Decision |

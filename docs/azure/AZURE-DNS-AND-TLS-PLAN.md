@@ -1,5 +1,7 @@
 # Azure DNS and TLS Plan
 
+> Kept as history: the plan of July 2026 for a host at Azure. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 ## DNS ownership
 
 `parkio.dev` and its nameservers remain at Hostinger. Azure DNS is unnecessary. Create records in **Hostinger hPanel -> Domains -> DNS / Nameservers -> DNS records** only after the Azure Standard static IPv4 exists.

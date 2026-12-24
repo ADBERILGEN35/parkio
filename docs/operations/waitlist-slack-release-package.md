@@ -1,6 +1,6 @@
 # Release package — waitlist Slack operational notifications (PR #74)
 
-> **Record of September 2026, not a procedure.** Every image named here was replaced since, and the gateway's schema went on
+> Kept as history: **a release of September 2026, not a procedure.** Every image named here was replaced since, and the gateway's schema went on
 > from V4 to V8, so `8b8a08ba…` is no way back any more. Today: [waitlist-slack-notifications.md](waitlist-slack-notifications.md)
 > and, for a bad release, the [Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist).
 

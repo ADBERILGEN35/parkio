@@ -1,5 +1,7 @@
 # Parkio FINAL — Backend Production Certification
 
+> Kept as history: state of `v1.0.0-rc1`, July 2026. Production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md); releases since then: [README.md](../releases/README.md).
+
 **Date:** 2026-07-06  
 **Sprint:** Backend certification consolidation (RC1.3)  
 **Release tag:** `v1.0.0-rc1`  

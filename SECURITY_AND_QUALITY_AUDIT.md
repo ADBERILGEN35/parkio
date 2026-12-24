@@ -1,5 +1,7 @@
 # Parkio — Full Security, Code-Quality & Product Audit
 
+> Kept as history: an audit of July 2026. The findings were worked on since. Today: [docs/README.md](docs/README.md).
+
 **Date:** 2026-07-04
 **Scope:** Entire monorepo — 10 Java/Spring Boot microservices (`services/*`), shared `platform/parkio-platform`, web SPA (`frontend/apps/web`), new React-Native/Expo app (`frontend/apps/mobile`), shared TS packages (`frontend/packages/*`), infra (`docker/`, `docker/caddy`, observability), CI/CD (`.github/workflows/*`), SQL migrations, and dependency/supply-chain posture.
 **Method:** 9 parallel deep-dive audits (one per domain), each reading source directly and reporting `file:line`-grounded findings, plus independent hand-verification by the lead of the crown-jewel trust boundary (gateway ↔ services), JWT issuance/validation, JWKS resolver, container port model, and actuator exposure. Findings reported by multiple agents were deduplicated; severities were re-calibrated by the lead against the actual code (noted inline where I revised an agent's rating).

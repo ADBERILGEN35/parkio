@@ -1,5 +1,7 @@
 # Invite-production canonical pre-cutover checklist
 
+> Kept as history: the installation on Azure of August 2026. Parkio left Azure in November 2026; production today: [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
+
 This is the only `PROD-DEPLOY-01A` cutover checklist. A checked item requires
 current evidence from the exact candidate SHA. Completing it does not authorize
 DNS switching, data migration, traffic, or invitations.
