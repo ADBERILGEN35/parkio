@@ -87,7 +87,7 @@ export function MapSearchOverlay({
   // Repeated provider hits are one row (VM-N3); recent picks are already one each.
   const results = showingRecent
     ? recent.map((place) => ({ place, line: placeSecondaryLine(place) }))
-    : placeRows(places.data ?? []);
+    : placeRows(places.data ?? [], t('assistant.titleFallback.offStreet'));
   // Only a successful empty answer is "no results" (#683): a failure says what went wrong.
   const searchState = showingRecent ? 'ready' : discoveryLoadState(places);
   const searchFailed = searchState !== 'ready' && searchState !== 'loading';

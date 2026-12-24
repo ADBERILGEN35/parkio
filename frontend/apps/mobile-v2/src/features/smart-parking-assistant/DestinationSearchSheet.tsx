@@ -149,14 +149,14 @@ function DestinationSearchBody({
   const geocodingResults = useMemo(
     () =>
       // Repeated provider hits are one row (VM-N3).
-      placeRows(places.data ?? []).map(({ place, line }) => ({
+      placeRows(places.data ?? [], t('assistant.titleFallback.offStreet')).map(({ place, line }) => ({
         label: place.primary,
         latitude: place.lat,
         longitude: place.lng,
         placeIdentity: null,
         subtitle: line || null,
       })),
-    [places.data],
+    [places.data, t],
   );
 
   const composed = useMemo(

@@ -709,6 +709,13 @@ describe('geocoding search contract', () => {
     ]);
     expect(geocodeSearchResponseSchema.safeParse({ results: [{ ...place, province: 47 }] }).success).toBe(false);
   });
+
+  it('keeps the kind and the id of a car park, and accepts a kind that this build does not know', () => {
+    const place = { id: 'p', displayName: 'Konak, İzmir', primary: 'Konak', secondary: 'İzmir', lat: 38.42, lng: 27.14 };
+    const carPark = { ...place, id: 'car-park:1', kind: 'CAR_PARK', facilityId: '1' };
+    const results = [carPark, { ...place, kind: 'PIER' }, { ...place, kind: null, facilityId: null }, place];
+    expect(geocodeSearchResponseSchema.parse({ results }).results).toEqual(results);
+  });
 });
 
 describe('admin audit contract', () => {

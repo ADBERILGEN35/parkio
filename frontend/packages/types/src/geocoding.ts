@@ -18,6 +18,10 @@ export interface GeocodeResult {
   secondary: string;
   /** Province (il), which `secondary` may leave out ("Derik"). Absent when the server has none. */
   province?: string | null;
+  /** `CAR_PARK`: a car park that Parkio lists. Null, absent or any other value: a place. */
+  kind?: string | null;
+  /** The id of that car park; null or absent for a place. */
+  facilityId?: string | null;
   lat: number;
   lng: number;
 }
