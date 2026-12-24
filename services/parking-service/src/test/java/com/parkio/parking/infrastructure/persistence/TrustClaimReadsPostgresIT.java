@@ -50,6 +50,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.jpa.repository.Query;
@@ -149,9 +151,13 @@ class TrustClaimReadsPostgresIT {
         }
     }
 
-    /** An outcome takes its time before its transaction commits, so it can appear behind outcomes already settled. */
-    @Test
-    void anOutcomeThatCommitsAfterLaterOnesIsStillClaimed() throws Exception {
+    /**
+     * An outcome takes its time before its transaction commits, so it can appear behind a later one, which is settled
+     * already or still waits because the tick that claimed it wrote nothing.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anOutcomeThatCommitsAfterALaterOneIsStillClaimed(boolean laterIsSettled) throws Exception {
         tick(100);
         CountDownLatch stored = new CountDownLatch(1);
         CountDownLatch commit = new CountDownLatch(1);
@@ -167,12 +173,15 @@ class TrustClaimReadsPostgresIT {
             UUID later = evidence();
             Tick tick = tick(100);
             assertThat(tick.claimed()).containsExactly(later);
-            settle(tick);
-            assertThat(tick(100).claimed()).isEmpty();
+            if (laterIsSettled) {
+                settle(tick);
+                assertThat(tick(100).claimed()).isEmpty();
+            }
 
             commit.countDown();
             UUID outcome = late.get(15, TimeUnit.SECONDS);
-            assertThat(tick(100).claimed()).containsExactly(outcome);
+            assertThat(tick(100).claimed())
+                    .containsExactlyInAnyOrderElementsOf(laterIsSettled ? List.of(outcome) : List.of(outcome, later));
         } finally {
             commit.countDown();
             pool.shutdownNow();

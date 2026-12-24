@@ -14,6 +14,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.parkio.parking.application.DecisionAuthorityApplicationService;
 import com.parkio.parking.application.DecisionShadowOrchestrator;
 import com.parkio.parking.application.ParkingApplicationService;
+import com.parkio.parking.application.UnexpiredSpots;
 import com.parkio.parking.application.command.CreateSpotCommand;
 import com.parkio.parking.application.port.MediaReadinessPort;
 import com.parkio.parking.application.port.ParkingSpotRepository;
@@ -189,7 +190,7 @@ class ModerationLifecyclePostgisIT {
                 .isNull();
 
         // The expiry batch must not see a pending spot however long it has waited.
-        assertThat(parking.expireElapsedSpots(100)).isZero();
+        assertThat(parking.expireElapsedSpots(100, new UnexpiredSpots())).isZero();
         assertThat(reload(created.id()).status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
     }
 
