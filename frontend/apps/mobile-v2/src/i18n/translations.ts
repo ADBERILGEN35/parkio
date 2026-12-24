@@ -263,6 +263,8 @@ export const tr = {
   'auth.passwordRule.lower': 'Bir küçük harf',
   'auth.passwordRule.digit': 'Bir rakam',
   'auth.passwordRule.common': 'Yaygın bir şifre değil',
+  'auth.passwordRule.met': 'Tamam: {rule}',
+  'auth.passwordRule.needed': 'Gerekli: {rule}',
   'auth.restorePending.title': 'Oturumunuz açılmayı bekliyor',
   'auth.restorePending.body':
     'Oturumunuzu açmak için sunucuya ulaşmamız gerekiyor. Bağlantı geri geldiğinde veya uygulamaya döndüğünüzde yeniden deneyeceğiz.',
@@ -394,6 +396,11 @@ export const tr = {
   'map.initError.webglBody':
     'Bu cihaz harita için gereken grafik desteğini sunmuyor. Diğer ekranları kullanmaya devam edebilirsiniz.',
   'map.initError.retry': 'Yeniden dene',
+  // Read by a screen reader in the map page.
+  'map.page.title': 'Harita',
+  'map.page.toggleAttribution': 'Harita kaynaklarını göster veya gizle',
+  'map.page.userLocation': 'Konumunuz',
+  'map.page.approximateUserLocation': 'Yaklaşık konumunuz',
 
   // Municipal facility detail (MOBILE-MUNI-V2-03)
   'map.municipal.detail.title': 'Belediye otoparkı',
@@ -1586,6 +1593,8 @@ export const en: Record<TranslationKey, string> = {
   'auth.passwordRule.lower': 'One lowercase letter',
   'auth.passwordRule.digit': 'One digit',
   'auth.passwordRule.common': 'Not a common password',
+  'auth.passwordRule.met': 'Met: {rule}',
+  'auth.passwordRule.needed': 'Needed: {rule}',
   'auth.restorePending.title': 'Your session is waiting to open',
   'auth.restorePending.body':
     'We need to reach the server to open your session. We will try again when the connection is back or when you return to the app.',
@@ -1710,6 +1719,10 @@ export const en: Record<TranslationKey, string> = {
   'map.initError.webglBody':
     'This device does not provide the graphics support required for the map. You can keep using other screens.',
   'map.initError.retry': 'Try again',
+  'map.page.title': 'Map',
+  'map.page.toggleAttribution': 'Show or hide the map credits',
+  'map.page.userLocation': 'Your location',
+  'map.page.approximateUserLocation': 'Your approximate location',
 
   'map.municipal.detail.title': 'Municipal parking',
   'map.municipal.detail.occupancySection': 'Occupancy',

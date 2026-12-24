@@ -327,6 +327,14 @@ export default function NotificationsScreen() {
                 accessibilityRole="button"
                 // No other screen shows the text, so a screen reader hears it here.
                 accessibilityLabel={`${copy.title}. ${copy.body}`}
+                accessibilityValue={{
+                  text: [
+                    isUnread ? t('notifications.filter.unread') : null,
+                    formatRelative(item.createdAt, now, locale),
+                  ]
+                    .filter(Boolean)
+                    .join(', '),
+                }}
               >
                 <View
                   style={[

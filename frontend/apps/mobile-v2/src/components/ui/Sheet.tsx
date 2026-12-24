@@ -122,7 +122,7 @@ export function Sheet({ visible, onClose, title, scrollable = false, children }:
         >
           <View style={[styles.handle, { backgroundColor: theme.colors.outlineVariant }]} />
           {title ? (
-            <AppText variant="titleLg" style={styles.title}>
+            <AppText variant="titleLg" style={styles.title} accessibilityRole="header">
               {title}
             </AppText>
           ) : null}
