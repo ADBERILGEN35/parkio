@@ -35,6 +35,7 @@ on:
       - "services/*/Dockerfile"
       - ".dockerignore"
       - "gradle/image-build.sh"
+      - "gradle/maven-central-mirror*"
       - "gradle/wrapper/gradle-wrapper.properties"
       - "scripts/ci/gradle_ro_dep_cache.py"
       - "scripts/ci/test_gradle_ro_dep_cache.py"

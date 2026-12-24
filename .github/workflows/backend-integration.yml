@@ -138,6 +138,9 @@ jobs:
             gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
             gradle-deps-backend-integration-${{ runner.os }}-
 
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 

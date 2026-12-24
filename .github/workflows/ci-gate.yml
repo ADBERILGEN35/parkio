@@ -49,7 +49,7 @@ jobs:
       - name: The dead-letter redrive reaches Kafka from inside the stack
         run: python3 -m unittest scripts/ci/test_kafka_dlt_redrive.py
 
-      # The wrapper checks the Gradle it downloads.
+      # The wrapper checks the Gradle it downloads. CI's builds ask a copy of Maven Central first, published images never.
       - name: Where the Gradle builds download from
         run: python3 -m unittest scripts/ci/test_gradle_supply.py
 

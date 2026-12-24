@@ -8,6 +8,7 @@ on:
       - "scripts/chaos-compose-validation.sh"
       - "services/**/Dockerfile"
       - "gradle/image-build.sh"
+      - "gradle/maven-central-mirror*"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/chaos-validation.yml"
       - "scripts/ci/compose-caddy-free-ports.yml"

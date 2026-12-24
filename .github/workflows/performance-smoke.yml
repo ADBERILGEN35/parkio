@@ -8,6 +8,7 @@ on:
       - "docker/**"
       - "services/**/Dockerfile"
       - "gradle/image-build.sh"
+      - "gradle/maven-central-mirror*"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/performance-smoke.yml"
       - "scripts/ci/compose_image_identity.py"

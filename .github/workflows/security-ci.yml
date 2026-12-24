@@ -142,6 +142,10 @@ jobs:
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
 
+      - name: Let Gradle ask the copy of Maven Central first
+        if: matrix.language == 'java-kotlin'
+        run: bash gradle/maven-central-mirror.sh
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
