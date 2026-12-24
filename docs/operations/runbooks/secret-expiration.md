@@ -48,6 +48,7 @@ scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate <serv
 | `PARKIO_WAITLIST_HASH_SECRET`, `PARKIO_WAITLIST_HASH_TOKEN_SECRET` | "Waitlist HMAC rotation" in [HOSTED-BETA-RUNBOOK.md](../../../HOSTED-BETA-RUNBOOK.md#waitlist-and-databases): old and new overlap, or people on the list are no longer found and their links stop working. Then recreate `gateway-service` |
 | `PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN`, `PARKIO_ADMIN_BOOTSTRAP_TOKEN` (empty while it is not needed) | Env file, then recreate `auth-service` |
 | Where alerts go: `PARKIO_ALERT_SLACK_WEBHOOK_URL`, `PARKIO_ALERT_WEBHOOK_URL`, `PARKIO_ALERT_WEBHOOK_SECRET`, `PARKIO_ALERT_HEARTBEAT_URL`, `PARKIO_ALERT_HEARTBEAT_SECRET` | A new address at the provider, env file, recreate `alertmanager`, then revoke the old address |
+| `BACKUP_ENCRYPT_PASSPHRASE` | **Keep the old value for 42 days in the secrets store, beside the new one:** every backup made with it opens only with it, and the last copy in the bucket lives that long (35 days, and 7 as a deleted object). Then env file, and one backup with the new value: `flock -n /var/lock/parkio-backup.lock /opt/parkio/scripts/run-production-backup.sh`. No container reads it |
 | `GRAFANA_ADMIN_PASSWORD` | Nothing to do: Grafana is off in production |
 
 Not in that file: the [address for the waiting-list notices](../waitlist-slack-notifications.md#secret-ownership-and-rotation)
