@@ -16,6 +16,7 @@ import {
   isSelectableReturnMinutes,
   stepReturnMinutes,
 } from './returnTime';
+import { todayCheckText } from './todayCheck';
 import { todayAt, useSmartReturnMutations } from './useSmartReturn';
 
 /**
@@ -142,9 +143,7 @@ export function SmartReturnTodayCard({ settings }: { settings: SmartReturnSettin
               {t('smartReturn.today.title', { time: formatClock(settings.todayExpectedReturnAt) })}
             </AppText>
             <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-              {settings.todayStatus === 'RETURN_CHECK_IN_PROGRESS'
-                ? t('smartReturn.today.checking')
-                : t('smartReturn.today.lead', { m: settings.reminderLeadMinutes })}
+              {todayCheckText(settings, t)}
             </AppText>
             <View style={styles.actions}>
               <Button
