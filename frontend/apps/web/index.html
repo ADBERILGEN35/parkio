@@ -127,11 +127,53 @@
         }
       }
     </style>
+    <style>
+      /*
+       * A turning mark while the app has drawn nothing: the scripts of a first visit take seconds to
+       * arrive on a phone. The page draws it itself, over an empty #root, and the first thing the app
+       * draws ends it. When the start-up notice shows, it makes way.
+       */
+      #root:empty::before {
+        content: '';
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        box-sizing: border-box;
+        width: 40px;
+        height: 40px;
+        margin: -20px 0 0 -20px;
+        border: 4px solid rgba(0, 80, 203, 0.2);
+        border-top-color: #0050cb;
+        border-radius: 50%;
+        animation:
+          startup-mark 1s linear infinite,
+          startup-mark-end 1ms step-start 10s forwards;
+      }
+      @keyframes startup-mark {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      /* `step-start`: the end of an animation is rounded, and a hair before it the mark would still be visible. */
+      @keyframes startup-mark-end {
+        to {
+          visibility: hidden;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #root:empty::before {
+          animation: startup-mark-end 1ms step-start 10s forwards;
+        }
+      }
+    </style>
     <!-- Without JavaScript the app cannot start, so the start-up notice, which asks to wait or to reload,
-    stays away, and the page says what is missing instead (WEBX-04). -->
+    stays away, and the mark too, and the page says what is missing instead (WEBX-04). -->
     <noscript>
       <style>
         #root:empty + .startup-notice {
+          display: none;
+        }
+        #root:empty::before {
           display: none;
         }
       </style>

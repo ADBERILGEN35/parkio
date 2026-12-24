@@ -6,6 +6,7 @@
 #   PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh
 #   PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --dry-run
 #   PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --no-prune
+# In production scripts/run-production-backup.sh starts it, with docker/.env.azure-hosted-beta.
 #
 # --no-prune keeps every local stamp even when this run succeeds: the prune of
 # stamps older than BACKUP_RETENTION_DAYS is skipped, logged, and recorded as
@@ -49,7 +50,7 @@ while [ "$#" -gt 0 ]; do
     --operator) option_value "$1" "${2-}"; arg_operator="$2"; shift 2 ;;
     --dry-run) arg_dry_run=1; shift ;;
     --no-prune) arg_no_prune=1; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done

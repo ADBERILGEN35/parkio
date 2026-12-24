@@ -51,7 +51,7 @@ Reading a real stamp, pulling it, decrypting it and restoring it need **separate
 
 ```bash
 # A. backup host
-PARKIO_ENV_FILE=docker/.env.invite-production scripts/backup-dated-acceptance.sh \
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/backup-dated-acceptance.sh \
   --stamp-dir /var/backups/parkio/<stamp> \
   --evidence ~/acceptance/<date>-<stamp>/backup-host --work ~/acceptance/<date>-<stamp>/work-a [--decrypt]
 # note "localSha256sums" from backup-host/acceptance.json

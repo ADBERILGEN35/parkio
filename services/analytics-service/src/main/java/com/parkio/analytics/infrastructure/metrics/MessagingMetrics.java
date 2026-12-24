@@ -2,8 +2,10 @@ package com.parkio.analytics.infrastructure.metrics;
 
 import com.parkio.analytics.infrastructure.persistence.jpa.InboxEventJpaRepository;
 import com.parkio.analytics.infrastructure.persistence.jpa.OutboxEventJpaRepository;
+import com.parkio.platform.metrics.CachedCount;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
@@ -15,17 +17,32 @@ import org.springframework.stereotype.Component;
  * dead-lettered row ({@code parkio.outbox.deadlettered.count}) holds up an account erasure
  * until an operator redrives it.
  *
- * <p>Each gauge issues one cheap query per scrape (15s locally), never on the request path.
+ * <p>The backlog gauges issue one cheap indexed COUNT/MIN query per scrape (15s locally), never
+ * on the request path. The inbox, acknowledged dead-letter and recovery-audit counts, which no
+ * alert needs within the minute, are read at most once per {@link #COUNT_CACHE_TTL}.
  */
 @Component
 public class MessagingMetrics {
 
-    private final OutboxEventJpaRepository outbox;
-    private final InboxEventJpaRepository inbox;
+    static final Duration COUNT_CACHE_TTL = Duration.ofSeconds(60);
 
-    public MessagingMetrics(OutboxEventJpaRepository outbox, InboxEventJpaRepository inbox, MeterRegistry registry) {
+    private final OutboxEventJpaRepository outbox;
+    private final Clock clock;
+    private final CachedCount inboxProcessed;
+    private final CachedCount acknowledgedDeadletters;
+    private final CachedCount recoveryRetries;
+    private final CachedCount recoveryAcknowledgements;
+
+    public MessagingMetrics(OutboxEventJpaRepository outbox, InboxEventJpaRepository inbox,
+                            Clock clock, MeterRegistry registry) {
         this.outbox = outbox;
-        this.inbox = inbox;
+        this.clock = clock;
+        this.inboxProcessed = new CachedCount(clock, COUNT_CACHE_TTL, inbox::count);
+        this.acknowledgedDeadletters = new CachedCount(clock, COUNT_CACHE_TTL, outbox::countAcknowledgedDeadletters);
+        this.recoveryRetries = new CachedCount(clock, COUNT_CACHE_TTL,
+                () -> outbox.countRecoveryAuditByAction("RETRY"));
+        this.recoveryAcknowledgements = new CachedCount(clock, COUNT_CACHE_TTL,
+                () -> outbox.countRecoveryAuditByAction("ACKNOWLEDGE"));
         Gauge.builder("parkio.outbox.unpublished.count", this, m -> m.outbox.countByPublishedFalseAndDeadLetteredFalse())
                 .description("Outbox rows not yet published to Kafka")
                 .register(registry);
@@ -36,7 +53,7 @@ public class MessagingMetrics {
                 .description("Open dead-lettered outbox rows awaiting operator inspection/redrive")
                 .register(registry);
         Gauge.builder("parkio.outbox.deadlettered.acknowledged.count", this,
-                        m -> m.outbox.countAcknowledgedDeadletters())
+                        m -> m.acknowledgedDeadletters.get())
                 .description("Dead-lettered outbox rows intentionally acknowledged/suppressed by an operator")
                 .register(registry);
         Gauge.builder("parkio.outbox.deadlettered.oldest.age.seconds", this,
@@ -44,15 +61,13 @@ public class MessagingMetrics {
                 .description("Age of the oldest open dead-lettered outbox row (0 when none are open)")
                 .baseUnit("seconds")
                 .register(registry);
-        Gauge.builder("parkio.outbox.recovery.retry.count", this,
-                        m -> m.outbox.countRecoveryAuditByAction("RETRY"))
+        Gauge.builder("parkio.outbox.recovery.retry.count", this, m -> m.recoveryRetries.get())
                 .description("Outbox dead-letter retry actions recorded by operators")
                 .register(registry);
-        Gauge.builder("parkio.outbox.recovery.acknowledged.count", this,
-                        m -> m.outbox.countRecoveryAuditByAction("ACKNOWLEDGE"))
+        Gauge.builder("parkio.outbox.recovery.acknowledged.count", this, m -> m.recoveryAcknowledgements.get())
                 .description("Outbox dead-letter acknowledge actions recorded by operators")
                 .register(registry);
-        Gauge.builder("parkio.inbox.processed.count", this, m -> m.inbox.count())
+        Gauge.builder("parkio.inbox.processed.count", this, m -> m.inboxProcessed.get())
                 .description("Processed inbox rows currently retained for consumer dedup")
                 .register(registry);
     }
@@ -65,7 +80,7 @@ public class MessagingMetrics {
         return ageSeconds(outbox.findOldestOpenDeadletterCreatedAt());
     }
 
-    private static double ageSeconds(Instant oldest) {
-        return oldest == null ? 0 : Math.max(0, Duration.between(oldest, Instant.now()).toSeconds());
+    private double ageSeconds(Instant oldest) {
+        return oldest == null ? 0 : Math.max(0, Duration.between(oldest, clock.instant()).toSeconds());
     }
 }

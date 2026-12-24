@@ -255,7 +255,7 @@ describe('moderation resolve actions by role', () => {
     fireEvent.press(await screen.findByLabelText(confirm));
     await waitFor(() => expect(resolveModerationAppeal).toHaveBeenCalledWith(openAppeal.id, { accepted }));
     expect(resolveModerationAppeal).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByText(question)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(question)).not.toBeOnTheScreen());
   });
 
   it('sends one decision for two presses in the same moment', async () => {
@@ -273,7 +273,7 @@ describe('moderation resolve actions by role', () => {
       fireEvent.press(confirm);
     });
 
-    await waitFor(() => expect(screen.queryByText('İtiraz kabul edilsin mi?')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('İtiraz kabul edilsin mi?')).not.toBeOnTheScreen());
     expect(resolveModerationAppeal).toHaveBeenCalledTimes(1);
   });
 

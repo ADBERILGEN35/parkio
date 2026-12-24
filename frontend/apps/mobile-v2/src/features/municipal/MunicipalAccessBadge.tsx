@@ -11,14 +11,19 @@ import { municipalAccessIntent } from './presentMunicipalFacility';
  */
 export function MunicipalAccessBadge({ access }: { access: MunicipalAccessClassification | null }) {
   const t = useT();
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   if (!access) return null;
   const intent = municipalAccessIntent(access);
   const visual: { icon: keyof typeof MaterialCommunityIcons.glyphMap; fg: string; bg: string } =
     intent === 'open'
       ? { icon: 'lock-open-variant-outline', fg: colors.secondary, bg: colors.secondaryContainer }
       : intent === 'restricted'
-        ? { icon: 'lock-outline', fg: colors.tertiary, bg: colors.tertiaryContainer }
+        ? {
+            icon: 'lock-outline',
+            // The light theme's amber fill is dark: white on it, as in occupancyBadgeColors.
+            fg: mode === 'light' ? colors.onPrimary : colors.tertiary,
+            bg: colors.tertiaryContainer,
+          }
         : { icon: 'help-circle-outline', fg: colors.onSurfaceVariant, bg: colors.surfaceContainer2 };
   return (
     <Badge

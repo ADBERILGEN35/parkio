@@ -69,7 +69,8 @@ export function getRejectionPresentation(input: RejectionPresentationInput): Rej
   });
 
   const localizedMessage = resolveMessage(code, input.serverMessage, t);
-  const moderatorNote = resolveModeratorNote(variant, input.moderatorNote, input.serverMessage, code, t);
+  // Only what the server calls a note: its `message` is a catalogue sentence when nobody wrote one.
+  const moderatorNote = variant === 'MODERATOR' ? input.moderatorNote?.trim() || null : null;
 
   const displayStatus =
     variant === 'SYSTEM_MIGRATION' && (input.status === 'REJECTED' || !input.status)
@@ -122,32 +123,4 @@ function resolveMessage(code: string | null, serverMessage: string | null | unde
     return serverMessage.trim();
   }
   return t('rejection.codes.UNKNOWN');
-}
-
-function resolveModeratorNote(
-  variant: RejectionPresentationVariant,
-  moderatorNote: string | null | undefined,
-  serverMessage: string | null | undefined,
-  code: string | null,
-  t: TFunction,
-): string | null {
-  if (variant !== 'MODERATOR') {
-    return null;
-  }
-  if (moderatorNote && moderatorNote.trim()) {
-    return moderatorNote.trim();
-  }
-  // Back-compat: older payloads stored the author note in message only.
-  if (!serverMessage?.trim() || !code) {
-    return null;
-  }
-  const catalogMessage = t(`rejection.codes.${code}`, { defaultValue: '' });
-  if (catalogMessage && serverMessage.trim() === catalogMessage) {
-    return null;
-  }
-  // If i18n resolved the primary message from code, and server message differs, treat as note.
-  if (KNOWN_CODES.has(code) && catalogMessage && serverMessage.trim() !== catalogMessage) {
-    return serverMessage.trim();
-  }
-  return null;
 }

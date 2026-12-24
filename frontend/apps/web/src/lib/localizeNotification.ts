@@ -99,7 +99,11 @@ function localizeWarning(
         return null;
       }
       return {
-        title: t('parking:notifications.content.warnings.trustChanged.title'),
+        title: t(
+          meta.direction === 'increased'
+            ? 'parking:notifications.content.trustIncreased.title'
+            : 'parking:notifications.content.warnings.trustChanged.title',
+        ),
         body: t('parking:notifications.content.warnings.trustChanged.body', {
           previousScore: meta.previousScore,
           newScore: meta.newScore,
@@ -116,7 +120,7 @@ function localizeWarning(
     case 'accountSuspended':
       return {
         title: t('parking:notifications.content.warnings.accountSuspended.title'),
-        body: t('parking:notifications.content.warnings.accountSuspended.body'),
+        body: t(`${CONTENT}.system.moderationCaseResolved.body`),
       };
     case 'spotRejectedByModerator':
       return {
@@ -137,6 +141,7 @@ function localizeWarning(
           points,
           trust,
           reason,
+          t(`${CONTENT}.system.spotRejected.appeal`),
         ),
       };
     }
@@ -147,7 +152,7 @@ function localizeWarning(
       if (points === null || trust === null) return null;
       return {
         title: t(`${CONTENT}.warnings.moderationPenalty.title`),
-        body: sentences(t(`${CONTENT}.system.moderationCaseResolved.body`), points, trust),
+        body: sentences(points, trust, t(`${CONTENT}.system.moderationCaseResolved.body`)),
       };
     }
     default:
@@ -291,8 +296,9 @@ const SPOT_REJECTION_BODY_KEYS: Readonly<Record<string, string>> = {
 
 /**
  * A rejection that ended the owner's share: who decided, whether it came after the share had ended,
- * and, where the app knows the code, why. A decider or code this build does not know keeps the
- * server's own text.
+ * why, where the app knows the code, and what the owner can do now. Only a decision about a spot that
+ * had been published can be appealed. A decider or code this build does not know keeps the server's
+ * own text.
  */
 function localizeSpotRejected(
   meta: Record<string, string>,
@@ -301,20 +307,26 @@ function localizeSpotRejected(
   const bodyKey = meta.source ? SPOT_REJECTION_BODY_KEYS[meta.source] : undefined;
   const reason = rejectionReason(meta, t);
   if (!bodyKey || reason === null) return null;
+  const nextStep =
+    meta.source === 'AI'
+      ? t('parking:mySpots.shareAgainNote')
+      : meta.wasPublished === 'true'
+        ? t(`${CONTENT}.system.spotRejected.appeal`)
+        : '';
   return {
     title: t('parking:notifications.content.system.spotRejected.title'),
-    body: sentences(t(bodyKey), afterEnd(meta, t), reason),
+    body: sentences(t(bodyKey), afterEnd(meta, t), reason, nextStep),
   };
 }
 
 /**
- * Why a share was rejected: '' for the moderator code, which only repeats the lead sentence, and
- * null for a code this build does not know.
+ * Why a share was rejected: '' for a code that says no more than the lead sentence, and null for a
+ * code this build does not know.
  */
 function rejectionReason(meta: Record<string, string>, t: typeof i18n.t): string | null {
   const reasonKey = `parking:rejection.codes.${meta.reasonCode ?? ''}`;
   if (!meta.reasonCode || !i18n.exists(reasonKey)) return null;
-  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION') return '';
+  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION' || meta.reasonCode === 'OTHER') return '';
   return t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) });
 }
 

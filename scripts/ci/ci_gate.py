@@ -6,7 +6,7 @@ pull_request trigger matches the PR's base branch and changed files, the way Git
 whether to run it. Each of its jobs is then a required check (a matrix job by its name pattern).
 .github/ci-gate-policy.json adds what the YAML cannot say:
 - jobs that skip by design on pull requests (dispatch- or schedule-only jobs);
-- the log line that proves a job ran tests, with a minimum count.
+- the log line that proves a job ran tests, with a minimum count, for a matrix also one for all its jobs together.
 
 The gate fails when a required workflow never ran, a required job is missing, failed, was
 cancelled or timed out, was skipped without a policy reason, shows less test evidence than the
@@ -218,6 +218,7 @@ def judge(
             if not matched:
                 failures.append(f"{workflow} / {exp.job}: required job missing from run {run['id']}")
                 continue
+            counts: dict[str, list[int]] = {}
             for job in matched:
                 label = f"{workflow} / {job['name']}"
                 conclusion = job.get("conclusion")
@@ -241,12 +242,19 @@ def judge(
                         continue
                     for rule in exp.evidence:
                         count = evidence_count(log, rule["pattern"])
+                        counts.setdefault(rule["label"], []).append(count)
                         shown.append(f"{rule['label']} {count}")
                         if count < rule["min"]:
                             failures.append(
                                 f"{label}: {rule['label']} {count}, below {rule['min']} (pattern {rule['pattern']!r})"
                             )
                     report.append(f"{label}: success" + (f" ({', '.join(shown)})" if shown else ""))
+            for rule in exp.evidence:
+                read = counts.get(rule["label"], [])
+                # A job that failed or could not be read is already a failure, and its tests are missing here.
+                if "min_all_jobs" in rule and len(read) == len(matched) and sum(read) < rule["min_all_jobs"]:
+                    failures.append(f"{workflow} / {exp.job}: {rule['label']} {sum(read)} in {len(read)} jobs together, "
+                                    f"below {rule['min_all_jobs']}")
     return failures, report
 
 
@@ -342,8 +350,8 @@ class GitHub:
 def changed_files(base_ref: str) -> list[str]:
     base = subprocess.run(["git", "merge-base", "HEAD", f"origin/{base_ref}"], check=True,
                           capture_output=True, text=True, cwd=ROOT).stdout.strip()
-    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"], check=True,
-                         capture_output=True, text=True, cwd=ROOT).stdout
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
+                         check=True, capture_output=True, encoding="utf-8", cwd=ROOT).stdout
     return [line for line in out.splitlines() if line]
 
 

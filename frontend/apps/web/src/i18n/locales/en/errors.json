@@ -3,7 +3,7 @@
     "generic": "Something went wrong. Please try again.",
     "sessionExpired": "Your session has expired. Please sign in again.",
     "forbidden": "You do not have permission to perform this action.",
-    "notFound": "We could not find that resource.",
+    "notFound": "We could not find this. It may have been deleted or moved.",
     "rateLimited": "Too many attempts. Please wait a moment and try again.",
     "serviceUnavailable": "Service is temporarily unavailable. Please try again.",
     "retryInSeconds_one": "Wait {{count}} second before trying again.",

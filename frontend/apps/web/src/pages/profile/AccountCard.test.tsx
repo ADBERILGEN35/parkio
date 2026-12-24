@@ -76,8 +76,8 @@ describe('AccountCard change-password errors', () => {
 
     await submitPasswordChange();
 
-    expect(await screen.findByText(expected)).toBeInTheDocument();
-    expect(toast.showError).toHaveBeenCalledWith(expected);
+    expect(await screen.findByRole('alert')).toHaveTextContent(expected);
+    expect(toast.showError).not.toHaveBeenCalled();
     expect(screen.queryByText('Server message.')).not.toBeInTheDocument();
     expect(screen.queryByText('Login page')).not.toBeInTheDocument();
   });
@@ -215,6 +215,18 @@ describe('AccountCard details and password fields', () => {
     renderAccountCard();
 
     expect(await screen.findByText(expected)).toBeInTheDocument();
+  });
+
+  // Its line turned green while typing, and only the sign-up form also said so (AY-25).
+  it('announces a password rule as soon as it is met', async () => {
+    renderAccountCard();
+    const password = await screen.findByLabelText('New password');
+    const rule = screen.getByText('Needed: At least 12 characters');
+    expect(rule).toHaveAttribute('aria-live', 'polite');
+
+    await userEvent.setup().type(password, 'Testtest-testtest-1A');
+
+    expect(rule).toHaveTextContent('Met: At least 12 characters');
   });
 
   it('lets each of the three password fields show what was typed', async () => {

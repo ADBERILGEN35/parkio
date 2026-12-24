@@ -3,6 +3,7 @@ import { Image, StyleSheet, View } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PublicSpot } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
@@ -94,6 +95,7 @@ function OpenSpotSheet({
 
   return (
     <BottomSheet
+      style={styles.sheet}
       snapPoints={snapPoints}
       enablePanDownToClose
       onChange={handleChange}
@@ -147,7 +149,7 @@ function OpenSpotSheet({
           )}
         </View>
 
-        {spot.status === 'EXPIRED' ? null : (
+        {!live ? null : (
           <SpotActions
             spotId={spot.id}
             position={{ latitude: spot.latitude, longitude: spot.longitude }}
@@ -201,6 +203,7 @@ function OpenSpotSheet({
 }
 
 const styles = StyleSheet.create({
+  sheet: { maxWidth: PAGE_MAX_WIDTH },
   content: { paddingHorizontal: 16, paddingBottom: 28, gap: 12 },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   thumbWrap: {

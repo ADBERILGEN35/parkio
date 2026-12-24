@@ -42,7 +42,6 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  TRIVY_IMAGE: aquasec/trivy:0.64.1
   # build-push-action otherwise uploads a multi-MB `*.dockerbuild` build record per
   # image. Those records are not release evidence, and downloading them alongside the
   # SBOMs is what made the release job fail on artifact-service hiccups.
@@ -168,14 +167,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -211,10 +210,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: version
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -239,6 +234,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
+
       - name: Frontend SBOM (CycloneDX / Trivy)
         run: |
           set -euo pipefail
@@ -258,10 +256,26 @@ jobs:
           path: sbom/*.cdx.json
           retention-days: 90
 
-      # Switched off: the variable is not set, and no run of this step is known. See
-      # docs/operations/supply-chain-security.md section 3 for what it would attest and publish.
-      - name: Attest where the SBOM files were built (off)
-        if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
+  # Switched off: the variable is not set, and no run of this job is known. See
+  # docs/operations/supply-chain-security.md section 3 for what it would attest and publish. A job of
+  # its own: with id-token: write a job can sign as this workflow, and the job above runs Gradle plugins.
+  attest-sboms:
+    name: Attest where the SBOM files were built (off)
+    if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
+    needs: sbom
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the SBOMs
+        uses: actions/download-artifact@v8
+        with:
+          name: release-sboms
+          path: sbom
+
+      - name: Attest
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: "sbom/*.cdx.json"
@@ -594,19 +608,25 @@ jobs:
           echo "Smoke-testing $ref"
           node scripts/smoke-image.mjs --image "$ref" --app-env "$WEB_APP_ENV"
 
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
+
       # Scans whatever copy exists locally: the digest pull above when publishing,
-      # the `load`ed build otherwise.
+      # the `load`ed build otherwise. The scanner reads a file: this job may push packages and sign,
+      # and the Docker socket would give the scanner that login and the images. The file's path is the
+      # image's name, because the SBOM names what Trivy was given.
       - name: Generate image SBOM (CycloneDX / Trivy)
         env:
           DIGEST_REF: ${{ steps.registry.outputs.ref }}
           LOCAL_REF: ${{ steps.refs.outputs.tag_version }}
         run: |
           set -euo pipefail
-          mkdir -p sbom
           ref="${DIGEST_REF:-$LOCAL_REF}"
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+          mkdir -p sbom "$(dirname "$RUNNER_TEMP/scan/$ref")"
+          docker save "$ref" -o "$RUNNER_TEMP/scan/$ref"
+          docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -w /scan \
             -v "${GITHUB_WORKSPACE}/sbom:/sbom" \
-            "${TRIVY_IMAGE}" image "$ref" \
+            "${TRIVY_IMAGE}" image --input "$ref" \
             --format cyclonedx --output "/sbom/${{ matrix.service }}-image.cdx.json"
 
       - name: Upload image SBOM

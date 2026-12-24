@@ -6,6 +6,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { useT } from '@/i18n/LocaleProvider';
 import { isDraftPhotoTooOld, useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
+import { debugLog } from '@/lib/debugLog';
 import { useToast } from '@/providers/ToastProvider';
 import { radius } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -42,12 +43,12 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
 
   useEffect(() => {
     shareSourceSheetMountCount += 1;
-    console.info(
+    debugLog(
       `[ShareSheet] ShareSourceSheet mounted id=${instanceId} count=${shareSourceSheetMountCount}`,
     );
     return () => {
       shareSourceSheetMountCount = Math.max(0, shareSourceSheetMountCount - 1);
-      console.info(
+      debugLog(
         `[ShareSheet] ShareSourceSheet unmounted id=${instanceId} count=${shareSourceSheetMountCount}`,
       );
     };
@@ -57,22 +58,22 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
     if (!visible) {
       return;
     }
-    console.info(
+    debugLog(
       `[ShareSheet] opened entry=${entry} draft=${showResume} mounts=${shareSourceSheetMountCount}`,
     );
-    console.info(
+    debugLog(
       `[ShareSheet] action disabled=${disabled} loading=${loading}`,
     );
     if (showResume) {
-      console.info('[ShareSheet] draft mode rendered');
+      debugLog('[ShareSheet] draft mode rendered');
     } else {
-      console.info('[ShareSheet] source mode rendered');
+      debugLog('[ShareSheet] source mode rendered');
     }
   }, [visible, entry, showResume, disabled, loading]);
 
   const discardDraft = () => {
-    console.info('[ShareSheet] delete button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSheet] delete button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
     try {
       reset();
       toast.show(t('share.draft.discarded'), 'success');
@@ -83,27 +84,27 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
   };
 
   const handleCameraPress = () => {
-    console.info('[ShareSheet] camera button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
-    console.info('[ShareSourceSheet] camera handler entered');
+    debugLog('[ShareSheet] camera button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSourceSheet] camera handler entered');
     onPick('camera');
   };
 
   const handleGalleryPress = () => {
-    console.info('[ShareSheet] gallery button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
-    console.info('[ShareSourceSheet] gallery handler entered');
+    debugLog('[ShareSheet] gallery button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSourceSheet] gallery handler entered');
     onPick('gallery');
   };
 
   const handleContinuePress = () => {
-    console.info('[ShareSheet] continue button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSheet] continue button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
     onResume();
   };
 
   const handleClose = () => {
-    console.info('[ShareSheet] close requested');
+    debugLog('[ShareSheet] close requested');
     onClose();
   };
 

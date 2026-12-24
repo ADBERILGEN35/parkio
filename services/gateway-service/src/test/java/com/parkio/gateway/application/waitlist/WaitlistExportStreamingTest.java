@@ -75,7 +75,8 @@ class WaitlistExportStreamingTest {
 
     private static WaitlistApplicationService service(WaitlistInterestRepository repository,
                                                       WaitlistProperties properties) {
-        return new WaitlistApplicationService(repository, null, null, null, properties, null, null, Clock.systemUTC());
+        return new WaitlistApplicationService(
+                repository, null, null, null, null, properties, null, null, Clock.systemUTC());
     }
 
     /** Serves {@code total} rows in order and records what each page query asked for. */

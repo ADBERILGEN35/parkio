@@ -32,6 +32,8 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT id
 FROM parking_sessions
 WHERE status = 'ACTIVE'
+  AND reminder_stage = 2                               -- this line and the next only while reminders are on
+  AND updated_at <= now() - interval '24 hours'
   AND last_confirmed_at <= now() - interval '72 hours'
   AND started_at <= now() - interval '72 hours'
 ORDER BY last_confirmed_at ASC, started_at ASC, id ASC
@@ -43,6 +45,17 @@ FROM parking_sessions
 WHERE status = 'ACTIVE'
   AND reminder_stage = 0
   AND last_confirmed_at <= now() - interval '24 hours'
+  AND last_confirmed_at > now() - interval '48 hours'
+ORDER BY last_confirmed_at ASC, started_at ASC, id ASC
+LIMIT 100;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id
+FROM parking_sessions
+WHERE status = 'ACTIVE'
+  AND reminder_stage < 2
+  AND last_confirmed_at <= now() - interval '48 hours'
+  AND started_at <= now() - interval '48 hours'
 ORDER BY last_confirmed_at ASC, started_at ASC, id ASC
 LIMIT 100;
 

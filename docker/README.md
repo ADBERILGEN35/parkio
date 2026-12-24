@@ -48,7 +48,7 @@ docker/
 > **Database-per-service:** every service owns a *separate* PostgreSQL instance.
 > Services never share a database or read another service's tables
 > (`ai-context/01`, `ai-context/05`). `gateway-service` owns only the narrow public
-> waitlist intake table; `ai-validation-service` owns one for its advisory results
+> waitlist intake table; `ai-validation-service` owns one for its results
 > (Flyway + JPA).
 
 > **Kafka uses KRaft mode** (no Zookeeper) — the modern, single-process setup,
@@ -56,7 +56,8 @@ docker/
 
 ## Prerequisites
 
-- Docker Engine 24+ and the Docker Compose v2 plugin (`docker compose ...`).
+- Docker Engine 25+ and the Docker Compose v2 plugin (`docker compose ...`). Compose refuses Kafka's
+  health check (`start_interval`) on an older engine.
 
 ## Quick start (infrastructure only)
 
@@ -72,8 +73,13 @@ docker compose ps             # all should become "healthy"
 
 `docker compose` automatically reads `./.env` when run from this directory.
 Before starting the application overlay, set `PARKIO_JWT_PRIVATE_KEY_PEM` in the
-git-ignored `.env` to a PKCS#8 RSA private key. Double-quoted `.env` values may
+git-ignored `.env` to a PKCS#8 RSA private key
+([how to make one](BETA_RUNBOOK.md#generate-the-jwt-signing-key-required)). Double-quoted `.env` values may
 use `\n` escapes; the committed `.env.example` intentionally leaves the key blank.
+
+**Docker Desktop (Windows, Mac):** add `--scale node-exporter=0` to every `up` on this page. The host exporter
+mounts `/` of a Linux host. Docker Desktop answers "path / is mounted on / but it is not a shared or slave
+mount", and the whole `up` stops there. Nothing else needs it on a local stack.
 
 ## Full stack (infrastructure + all services)
 
@@ -260,9 +266,9 @@ the gateway's security filters check but not the path the request is routed by.
 
 Request bodies are capped at the edge per path: `PARKIO_MAX_UPLOAD_SIZE` (default `25MB`) for
 `/api/v1/media/upload` only, `PARKIO_MAX_JSON_BODY_SIZE` (default `1MB`) for every other API path.
-Caddy counts the body while it streams it to the gateway, so an oversized body is not refused up
-front: up to the cap can reach the gateway, then Caddy ends the transfer and answers `413` with an
-empty body (not the JSON error envelope the apps parse).
+A body whose `Content-Length` is over its cap is refused before anything reaches the gateway; a body
+without a length is counted while Caddy streams it, so up to the cap can reach the gateway first. Both
+get `413` with an empty body (not the JSON error envelope the apps parse).
 
 ### DNS
 Point **three** records at the VPS public IP:
@@ -294,22 +300,9 @@ Rebuild the `web` image whenever `VITE_*` build args change.
 
 ### First deploy
 
-Prefer the deploy script (pins image tags, smoke tests, manifest):
-
-```bash
-# on the VPS, from the repo root
-cp docker/.env.hosted-beta.example docker/.env
-# edit .env — see HOSTED-BETA-RUNBOOK.md
-
-PARKIO_ENV_FILE=docker/.env ./scripts/deploy-hosted-beta.sh
-```
-
-Manual equivalent (four compose files):
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.apps.yml \
-  -f docker-compose.images.yml -f docker-compose.hosted-beta.yml up -d --build
-```
+Follow [`HOSTED-BETA-RUNBOOK.md`](../HOSTED-BETA-RUNBOOK.md): it prepares the host and the env file, then runs
+`scripts/deploy-hosted-beta.sh`. The running production is not deployed this way, see
+[deploy-runbook.md](../docs/beta/deploy-runbook.md).
 
 Static validation without starting containers:
 
@@ -330,8 +323,8 @@ Static validation without starting containers:
    avoid production rate limits, then switch back.)*
 5. `curl https://${PARKIO_DOMAIN}/actuator/health` → `{"status":"UP"}`.
 6. `curl https://${PARKIO_DOMAIN}/api/v1/auth/.well-known/jwks.json` → a `keys` array.
-7. From the SPA: register → login → upload a photo → confirm it renders from
-   `https://${PARKIO_MEDIA_DOMAIN}/...`.
+7. From the SPA: login → upload a photo → confirm it renders from `https://${PARKIO_MEDIA_DOMAIN}/...`. Registration is
+   closed by default (`PARKIO_REGISTRATION_MODE`); `scripts/seed-real-e2e.sh --target hosted-beta` creates the account.
 
 ### Transactional email
 Hosted beta uses Resend for email verification and password reset delivery:
@@ -492,111 +485,31 @@ so one trace can span the gateway, downstream services, Kafka producer sends and
   `http://localhost:9100/metrics`. Tempo's OTLP receivers (4317/4318) are never published —
   services reach them only in-network.
 
-### Backups & restore (required)
+### Backups & restore
 
-Hosted-beta uses `scripts/backup-hosted-beta.sh` to orchestrate Postgres dumps, MinIO
-mirror, a JSON manifest (`backup-artifacts/backup-<stamp>.json`), and Prometheus textfile
-metrics (`parkio_backup_*`). Restore with `scripts/restore-hosted-beta.sh --manifest …`.
+A backup that you have never restored is not a backup, and one that lies on the same machine does not survive losing it.
 
-Three lower-level scripts under `scripts/` cover the full lifecycle. They `docker exec` into each
-`parkio-postgres-*` container over its local socket (no DB password needed/logged) and cover
-all nine service databases: auth, user, parking, media, gamification, notification,
-moderation, analytics, ai-validation.
+- **Backup:** [backup-runbook.md](../docs/operations/backup-runbook.md): one nightly job for the ten databases and the photos,
+  encrypted and copied off the host.
+- **Restore:** [restore-runbook.md](../docs/operations/restore-runbook.md). Production refuses it (exit 3). Measured times:
+  [disaster-recovery-runbook.md](../docs/operations/disaster-recovery-runbook.md).
+- **On a local stack:** `PARKIO_ENV_FILE=docker/.env ./scripts/backup-databases.sh` dumps all ten databases, and
+  `./scripts/verify-backup.sh analytics <dump>` proves one dump in a database of its own.
 
-```bash
-chmod +x scripts/backup-databases.sh scripts/backup-minio.sh scripts/backup-hosted-beta.sh \
-  scripts/restore-hosted-beta.sh scripts/restore-database.sh scripts/verify-backup.sh
-```
+#### Restore drill: local or CI stack only
 
-**Hosted-beta backup** (recommended — DB + MinIO + manifest + metrics):
-
-```bash
-PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh
-# dry-run (manifest only, no docker):
-PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --dry-run
-```
-
-Schedule nightly via cron on the VPS:
-
-```cron
-30 3 * * * cd /opt/parkio && PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh >> /var/log/parkio-backup.log 2>&1
-```
-
-**Back up databases only** (timestamped, gzip; optional AES-256 + offsite upload):
+`scripts/restore-drill.sh` writes a test row into each of the ten databases, backs them up, restores every dump into a
+database of its own and looks for the row again; for parking it also checks the PostGIS objects. CI runs it every week
+(`.github/workflows/backup-restore-drill.yml`).
 
 ```bash
-PARKIO_ENV_FILE=docker/.env ./scripts/backup-databases.sh    # per-DB dumps -> $BACKUP_DIR/<UTC-stamp>/
+export PARKIO_DRILL_CONFIRM=local-or-ci
+PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill.sh                      # all ten databases
+PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill.sh --service parking    # only the one with PostGIS
 ```
 
-**Restore from manifest** (databases and/or MinIO; use `--dry-run` first):
-
-```bash
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest backup-artifacts/backup-<stamp>.json --dry-run
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest backup-artifacts/backup-<stamp>.json --yes
-```
-
-Set `BACKUP_ENCRYPT_PASSPHRASE` (encrypt at rest, recommended before any offsite upload) and
-`BACKUP_MC_DEST` (an `mc` alias/bucket, e.g. `s3/parkio-backups`) in `.env` to encrypt and push
-dumps **off-box** — a backup that only lives on the same VPS does not survive losing the VPS.
-`BACKUP_RETENTION_DAYS` prunes old local backups.
-
-**Restore** one database (DESTRUCTIVE — dumps use `--clean --if-exists`, so the target is
-overwritten; requires typing the service name unless `--yes`):
-
-```bash
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-database.sh auth /var/backups/parkio/<stamp>/auth.sql.gz
-# encrypted dump (.sql.gz.enc) needs BACKUP_ENCRYPT_PASSPHRASE in the env:
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-database.sh media /var/backups/parkio/<stamp>/media.sql.gz.enc
-```
-
-**Verify** a dump is actually restorable WITHOUT touching live data — it restores into a
-disposable `<db>_verify_<epoch>` database, asserts the schema came back, then drops it:
-
-```bash
-PARKIO_ENV_FILE=docker/.env ./scripts/verify-backup.sh analytics /var/backups/parkio/<stamp>/analytics.sql.gz
-```
-
-#### Restore drill — automated, one command
-
-The full restore drill is now a single script, `scripts/restore-drill.sh`, and runs
-automatically in CI (`.github/workflows/backup-restore-drill.yml`, weekly + on demand). It
-seeds a uniquely-tagged canary row into every service DB, runs the real
-`backup-databases.sh`, runs `verify-backup.sh`, then restores each dump into its own
-disposable `*_drill_*` database and **asserts the canary survived the round-trip**. For
-`parking` it additionally asserts the real PostGIS objects restore — the `postgis`
-extension, the `idx_parking_spots_location` GiST index, the `trg_parking_spots_sync_location`
-trigger — and that a live spatial query still works. If `parking`'s schema is not already
-present (DB-only stack), the drill applies the real `V*.sql` migrations first so the dump
-contains the production objects. Live business data is never overwritten; the canary table
-is dropped afterwards.
-
-Prerequisite: the Docker daemon and the `parkio-postgres-*` containers must be running.
-
-```bash
-# All nine services (recommended):
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill.sh
-
-# Just the PostGIS path (the trickiest — extension + GiST index + location trigger):
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill.sh --service parking
-```
-
-Exit code `0` = every targeted dump restored with its canary (and parking's PostGIS
-objects) intact; non-zero = at least one service failed.
-
-**Run it on the target host before relying on backups, then monthly and after any
-schema-heavy release.** Additionally, if encrypted/offsite is configured, pull a dump
-back from `BACKUP_MC_DEST` and run `verify-backup.sh` against **that** copy — it proves
-the offsite path, not just the local file. Record the date + result: a backup you have
-never restored is not a backup.
-
-#### RPO / RTO (hosted beta)
-- **RPO ≈ 24h** with the nightly schedule (worst case: a full day of writes since the last dump).
-  Tighten by running the backup more often (e.g. every 6h) — these are logical dumps, not WAL, so
-  there is no point-in-time recovery between dumps.
-- **RTO ≈ minutes per database** (restore is a single gzip→psql stream; total depends on dump size
-  and how many services you restore).
-- True PITR + automatic failover requires **managed Postgres** and is a public-production blocker —
-  see `docs/architecture/production-readiness.md` §3.
+**Never on the production host:** the services there would take its test spot and its test account for real ones. A real copy is
+proven by [restore-drill-01-isolated-database.md](../docs/operations/restore-drill-01-isolated-database.md).
 
 ### Host health & VPS sizing
 
@@ -605,7 +518,7 @@ disk stalls Postgres, the outbox relay, Loki and MinIO simultaneously. `parkio-n
 feeds Prometheus the host metrics and the `Host*` / `NodeExporterDown` alerts fire before the
 box tips over (disk <20% warn / <10% critical, memory >85/95%, CPU >85/95%, inodes <20/10%).
 
-**Recommended sizing (single-VPS hosted beta):** 10 JVMs + Kafka + 9 Postgres + Redis + MinIO
+**Recommended sizing (single-VPS hosted beta):** 10 JVMs + Kafka + 10 Postgres + Redis + MinIO
 + ClamAV + the observability stack are memory-hungry.
 
 | Resource | Minimum | Comfortable | Notes |
@@ -627,34 +540,11 @@ du -xh --max-depth=1 / | sort -h | tail   # biggest top-level dirs on the root f
 ```
 Or via Grafana (**Host (node-exporter)** dashboard row) over the SSH tunnel.
 
-#### Disk-cleanup runbook (when `HostDiskSpaceLow`/`Critical` fires)
+#### When the disk is full (`HostDiskSpaceLow`, `HostDiskSpaceCritical`)
 
-Work top-down; reclaim the cheap, safe space first. **Never** `docker compose down -v` or
-delete a `*-data` volume to free space — that destroys databases, Kafka, MinIO objects and
-issued TLS certs.
-
-1. **Find the consumer:** `du -xh --max-depth=1 /var/lib/docker | sort -h | tail` and
-   `docker system df -v` (shows images, containers, volumes, build cache by size).
-2. **Docker container logs** (often the largest offender). The repo caps them — confirm
-   `daemon.json` has `{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}`
-   and restart Docker if it was missing. Truncate an existing oversized log only as a last
-   resort: `truncate -s 0 $(docker inspect --format='{{.LogPath}}' <container>)`.
-3. **Dangling images & build cache** (safe): `docker image prune -f` then
-   `docker builder prune -f`. Each `--build` redeploy leaves old layers behind.
-4. **Old images** (safe): `docker image prune -a -f` removes images not used by any container.
-   Re-pull/rebuild is the only cost.
-5. **Loki retention:** logs live in the `loki-data` volume. Lower `PARKIO_LOKI_RETENTION_PERIOD`
-   (default `168h`) and restart Loki to shrink it; Tempo similarly via `PARKIO_TEMPO_RETENTION`
-   (`48h`). Prometheus TSDB is capped at 15d (`--storage.tsdb.retention.time`).
-6. **Backup directories:** prune old local dumps in `$BACKUP_DIR` (`BACKUP_RETENTION_DAYS`
-   handles this automatically). Safe to delete **only** if the dumps are already pushed
-   off-box (`BACKUP_MC_DEST`) — never delete the only copy.
-7. **Volumes — caution:** `docker volume prune` removes volumes not attached to a container,
-   but Parkio's data volumes are referenced by the compose project; do **not** prune volumes to
-   reclaim space. Resize the disk instead if the data itself is legitimately large.
-
-If inodes are exhausted (`HostInodesLow`) rather than bytes, the culprit is many small files —
-usually rotated logs or a runaway temp directory; the same Docker-log and prune steps apply.
+Follow [hosted-beta-disk-cleanup.md](../docs/operations/hosted-beta-disk-cleanup.md). Never `docker image prune -a` (it removes the
+release before, which is the way back), never `docker compose down -v` or another way to remove a `*-data` volume, and never
+restart Docker to make room.
 
 ### Secret & key rotation (zero-downtime)
 
@@ -730,20 +620,6 @@ accepts a set (current + previous) during the window.
 Both knobs default to empty (no rotation in progress). Comparisons are constant-time and
 secrets are never logged. A blank `PARKIO_GATEWAY_INTERNAL_SECRET` still fails closed.
 
-### Update / rollback / cleanup
-
-```bash
-# update to new code
-git pull && docker compose -f docker-compose.yml -f docker-compose.apps.yml -f docker-compose.hosted-beta.yml up -d --build
-# rollback: check out the previous known-good commit/tag, then re-run the same up --build
-# stop (keep data):
-docker compose -f docker-compose.yml -f docker-compose.apps.yml -f docker-compose.hosted-beta.yml down
-# wipe (DESTROYS data AND issued TLS certs):
-docker compose -f docker-compose.yml -f docker-compose.apps.yml -f docker-compose.hosted-beta.yml down -v
-```
-
-Image-tag-based rollback and CD arrive in Phase 2; this beta rebuilds from source.
-
 ### Validate the merged config (no Docker daemon work)
 
 ```bash
@@ -752,8 +628,8 @@ docker compose -f docker-compose.yml -f docker-compose.apps.yml -f docker-compos
 
 ### Caveats
 - **Single VPS — not public production.** One box = a single point of failure.
-- **Kafka RF=1** (one broker): un-consumed events are lost if the broker's disk is lost (the
-  Postgres outbox bounds this and consumers are idempotent). RF≥3 is a public-prod blocker.
+- **Kafka RF=1** (one broker): un-consumed events are lost if the broker's disk is lost. The published
+  outbox rows stay in Postgres for 7 days, but nothing sends them again by itself. RF≥3 is a public-prod blocker.
 - **Single-node Postgres/MinIO**, no PITR/HA → **backups are mandatory** and must be test-restored.
 
 ## Persistence

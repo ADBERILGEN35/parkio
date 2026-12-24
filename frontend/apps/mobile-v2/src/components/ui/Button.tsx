@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } f
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from './AppText';
 import { PressableScale } from './PressableScale';
-import { radius } from '@/theme/tokens';
+import { MIN_TOUCH_TARGET, radius } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export type ButtonVariant = 'primary' | 'tonal' | 'ghost' | 'destructive';
@@ -58,6 +58,7 @@ export function Button({
   }[variant];
 
   const height = HEIGHTS[size];
+  const slop = Math.max(0, (MIN_TOUCH_TARGET - height) / 2);
   const isBlock = block ?? size === 'lg';
   const inactive = disabled || loading;
 
@@ -65,6 +66,7 @@ export function Button({
     <PressableScale
       onPress={onPress}
       disabled={inactive}
+      hitSlop={{ top: slop, bottom: slop }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}

@@ -1,6 +1,8 @@
 import { assertMapSupported } from './maplibreSetup';
 import { wrapLongitude } from '@parkio/geo';
-import Map, { Marker } from 'react-map-gl/maplibre';
+import { Button } from '@parkio/ui';
+import { useTranslation } from 'react-i18next';
+import Map, { Marker, useMap } from 'react-map-gl/maplibre';
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_PICKER_ZOOM,
@@ -74,6 +76,26 @@ export function MapPicker({
           requestKey={view?.requestKey}
         />
       ) : null}
+      <PinAtCentre onPick={onPick} />
     </Map>
+  );
+}
+
+/** The pin without a pointer: the arrow keys move the map, and this sets the pin where it stands. */
+function PinAtCentre({ onPick }: Pick<MapPickerProps, 'onPick'>) {
+  const { t } = useTranslation('common');
+  const { current: map } = useMap();
+  const pinAtCentre = () => {
+    const centre = map?.getCenter();
+    if (centre) onPick(centre.lat, wrapLongitude(centre.lng));
+  };
+  return (
+    <Button
+      variant="secondary"
+      className="absolute left-sm top-sm max-w-[calc(100%-1rem)] shadow-soft"
+      onClick={pinAtCentre}
+    >
+      {t('lazyMap.pinAtCentre')}
+    </Button>
   );
 }

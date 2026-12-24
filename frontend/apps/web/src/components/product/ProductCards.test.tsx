@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { formatInstant } from '@/lib/format';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { NotificationItemCard, MarkReadButton } from './NotificationItemCard';
 import { ProductCard, ProductCardButton } from './ProductCard';
 import { SpotResultCard } from './SpotResultCard';
@@ -145,7 +145,7 @@ describe('product card components', () => {
       </div>,
     );
 
-    expect(screen.getByText('Fits your Sedan')).toBeInTheDocument();
+    expect(screen.getByText('Fits your vehicle')).toBeInTheDocument();
     expect(screen.getByText('Not listed for Sedan')).toBeInTheDocument();
   });
 
@@ -169,9 +169,9 @@ describe('product card components', () => {
       </div>,
     );
 
-    expect(screen.getByText('Fits your Small car')).toBeInTheDocument();
-    expect(screen.getByText('Not listed for Truck')).toBeInTheDocument();
-    expect(screen.getByText('Fits your Truck')).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/^(Fits your vehicle|Not listed for .+)$/).map((badge) => badge.lastChild?.textContent),
+    ).toEqual(['Fits your vehicle', 'Not listed for Truck', 'Fits your vehicle']);
   });
 
   it('ticks the remaining time from the clock it is given (#669)', () => {
@@ -191,6 +191,22 @@ describe('product card components', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // AY-2: "Yakın" stood beside the distance and read as "near".
+  it('says of a spot updated 15 minutes ago when that was, in words that name no distance', async () => {
+    await withLocale('tr');
+    renderWithProviders(
+      <SpotResultCard
+        spot={publicSpot}
+        distanceMeters={900}
+        nowMs={Date.parse(publicSpot.updatedAt) + 15 * 60_000}
+      />,
+    );
+
+    expect(screen.getByText('900 m')).toBeInTheDocument();
+    expect(screen.getByText(/güncellendi/)).toHaveTextContent(/Az önce · 15 .*güncellendi$/);
+    expect(screen.queryByText(/yakın/i)).not.toBeInTheDocument();
   });
 
   it('shows the community warning and keeps counting down while the spot is listed', () => {
@@ -264,7 +280,7 @@ describe('product card components', () => {
     );
 
     expect(screen.getByText('You earned points').closest('li')).toHaveClass('border-l-4');
-    expect(screen.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mark as read' })).not.toHaveAttribute('aria-disabled');
     const readRow = screen.getByText('Welcome to Parkio').closest('li');
     expect(readRow).not.toHaveClass('border-l-4');
     // formatInstant shows local time; assert via the same helper so the

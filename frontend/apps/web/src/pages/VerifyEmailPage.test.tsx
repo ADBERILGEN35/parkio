@@ -5,6 +5,7 @@ import { Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { readStoredLocale } from '@/i18n/locale-storage';
 import { useLocaleStore } from '@/i18n/localeStore';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, createTestQueryClient, renderWithProviders, withLocale } from '@/test/utils';
 import { VerifyEmailPage } from './VerifyEmailPage';
@@ -125,6 +126,21 @@ describe('VerifyEmailPage', () => {
     // The check is over: the subtitle no longer says it is running.
     expect(screen.queryByText('Checking your link.')).not.toBeInTheDocument();
     expect(screen.getByText('This link could not verify your email.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a link that cannot be used', 'INVALID_VERIFICATION_TOKEN', 400],
+    ['a server that is down', 'SERVICE_UNAVAILABLE', 503],
+  ])('tells the failure once, on the page: %s', async (_failure, code, status) => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    server.use(
+      http.post(`${API_BASE}/auth/verify-email`, () => HttpResponse.json(apiErrorBody(code, 'Refused.'), { status })),
+    );
+
+    renderVerify('?token=valid-token');
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('offers sign-in for a link that was already used, in the link language', async () => {

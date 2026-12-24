@@ -6,6 +6,7 @@ import { adminKeys, analyticsKeys } from '@/data/keys';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { formatNumber } from '@/lib/format';
 import { RefreshFailed } from './RefreshFailed';
+import { WaitingWorkCard } from './WaitingWork';
 import { isReadRefused } from './adminPageHelpers';
 
 export function AdminDashboardPage() {
@@ -25,6 +26,8 @@ export function AdminDashboardPage() {
     <PageShell title={t('dashboard.title')}>
       <p className="mb-lg mt-0 text-body-md text-on-surface-variant">{t('dashboard.subtitle')}</p>
       <div className="flex flex-col gap-lg">
+        <WaitingWorkCard />
+
         <Card title={t('dashboard.accounts')}>
           <RefreshFailed query={dashboard} className="mb-md" />
           {dashboard.isPending ? (

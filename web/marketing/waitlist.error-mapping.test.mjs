@@ -24,7 +24,7 @@ function brokenJsonResponse(status) {
 function pageSandbox({ kind, search = '?token=fixture', locale = 'en', fetchImpl }) {
   const listeners = {};
   const feedback = { textContent: '', dataset: {}, hidden: true };
-  const button = { textContent: '', disabled: false, dataset: {} };
+  const button = { textContent: '', disabled: false, dataset: {}, setAttribute() {}, removeAttribute() {} };
   const form = {
     querySelector(sel) {
       if (sel === '[data-waitlist-feedback]') return feedback;

@@ -1,10 +1,11 @@
 import { NotFoundError, UnauthorizedError } from '@parkio/api-client';
 import type { CreateAppealRequest, ModerationAppeal } from '@parkio/types';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
 import { apiErrorBody } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, signInAs } from '@/test/utils';
 import { AppealForm } from './AppealForm';
 
 const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000d5';
@@ -25,13 +26,14 @@ function appealFor(request: CreateAppealRequest): ModerationAppeal {
   };
 }
 
-function renderForm(props: Partial<Parameters<typeof AppealForm>[0]> = {}) {
+function renderForm(props: Partial<Parameters<typeof AppealForm>[0]> = {}, runtime = createTestAppRuntime()) {
   const submit = vi.fn(async (request: CreateAppealRequest) => appealFor(request));
   const onSubmitted = vi.fn();
-  renderWithProviders(
+  const { unmount } = renderWithProviders(
     <AppealForm caseId={CASE_ID} submit={submit} onSubmitted={onSubmitted} {...props} />,
+    { runtime },
   );
-  return { submit, onSubmitted };
+  return { submit, onSubmitted, unmount };
 }
 
 describe('AppealForm', () => {
@@ -127,6 +129,63 @@ describe('AppealForm', () => {
     expect(
       await screen.findByText('Case not found, or it is not about you or a spot you shared.'),
     ).toBeInTheDocument();
+  });
+
+  it('tells a failure once: in the form, or by a toast to a user who has left it', async () => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    let lose!: () => void;
+    const submit = vi.fn(() => new Promise<never>((_, reject) => (lose = () => reject(new Error('offline')))));
+    const { unmount } = renderForm({ submit, initialNote: 'Please look again' });
+
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    lose();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not submit appeal.');
+    expect(showError).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    unmount();
+    await act(async () => lose());
+    expect(showError).toHaveBeenCalledExactlyOnceWith('Could not submit appeal.');
+  });
+
+  it('still tells the outcome when the app session has ended while the appeal was on its way', async () => {
+    // A suspended person appeals with a session of its own; the app's can end in another tab meanwhile.
+    const user = userEvent.setup();
+    const runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    let answer!: (appeal: ModerationAppeal) => void;
+    const submit = vi.fn(() => new Promise<ModerationAppeal>((resolve) => (answer = resolve)));
+    const { onSubmitted } = renderForm({ submit }, runtime);
+    await user.type(screen.getByLabelText(NOTE_LABEL), 'The photo is mine');
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+
+    act(() => runtime.authStore.getState().clearSession());
+    const appeal = appealFor({ caseId: CASE_ID });
+    answer(appeal);
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(appeal));
+  });
+
+  it('still tells a failure when the app session has ended, which also takes the form off the page', async () => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    let lose!: () => void;
+    const submit = vi.fn(() => new Promise<never>((_, reject) => (lose = () => reject(new Error('offline')))));
+    const { unmount } = renderForm({ submit, initialNote: 'Please look again' }, runtime);
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+
+    act(() => runtime.authStore.getState().clearSession());
+    unmount();
+    await act(async () => lose());
+
+    expect(showError).toHaveBeenCalledExactlyOnceWith('Could not submit appeal.');
   });
 
   it('leaves a failure of its session to the owner of the form', async () => {

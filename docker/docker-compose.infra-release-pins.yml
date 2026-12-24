@@ -1,6 +1,9 @@
 # Parkio infrastructure release pins (N-17 / #378).
 # Digests resolved 2026-10-15 via `docker buildx imagetools inspect` for the previously
-# mutable tags in docker/docker-compose.yml and the hosted-beta Caddy default.
+# mutable tags in docker/docker-compose.yml and the hosted-beta Caddy default. A pin that changed since
+# then names the digest before it in its "# previous:" line: the way back, and the only change that
+# scripts/slack_biz/deploy/civo/validate-compose-integration.sh accepts. The host pulls a new digest first:
+# scripts/lib/deploy-image-provenance.sh refuses to start any service while a pinned image is missing there.
 # Third-party images are digest-only (no Parkio signer attestation). Parkio MinIO/mc
 # pins in the base compose file are already immutable; pull_policy is set here so a
 # tag move cannot substitute after the provenance gate accepts them.
@@ -22,7 +25,9 @@ services:
     image: postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
   postgres-parking:
     <<: *infra-pin
-    image: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+    # Only with docs/operations/parking-database-upgrade-runbook.md: the data have to be brought up to date.
+    # previous: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 (16.4 with PostGIS 3.4.3, now 16.16 with 3.7.0)
+    image: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
   postgres-media:
     <<: *infra-pin
     image: postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -55,7 +60,8 @@ services:
     image: prom/blackbox-exporter@sha256:b04a9fef4fa086a02fc7fcd8dcdbc4b7b35cc30cdee860fdc6a19dd8b208d63e
   clamav:
     <<: *infra-pin
-    image: clamav/clamav@sha256:b5b910ce43d595bf8a2fe401e34db56434602b2c755b7c2b07f00c917d04d469
+    # previous: clamav/clamav@sha256:b5b910ce43d595bf8a2fe401e34db56434602b2c755b7c2b07f00c917d04d469 (1.4.6 of 2026-10-12, now 1.4.7)
+    image: clamav/clamav@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
   prometheus:
     <<: *infra-pin
     image: prom/prometheus@sha256:f6639335d34a77d9d9db382b92eeb7fc00934be8eae81dbc03b31cfe90411a94
@@ -79,7 +85,8 @@ services:
     image: grafana/grafana@sha256:408afb9726de5122b00a2576763a8a57a3c86d5b0eff5305bc994ceb3eb96c3f
   caddy:
     <<: *infra-pin
-    image: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    # previous: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17 (2.8.4, now 2.11.9)
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
   minio:
     <<: *infra-pin
   minio-setup:
