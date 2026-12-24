@@ -514,6 +514,15 @@ class BaseBranchDecides(unittest.TestCase):
         self.assertEqual(output, "own=false\n")
         self.assertEqual((self.temp / "changed-files.txt").read_text(encoding="utf-8").split(), ["a.txt"])
 
+    def test_a_name_beyond_ascii_reaches_the_path_filters_as_it_is(self):
+        # By default Git writes it as "docker/\\305\\237ehir.yml", with the quotes, and that matches no filter.
+        result, _ = self.take(self.pull_request({"docker/şehir.yml": "x"}))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with self.subTest("ci-gate.yml"):
+            self.assertEqual((self.temp / "changed-files.txt").read_text(encoding="utf-8"), "docker/şehir.yml\n")
+        with self.subTest("ci_gate.py"), mock.patch.object(ci_gate, "ROOT", self.repo):
+            self.assertEqual(ci_gate.changed_files("api"), ["docker/şehir.yml"])
+
     def test_it_fails_when_the_base_commit_or_its_gate_is_unknown(self):
         head = self.pull_request({"a.txt": "2"})
         self.assertNotEqual(self.take("0" * 40)[0].returncode, 0)

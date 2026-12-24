@@ -1,6 +1,8 @@
 package com.parkio.notification.infrastructure.delivery;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.parkio.notification.application.NotificationCursor;
 import com.parkio.notification.application.port.DeviceTokenRepository;
@@ -23,6 +25,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -36,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -50,6 +54,7 @@ class PushDeliveryWorkerTest {
     private static final String SECRET_TOKEN = "super-secret-device-token-value";
     private static final long BASE_BACKOFF_MS = 30_000L;
     private static final Duration MAX_AGE = Duration.ofMinutes(60);
+    private static final Duration MAX_RUN = Duration.ofMinutes(5);
 
     private FakeAttemptRepository attempts;
     private FakeDeviceTokenRepository deviceTokens;
@@ -123,6 +128,199 @@ class PushDeliveryWorkerTest {
     }
 
     /**
+     * The limit counts from what the notification tells, not only from the queueing: an event handled 40 minutes late
+     * is queued, and is too old 25 minutes later although its attempt is not. Reading the notice can also move its
+     * time back, when an older event of the same decision joins it.
+     */
+    @Test
+    void anAttemptWhoseNotificationHasGrownTooOldIsExpiredNotSent() {
+        UUID user = UUID.randomUUID();
+        DeviceToken token = persistToken(user);
+        Notification old = persistNotification(user, NOW.minus(MAX_AGE).minusSeconds(1));
+        Notification atTheLimit = persistNotification(user, NOW.minus(MAX_AGE));
+        Instant queued = NOW.minus(Duration.ofMinutes(25));
+        NotificationDeliveryAttempt tooLate = attempts.save(NotificationDeliveryAttempt.pending(
+                old.id(), user, NotificationChannel.PUSH, token.id(), queued));
+        NotificationDeliveryAttempt inTime = attempts.save(NotificationDeliveryAttempt.pending(
+                atTheLimit.id(), user, NotificationChannel.PUSH, token.id(), queued));
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("ticket");
+        }, 5);
+
+        assertThat(worker.processPendingBatch()).isEqualTo(2);
+
+        assertThat(sends.get()).isEqualTo(1);
+        assertThat(attempts.byId.get(inTime.id()).status()).isEqualTo(DeliveryStatus.SENT);
+        NotificationDeliveryAttempt expired = attempts.byId.get(tooLate.id());
+        assertThat(expired.status()).isEqualTo(DeliveryStatus.SKIPPED);
+        assertThat(expired.failureReason()).isEqualTo(PushDeliveryWorker.REASON_EXPIRED);
+        assertThat(expired.nextAttemptAt()).isNull();
+        assertThat(meterRegistry.counter("parkio.notification.delivery.worker.expired.count").count())
+                .isEqualTo(1.0);
+        assertThat(worker.processPendingBatch()).as("never claimed again").isZero();
+    }
+
+    /**
+     * DB-11: a tick goes on while its batches come back full. With a pause of 30 seconds after each hundred, most of an
+     * evening's pushes would expire unsent.
+     */
+    @Test
+    void oneTickSendsABacklogOfSeveralBatches() {
+        for (int n = 0; n < 250; n++) {
+            persistPendingAttempt();
+        }
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            return PushSendResult.sent("ticket");
+        }, 5);
+
+        worker.tick();
+
+        assertThat(sends.get()).isEqualTo(250);
+        assertThat(attempts.byId.values()).allMatch(attempt -> attempt.status() == DeliveryStatus.SENT);
+        assertThat(attempts.batchesBegun).as("the batch that comes back short is the last").isEqualTo(3);
+    }
+
+    /** A queue that never gets short must not keep one tick going for ever. */
+    @Test
+    void aTickBeginsNoBatchAfterItsTimeBudgetAndTheNextTickGoesOn() {
+        for (int n = 0; n < 450; n++) {
+            persistPendingAttempt();
+        }
+        MutableClock time = new MutableClock(NOW);
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            sends.incrementAndGet();
+            time.now = time.now.plusSeconds(1);
+            return PushSendResult.sent("ticket");
+        }, 5, true, time);
+
+        worker.tick();
+        assertThat(sends.get()).as("three batches of 100 seconds fill the 5 minutes").isEqualTo(300);
+
+        worker.tick();
+        assertThat(sends.get()).isEqualTo(450);
+    }
+
+    /** A provider that is down must not cost the whole queue its retries within minutes: one batch per tick, as before. */
+    @Test
+    void aFullBatchOfWhichTheProviderTookNothingEndsTheTick() {
+        for (int n = 0; n < 250; n++) {
+            persistPendingAttempt();
+        }
+
+        worker(message -> PushSendResult.failed("PROVIDER_UNAVAILABLE"), 5).tick();
+
+        assertThat(attempts.byId.values()).filteredOn(attempt -> attempt.attemptCount() == 1).hasSize(100);
+        assertThat(attempts.byId.values()).filteredOn(attempt -> attempt.attemptCount() == 0).hasSize(150);
+    }
+
+    /** A refused push among others is that push's matter: the tick goes on while the provider takes any. */
+    @Test
+    void aFullBatchWithSomeRefusedPushesDoesNotEndTheTick() {
+        for (int n = 0; n < 150; n++) {
+            persistPendingAttempt();
+        }
+        AtomicInteger sends = new AtomicInteger();
+
+        worker(message -> sends.incrementAndGet() % 2 == 0
+                ? PushSendResult.sent("ticket")
+                : PushSendResult.failed(ExpoPushNotificationSender.FAILURE_PROVIDER_REJECTED), 5).tick();
+
+        assertThat(sends.get()).isEqualTo(150);
+    }
+
+    /** Attempts that need no send say nothing about the provider: a full batch of them does not end the tick. */
+    @Test
+    void aFullBatchWithoutASendDoesNotEndTheTick() {
+        for (int n = 0; n < 250; n++) {
+            NotificationPreference off = NotificationPreference.createDefault(persistPendingAttempt().userId(), NOW);
+            off.applyNotificationsSwitch(false, NOW, NOW);
+            preferences.save(off);
+        }
+
+        worker(message -> PushSendResult.failed("must-not-be-asked"), 5).tick();
+
+        assertThat(attempts.byId.values()).hasSize(250)
+                .allMatch(attempt -> attempt.status() == DeliveryStatus.SKIPPED);
+    }
+
+    /** Shutdown waits for the running tick, 30 seconds at most, and then interrupts whatever it is sending. */
+    @Test
+    void noFurtherBatchBeginsOnceTheServiceIsStopping() {
+        for (int n = 0; n < 250; n++) {
+            persistPendingAttempt();
+        }
+        AtomicInteger sends = new AtomicInteger();
+        try (AnnotationConfigApplicationContext service = new AnnotationConfigApplicationContext()) {
+            service.registerBean(PushDeliveryWorker.class, () -> worker(message -> {
+                sends.incrementAndGet();
+                service.close();
+                return PushSendResult.sent("ticket");
+            }, 5));
+            service.refresh();
+
+            service.getBean(PushDeliveryWorker.class).tick();
+        }
+
+        assertThat(sends.get()).isEqualTo(100);
+        assertThat(attempts.batchesBegun).isEqualTo(1);
+    }
+
+    @Test
+    void noFurtherBatchBeginsOnAnInterruptedThread() {
+        for (int n = 0; n < 250; n++) {
+            persistPendingAttempt();
+        }
+        AtomicInteger sends = new AtomicInteger();
+        PushDeliveryWorker worker = worker(message -> {
+            if (sends.incrementAndGet() == 100) {
+                Thread.currentThread().interrupt();
+            }
+            return PushSendResult.sent("ticket");
+        }, 5);
+
+        boolean interruptKept;
+        try {
+            worker.tick();
+        } finally {
+            // Clears the flag, so it cannot leak into the next test.
+            interruptKept = Thread.interrupted();
+        }
+
+        assertThat(interruptKept).as("the interrupt stays set for the executor").isTrue();
+        assertThat(sends.get()).isEqualTo(100);
+        assertThat(attempts.batchesBegun).isEqualTo(1);
+    }
+
+    /** A batch of none is full with nothing in it: it must not keep the tick going for the whole time budget. */
+    @Test
+    void aBatchSizeOfZeroSendsNothingAndEndsTheTick() {
+        NotificationDeliveryAttempt attempt = persistPendingAttempt();
+        PushDeliveryWorker worker = new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences,
+                new NoopPushNotificationSender(), clock, meterRegistry, true, 0, 5, BASE_BACKOFF_MS, MAX_AGE, MAX_RUN,
+                TransactionOperations.withoutTransaction());
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), worker::tick);
+
+        assertThat(attempts.byId.get(attempt.id()).status()).isEqualTo(DeliveryStatus.PENDING);
+    }
+
+    @Test
+    void aTimeBudgetOfZeroOrLessIsRefused() {
+        for (Duration maxRun : new Duration[] {Duration.ZERO, Duration.ofMinutes(-1), null}) {
+            assertThatThrownBy(() -> new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences,
+                    new NoopPushNotificationSender(), clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE,
+                    maxRun, TransactionOperations.withoutTransaction()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("PARKIO_PUSH_DELIVERY_MAX_RUN");
+        }
+    }
+
+    /**
      * Each attempt commits on its own: when recording one attempt fails, the pushes already sent in the same tick
      * stay recorded as sent and are not sent again by the next tick.
      */
@@ -154,7 +352,7 @@ class PushDeliveryWorkerTest {
             return PushSendResult.sent("ticket-" + sends.get());
         };
         PushDeliveryWorker failingCommit = new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences,
-                sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE, secondCommitFails);
+                sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE, MAX_RUN, secondCommitFails);
 
         assertThat(failingCommit.processPendingBatch()).isEqualTo(1);
         worker(sender, 5).processPendingBatch();
@@ -497,13 +695,18 @@ class PushDeliveryWorkerTest {
 
             @Override
             public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                                          Map<String, String> metadata) {
-                return notifications.rewriteContent(id, userId, type, title, body, metadata);
+                                          Map<String, String> metadata, Instant happenedAt) {
+                return notifications.rewriteContent(id, userId, type, title, body, metadata, happenedAt);
             }
 
             @Override
-            public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
-                return notifications.findLatestAccountStatusNotice(userId);
+            public Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at) {
+                return notifications.findLastAccountStatusNoticeUntil(userId, at);
+            }
+
+            @Override
+            public Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at) {
+                return notifications.findFirstAccountStatusNoticeAfter(userId, at);
             }
         };
         AtomicInteger sends = new AtomicInteger();
@@ -515,7 +718,7 @@ class PushDeliveryWorkerTest {
                     : PushSendResult.sent("synthetic-ticket");
         };
         PushDeliveryWorker interruptedWorker = new PushDeliveryWorker(attempts, deviceTokens, interruptedLookup,
-                preferences, sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE,
+                preferences, sender, clock, meterRegistry, true, 100, 5, BASE_BACKOFF_MS, MAX_AGE, MAX_RUN,
                 TransactionOperations.withoutTransaction());
 
         int processed;
@@ -681,8 +884,12 @@ class PushDeliveryWorkerTest {
     }
 
     private PushDeliveryWorker worker(PushNotificationSender sender, int maxAttempts, boolean enabled) {
-        return new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences, sender, clock,
-                meterRegistry, enabled, 100, maxAttempts, BASE_BACKOFF_MS, MAX_AGE,
+        return worker(sender, maxAttempts, enabled, clock);
+    }
+
+    private PushDeliveryWorker worker(PushNotificationSender sender, int maxAttempts, boolean enabled, Clock time) {
+        return new PushDeliveryWorker(attempts, deviceTokens, notifications, preferences, sender, time,
+                meterRegistry, enabled, 100, maxAttempts, BASE_BACKOFF_MS, MAX_AGE, MAX_RUN,
                 TransactionOperations.withoutTransaction());
     }
 
@@ -699,11 +906,39 @@ class PushDeliveryWorkerTest {
     }
 
     private Notification persistNotification(UUID user) {
+        return persistNotification(user, NOW);
+    }
+
+    private Notification persistNotification(UUID user, Instant createdAt) {
         return notifications.save(Notification.create(user, NotificationType.LEVEL_UP, NotificationChannel.IN_APP,
-                "Level up!", "You reached level 2.", NOW));
+                "Level up!", "You reached level 2.", createdAt));
     }
 
     // --- Fakes -----------------------------------------------------------
+
+    /** A clock that the sender moves on. */
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
 
     /**
      * In-memory repository whose {@code claimDue} mirrors the production adapter's
@@ -713,6 +948,8 @@ class PushDeliveryWorkerTest {
     private static final class FakeAttemptRepository implements NotificationDeliveryAttemptRepository {
         private final Map<UUID, NotificationDeliveryAttempt> byId = new HashMap<>();
         private final Set<UUID> claimed = new HashSet<>();
+        /** Counted by the statement that begins a batch. */
+        private int batchesBegun;
 
         @Override
         public synchronized NotificationDeliveryAttempt save(NotificationDeliveryAttempt attempt) {
@@ -735,6 +972,7 @@ class PushDeliveryWorkerTest {
 
         @Override
         public synchronized int expirePendingCreatedBefore(Instant cutoff, String reason, Instant now) {
+            batchesBegun++;
             List<NotificationDeliveryAttempt> stale = byId.values().stream()
                     .filter(a -> a.status() == DeliveryStatus.PENDING && a.createdAt().isBefore(cutoff))
                     .toList();
@@ -846,19 +1084,25 @@ class PushDeliveryWorkerTest {
 
         @Override
         public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                                      Map<String, String> metadata) {
+                                      Map<String, String> metadata, Instant happenedAt) {
             Notification existing = byId.get(id);
             if (existing == null || !existing.userId().equals(userId)) {
                 return false;
             }
+            Instant createdAt = happenedAt.isBefore(existing.createdAt()) ? happenedAt : existing.createdAt();
             byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
-                    existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
+                    existing.status(), createdAt, existing.readAt(), existing.version()));
             return true;
         }
 
         /** The worker never asks; nothing here is about an account's status. */
         @Override
-        public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
+        public Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at) {
             return Optional.empty();
         }
     }

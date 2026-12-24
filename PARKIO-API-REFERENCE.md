@@ -166,7 +166,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Notifications
 | Call | Endpoint |
 |---|---|
-| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
+| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first by `createdAt`: when what it tells happened, so one that comes late stands at its own time, not on top. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
 | Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, whichever inbox pages are loaded. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
 | Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones on inbox pages not loaded included, so the unread count reaches 0. Idempotent: a second call marks `0` |
@@ -267,6 +267,7 @@ interface SmartReturnSettings {
   lastPromptDate: string | null;
   todayStatus: 'UNKNOWN'|'LEFT_BY_CAR'|'RETURN_CHECK_IN_PROGRESS'|'NOT_BY_CAR'|'CANCELLED';
   todayExpectedReturnAt: string | null;
+  // completed more than 60 min after the expected return, without a notification: too late to look for spots
   todayReturnCheckCompletedAt: string | null; todayNotificationSentAt: string | null;
   todayDate: string | null; // local day (YYYY-MM-DD) of today's answer or plan; null when not answered today
 }
@@ -277,7 +278,8 @@ interface AppNotification {
   channel: 'PUSH'|'EMAIL'|'IN_APP';
   title: string; body: string; metadata?: Record<string,string>;
   status: 'PENDING'|'SENT'|'FAILED'|'READ';
-  createdAt: string; readAt: string | null;
+  createdAt: string; // when what it tells happened; the list's order and cursor
+  readAt: string | null;
 }
 
 interface UnreadNotificationCountResponse {
