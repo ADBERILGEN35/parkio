@@ -282,6 +282,17 @@ export function createParkingApi(client: AxiosInstance, observability?: Observab
     },
 
     /**
+     * Takes back one of the caller's own spots while it waits for its check or is listed; it then is
+     * `EXPIRED` with the end reason `WITHDRAWN_BY_OWNER`. Safe to repeat. A parking-service older than
+     * this answers 404 without `SPOT_NOT_FOUND`, or 405.
+     */
+    withdrawSpot(spotId: string): Promise<Spot> {
+      return withUuidPathId(spotId, 'spotId', (id) =>
+        client.post<Spot>(`/parking/spots/${id}/withdraw`).then((r) => r.data),
+      );
+    },
+
+    /**
      * The caller's spots, newest first: all of them, or only the newest `limit` (1 to
      * {@link MY_SPOTS_MAX_LIMIT}). A parking-service older than the parameter ignores it and
      * answers all of them.

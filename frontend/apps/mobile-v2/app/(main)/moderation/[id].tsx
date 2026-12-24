@@ -24,6 +24,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextArea } from '@/components/ui/TextArea';
 import { spotTitle } from '@/components/spots/spotChips';
+import { spotStatusLabel } from '@/components/spots/spotStatusLabel';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
@@ -51,7 +52,14 @@ const ACTION_ICONS: Record<ModerationAction, React.ComponentProps<typeof Materia
 };
 
 /** How a spot ended, as parking-service reports it (D-B6); another value reads as a plain ended spot. */
-const SPOT_END_REASONS = ['EXPIRED', 'FILLED', 'CLAIMED', 'OWNER_SUSPENDED', 'OWNER_ERASED'] as const;
+const SPOT_END_REASONS = [
+  'EXPIRED',
+  'FILLED',
+  'CLAIMED',
+  'OWNER_SUSPENDED',
+  'OWNER_ERASED',
+  'WITHDRAWN_BY_OWNER',
+] as const;
 type SpotEndReason = (typeof SPOT_END_REASONS)[number];
 
 function isSpotEndReason(value: string | null | undefined): value is SpotEndReason {
@@ -267,7 +275,7 @@ export default function ModerationCaseScreen() {
                     </View>
                     <AppText variant="bodyMd">{spotTitle(spotQuery.data, t)}</AppText>
                     <View style={styles.metaRow}>
-                      <Chip label={t(`status.${spotQuery.data.status}`)} size="sm" />
+                      <Chip label={spotStatusLabel(spotQuery.data, t)} size="sm" />
                       <Chip label={t(`legal.${spotQuery.data.legalStatus}`)} size="sm" />
                     </View>
                     {spotQuery.data.description ? (

@@ -5,7 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DETAIL_ZOOM } from '@parkio/geo';
-import type { PublicSpot } from '@parkio/types';
+import { isWithdrawnByOwner, type PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -20,6 +20,7 @@ import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
+import { spotStatusLabel } from '@/components/spots/spotStatusLabel';
 import { RejectionFollowUp } from '@/features/moderation/appeal/RejectionFollowUp';
 import { DecisionCard } from '@/features/moderation/decision';
 import {
@@ -31,6 +32,7 @@ import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { SpotDirectionsButton, canDriveTo } from '@/features/spots/SpotDirectionsButton';
+import { WithdrawSpotButton, canWithdraw } from '@/features/spots/WithdrawSpotButton';
 import {
   EndedSpotReport,
   SpotReportSheets,
@@ -229,7 +231,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
         })
       : null;
   const statusLabel =
-    rejectionPresentation?.displayStatus ?? t(`status.${spot.status}`);
+    rejectionPresentation?.displayStatus ?? spotStatusLabel(spot, t);
 
   const ownerStatusCard = (() => {
     if (!isOwner) return null;
@@ -407,7 +409,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
                   ? t(warning ? `spot.warning.${warning}` : 'spot.suspicious.body')
                   : spot.status === 'FILLED'
                     ? t('spot.filled.body')
-                    : t('spot.expired.body')
+                    : t(isWithdrawnByOwner(spot) ? 'spot.withdrawn.body' : 'spot.expired.body')
               }
               icon={visual.icon}
               fg={visual.fg}
@@ -429,6 +431,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
             </View>
           )}
           {directions && <SpotDirectionsButton spot={spot} />}
+          {isOwner && canWithdraw(spot) && <WithdrawSpotButton spot={spot} />}
 
           <View style={styles.chips}>
             {chips.map((chip) => (
