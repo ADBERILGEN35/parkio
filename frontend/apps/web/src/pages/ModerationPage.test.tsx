@@ -377,9 +377,11 @@ describe('ModerationPage resolve actions', () => {
   });
 
   it.each([
-    ['tr', /Sahte fotoğraf/, /otomatik kontrol bu yeri reddetti/],
-    ['en', /Fake photo/, /the automatic check refused this spot/],
-  ] as const)('says in %s that the automatic check refused the spot of a closed case', async (locale, row, reason) => {
+    ['tr', 'AI_REJECTED', /Sahte fotoğraf/, /otomatik kontrol bu yeri reddetti/],
+    ['en', 'AI_REJECTED', /Fake photo/, /the automatic check refused this spot/],
+    ['tr', 'WITHDRAWN_BY_OWNER', /Sahte fotoğraf/, /sahibi geri çekti/],
+    ['en', 'WITHDRAWN_BY_OWNER', /Fake photo/, /its owner withdrew it/],
+  ] as const)('says in %s why a case closed without a decision: %s', async (locale, expiryReason, row, reason) => {
     await withLocale(locale);
     useModerationHandlers();
     server.use(
@@ -388,7 +390,7 @@ describe('ModerationPage resolve actions', () => {
           ...openCase,
           status: 'EXPIRED',
           resolvedAt: '2026-06-11T10:00:00Z',
-          expiryReason: 'AI_REJECTED',
+          expiryReason,
         }),
       ),
     );
@@ -2023,11 +2025,21 @@ describe('ModerationPage cases about an ended spot', () => {
     ['FILLED', '(it was reported filled)'],
     ['CLAIMED', '(it was taken)'],
     ['OWNER_SUSPENDED', '(its owner’s account was suspended)'],
+    ['WITHDRAWN_BY_OWNER', '(its owner withdrew it)'],
   ])('says how the spot ended: %s', async (reason, words) => {
     useCaseHandlers({ ...endedCase, spotEndReason: reason });
     const detail = await openFirstCase(['MODERATOR']);
 
     expect(await within(detail).findByText(/^The spot ended /)).toHaveTextContent(words);
+  });
+
+  it('says in Turkish that the owner took the spot back', async () => {
+    await withLocale('tr');
+    useCaseHandlers({ ...endedCase, spotEndReason: 'WITHDRAWN_BY_OWNER' });
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Sahte fotoğraf/ }));
+
+    expect(await screen.findByText(/\(sahibi geri çekti\)/)).toBeInTheDocument();
   });
 
   // The reason is an open string: a value that is a namespace or an object key to i18next is

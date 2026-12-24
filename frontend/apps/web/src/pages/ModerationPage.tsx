@@ -863,7 +863,14 @@ function spotEndedWhileOpen(
 }
 
 /** The ways a spot can end that this page names; parking-service may add others. */
-const SPOT_END_REASONS = ['EXPIRED', 'FILLED', 'CLAIMED', 'OWNER_SUSPENDED', 'OWNER_ERASED'] as const;
+const SPOT_END_REASONS = [
+  'EXPIRED',
+  'FILLED',
+  'CLAIMED',
+  'OWNER_SUSPENDED',
+  'OWNER_ERASED',
+  'WITHDRAWN_BY_OWNER',
+] as const;
 
 /** How a case's spot ended, in words; null for a way this build does not know. */
 function spotEndReasonLabel(t: TFunction<'moderation'>, reason: string | null | undefined): string | null {

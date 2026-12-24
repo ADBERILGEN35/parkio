@@ -164,14 +164,16 @@
     "MODERATION_RETRIES_EXHAUSTED": "the automatic check could not finish",
     "MODERATION_REVIEW_TIMEOUT": "the review window ran out",
     "AI_REJECTED": "the automatic check refused this spot",
-    "OWNER_ERASED": "its owner's account was deleted"
+    "OWNER_ERASED": "its owner's account was deleted",
+    "WITHDRAWN_BY_OWNER": "its owner withdrew it"
   },
   "spotEndReason": {
     "EXPIRED": "its time ran out",
     "FILLED": "it was reported filled",
     "CLAIMED": "it was taken",
     "OWNER_SUSPENDED": "its owner’s account was suspended",
-    "OWNER_ERASED": "its owner’s account was deleted"
+    "OWNER_ERASED": "its owner’s account was deleted",
+    "WITHDRAWN_BY_OWNER": "its owner withdrew it"
   },
   "severity": {
     "LOW": "Low",
