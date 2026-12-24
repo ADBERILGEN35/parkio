@@ -217,6 +217,30 @@ class OperatorDocumentsTest(unittest.TestCase):
             with self.subTest(decision=number):
                 self.assertEqual(1, len(list((ROOT / "docs/architecture/adr").glob(f"{number}-*.md"))))
 
+    def test_every_event_and_topic_has_a_section(self):
+        """A consumer copies the contract from the page, so an event, a field or a topic that is not there does not exist for it."""
+        contracts = {name: part for part in re.split(r"(?m)^(?=##? )", read(ROOT / "docs/architecture/event-contracts.md").replace("\r", ""))
+                     for name in re.findall(r"(\w+)Event\b", part.split("\n", 1)[0])}
+        events = {}
+        for path in sorted(ROOT.glob("services/*/src/main/java/**/domain/event/*Event.java")):
+            record = re.search(r"public record (\w+)Event\((.*?)\)\s*(?:implements \w+\s*)?\{", read(path), re.DOTALL)
+            if record:
+                events.setdefault(record[1], set()).update(re.findall(r"(\w+)\s*(?:,|$)", re.sub(r"/\*.*?\*/|//.*", "", record[2])))
+        self.assertGreater(len(events), 40)
+        for event, fields in sorted(events.items()):
+            with self.subTest(event=event):
+                self.assertIn(event, sorted(contracts))
+                documented = "".join(re.findall(r"(?m)^\|([^|]*)\|", contracts[event]))
+                self.assertEqual(set(), fields - set(re.findall(r"`(\w+)`", documented)))
+        topics = set()
+        for path in ROOT.glob("services/*/src/main/java/**/KafkaTopicsConfig.java"):
+            names = dict(re.findall(r'String (\w+) = "(parkio\.[\w.]+)"', "".join(map(read, path.parents[2].rglob("*Config.java")))))
+            topics |= {(names[topic], partitions, days) for topic, partitions, days in
+                       re.findall(r"topic\((?:\w+\.)?(\w+), (\d+), Duration\.ofDays\((\d+)\)\)", read(path))}
+        self.assertGreater(len(topics), 15)
+        page = read(ROOT / "docs/architecture/kafka-transport.md").replace("*", "")
+        self.assertEqual(topics, set(re.findall(r"(?m)^\| `(parkio\.[\w.]+)` \| [\w-]+ (?:\([^)]*\) )?\| (\d+) \| (\d+)d \|", page)))
+
     def test_no_heading_uses_an_anchor_syntax_github_does_not_know(self):
         for path in sorted(OPERATIONS.rglob("*.md")):
             with self.subTest(document=path.name):
