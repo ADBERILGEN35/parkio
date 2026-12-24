@@ -118,7 +118,7 @@
     "distanceTitle": "Akıllı Dönüş arama mesafesi",
     "distanceHelp": "Dönüş saatinize yakın, evinizin çevresinde bu mesafe içindeki boş park yerlerini ararız.",
     "setupHeadline": "Bir daha blok çevresinde tur atmayın",
-    "setupDescription": "Akıllı Dönüş, eve yakın park yerlerini kontrol eder; böylece döndüğünüzde yer sizi bekler.",
+    "setupDescription": "Dönüş saatinizden kısa süre önce evinizin çevresine bir kez bakar. O anda boş yer yoksa bildirim gelmez.",
     "benefits": {
       "check": "Eve gitmeden önce otomatik bir park kontrolü.",
       "headsUp": "Yalnızca evinize yakın bir yer açıldığında uyarı.",
@@ -152,6 +152,7 @@
     "checkedHeadline": "Ev çevresindeki park yerleri kontrol edildi",
     "checkedAt": "Kontrol edildi",
     "notificationSentAt": "Bulduklarımızla ilgili bildirim gönderildi: {{time}}.",
+    "noSpotFound": "O sırada evinizin çevresinde boş yer yoktu.",
     "edit": "Düzenle",
     "noScheduled": "Bugün için Akıllı Dönüş planlanmadı.",
     "drivingAfterAll": "Sonuçta araç kullanacağım",

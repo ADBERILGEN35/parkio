@@ -118,7 +118,7 @@
     "distanceTitle": "Smart Return search distance",
     "distanceHelp": "Near your return time, we look for free spots within this distance of your home.",
     "setupHeadline": "Never circle the block again",
-    "setupDescription": "Smart Return checks for parking near home so a spot is waiting when you get back.",
+    "setupDescription": "It looks around your home once, shortly before you get back. If no spot is free at that moment, you get no notification.",
     "benefits": {
       "check": "One automatic parking check before you head home.",
       "headsUp": "A heads-up only when a spot opens near your home area.",
@@ -152,6 +152,7 @@
     "checkedHeadline": "We checked parking near home",
     "checkedAt": "Checked at",
     "notificationSentAt": "We sent you a notification at {{time}} with what we found.",
+    "noSpotFound": "There was no free spot near your home at that time.",
     "edit": "Edit",
     "noScheduled": "No Smart Return scheduled today.",
     "drivingAfterAll": "I'm driving after all",

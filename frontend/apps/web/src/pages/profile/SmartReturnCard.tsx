@@ -412,6 +412,9 @@ function TimePicker({
   );
 }
 
+/** Later than this after the planned return, the server ends the check without looking for a spot. */
+const LATEST_CHECK_MS = 60 * 60 * 1000;
+
 function ActivePlan({
   settings,
   busy,
@@ -432,6 +435,11 @@ function ActivePlan({
     : settings.todayExpectedReturnAt
       ? formatCheckTime(settings.todayExpectedReturnAt, settings.reminderLeadMinutes)
       : null;
+  const sentAt = settings.todayNotificationSentAt;
+  const looked =
+    checkedAt != null &&
+    settings.todayExpectedReturnAt != null &&
+    Date.parse(checkedAt) <= Date.parse(settings.todayExpectedReturnAt) + LATEST_CHECK_MS;
 
   return (
     <div className="flex flex-col gap-md animate-fade-in-up">
@@ -452,9 +460,11 @@ function ActivePlan({
             <dd className="m-0 text-title-md text-on-surface">{checkAt ?? '—'}</dd>
           </div>
         </dl>
-        {checkedAt && settings.todayNotificationSentAt ? (
+        {checkedAt && (sentAt || looked) ? (
           <p className="m-0 mt-sm text-label-sm text-on-surface-variant">
-            {t('smartReturn.notificationSentAt', { time: formatClock(settings.todayNotificationSentAt) })}
+            {sentAt
+              ? t('smartReturn.notificationSentAt', { time: formatClock(sentAt) })
+              : t('smartReturn.noSpotFound')}
           </p>
         ) : null}
       </div>

@@ -2095,6 +2095,45 @@ describe('ProfilePage', () => {
       expect(screen.queryByText("We'll check around")).not.toBeInTheDocument();
     });
 
+    it('says that no spot was free when the check ended without a notification (PG-12)', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 18, 40, 0));
+      useProfileHandlers(emptyVehicle, {
+        ...plan29th,
+        todayReturnCheckCompletedAt: new Date(2026, 10, 29, 18, 15, 30).toISOString(),
+      });
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
+      expect(screen.getByText('There was no free spot near your home at that time.')).toBeInTheDocument();
+      expect(screen.queryByText(/We sent you a notification at/)).not.toBeInTheDocument();
+    });
+
+    // More than an hour after the planned return the server ends the check without looking.
+    it('names no result for a check that came too late to look (PG-12)', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 20, 0, 0));
+      useProfileHandlers(emptyVehicle, {
+        ...plan29th,
+        todayReturnCheckCompletedAt: new Date(2026, 10, 29, 19, 31, 0).toISOString(),
+      });
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
+      expect(screen.queryByText(/no free spot/)).not.toBeInTheDocument();
+    });
+
+    it('promises one look around home before the setup, not a free spot (PG-12)', async () => {
+      vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0));
+      useProfileHandlers();
+      renderProfile({ initialEntries: ['/profile?section=smart-return'] });
+
+      expect(
+        await screen.findByText(
+          'It looks around your home once, shortly before you get back. If no spot is free at that moment, you get no notification.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/spot is waiting/)).not.toBeInTheDocument();
+    });
+
     it('rolls an open card over to the new day at local midnight', async () => {
       vi.setSystemTime(new Date(2026, 10, 29, 23, 59, 59));
       useProfileHandlers(emptyVehicle, plan29th);
