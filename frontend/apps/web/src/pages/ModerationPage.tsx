@@ -35,7 +35,7 @@ import {
   type ResolveAppealFormValues,
   type ResolveCaseFormValues,
 } from '@parkio/validation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import {
   useCallback,
@@ -56,6 +56,7 @@ import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { focusPageContent, isFocusLost, moveLostFocus } from '@/components/routeFocus';
 import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
+import { useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
 import { moderationKeys, parkingKeys } from '@/data/keys';
 import {
@@ -469,7 +470,7 @@ function SpotReviewItem({
   const ownSpot = item.submittedByYou;
   const onPage = useOnPage();
 
-  const decideMutation = useMutation({
+  const decideMutation = useAccountMutation(moderationKeys.spotReviewQueue(), {
     mutationFn: (decision: SpotReviewDecision) =>
       moderationApi.decideSpotReview(item.id, {
         decision,
@@ -1053,7 +1054,7 @@ function CaseDetailCard({
     }
   };
   const onPage = useOnPage();
-  const assignMutation = useMutation({
+  const assignMutation = useAccountMutation(moderationKeys.casesRoot(), {
     mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
       showSuccess(t('detail.assignSuccess'));
@@ -1088,7 +1089,7 @@ function CaseDetailCard({
 
   // An account decision acts on a person at once: it is sent only once the admin confirms it.
   const [confirming, setConfirming] = useState<ResolveCaseFormValues | null>(null);
-  const resolveMutation = useMutation({
+  const resolveMutation = useAccountMutation(moderationKeys.casesRoot(), {
     mutationFn: (values: ResolveCaseFormValues) =>
       moderationApi.resolveModerationCase(caseId, {
         action: values.action,
@@ -1733,7 +1734,7 @@ function ResolveAppealForm({
   // Either answer is final: the admin confirms it, with what accepting gives back in view.
   const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
   const onPage = useOnPage();
-  const resolveMutation = useMutation({
+  const resolveMutation = useAccountMutation(moderationKeys.appealsRoot(), {
     mutationFn: (values: ResolveAppealFormValues) =>
       moderationApi.resolveModerationAppeal(appealId, {
         accepted: values.accepted,
