@@ -105,7 +105,8 @@
     "selectedAria": "Selected spot: {{address}}",
     "viewSpotDetails": "View spot details",
     "directions": "Directions",
-    "directionsA11y": "Directions: opens the spot's location in an external maps app, in a new tab"
+    "directionsA11y": "Directions: opens the spot's location in an external maps app, in a new tab",
+    "nearestOther": "Nearest other spot: {{distance}}"
   },
   "sheet": {
     "handleAria": "Search results, {{state}}. Drag or use arrow keys to resize.",
