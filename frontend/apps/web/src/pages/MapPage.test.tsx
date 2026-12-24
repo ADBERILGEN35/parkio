@@ -5954,7 +5954,7 @@ describe('MapPage panels, order and keyboard', () => {
 
       expect(await screen.findByText('Municipal Lot')).toBeInTheDocument();
       expect(centres).toEqual(['39.9334', '38.4237']);
-      expect(screen.getByText('Near the Izmir city centre')).toBeInTheDocument();
+      expect(screen.getByText('Searching near the Izmir city centre')).toBeInTheDocument();
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
       expect(stubMapProps.last.zoom).toBe(12);
       expect(Number(screen.getByTestId('stub-recenter-request').textContent)).toBeGreaterThan(recentred);
