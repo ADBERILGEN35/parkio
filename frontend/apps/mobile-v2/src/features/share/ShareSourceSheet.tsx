@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Sheet } from '@/components/ui/Sheet';
+import { PhotoNotes } from '@/features/share/components/PhotoNotes';
 import { useT } from '@/i18n/LocaleProvider';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
@@ -139,15 +140,8 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
             variant="tonal"
             onPress={handleGalleryPress}
           />
-          <View style={styles.footnote}>
-            <MaterialCommunityIcons
-              name="shield-check-outline"
-              size={14}
-              color={theme.colors.onSurfaceVariant}
-            />
-            <AppText variant="bodySm" color={theme.colors.onSurfaceVariant} style={styles.footnoteText}>
-              {t('share.source.exifNote')}
-            </AppText>
+          <View style={styles.notes}>
+            <PhotoNotes />
           </View>
         </View>
       )}
@@ -212,13 +206,5 @@ const styles = StyleSheet.create({
     gap: 8,
     alignSelf: 'stretch',
   },
-  footnote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingTop: 6,
-    paddingBottom: 2,
-  },
-  footnoteText: { flexShrink: 1 },
+  notes: { paddingTop: 6, paddingBottom: 2 },
 });
