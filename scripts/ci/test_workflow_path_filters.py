@@ -344,6 +344,25 @@ class WebScope(PathFilterTest):
             self.assertEqual(ci_gate.filter_matches(path, paths_of("frontend-ci.yml", "push")), self.IN_SCOPE(path), path)
 
 
+class PhoneFilter(PathFilterTest):
+    """Mobile CI. Phone tests compare their texts and links with files of the web app and of the landing page."""
+
+    def test_every_file_that_the_phone_apps_name_starts_it(self):
+        read = {}
+        for file in listed("frontend/apps/mobile", "frontend/apps/mobile-v2", "frontend/packages"):
+            if re.search(r"\.(ts|tsx|mjs|cjs|js|json)$", file):
+                for name in named(file):
+                    if "/" in name:  # without a folder it is the app's own, like gradlew
+                        read.setdefault(name, set()).add(file)
+        self.assertLessEqual({"frontend/apps/web/src/pages/RegisterPage.tsx",
+                              "frontend/apps/web/src/i18n/locales/tr/parking.json"}, read.keys())
+        missed = {name: files for name, files in read.items() if not ci_gate.filter_matches(name, paths_of("mobile-ci.yml"))}
+        self.assertEqual(missed, {}, "read by phone tests: list it in both paths of mobile-ci.yml")
+
+    def test_a_push_and_a_pull_request_start_it_alike(self):
+        self.assertEqual(paths_of("mobile-ci.yml", "push"), paths_of("mobile-ci.yml"))
+
+
 class BrowserSuites(PathFilterTest):
     """Frontend CI's browser job: a condition that names no part of its matrix would skip a suite in a green job."""
 
