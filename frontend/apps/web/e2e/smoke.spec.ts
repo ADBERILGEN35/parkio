@@ -405,7 +405,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
   );
   await page.getByRole('link', { name: 'View details' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: 'View details' })).toBeVisible();
-  await expect(page.getByText('Fits your Sedan')).toBeVisible();
+  await expect(page.getByText('Fits your vehicle')).toBeVisible();
 
   if (mobile) {
     const handle = page.getByRole('button', { name: /Search results, half/ });
@@ -427,7 +427,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
       const nav = [...document.querySelectorAll('nav[aria-label="Primary"]')].find(
         (candidate) => candidate.getClientRects().length > 0,
       );
-      const handle = sheet?.querySelector('button[aria-label^="Search results"]');
+      const handle = sheet?.querySelector('button[aria-label*="Search results"]');
       if (!sheet || !handle || !nav) return null;
       const handleRect = handle.getBoundingClientRect();
       const navRect = nav.getBoundingClientRect();
@@ -456,7 +456,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
         page.evaluate(() => {
           const preview = document.querySelector('[data-testid="selected-spot-preview"]');
           const handle = document.querySelector(
-            '[aria-label="Search results"] button[aria-label^="Search results"]',
+            '[aria-label="Search results"] button[aria-label*="Search results"]',
           );
           if (!preview || !handle) return Number.POSITIVE_INFINITY;
           return preview.getBoundingClientRect().bottom - handle.getBoundingClientRect().top;

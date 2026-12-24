@@ -671,7 +671,11 @@ test.describe('explore: dense and coincident car parks (Asana 1219147334320125)'
       await second.focus();
       await page.keyboard.press('Enter');
       await expect(second).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByTestId('selected-municipal-facility-preview')).toContainText('Synthetic Explore Car Park 2');
+      const card = page.getByTestId('selected-municipal-facility-preview');
+      await expect(card).toContainText('Synthetic Explore Car Park 2');
+      // The keyboard goes on to the card. From here on it is back on the marker, which must keep it.
+      await expect(card, `${name}: the card has the focus`).toBeFocused();
+      await second.focus();
 
       // Wheel-zooms over the group, a step at a time, until the fanned car parks are `expected`.
       const zoomUntil = async (direction: 1 | -1, expected: string[], what: string) => {

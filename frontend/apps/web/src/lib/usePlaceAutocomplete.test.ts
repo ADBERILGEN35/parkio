@@ -1,3 +1,4 @@
+import { ValidationError } from '@parkio/api-client';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlaceSearchBusyError, type GeocodeResult } from './geocoding';
@@ -104,5 +105,53 @@ describe('usePlaceAutocomplete: a busy provider', () => {
     expect(searchFn).toHaveBeenCalledTimes(1);
     expect(submitted).toHaveLength(1);
     expect(result.current.status).toBe('success');
+  });
+});
+
+describe('usePlaceAutocomplete: a query the server refuses (CT-4)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('does not send a submitted text of fewer than three characters, and says that it is too short', async () => {
+    const searchFn = vi.fn<PlaceSearchFn>(async () => [konak]);
+    const { result } = renderHook(() => usePlaceAutocomplete({ searchFn }));
+
+    let submitted: GeocodeResult[] | undefined;
+    await act(async () => {
+      submitted = await result.current.flush(' Of ');
+    });
+    expect(searchFn).not.toHaveBeenCalled();
+    expect(submitted).toEqual([]);
+    expect(result.current.status).toBe('tooShort');
+
+    // The next letter makes it a search.
+    act(() => result.current.suggest('Ofl'));
+    await wait(AUTOCOMPLETE_DEBOUNCE_MS);
+    expect(searchFn).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('success');
+  });
+
+  it('does not repeat a query that the server refused', async () => {
+    const searchFn = vi.fn<PlaceSearchFn>(async () => {
+      throw new ValidationError(400, {
+        code: 'VALIDATION_ERROR',
+        message: 'q contains unsupported characters',
+        traceId: '',
+        timestamp: '2026-12-24T00:00:00Z',
+      });
+    });
+    const { result } = renderHook(() => usePlaceAutocomplete({ searchFn }));
+
+    act(() => result.current.suggest('konak'));
+    await wait(AUTOCOMPLETE_DEBOUNCE_MS);
+    await wait(5_000);
+
+    expect(searchFn).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe('error');
   });
 });

@@ -261,13 +261,11 @@ const SpotMarker = memo(function SpotMarker({
     : t('marker.parkingSpot', { status: statusText });
   // E2E-WB-16 (C4 / D-B1): a spot one driver reported stays on the map, with the warning on its marker.
   const warning = spotCommunityWarning(spot);
-  const label = warning
-    ? t('marker.warned', { label: baseLabel, warning: communityWarningText(warning, t) })
-    : baseLabel;
   const freshnessText =
     freshness === 'fresh'
       ? t('marker.recentlyUpdated')
       : t('marker.freshness', { freshness: freshnessLabel(freshness, t) });
+  const label = [baseLabel, warning && communityWarningText(warning, t), freshnessText].filter(Boolean).join('. ');
 
   return (
     <button
@@ -316,7 +314,6 @@ const SpotMarker = memo(function SpotMarker({
           !
         </span>
       ) : null}
-      <span className="sr-only">{freshnessText}</span>
     </button>
   );
 });

@@ -51,5 +51,8 @@ describe('toMunicipalFacilityFromPublicExplore', () => {
     expect(mapped.occupiedSpaces).toBeNull();
     expect(mapped.contributingSourceKeys).toBeNull();
     expect(mapped.lastUpdatedAt).toBe(input.dataUpdatedAt);
+
+    const dated = toMunicipalFacilityFromPublicExplore({ ...input, openState: 'CLOSED', sourceListDate: '2022-11-28' });
+    expect(dated).toMatchObject({ openState: 'CLOSED', sourceListDate: '2022-11-28' });
   });
 });
