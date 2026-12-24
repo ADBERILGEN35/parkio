@@ -89,6 +89,7 @@ How urgent it is and who decides: [incident-management.md](incident-management.m
 | [izmir-admin-boundary-asset-runbook.md](izmir-admin-boundary-asset-runbook.md) | The outline of İzmir for the map data |
 | [outcome-validation-runbook.md](outcome-validation-runbook.md) | The job that compares decisions with what happened |
 | [account-deletion-by-email.md](account-deletion-by-email.md) | Somebody asks by e-mail for the deletion of their account |
+| [waitlist-registration-opens.md](waitlist-registration-opens.md) | The mail to the waiting list on the day registration opens |
 
 ## Rules and expectations
 

@@ -29,7 +29,7 @@ every on/off setting that the production files pass on is on this page.
 
 | Variable | Recreate | Default | What happens |
 |----------|----------|---------|--------------|
-| `PARKIO_REGISTRATION_MODE` | auth-service | `closed` | `closed`: nobody can register (403 `REGISTRATION_CLOSED`). `invite`: only with an invitation. `open`: everybody. Existing accounts notice nothing |
+| `PARKIO_REGISTRATION_MODE` | auth-service | `closed` | `closed`: nobody can register (403 `REGISTRATION_CLOSED`). `invite`: only with an invitation. `open`: everybody ([what else that day needs](waitlist-registration-opens.md)). Existing accounts notice nothing |
 | `PARKIO_ACCOUNT_ERASURE_ENABLED` | auth-service | `false` | `false`: deleting an account is refused (403 `ACCOUNT_ERASURE_DISABLED`), in the apps and for a [request by e-mail](account-deletion-by-email.md) |
 | `PARKIO_PUBLIC_EXPLORE_ENABLED` | gateway-service, parking-service | `false` | `false`: visitors without an account get 401 instead of the car parks and the search for an address. The web app keeps the page: it goes only with a new image ([web-hosted-beta.release-bake.env](../../docker/web-hosted-beta.release-bake.env)) |
 | `PARKIO_WAITLIST_ADMISSIONS_ENABLED` | gateway-service | `false` | `false`: signing up for the waiting list, and asking for the mail again, get 503 `WAITLIST_ADMISSIONS_DISABLED`. Confirming and leaving go on |
