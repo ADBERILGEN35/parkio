@@ -19,6 +19,7 @@ import com.parkio.parking.domain.event.ParkingSessionCancelledEvent;
 import com.parkio.parking.domain.event.ParkingSessionCompletedEvent;
 import com.parkio.parking.domain.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.parking.domain.event.ParkingSessionStartedEvent;
+import com.parkio.parking.domain.exception.ClaimLimitReachedException;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.infrastructure.config.ParkingProperties;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +50,7 @@ class ParkingSessionServiceTest {
                             session -> session.getId().toString(), Comparator.reverseOrder());
 
     private FakeParkingSessionRepository repository;
+    private FakeParkingSpotClaimRepository claims;
     private FakeOutboxEventAppender outbox;
     private ParkingSessionService service;
     private ParkingProperties properties;
@@ -55,10 +58,17 @@ class ParkingSessionServiceTest {
     @BeforeEach
     void setUp() {
         repository = new FakeParkingSessionRepository();
+        claims = new FakeParkingSpotClaimRepository();
         outbox = new FakeOutboxEventAppender();
         properties = new ParkingProperties();
-        service = new ParkingSessionService(
+        service = service();
+    }
+
+    /** The service under test, reading {@link #properties} as a start would. */
+    private ParkingSessionService service() {
+        return new ParkingSessionService(
                 repository,
+                claims,
                 outbox,
                 new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
@@ -113,6 +123,68 @@ class ParkingSessionServiceTest {
         assertThat(outbox.events).singleElement()
                 .isInstanceOfSatisfying(ParkingSessionStartedEvent.class,
                         event -> assertThat(event.startedAt()).isEqualTo(claimedAt));
+    }
+
+    @Test
+    void theClaimLimitsAreSettingsAndTheLongerWaitIsAnswered() {
+        properties.getClaim().setMaxPerHour(2);
+        properties.getClaim().setMaxPerDay(3);
+        service = service();
+        UUID userId = UUID.randomUUID();
+        claimAndLeave(userId, NOW.minus(Duration.ofHours(24)).minus(Duration.ofMinutes(10)));
+        claimAndLeave(userId, NOW.minus(Duration.ofHours(23)));
+        claimAndLeave(userId, NOW.minus(Duration.ofMinutes(50)));
+        outbox.events.clear();
+        // The first claim is exactly a day older than this one and no longer counts.
+        claimAndLeave(userId, NOW.minus(Duration.ofMinutes(10)));
+
+        assertThatThrownBy(() -> claim(userId, NOW))
+                .isInstanceOfSatisfying(ClaimLimitReachedException.class, refusal -> {
+                    assertThat(refusal.errorCode()).isEqualTo(ParkingErrorCode.CLAIM_LIMIT_REACHED);
+                    // Ten minutes for the hour, an hour for the day.
+                    assertThat(refusal.retryAfter()).isEqualTo(Duration.ofHours(1));
+                    assertThat(refusal).hasMessageContaining("2 spots in 60 minutes and 3 in 24 hours");
+                });
+
+        assertThat(claims.byRecordId.values()).filteredOn(claim -> claim.claimedAt().equals(NOW)).isEmpty();
+        assertThat(outbox.events).hasSize(2);
+        claim(UUID.randomUUID(), NOW);
+    }
+
+    @Test
+    void aClaimLimitBelowOneStopsTheStart() {
+        properties.getClaim().setMaxPerHour(0);
+        assertThatThrownBy(this::service).isInstanceOf(IllegalArgumentException.class);
+        properties.getClaim().setMaxPerHour(1);
+        properties.getClaim().setMaxPerDay(0);
+        assertThatThrownBy(this::service).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aClaimTakenBackByAnImageWithoutTheClaimsTableIsKnownFromItsRecord() {
+        UUID userId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ParkingSession record = ParkingSession.startCommunityClaim(
+                userId, spotId, 41.0, 29.0, NOW.plus(Duration.ofMinutes(5)), NOW);
+        record.cancel(NOW);
+        record.markClaimUndone(NOW);
+        repository.save(record);
+
+        assertThatThrownBy(() -> service.startCommunityClaimSession(
+                userId, spotId, 41.0, 29.0, NOW.plus(Duration.ofMinutes(5)), NOW))
+                .isInstanceOf(ParkingException.class)
+                .extracting(exception -> ((ParkingException) exception).errorCode())
+                .isEqualTo(ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK);
+        assertThat(outbox.events).isEmpty();
+    }
+
+    private ParkingSession claim(UUID userId, Instant at) {
+        return service.startCommunityClaimSession(
+                userId, UUID.randomUUID(), 41.0, 29.0, at.plus(Duration.ofMinutes(5)), at);
+    }
+
+    private void claimAndLeave(UUID userId, Instant at) {
+        service.completeSession(userId, claim(userId, at).getId());
     }
 
     @Test
@@ -462,6 +534,7 @@ class ParkingSessionServiceTest {
                 .minusSeconds(60);
         ParkingSession stale = ParkingSession.start(
                 userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        stale.markReminderSent(ParkingSessionReminderStage.SECOND, NOW.minus(Duration.ofHours(24)));
         repository.save(stale);
         outbox.events.clear();
 
@@ -485,6 +558,8 @@ class ParkingSessionServiceTest {
 
     @Test
     void autoCompleteSkipsSessionsConfirmedWithinSeventyTwoHours() {
+        // With reminders on the missing second reminder alone would keep it.
+        properties.getSession().setRemindersEnabled(false);
         UUID userId = UUID.randomUUID();
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
                 .minusSeconds(60);
@@ -505,8 +580,10 @@ class ParkingSessionServiceTest {
         UUID userId = UUID.randomUUID();
         Instant started = NOW.minus(ParkingSessionStalePolicy.defaults().autoCompleteAfter())
                 .minusSeconds(60);
-        repository.save(ParkingSession.start(
-                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started));
+        ParkingSession stale = ParkingSession.start(
+                userId, ParkingSource.MANUAL, 41.0, 29.0, null, null, started);
+        stale.markReminderSent(ParkingSessionReminderStage.SECOND, NOW.minus(Duration.ofHours(24)));
+        repository.save(stale);
         outbox.events.clear();
 
         assertThat(service.autoCompleteStaleSessionsPage(10).exhausted()).isTrue();
@@ -681,56 +758,56 @@ class ParkingSessionServiceTest {
         @Override
         public List<ParkingSession> findStaleActiveCandidates(
                 Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findRemindedStaleCandidates(
+                Instant secondReminderAtOrBefore, Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getSecondReminderAt() != null
+                            && !session.getSecondReminderAt().isAfter(secondReminderAtOrBefore)
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findFirstReminderCandidates(
+                Instant confirmedAtOrBefore, Instant secondDueAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getReminderStage() == ParkingSessionReminderStage.NONE
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && confirmedAt(session).isAfter(secondDueAtOrBefore));
+        }
+
+        @Override
+        public List<ParkingSession> findSecondReminderCandidates(
+                Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+            return activeOldestConfirmationFirst(limit, session ->
+                    session.getReminderStage() != ParkingSessionReminderStage.SECOND
+                            && !confirmedAt(session).isAfter(confirmedAtOrBefore)
+                            && !session.getStartedAt().isAfter(startedAtOrBefore));
+        }
+
+        private List<ParkingSession> activeOldestConfirmationFirst(int limit, Predicate<ParkingSession> filter) {
             if (limit < 1) {
                 throw new IllegalArgumentException("limit must be positive");
             }
             return byId.values().stream()
                     .filter(ParkingSession::isActive)
-                    .filter(session -> {
-                        Instant confirmed = session.getLastConfirmedAt() != null
-                                ? session.getLastConfirmedAt()
-                                : session.getStartedAt();
-                        return !confirmed.isAfter(confirmedAtOrBefore)
-                                && !session.getStartedAt().isAfter(startedAtOrBefore);
-                    })
+                    .filter(filter)
                     .sorted(Comparator
-                            .comparing((ParkingSession session) -> session.getLastConfirmedAt() != null
-                                    ? session.getLastConfirmedAt()
-                                    : session.getStartedAt())
+                            .comparing(FakeParkingSessionRepository::confirmedAt)
                             .thenComparing(ParkingSession::getStartedAt)
                             .thenComparing(session -> session.getId().toString()))
                     .limit(limit)
                     .toList();
         }
 
-        @Override
-        public List<ParkingSession> findReminderCandidates(
-                int currentReminderStage,
-                Instant confirmedAtOrBefore,
-                Instant startedAtOrBefore,
-                int limit) {
-            if (limit < 1) {
-                throw new IllegalArgumentException("limit must be positive");
-            }
-            return byId.values().stream()
-                    .filter(ParkingSession::isActive)
-                    .filter(session -> session.getReminderStage().wireValue() == currentReminderStage)
-                    .filter(session -> {
-                        Instant confirmed = session.getLastConfirmedAt() != null
-                                ? session.getLastConfirmedAt()
-                                : session.getStartedAt();
-                        return !confirmed.isAfter(confirmedAtOrBefore);
-                    })
-                    .filter(session -> startedAtOrBefore == null
-                            || !session.getStartedAt().isAfter(startedAtOrBefore))
-                    .sorted(Comparator
-                            .comparing((ParkingSession session) -> session.getLastConfirmedAt() != null
-                                    ? session.getLastConfirmedAt()
-                                    : session.getStartedAt())
-                            .thenComparing(ParkingSession::getStartedAt)
-                            .thenComparing(session -> session.getId().toString()))
-                    .limit(limit)
-                    .toList();
+        private static Instant confirmedAt(ParkingSession session) {
+            return session.getLastConfirmedAt() != null ? session.getLastConfirmedAt() : session.getStartedAt();
         }
 
         @Override

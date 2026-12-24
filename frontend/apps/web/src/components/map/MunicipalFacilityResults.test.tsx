@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityResults } from './MunicipalFacilityResults';
 import { EMPTY_MUNICIPAL_FILTERS } from '@/lib/spotDiscovery';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 
 const scrollIntoList = vi.hoisted(() => vi.fn());
 vi.mock('@/components/map/scrollIntoList', () => ({ scrollIntoList }));
@@ -145,6 +145,113 @@ describe('MunicipalFacilityResults', () => {
     const names = screen.getAllByTestId('municipal-facility-result').map((row) => row.getAttribute('aria-label'));
     expect(names[0]).toMatch(new RegExp(`^${kind}: Konak Otopark, `));
     expect(names[1]).toMatch(new RegExp(`^${kind}: ${nameless}, `));
+  });
+
+  it('tells the number of car parks of an answer once, and that there are none once (AY-5)', () => {
+    const speaking = (container: HTMLElement) =>
+      [...container.querySelectorAll('[role="status"], [aria-live="polite"]')]
+        .map((region) => region.textContent)
+        .filter(Boolean);
+
+    const waiting = renderResults({ search: queryResult({ isPending: true }), facilities: [], totalCount: 0 });
+    // Already there and still silent: a status that comes with its text is not read out everywhere.
+    expect(waiting.container.querySelector('[aria-live="polite"]')).toBeEmptyDOMElement();
+    waiting.unmount();
+
+    const found = renderResults();
+    expect(speaking(found.container)).toEqual(['1 municipal facility shown after filters']);
+    found.unmount();
+
+    const none = renderResults({
+      search: queryResult({ isSuccess: true, status: 'success', data: [] }),
+      facilities: [],
+      totalCount: 0,
+    });
+    expect(speaking(none.container)).toEqual([expect.stringMatching(/^No municipal facilities nearby/)]);
+  });
+
+  it.each([
+    ['en', 'PRIVATE', 'Private'],
+    ['en', 'CUSTOMERS', 'Customers only'],
+    ['tr', 'CUSTOMERS', 'Yalnızca müşteriler'],
+  ] as const)('says in the name of a row who may park there, %s %s (AY-9)', async (locale, accessClassification, access) => {
+    await withLocale(locale);
+    const facility = makeMunicipalFacility({ accessClassification });
+    renderResults({ search: queryResult({ data: [facility], isSuccess: true }), facilities: [facility] });
+    expect(screen.getByTestId('municipal-facility-result').getAttribute('aria-label')).toMatch(
+      new RegExp(`, ${access}$`),
+    );
+  });
+
+  describe('an answer without car parks (PG-7)', () => {
+    const none = {
+      search: queryResult({ isSuccess: true, status: 'success', data: [] }),
+      facilities: [],
+      totalCount: 0,
+      onRadiusMetersChange: () => undefined,
+    };
+
+    it('names the cities with car parks and leads to one, far from both', () => {
+      const onShowCoveredCity = vi.fn();
+      renderResults({ ...none, params: { lat: 39.9334, lng: 32.8597, radiusMeters: 5000 }, onShowCoveredCity });
+
+      expect(screen.getByTestId('municipal-facility-empty')).toHaveTextContent(
+        'Car park information covers Izmir and Istanbul for now.',
+      );
+      // A wider search would find nothing there either.
+      expect(screen.queryByTestId('municipal-radius-expand')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Show Izmir' }));
+      expect(onShowCoveredCity).toHaveBeenCalledOnce();
+    });
+
+    it('says it in Turkish', async () => {
+      await withLocale('tr');
+      renderResults({
+        ...none,
+        params: { lat: 39.9334, lng: 32.8597, radiusMeters: 5000 },
+        onShowCoveredCity: () => undefined,
+      });
+      expect(screen.getByTestId('municipal-facility-empty')).toHaveTextContent(
+        'Otopark bilgileri şimdilik İzmir ve İstanbul için var.',
+      );
+      expect(screen.getByRole('button', { name: "İzmir'i göster" })).toBeInTheDocument();
+    });
+
+    it('offers the wider search near a covered city, and the cities only when nothing wider is left', () => {
+      const { unmount } = renderResults({ ...none, onShowCoveredCity: () => undefined });
+      expect(screen.getByTestId('municipal-radius-expand')).toBeInTheDocument();
+      expect(screen.queryByText(/covers Izmir and Istanbul/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Show Izmir' })).not.toBeInTheDocument();
+      unmount();
+
+      renderResults({
+        ...none,
+        params: { ...params, radiusMeters: 50_000 },
+        radiusMeters: 50_000,
+        onShowCoveredCity: () => undefined,
+      });
+      expect(screen.queryByTestId('municipal-radius-expand')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show Izmir' })).toBeInTheDocument();
+    });
+  });
+
+  it('names the source of a street in its row and on its filter, in Turkish (DQ-11)', async () => {
+    await withLocale('tr');
+    const street = makeMunicipalFacility({
+      facilityType: 'ON_STREET',
+      contributingSourceKeys: ['izelman-roadside-parking'],
+      sourceLabel: 'İZELMAN roadside',
+    });
+    renderResults({
+      search: queryResult({ data: [street], isSuccess: true }),
+      facilities: [street],
+      totalCount: 1,
+      availableSourceLabels: ['İZELMAN roadside'],
+    });
+
+    const name = 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)';
+    expect(screen.getByTestId('municipal-facility-result')).toHaveTextContent(name);
+    expect(screen.getByTestId('municipal-filter-source')).toHaveTextContent(name);
   });
 
   it('renders filter chips and announces filter state', () => {
@@ -360,6 +467,27 @@ describe('MunicipalFacilityResults', () => {
       rows.forEach((row, index) => expect(row.getAttribute('aria-label')).toContain(`, ${expected[index]}`));
       expect(rows[3]).not.toHaveTextContent('30');
       expect((await axe(container)).violations).toEqual([]);
+    });
+
+    it('says that a car park is closed in place of its access, and counts it as closed (DQ-1)', () => {
+      const facilities: MunicipalFacility[] = [
+        live('Free', 57, 1),
+        { ...live('Shut', 0, 1), openState: 'CLOSED', availableSpaces: null, availabilityFreshness: 'UNAVAILABLE' },
+      ];
+      renderResults({
+        search: queryResult({ isSuccess: true, status: 'success', data: facilities }),
+        facilities,
+        totalCount: facilities.length,
+        freshnessClock: { nowMs: observedMs, receivedAtMs: observedMs },
+      });
+
+      const [, row] = screen.getAllByTestId('municipal-facility-result');
+      expect(row.getAttribute('aria-label')).toMatch(/^Car park: Shut, .*, Closed now$/);
+      expect(within(row).getByTestId('municipal-result-occupancy')).toHaveTextContent('Closed now');
+      expect(within(row).queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
+      expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
+        'Facilities: 2 · 1 live occupancy · 0 without live data · 1 closed now',
+      );
     });
   });
 

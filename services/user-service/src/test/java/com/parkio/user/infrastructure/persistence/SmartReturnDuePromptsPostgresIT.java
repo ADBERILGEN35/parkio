@@ -1,13 +1,17 @@
 package com.parkio.user.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.parkio.user.application.UserApplicationService;
 import com.parkio.user.application.command.SmartReturnReturnTimeCommand;
 import com.parkio.user.application.result.SmartReturnCheckCandidate;
 import com.parkio.user.application.result.SmartReturnPromptCandidate;
 import com.parkio.user.domain.SmartReturnTodayStatus;
 import com.parkio.user.domain.UserPreference;
+import com.parkio.user.presentation.InternalUserController;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,6 +33,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -103,6 +109,55 @@ class SmartReturnDuePromptsPostgresIT {
         assertThat(new HashSet<>(claimed)).isEqualTo(eligible);
         assertThat(claim(DAY, 10)).as("a retried claim on the same day").isEmpty();
         assertThat(claim(DAY.plusDays(1), 10)).containsExactlyInAnyOrderElementsOf(eligible);
+    }
+
+    /**
+     * DB-14: within a run notification-service names the last user of the batch before. The next batch goes on behind
+     * that user and does not pass over everyone claimed already. Whoever became due in front of them meanwhile is
+     * reached by the next run, which begins without a name.
+     */
+    @Test
+    void aClaimGoesOnBehindTheUserItNames() throws Exception {
+        List<UUID> inOrder = new ArrayList<>();
+        for (int n = 1; n <= 5; n++) {
+            inOrder.add(user(n, true, true));
+        }
+
+        List<UUID> first = claimOverHttp(2, null);
+        assertThat(first).isEqualTo(inOrder.subList(0, 2));
+        dueAgain(inOrder.get(0));
+
+        assertThat(claimOverHttp(2, first.get(1))).isEqualTo(inOrder.subList(2, 4));
+        assertThat(claimOverHttp(2, null)).containsExactly(inOrder.get(0), inOrder.get(4));
+    }
+
+    /** The named user can be gone by the next claim, with a deleted account: the claim then begins at the front. */
+    @Test
+    void aClaimBehindAnUnknownUserBeginsAtTheFront() throws Exception {
+        UUID due = user(1, true, true);
+
+        assertThat(claimOverHttp(2, UUID.fromString("00000000-0000-4000-8000-0000000732ff"))).containsExactly(due);
+    }
+
+    private List<UUID> claimOverHttp(int limit, UUID after) throws Exception {
+        MockHttpServletRequestBuilder request = post("/internal/users/smart-return/due-prompts")
+                .param("promptDate", DAY.toString())
+                .param("limit", String.valueOf(limit));
+        if (after != null) {
+            request.param("after", after.toString());
+        }
+        String body = MockMvcBuilders.standaloneSetup(new InternalUserController(users, true)).build()
+                .perform(request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.<List<String>>read(body, "$[*].userId").stream().map(UUID::fromString).toList();
+    }
+
+    private void dueAgain(UUID authUserId) {
+        assertThat(jdbc.update("""
+                UPDATE user_preferences SET last_smart_return_prompt_date = NULL
+                WHERE user_profile_id = (SELECT id FROM user_profiles WHERE auth_user_id = ?)""", authUserId))
+                .isEqualTo(1);
     }
 
     @Test
@@ -273,7 +328,9 @@ class SmartReturnDuePromptsPostgresIT {
     }
 
     private List<UUID> claim(LocalDate day, int limit) {
-        return users.claimDueSmartReturnPrompts(day, limit).stream().map(SmartReturnPromptCandidate::userId).toList();
+        return users.claimDueSmartReturnPrompts(day, null, limit).stream()
+                .map(SmartReturnPromptCandidate::userId)
+                .toList();
     }
 
     private UUID user(int n, boolean notificationsEnabled, boolean savedHome) {

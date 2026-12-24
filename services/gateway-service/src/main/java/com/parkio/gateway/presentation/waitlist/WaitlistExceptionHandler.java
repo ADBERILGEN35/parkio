@@ -4,6 +4,8 @@ import com.parkio.gateway.application.waitlist.WaitlistAdmissionsDisabledExcepti
 import com.parkio.gateway.application.waitlist.WaitlistConsentException;
 import com.parkio.gateway.application.waitlist.WaitlistConsentTimestampException;
 import com.parkio.gateway.application.waitlist.WaitlistEmailDeliveryException;
+import com.parkio.gateway.application.waitlist.WaitlistEntryAlreadyWithdrawnException;
+import com.parkio.gateway.application.waitlist.WaitlistEntryNotFoundException;
 import com.parkio.gateway.application.waitlist.WaitlistExportFilterException;
 import com.parkio.gateway.application.waitlist.WaitlistFullNameException;
 import com.parkio.gateway.application.waitlist.WaitlistRateLimitExceededException;
@@ -21,7 +23,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-@RestControllerAdvice(assignableTypes = WaitlistController.class)
+@RestControllerAdvice(assignableTypes = {WaitlistController.class, WaitlistAdminRemovalController.class})
 public class WaitlistExceptionHandler {
 
     private final Clock clock;
@@ -135,6 +137,19 @@ public class WaitlistExceptionHandler {
                 exchange,
                 "WAITLIST_EMAIL_DELIVERY_FAILED",
                 "Waitlist signup was saved but confirmation email could not be sent. Please try again."));
+    }
+
+    @ExceptionHandler(WaitlistEntryNotFoundException.class)
+    public Mono<ApiError> entryNotFound(ServerWebExchange exchange) {
+        exchange.getResponse().setStatusCode(HttpStatus.NOT_FOUND);
+        return Mono.just(error(exchange, "WAITLIST_ENTRY_NOT_FOUND", "Waitlist entry not found."));
+    }
+
+    @ExceptionHandler(WaitlistEntryAlreadyWithdrawnException.class)
+    public Mono<ApiError> entryAlreadyWithdrawn(ServerWebExchange exchange) {
+        exchange.getResponse().setStatusCode(HttpStatus.CONFLICT);
+        return Mono.just(error(
+                exchange, "WAITLIST_ENTRY_ALREADY_WITHDRAWN", "Waitlist entry was already withdrawn."));
     }
 
     private ApiError error(ServerWebExchange exchange, String code, String message) {

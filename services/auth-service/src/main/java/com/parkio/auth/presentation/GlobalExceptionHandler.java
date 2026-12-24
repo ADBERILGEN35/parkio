@@ -203,15 +203,14 @@ public class GlobalExceptionHandler {
      * Used for the path that must surface delivery failure (admin resend).
      * Public resend-verification / forgot-password catch {@link EmailDeliveryException}
      * in the controller so HTTP responses stay enumeration-safe; registration keeps the
-     * account it has stored and only logs the failure.
+     * account it has stored and only logs the failure. They answer the same code only when
+     * no address could be mailed at all, whether it has an account or not.
      */
     @ExceptionHandler(EmailDeliveryException.class)
     public ResponseEntity<ApiError> handleEmailDelivery(EmailDeliveryException ex) {
         log.warn("Transactional email delivery failed: {}", ex.getMessage());
-        ApiError body = ApiError.of(
-                "EMAIL_DELIVERY_UNAVAILABLE",
-                "Email delivery is temporarily unavailable. Please try again later.",
-                clock.instant());
+        AuthErrorCode code = AuthErrorCode.EMAIL_DELIVERY_UNAVAILABLE;
+        ApiError body = ApiError.of(code.name(), code.defaultMessage(), clock.instant());
         return json(HttpStatus.SERVICE_UNAVAILABLE, body);
     }
 
@@ -283,7 +282,7 @@ public class GlobalExceptionHandler {
             case ACCOUNT_NOT_VERIFIED, USER_NOT_ACTIVE, FORBIDDEN, BOOTSTRAP_DISABLED,
                     ACCOUNT_ERASURE_DISABLED, ACCOUNT_ERASURE_IN_PROGRESS, REGISTRATION_CLOSED,
                     REGISTRATION_INVITE_REQUIRED, REGISTRATION_INVITE_INVALID -> HttpStatus.FORBIDDEN;
-            case DURABLE_RECORDING_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case DURABLE_RECORDING_UNAVAILABLE, EMAIL_DELIVERY_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case INVALID_VERIFICATION_TOKEN, INVALID_RESET_TOKEN, WEAK_PASSWORD, PASSWORD_TOO_LONG, INVALID_ADMIN_ACTION,
                     CURRENT_PASSWORD_INCORRECT, PASSWORD_UNCHANGED -> HttpStatus.BAD_REQUEST;
             case USER_NOT_FOUND, SESSION_NOT_FOUND -> HttpStatus.NOT_FOUND;

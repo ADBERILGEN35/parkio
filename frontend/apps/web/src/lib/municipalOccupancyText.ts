@@ -1,15 +1,20 @@
 import {
+  municipalAvailabilityCopyKey,
+  municipalClosedNow,
+  municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import type { TFunction } from 'i18next';
-import { formatNumber } from './format';
-import { municipalOccupancyAgeLabel } from './municipalOccupancyAge';
+import { formatMonth, formatNumber } from './format';
+import { municipalOccupancyAgeLabel, municipalReadingsEnded } from './municipalOccupancyAge';
 
 export interface MunicipalOccupancyText {
   kind: MunicipalOccupancyPresentationKind;
+  /** The city calls the car park closed now: who may park there on other days says nothing then. */
+  closed?: boolean;
   /** A reading that still holds says there is no free place. */
   full: boolean;
   /** One line for a list row or an accessible name. */
@@ -35,6 +40,47 @@ export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): 
 }
 
 /**
+ * The status badge of the card and the detail page: how far the occupancy can be trusted, or, for a row
+ * that was copied from a list of the city, how old that list is.
+ */
+export function municipalStatusText(
+  facility: MunicipalFacility,
+  clock: MunicipalFreshnessClock | undefined,
+  t: TFunction,
+): string {
+  const kind = municipalOccupancyPresentationKind(facility, clock);
+  const month = kind === 'static' && facility.sourceListDate ? formatMonth(facility.sourceListDate) : null;
+  if (month) return t('municipal.cityList', { ns: 'map', month });
+  const key = municipalReadingsEnded(facility, kind, clock) ? 'ended' : municipalFreshnessCopyKey(kind);
+  return t(`municipal.freshness.${key}`, { ns: 'map' });
+}
+
+/**
+ * The "Müsaitlik" line of the card and the detail page: the free places, or why there is no number of
+ * them. The capacity stands beside that whenever it is known, and alone while the car park is closed.
+ */
+export function municipalAvailabilityText(
+  facility: MunicipalFacility,
+  clock: MunicipalFreshnessClock | undefined,
+  t: TFunction,
+): string | null {
+  const kind = municipalOccupancyPresentationKind(facility, clock);
+  if (kind === 'live' || kind === 'aging') return municipalSpacesText(facility, t);
+  const capacity =
+    facility.capacityTotal == null
+      ? null
+      : t('municipal.capacityOnly', { ns: 'map', capacity: formatNumber(facility.capacityTotal) });
+  if (municipalClosedNow(facility, clock)) return capacity;
+  const why = t(`municipal.${municipalAvailabilityCopyKey(kind)}`, { ns: 'map' });
+  return capacity === null ? why : `${why} · ${capacity}`;
+}
+
+/** A street is not closed: nobody runs the parking there now. */
+export function municipalClosedText(facility: MunicipalFacility, t: TFunction): string {
+  return t(facility.facilityType === 'ON_STREET' ? 'municipal.closedStreet' : 'municipal.closed', { ns: 'map' });
+}
+
+/**
  * What a list row, a map pin and their accessible names say about a car park's occupancy. Only a
  * live or ageing reading gives a number, and an ageing one says how old it is; an out-of-date or
  * missing one is called that.
@@ -45,6 +91,9 @@ export function municipalOccupancyText(
   t: TFunction,
 ): MunicipalOccupancyText {
   const kind = municipalOccupancyPresentationKind(facility, clock);
+  if (municipalClosedNow(facility, clock)) {
+    return { kind, closed: true, full: false, text: municipalClosedText(facility, t), short: null };
+  }
   if (kind !== 'live' && kind !== 'aging') {
     const key = kind === 'stale_live' ? 'municipal.occupancyStale' : 'municipal.occupancyUnknown';
     return { kind, full: false, text: t(key, { ns: 'map' }), short: null };

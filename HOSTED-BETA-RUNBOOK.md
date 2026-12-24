@@ -9,6 +9,23 @@ not use this as a high-availability production plan.
 > `scripts/parkio-prod-compose.sh`; see [deploy-runbook.md](docs/beta/deploy-runbook.md). The script
 > `scripts/deploy-hosted-beta.sh` below is for a new host of your own.
 
+## Commands on the production host
+
+Before every `up`, `run` and `create`, also `up … redis`, `scripts/parkio-prod-compose.sh` reads the signatures of all service
+images from the registry. root is not signed in there. Without the third line below it refuses with "image provenance check
+failed; nothing was started". In a root shell (`sudo -i`):
+
+```bash
+cd /opt/parkio
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
+export DOCKER_CONFIG=/home/<account>/.docker      # the account that is signed in: ls /home/*/.docker/config.json
+scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps <service>
+```
+
+The last line is a rehearsal: it makes every check, reads the env file and changes nothing. Run it after you have edited the env
+file and **before** you change or stop anything else. Go on only when it ends without `ERROR`. Nobody is signed in:
+[registry-pull-recovery.md](docs/operations/registry-pull-recovery.md#fresh-host-procedure).
+
 ## Printable One-Page Cheat Sheet
 
 ```bash
@@ -66,7 +83,7 @@ PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh
 | TLS | Caddy automatic ACME; `caddy-data` volume must persist |
 | Apps | Built from current git commit by `scripts/deploy-hosted-beta.sh` |
 | Data | One PostgreSQL container per service, Redis, Kafka, MinIO |
-| Observability | Prometheus, Grafana, Loki, Promtail, Tempo, Alertmanager |
+| Observability | Prometheus, Alertmanager and the exporters; Grafana, Loki, Promtail and Tempo are off in production |
 | Admin access | SSH tunnel only for observability and loopback-bound exporters |
 | Bad release | Forward fix with corrected digest pins; the rollback script is refused |
 | Backups | Logical Postgres dumps plus MinIO mirror and JSON manifest |
@@ -83,7 +100,7 @@ Collect these before touching the VPS:
 |-------|---------|-------|
 | VPS public IP | `203.0.113.10` | Static IP preferred |
 | SSH user | `ubuntu` | Needs Docker permission |
-| Git ref | `main` or tag | Deploy script refuses dirty tree unless overridden |
+| Git ref | `api` | Deploy script refuses dirty tree unless overridden |
 | Web domain | `app.beta.parkio.dev` | DNS A/AAAA to VPS |
 | API domain | `api.beta.parkio.dev` | DNS A/AAAA to VPS |
 | Media domain | `media.beta.parkio.dev` | DNS A/AAAA to VPS |
@@ -99,7 +116,7 @@ Collect these before touching the VPS:
 - Ubuntu 22.04 or 24.04 LTS.
 - NTP enabled.
 - Security updates enabled.
-- Docker Engine 24+ installed and running.
+- Docker Engine 25+ installed and running.
 - Docker Compose v2.24.4+; the hosted overlay uses `!reset` / `!override`.
 - `git`, `curl`, `jq`, and `openssl` installed.
 - Ports `80/tcp` and `443/tcp` reachable from the internet.
@@ -354,8 +371,8 @@ oldest first, one batch per run.
   while the rest of its batch goes on.
 - `parkio_parking_moderation_pending_oldest_seconds` — the longest-waiting submission.
   Above `max-publishable-age` plus a few job intervals, the timeout job is not running. Above
-  `review-timeout` is informational: until the admin review queue exists (#808), most
-  reviews pass it.
+  `review-timeout` is informational: a person has not looked yet. The queue is at
+  `/admin/moderation` in the web app.
 - `parkio_parking_moderation_failed_count_total` — spots moved to `REVIEW_FAILED`, by
   `reason` and `path`. `ParkioSpotReviewExpired` fires for an hour after the timeout job
   fails a spot as `STALE_BEFORE_PUBLICATION` (`path="timeout_job"`).
@@ -371,6 +388,7 @@ oldest first, one batch per run.
 | `BACKUP_DIR` | Yes | `/var/backups/parkio` | No |
 | `BACKUP_ENCRYPT_PASSPHRASE` | Optional | blank; recommended if uploading | Yes |
 | `BACKUP_MC_DEST` | Optional | `s3/parkio-backups` | No |
+| `BACKUP_OFFSITE_KIND` with `BACKUP_GCS_DEST` | Production | `gcs` with `gs://<bucket>/<prefix>` | No |
 | `BACKUP_RETENTION_DAYS` | Optional | `14` | No |
 | `PARKIO_ENV_FILE` | Yes for scripts | `docker/.env` | No |
 | `PARKIO_GATEWAY_URL` | Yes for smoke | `https://<PARKIO_DOMAIN>` | No |
@@ -388,14 +406,20 @@ the hosted-beta profiles (seeded-positive login; no default since 2026-10-08, ta
 store, never from a runbook); `PARKIO_REAL_USER_EMAIL` defaults to `user@real-e2e.parkio.local`. The
 deploy and rollback wrappers refuse before building or starting anything when it is missing;
 `--skip-smoke` is the explicit opt-out. The GitHub deploy workflow takes it from the repository secret
-`HOSTED_BETA_REAL_USER_PASSWORD`. Seeding (`scripts/seed-real-e2e.sh`) needs `PARKIO_REAL_*_PASSWORD`
+`HOSTED_BETA_REAL_USER_PASSWORD`. Production has no seeded account; there
+`PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account` checks the public API with a
+sign-in that must be refused. Seeding (`scripts/seed-real-e2e.sh`) needs `PARKIO_REAL_*_PASSWORD`
 for every account it creates (`PARKIO_REAL_MODERATOR_*` / `PARKIO_REAL_ADMIN_*` optional); the smoke
 uses only the user account.
 
 ### Image and Runtime Override Variables
 
 These are optional unless an operator deliberately pins images or tunes runtime
-limits. Defaults come from compose files.
+limits. Defaults come from compose files. The `*_IMAGE` defaults are digests in `docker/docker-compose.yml`
+(Caddy: `docker/docker-compose.hosted-beta.yml`). In production they come from
+`docker/docker-compose.infra-release-pins.yml`, which leaves these variables without effect, except three:
+`MINIO_IMAGE` and `MINIO_MC_IMAGE` ([minio-upgrade-runbook.md](docs/operations/minio-upgrade-runbook.md)), and
+`CADDY_IMAGE`, which must stay unset there (its row below).
 
 | Variable | Req | Default / example | Secret |
 |----------|-----|-------------------|--------|
@@ -403,23 +427,8 @@ limits. Defaults come from compose files.
 | `PARKIO_GIT_SHA` | Script-set | current git SHA | No |
 | `PARKIO_IMAGE_CREATED` | Script-set | UTC timestamp | No |
 | `PARKIO_IMAGE_VERSION` | Optional | git tag or `0.0.1-SNAPSHOT` | No |
-| `POSTGRES_IMAGE` | Optional | `postgres:16-alpine` | No |
-| `POSTGIS_IMAGE` | Optional | `postgis/postgis:16-3.4` | No |
-| `REDIS_IMAGE` | Optional | `redis:7-alpine` | No |
-| `KAFKA_IMAGE` | Optional | `confluentinc/cp-kafka:7.7.1` | No |
-| `KAFKA_EXPORTER_IMAGE` | Optional | `danielqsj/kafka-exporter:v1.8.0` | No |
-| `BLACKBOX_EXPORTER_IMAGE` | Optional | `prom/blackbox-exporter:v0.25.0` | No |
-| `NODE_EXPORTER_IMAGE` | Optional | `prom/node-exporter:v1.8.2` | No |
-| `MINIO_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b` | No |
-| `MINIO_MC_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51` | No |
-| `CLAMAV_IMAGE` | Optional | compose default | No |
-| `CADDY_IMAGE` | Optional | `caddy:2.8-alpine` | No |
-| `PROMETHEUS_IMAGE` | Optional | compose default | No |
-| `ALERTMANAGER_IMAGE` | Optional | `prom/alertmanager:v0.27.0` | No |
-| `GRAFANA_IMAGE` | Optional | compose default | No |
-| `LOKI_IMAGE` | Optional | compose default | No |
-| `PROMTAIL_IMAGE` | Optional | compose default | No |
-| `TEMPO_IMAGE` | Optional | compose default | No |
+| `POSTGRES_IMAGE`, `POSTGIS_IMAGE`, `REDIS_IMAGE`, `KAFKA_IMAGE`, `KAFKA_EXPORTER_IMAGE`, `BLACKBOX_EXPORTER_IMAGE`, `NODE_EXPORTER_IMAGE`, `MINIO_IMAGE`, `MINIO_MC_IMAGE`, `CLAMAV_IMAGE`, `PROMETHEUS_IMAGE`, `ALERTMANAGER_IMAGE`, `GRAFANA_IMAGE`, `LOKI_IMAGE`, `PROMTAIL_IMAGE`, `TEMPO_IMAGE` | Optional | a digest, see above | No |
+| `CADDY_IMAGE` | Optional | `caddy:2.11.9-alpine` by digest; leave it unset in production, a value would win over the pin ([edge-proxy-upgrade.md](docs/operations/edge-proxy-upgrade.md)) | No |
 | `CLAMAV_PORT` | Optional | `3310`; not public in hosted overlay | No |
 | `JAVA_TOOL_OPTIONS` | Optional | JVM cgroup-safe defaults | No |
 | `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE` | Optional | `30s` | No |
@@ -544,7 +553,7 @@ Verify:
 - `backup-artifacts/backup-current.json` exists.
 - `docker/prometheus/textfile/parkio_backup.prom` updated.
 - Prometheus alerts `BackupFailed` / `BackupStale` / `BackupOffsiteFailed` are not firing.
-- Offsite upload works if `BACKUP_MC_DEST` is configured.
+- Offsite upload works if `BACKUP_MC_DEST` or `BACKUP_GCS_DEST` is configured.
 
 ## Restore Checklist
 
@@ -581,16 +590,46 @@ Scope options:
 
 Every app service is pinned by digest, so there is no quick way back: on a live host
 `scripts/rollback-hosted-beta.sh` is refused (exit 3) before it changes anything. Recover from a bad
-release with a **forward fix**: put corrected digests into the pin files, merge, check that commit out on
-the host and recreate only the affected services:
+release with a **forward fix**: put corrected digests into the pin files and merge. Then on the host, in a
+root shell (`sudo -i`), first the files. No container changes in this step:
 
 ```bash
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
-  scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
+cd /opt/parkio && umask 022
+pins=<merge commit of the pin pull request>
+owner="$(stat -c %U .git)"                             # git runs as the owner of the checkout, never as root
+g() { sudo -u "$owner" git -C /opt/parkio "$@"; }
+g fetch -q --no-tags origin api && g merge-base --is-ancestor "$pins" FETCH_HEAD && echo "on api"
+cp -a /opt/parkio "/opt/parkio.pre-${pins:0:12}"       # the way back
+units="parkio-slack-biz-textfile-export.timer parkio-slack-biz-worker.service parkio-slack-biz-waitlist-consumer.service"
+systemctl stop $units                                  # they run out of this folder
+find . -path ./.git -prune -o -type d -not -user "$owner" -printf '%u:%g %m %p\n' > /root/folders.txt
+while read -r who mode dir; do chown "$owner" "$dir"; chmod u+rwx "$dir"; done < /root/folders.txt
+g checkout -q -f --detach "$pins"; g rev-parse HEAD
+while read -r who mode dir; do [ ! -d "$dir" ] || { chown "$who" "$dir"; chmod "$mode" "$dir"; }; done < /root/folders.txt
+line=docker/docker-compose.waitlist-ops-inbox.yml      # only on this host, the checkout has just taken it away
+grep -qx "$line" docker/compose.production.files || echo "$line" >> docker/compose.production.files
+./scripts/preflight-hosted-beta.sh --env-file docker/.env.azure-hosted-beta | tail -3      # PREFLIGHT: PASS
+systemctl start $units; sleep 20; systemctl is-active $units                              # active, three times
 ```
 
-An older digest is a forward fix too, but only when its release evidence (`docs/releases/pin-evidence-*.md`)
-names it as a rollback: some releases say `none`, because an older image cannot read the newer data.
+- Some folders belong to root, `docker/prometheus` for one. They are handed over **before** the checkout: otherwise git leaves
+  their old files in place, moves to the new commit all the same and ends with exit 0. A second checkout then changes nothing.
+- Something is wrong: `rsync -ac --delete "/opt/parkio.pre-${pins:0:12}/" /opt/parkio/`, then start the three units again.
+
+Then the images and the service, in the shell of [Commands on the production host](#commands-on-the-production-host):
+
+```bash
+# `up` never pulls, and is refused while the image of any service is missing
+scripts/parkio-prod-compose.sh config --images | sort -u | while read -r image; do
+  docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" || echo "MISSING: $image"
+done
+scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps <service>      # ends without ERROR
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
+```
+
+An older digest is a forward fix too, but only when the table
+[Per-service acceptable rollback](docs/operations/disaster-recovery-runbook.md#per-service-acceptable-rollback-n-16)
+names it: an older image may not be able to read the newer data.
 Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
 
 ## Incident Checklist
@@ -602,33 +641,29 @@ Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
    - Upload broken: check media, MinIO, ClamAV, media public endpoint.
    - Map/search broken: check parking, PostGIS DB, gateway.
    - Notifications broken: check notification-service, Expo token, Kafka.
-   - Data risk: stop deploys, run backup, decide restore vs rollback.
+   - Data lost or damaged: stop the service that writes, start nothing new, and go to step 4.
 
-2. Open observability tunnel:
+2. Open observability tunnel (Prometheus and Alertmanager; Grafana, Loki and Tempo are off in production):
 
    ```bash
-   ssh -L 3000:localhost:3000 -L 9090:localhost:9090 -L 9093:localhost:9093 \
-       -L 3100:localhost:3100 -L 3200:localhost:3200 -L 9308:localhost:9308 \
-       <user>@<vps-ip>
+   ssh -L 9090:localhost:9090 -L 9093:localhost:9093 <user>@<vps-ip>
    ```
 
 3. Inspect:
 
    ```bash
-   docker compose --env-file docker/.env \
-     -f docker/docker-compose.yml \
-     -f docker/docker-compose.apps.yml \
-     -f docker/docker-compose.images.yml \
-     -f docker/docker-compose.hosted-beta.yml ps
+   docker ps -a --filter name=parkio
    docker logs parkio-caddy --tail 100
    docker logs parkio-gateway-service-1 --tail 100
    ```
 
 4. Decide:
 
-   - Config mistake: fix `.env`, rerun preflight, redeploy.
+   - Config mistake: fix the env file, rerun the preflight, recreate the service (a restart keeps the old value).
    - Bad release: forward fix, see "Rollback Checklist".
-   - Data corruption/loss: restore from backup after explicit approval.
+   - Data lost or damaged: keep the evidence and follow
+     [Incident response while data recovery is blocked](docs/operations/disaster-recovery-runbook.md#incident-response-while-data-recovery-is-blocked).
+     Production refuses a restore and a rollback.
    - Resource saturation: reduce traffic, restart affected service, move
      observability off-box, or scale host.
 
@@ -642,6 +677,7 @@ Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
 | Validate env and compose | `PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh` |
 | Deploy | `PARKIO_ENV_FILE=docker/.env PARKIO_REAL_USER_PASSWORD='<from the secret store>' PARKIO_GATEWAY_URL=https://<api-host> PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 ./scripts/deploy-hosted-beta.sh` |
 | Smoke only | `PARKIO_REAL_USER_PASSWORD='<from the secret store>' PARKIO_GATEWAY_URL=https://<api-host> PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 ./scripts/smoke-hosted-beta.sh` |
+| Smoke in production | `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account`, then sign in once in the app |
 | ParkingSession smoke (R27) | See `docs/evidence/sprint-01/parking-session-hosted-beta/README.md`. Requires disposable-account confirmation and `./scripts/smoke-parking-session-hosted-beta.sh`. |
 | Spot moderation lifecycle validation | See `docs/operations/spot-moderation-lifecycle-runbook.md`. |
 | Backup | `PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh` |
@@ -671,6 +707,5 @@ PARKIO_ENV_FILE=docker/.env ./scripts/deploy-hosted-beta.sh --dry-run --allow-di
 PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --dry-run
 ```
 
-Do not run `chaos-compose-validation.sh`, `restore-drill.sh`, or live smoke
-against a production-like host unless a stack is intentionally running and the
-operator understands the impact.
+Never run `chaos-compose-validation.sh` or `restore-drill.sh` on a production host: the first stops
+services, the second writes test rows into the databases.

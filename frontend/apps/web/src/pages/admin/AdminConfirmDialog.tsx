@@ -15,12 +15,21 @@ export const ADMIN_REASON_MAX_LENGTH = 512;
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Puts the keyboard on the dialog's first field, or on `cancel` when it has none. */
+function focusStart(panel: HTMLElement | null, cancel: HTMLElement | null) {
+  (panel?.querySelector<HTMLElement>('input, select, textarea') ?? cancel)?.focus();
+}
+
 interface AdminConfirmDialogProps {
   open: boolean;
   title: string;
   description: ReactNode;
   confirmLabel: string;
   reasonRequired?: boolean;
+  /** Fields that only this action has, between the description and the buttons. */
+  children?: ReactNode;
+  /** One of these fields still needs an answer: nothing can be confirmed yet. */
+  incomplete?: boolean;
   busy?: boolean;
   /** Why the last attempt failed, shown in the dialog; the typed reason stays for a retry. */
   error?: ReactNode;
@@ -41,6 +50,8 @@ function OpenAdminConfirmDialog({
   description,
   confirmLabel,
   reasonRequired = true,
+  children,
+  incomplete = false,
   busy = false,
   error,
   onCancel,
@@ -51,7 +62,6 @@ function OpenAdminConfirmDialog({
   const descriptionId = useId();
   const reasonId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const reasonRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   // Set on the click itself: a second click before React renders `busy` sends nothing.
   const sending = useRef(false);
@@ -62,18 +72,18 @@ function OpenAdminConfirmDialog({
     if (!busy) {
       sending.current = false;
       // The request failed and the dialog stays: the disabled button lost focus to the page.
-      if (wasBusy.current) (reasonRef.current ?? cancelRef.current)?.focus();
+      if (wasBusy.current) focusStart(panelRef.current, cancelRef.current);
     }
     wasBusy.current = busy;
   }, [busy]);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    (reasonRef.current ?? cancelRef.current)?.focus();
+    focusStart(panelRef.current, cancelRef.current);
     return () => previouslyFocused?.focus?.();
   }, []);
 
-  const canSubmit = !busy && (!reasonRequired || reason.trim().length >= 3);
+  const canSubmit = !busy && !incomplete && (!reasonRequired || reason.trim().length >= 3);
 
   const cancel = () => {
     if (!busy) onCancel();
@@ -136,10 +146,10 @@ function OpenAdminConfirmDialog({
         <div id={descriptionId} className="mt-sm break-words text-body-md text-on-surface-variant">
           {description}
         </div>
+        {children ? <div className="mt-md">{children}</div> : null}
         {reasonRequired ? (
           <div className="mt-md">
             <Input
-              ref={reasonRef}
               id={reasonId}
               label={t('confirm.reasonLabel')}
               value={reason}

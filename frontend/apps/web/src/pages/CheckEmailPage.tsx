@@ -9,6 +9,7 @@ import { describeWait } from '@/i18n/map-api-error';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { mailPauseSeconds, startMailPause } from '@/pages/auth/mailPause';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { createForgotPasswordSchema } from '@/lib/validation/localized-schemas';
 
 /**
@@ -37,6 +38,7 @@ export function CheckEmailPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const onPage = useOnPage();
 
   async function resend() {
     if (!email.trim()) return;
@@ -71,7 +73,7 @@ export function CheckEmailPage() {
       });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
-      showError(friendly.message);
+      if (!onPage.current) showError(friendly.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -120,7 +122,7 @@ export function CheckEmailPage() {
         </p>
         {message ? <p className="m-0 text-body-md text-success">{message}</p> : null}
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
-        <Button type="submit" disabled={isSubmitting || !email.trim()} className="w-full">
+        <Button type="submit" disabled={!email.trim()} busy={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:checkEmail.sending') : t('auth:checkEmail.resend')}
           {isSubmitting ? null : <Icon name="send" className="text-[1.125rem] leading-none" />}
         </Button>

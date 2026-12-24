@@ -94,6 +94,8 @@ public class GeocodingProperties {
         private Duration positiveTtl = Duration.ofHours(24);
         /** TTL for empty results — short, so a typo'd or too-soon query retries quickly. */
         private Duration negativeTtl = Duration.ofMinutes(5);
+        /** TTL for non-empty results of a search without an account, whose texts anybody can invent. */
+        private Duration anonymousTtl = Duration.ofHours(1);
 
         public Duration getPositiveTtl() {
             return positiveTtl;
@@ -109,6 +111,14 @@ public class GeocodingProperties {
 
         public void setNegativeTtl(Duration negativeTtl) {
             this.negativeTtl = negativeTtl;
+        }
+
+        public Duration getAnonymousTtl() {
+            return anonymousTtl;
+        }
+
+        public void setAnonymousTtl(Duration anonymousTtl) {
+            this.anonymousTtl = anonymousTtl;
         }
     }
 }

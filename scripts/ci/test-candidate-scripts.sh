@@ -137,6 +137,11 @@ for env in (build_step["env"], release["env"]):                      # both woul
 scan = [st for st in act["runs"]["steps"] if st.get("name", "").startswith("Scan")][0]["run"]
 assert "--severity CRITICAL --ignore-unfixed" in scan and "--pkg-types library --severity HIGH,CRITICAL --ignore-unfixed" in scan
 assert '--ignorefile "/work/${SRC}/.trivyignore.yaml"' in scan       # the source revision's exceptions
+# The scanner reads the file that is published later and can write neither that file nor its record.
+names = [st.get("name", "") for st in act["runs"]["steps"]]
+assert names.index("Save the image") < names.index("Scan the candidate image (Security CI policy)") < names.index("Checksums and summary"), names
+assert '--input "$TAG"' in scan and "/out/image.tar.gz,dst=/image/${TAG},readonly" in scan and '"${GITHUB_WORKSPACE}:/work:ro"' in scan
+assert "docker save" not in "".join(st.get("run", "") for st in act["runs"]["steps"][names.index("Save the image") + 1:])
 job = pub["jobs"]["publish"]
 assert job["environment"] == "candidate-publication"
 assert "PARKIO_CANDIDATE_PUBLISH_APPROVED_SHA" in job["if"]

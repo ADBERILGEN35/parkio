@@ -2,8 +2,10 @@ package com.parkio.parking.application.port;
 
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface MunicipalOccupancySnapshotRepository {
@@ -27,8 +29,14 @@ public interface MunicipalOccupancySnapshotRepository {
     /** A record of the source's latest run: its raw hash and the run's fetch time. */
     record PreviousObservation(String rawRecordHash, Instant fetchedAt) {}
 
+    /** A reading with the car park it belongs to and the link it came through. */
+    record Reading(UUID facilityId, UUID sourceLinkId, NormalizedMunicipalOccupancy occupancy) {}
+
     boolean insertIfAbsent(UUID facilityId, UUID sourceId, UUID sourceLinkId,
                            UUID syncRunId, NormalizedMunicipalOccupancy occupancy);
+
+    /** {@link #insertIfAbsent} for the readings of a run in one statement. Returns the links that got theirs. */
+    Set<UUID> insertAllIfAbsent(UUID sourceId, UUID syncRunId, Collection<Reading> readings);
     Optional<Snapshot> latestForFacility(UUID facilityId);
     Optional<Snapshot> latestForFacilityAndSourceKey(UUID facilityId, String sourceKey);
 

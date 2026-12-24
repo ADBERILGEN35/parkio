@@ -2,7 +2,7 @@ import type { SavedPlace } from '@parkio/types';
 import { Button } from '@parkio/ui';
 import { useQueries, useQuery, type UseMutationResult } from '@tanstack/react-query';
 import { resolveHomePlace, resolveWorkPlace, savedPlaceTitle } from '@parkio/validation';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -19,6 +19,7 @@ import {
   savedPlacesQueryOptions,
 } from '@/data/query-options/places';
 import { DestinationSearchPanel } from '@/features/smart-parking-assistant/DestinationSearchPanel';
+import { focusWhenReady } from './focusWhenReady';
 
 type Picker = 'HOME' | 'WORK' | 'FAVOURITE' | null;
 type Confirm =
@@ -50,8 +51,12 @@ function Row({ title, subtitle, actions }: { title: string; subtitle?: string | 
   );
 }
 
-function Heading({ children }: { children: ReactNode }) {
-  return <h3 className="m-0 mt-md text-label-md font-semibold text-on-surface-variant">{children}</h3>;
+function Heading({ children, ref }: { children: ReactNode; ref?: Ref<HTMLHeadingElement> }) {
+  return (
+    <h3 ref={ref} className="m-0 mt-md text-label-md font-semibold text-on-surface-variant">
+      {children}
+    </h3>
+  );
 }
 
 /** A list that did not load says so and can be loaded again, instead of looking empty. */
@@ -60,7 +65,7 @@ function LoadFailed({ onRetry, retrying }: { onRetry: () => void; retrying: bool
   return (
     <div className="flex flex-wrap items-center gap-sm">
       <p className="m-0 text-label-sm text-error">{t('savedPlaces.loadFailed')}</p>
-      <Button type="button" variant="outline" disabled={retrying} onClick={onRetry}>
+      <Button type="button" variant="outline" busy={retrying} onClick={onRetry}>
         {t('savedPlaces.retry')}
       </Button>
     </div>
@@ -103,18 +108,50 @@ export function SavedPlacesCard({
   const [confirm, setConfirm] = useState<Confirm>(null);
   // One message at a time: a new action clears the last one, success and failure never show together.
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const setHomeRef = useRef<HTMLButtonElement>(null);
+  const setWorkRef = useRef<HTMLButtonElement>(null);
+  const addFavouriteRef = useRef<HTMLButtonElement>(null);
+  const favouriteParkingRef = useRef<HTMLHeadingElement>(null);
 
+  /** `next` takes the keyboard when the pressed button goes with what it removed. */
   function run<TVariables>(
     mutation: UseMutationResult<unknown, unknown, TVariables>,
     variables: TVariables,
     successKey: string,
+    next?: () => HTMLElement | null,
   ) {
     setFeedback(null);
     mutation.mutate(variables, {
       onSuccess: () => setFeedback({ tone: 'success', message: t(successKey) }),
       onError: (error) => setFeedback({ tone: 'error', message: t(FAILURE_COPY[savedPlaceFailure(error)]) }),
+      onSettled: () => {
+        if (next) focusWhenReady(next, { onlyIfLost: true });
+      },
     });
   }
+
+  /** The keyboard goes on with the row that moves up, else with the one before it, and with `rest` after the last. */
+  function removeFavourite(
+    pressed: HTMLButtonElement,
+    mutation: UseMutationResult<unknown, unknown, string>,
+    id: string,
+    rest: RefObject<HTMLElement | null>,
+  ) {
+    const row = pressed.closest('li');
+    const neighbour = (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector('button');
+    run(mutation, id, 'savedPlaces.favouriteRemoved', () => (neighbour?.isConnected ? neighbour : rest.current));
+  }
+
+  // The search goes away with its answer, and the keyboard goes back to the button that opened it.
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const openPicker = (kind: Picker, opener: HTMLButtonElement) => {
+    openerRef.current = opener;
+    setPicker(kind);
+  };
+  const closePicker = () => {
+    setPicker(null);
+    focusWhenReady(() => openerRef.current, { onlyIfLost: true });
+  };
 
   const home = resolveHomePlace(saved.data);
   const work = resolveWorkPlace(saved.data);
@@ -142,10 +179,11 @@ export function SavedPlacesCard({
         ) : (
           <>
             <Button
+              ref={kind === 'HOME' ? setHomeRef : setWorkRef}
               type="button"
               variant="outline"
               disabled={!saved.isSuccess}
-              onClick={() => setPicker(kind)}
+              onClick={(event) => openPicker(kind, event.currentTarget)}
               data-testid={`saved-places-set-${kind.toLowerCase()}`}
             >
               {t(place ? 'savedPlaces.change' : 'savedPlaces.set')}
@@ -154,7 +192,7 @@ export function SavedPlacesCard({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={actions.removeSavedPlace.isPending}
+                busy={actions.removeSavedPlace.isPending}
                 aria-label={t(kind === 'HOME' ? 'savedPlaces.removeHome' : 'savedPlaces.removeWork')}
                 onClick={() => setConfirm({ kind: kind === 'HOME' ? 'removeHome' : 'removeWork', place })}
               >
@@ -191,6 +229,7 @@ export function SavedPlacesCard({
         actions.removeSavedPlace,
         current.place.id,
         current.kind === 'removeHome' ? 'savedPlaces.homeRemoved' : 'savedPlaces.workRemoved',
+        () => (current.kind === 'removeHome' ? setHomeRef : setWorkRef).current,
       );
     } else if (current.kind === 'clearRecentDestinations') {
       run(actions.clearRecentDestinations, undefined, 'savedPlaces.recentDestinationsCleared');
@@ -218,10 +257,10 @@ export function SavedPlacesCard({
                 ? 'savedPlaces.pickWork'
                 : 'savedPlaces.pickFavourite',
           )}
-          onClose={() => setPicker(null)}
+          onClose={closePicker}
           onSelect={(item) => {
             const kind = picker;
-            setPicker(null);
+            closePicker();
             if (kind === 'HOME') run(actions.setHome, item, 'savedPlaces.homeSaved');
             else if (kind === 'WORK') run(actions.setWork, item, 'savedPlaces.workSaved');
             else run(actions.addFavouriteDestination, item.destination, 'savedPlaces.favouriteAdded');
@@ -254,8 +293,15 @@ export function SavedPlacesCard({
                 type="button"
                 variant="ghost"
                 aria-label={t('savedPlaces.removeFavourite', { label: favourite.label })}
-                disabled={actions.removeFavouriteDestination.isPending}
-                onClick={() => run(actions.removeFavouriteDestination, favourite.id, 'savedPlaces.favouriteRemoved')}
+                busy={actions.removeFavouriteDestination.isPending}
+                onClick={(event) =>
+                  removeFavourite(
+                    event.currentTarget,
+                    actions.removeFavouriteDestination,
+                    favourite.id,
+                    addFavouriteRef,
+                  )
+                }
               >
                 {t('savedPlaces.remove')}
               </Button>
@@ -270,12 +316,17 @@ export function SavedPlacesCard({
         <LoadFailed onRetry={() => void favourites.refetch()} retrying={favourites.isFetching} />
       ) : null}
       <div className="mt-xs">
-        <Button type="button" variant="outline" onClick={() => setPicker('FAVOURITE')}>
+        <Button
+          ref={addFavouriteRef}
+          type="button"
+          variant="outline"
+          onClick={(event) => openPicker('FAVOURITE', event.currentTarget)}
+        >
           {t('savedPlaces.addFavourite')}
         </Button>
       </div>
 
-      <Heading>{t('savedPlaces.favouriteParking')}</Heading>
+      <Heading ref={favouriteParkingRef}>{t('savedPlaces.favouriteParking')}</Heading>
       <ul className="m-0 list-none divide-y divide-outline-variant/20 p-0" data-testid="saved-places-favourite-parking">
         {(favouriteParking.data ?? []).map((favourite, index) => {
           const facility = facilities[index]?.data;
@@ -290,8 +341,15 @@ export function SavedPlacesCard({
                   type="button"
                   variant="ghost"
                   aria-label={t('savedPlaces.removeFavourite', { label: name })}
-                  disabled={actions.removeFavouriteParking.isPending}
-                  onClick={() => run(actions.removeFavouriteParking, favourite.targetId, 'savedPlaces.favouriteRemoved')}
+                  busy={actions.removeFavouriteParking.isPending}
+                  onClick={(event) =>
+                    removeFavourite(
+                      event.currentTarget,
+                      actions.removeFavouriteParking,
+                      favourite.targetId,
+                      favouriteParkingRef,
+                    )
+                  }
                 >
                   {t('savedPlaces.remove')}
                 </Button>
@@ -306,13 +364,15 @@ export function SavedPlacesCard({
       <p className="m-0 text-label-sm text-on-surface-variant">{t('savedPlaces.favouriteParkingHint')}</p>
 
       <Heading>{t('savedPlaces.recents')}</Heading>
-      {/* A count is printed only once its list has loaded. */}
+      {/* A count is printed only once its list has loaded. An empty list does not make its button `disabled`:
+          the one that has just cleared it has the focus. */}
       <div className="mt-xs flex flex-wrap gap-xs">
         {recentDestinations.isSuccess ? (
           <Button
             type="button"
             variant="outline"
-            disabled={recentDestinations.data.length === 0 || actions.clearRecentDestinations.isPending}
+            aria-disabled={recentDestinations.data.length === 0}
+            busy={actions.clearRecentDestinations.isPending}
             onClick={() => setConfirm({ kind: 'clearRecentDestinations' })}
           >
             {t('savedPlaces.clearRecentDestinations', { count: recentDestinations.data.length })}
@@ -322,7 +382,8 @@ export function SavedPlacesCard({
           <Button
             type="button"
             variant="outline"
-            disabled={recentParking.data.length === 0 || actions.clearRecentParking.isPending}
+            aria-disabled={recentParking.data.length === 0}
+            busy={actions.clearRecentParking.isPending}
             onClick={() => setConfirm({ kind: 'clearRecentParking' })}
           >
             {t('savedPlaces.clearRecentParking', { count: recentParking.data.length })}
@@ -344,7 +405,7 @@ export function SavedPlacesCard({
           {feedback.message}
         </p>
       ) : null}
-      <p role="status" className="m-0 mt-sm text-label-sm text-on-surface-variant empty:hidden">
+      <p role="status" className="m-0 mt-sm text-label-sm text-on-surface-variant empty:sr-only">
         {feedback?.tone === 'success' ? feedback.message : ''}
       </p>
     </SettingsSectionCard>

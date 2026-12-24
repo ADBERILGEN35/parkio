@@ -1,8 +1,8 @@
 name: Candidate image build
 description: >-
   Builds one production image from the checked-out source exactly as release.yml does (pinned Buildx
-  and build-push actions, OCI labels), records its identity, scans it with Security CI's Trivy policy,
-  saves it as an artifact. Nothing is pushed. Used by candidate-images.yml for the services and for web.
+  and build-push actions, OCI labels), records its identity, saves it, scans the saved file with Security
+  CI's Trivy policy, and uploads it. Nothing is pushed. Used by candidate-images.yml for the services and for web.
 
 inputs:
   source_dir:
@@ -29,7 +29,7 @@ inputs:
     required: false
     default: ""
   trivy_image:
-    description: "Trivy image reference, as in security-ci.yml"
+    description: "Trivy image reference, as .github/actions/trivy-image sets it"
     required: true
   trivy_cache_dir:
     description: "Trivy cache directory on the runner"
@@ -107,6 +107,15 @@ runs:
             print("::error::" + "; ".join(problems)); sys.exit(1)
         PY
 
+    # Saved before the scan: this file is what candidate-publish.yml publishes.
+    - name: Save the image
+      shell: bash
+      env:
+        TAG: parkio/${{ inputs.service }}:candidate-${{ inputs.sha12 }}
+      run: |
+        set -euo pipefail
+        docker save "$TAG" | gzip -1 > out/image.tar.gz
+
     # Authenticated ghcr pull avoids anonymous trivy-db rate limits (as in security-ci.yml).
     - name: Log in to ghcr.io (Trivy database pulls)
       uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -132,6 +141,9 @@ runs:
     # fails, a CRITICAL fixed-only gate over every package type, and a HIGH/CRITICAL fixed-only gate
     # over application libraries; all with the source revision's expiring exceptions
     # (<source_dir>/.trivyignore.yaml), as Security CI would apply them to that revision.
+    # The scanner reads the saved file, mounted under the image's name for the reports, and can write
+    # its reports only. With the Docker socket, or with out/ and meta/ writable, it could put another
+    # image and its record in the place of what was built.
     - name: Scan the candidate image (Security CI policy)
       shell: bash
       env:
@@ -141,20 +153,22 @@ runs:
         SRC: ${{ inputs.source_dir }}
       run: |
         set -euo pipefail
-        mkdir -p "$TRIVY_CACHE_DIR"
+        reports="$RUNNER_TEMP/trivy-reports"
+        mkdir -p "$TRIVY_CACHE_DIR" "$reports"
         trivy() {
           docker run --rm \
-            -v /var/run/docker.sock:/var/run/docker.sock \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
-            -v "${GITHUB_WORKSPACE}:/work" -w /work \
-            "${TRIVY_IMAGE}" image --scanners vuln --ignorefile "/work/${SRC}/.trivyignore.yaml" --cache-dir /root/.cache/trivy "$@"
+            -v "${GITHUB_WORKSPACE}:/work:ro" -v "${reports}:/reports" \
+            --mount "type=bind,src=${GITHUB_WORKSPACE}/out/image.tar.gz,dst=/image/${TAG},readonly" -w /image \
+            "${TRIVY_IMAGE}" image --input "$TAG" --scanners vuln --ignorefile "/work/${SRC}/.trivyignore.yaml" --cache-dir /root/.cache/trivy "$@"
         }
-        trivy --severity HIGH,CRITICAL --ignore-unfixed --format json --output /work/out/trivy.json --exit-code 0 "$TAG"
-        trivy --severity HIGH,CRITICAL --ignore-unfixed --format table --output /work/out/trivy.txt --exit-code 0 "$TAG"
+        trivy --severity HIGH,CRITICAL --ignore-unfixed --format json --output /reports/trivy.json --exit-code 0
+        trivy --severity HIGH,CRITICAL --ignore-unfixed --format table --output /reports/trivy.txt --exit-code 0
         critical=pass
-        trivy --severity CRITICAL --ignore-unfixed --format table --output /work/out/trivy-critical.txt --exit-code 1 "$TAG" || critical=fail
+        trivy --severity CRITICAL --ignore-unfixed --format table --output /reports/trivy-critical.txt --exit-code 1 || critical=fail
         library=pass
-        trivy --pkg-types library --severity HIGH,CRITICAL --ignore-unfixed --format table --output /work/out/trivy-library.txt --exit-code 1 "$TAG" || library=fail
+        trivy --pkg-types library --severity HIGH,CRITICAL --ignore-unfixed --format table --output /reports/trivy-library.txt --exit-code 1 || library=fail
+        cp "$reports"/trivy{.json,.txt,-critical.txt,-library.txt} out/
         python3 - "$critical" "$library" "$TRIVY_IMAGE" <<'PY'
         import json, sys
         critical, library, scanner = sys.argv[1:4]
@@ -175,14 +189,12 @@ runs:
             print("::warning::Trivy gate failed for the candidate; the manifest will not accept it")
         PY
 
-    - name: Save the image
+    - name: Checksums and summary
       shell: bash
       env:
-        TAG: parkio/${{ inputs.service }}:candidate-${{ inputs.sha12 }}
         SERVICE: ${{ inputs.service }}
       run: |
         set -euo pipefail
-        docker save "$TAG" | gzip -1 > out/image.tar.gz
         (cd out && sha256sum inspect.json trivy.json trivy.txt trivy-critical.txt trivy-library.txt trivy-summary.json image.tar.gz > SHA256SUMS)
         cp out/SHA256SUMS meta/SHA256SUMS
         ls -l out

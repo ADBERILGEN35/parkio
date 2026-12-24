@@ -277,6 +277,60 @@ class MediaObjectErasureWorkerTest {
     }
 
     @Test
+    void aRowGoesOnlyAfterItsSmallCopyIsConfirmedGoneToo() {
+        StoredMedia media = photoWithSmallCopy();
+        StoredVersion photo = version(media, "null", false);
+        StoredVersion small = new StoredVersion(BUCKET, media.smallObjectKey(), "null", false);
+        when(jobs.remainingMedia(owner)).thenReturn(List.of(media));
+        when(storage.versionsOf(BUCKET, media.objectKey())).thenReturn(List.of(photo), List.of());
+        when(storage.versionsOf(BUCKET, media.smallObjectKey())).thenReturn(List.of(small), List.of());
+        when(storage.versionsUnder(namespace)).thenReturn(List.of());
+
+        assertThat(worker.process(jobId)).isEqualTo(MediaObjectErasureWorker.Outcome.ACK_QUEUED);
+
+        InOrder order = inOrder(storage, jobs, ackOutbox);
+        order.verify(storage).removeVersion(photo);
+        order.verify(storage).removeVersion(small);
+        order.verify(storage).versionsOf(BUCKET, media.smallObjectKey());
+        order.verify(jobs).deleteMedia(media.mediaId());
+        order.verify(ackOutbox).append(any());
+    }
+
+    @Test
+    void aSmallCopyThatCannotBeRemovedKeepsItsRowAndTheJobPending() {
+        StoredMedia media = photoWithSmallCopy();
+        StoredVersion small = new StoredVersion(BUCKET, media.smallObjectKey(), "null", false);
+        when(jobs.remainingMedia(owner)).thenReturn(List.of(media));
+        when(storage.versionsOf(BUCKET, media.objectKey())).thenReturn(List.of());
+        when(storage.versionsOf(BUCKET, media.smallObjectKey())).thenReturn(List.of(small));
+        doThrow(new IllegalStateException("object locked")).when(storage).removeVersion(small);
+
+        assertThat(worker.process(jobId)).isEqualTo(MediaObjectErasureWorker.Outcome.RETRY_SCHEDULED);
+
+        verify(jobs, never()).deleteMedia(any());
+        verify(jobs).scheduleRetry(eq(jobId), eq(token), contains("media " + media.mediaId()), any(), any());
+        verify(ackOutbox, never()).append(any());
+    }
+
+    @Test
+    void anAttemptWhoseBudgetEndsBeforeTheSmallCopyKeepsTheRow() {
+        MutableClock clock = new MutableClock(NOW);
+        StoredMedia media = photoWithSmallCopy();
+        when(jobs.remainingMedia(owner)).thenReturn(List.of(media));
+        when(storage.versionsOf(BUCKET, media.objectKey())).thenAnswer(invocation -> {
+            clock.advance(Duration.ofSeconds(60));
+            return List.of();
+        });
+
+        assertThat(worker(clock).process(jobId)).isEqualTo(MediaObjectErasureWorker.Outcome.RETRY_SCHEDULED);
+
+        verify(storage, never()).versionsOf(BUCKET, media.smallObjectKey());
+        verify(jobs, never()).deleteMedia(any());
+        verify(jobs).release(jobId, token, NOW.plusSeconds(60), NOW.plusSeconds(60));
+        verify(ackOutbox, never()).append(any());
+    }
+
+    @Test
     void mediaCommittedDuringTheAttemptKeepsTheJobPending() {
         when(jobs.remainingMedia(owner)).thenReturn(List.of());
         when(storage.versionsUnder(namespace)).thenReturn(List.of());
@@ -521,7 +575,12 @@ class MediaObjectErasureWorkerTest {
     }
 
     private StoredMedia media(String name) {
-        return new StoredMedia(UUID.randomUUID(), BUCKET, namespace + name);
+        return new StoredMedia(UUID.randomUUID(), BUCKET, namespace + name, null);
+    }
+
+    private static StoredMedia photoWithSmallCopy() {
+        String folder = "media/" + UUID.randomUUID() + "/";
+        return new StoredMedia(UUID.randomUUID(), BUCKET, folder + "photo.jpg", folder + "photo-small.jpg");
     }
 
     private static StoredVersion version(StoredMedia media, String versionId, boolean deleteMarker) {

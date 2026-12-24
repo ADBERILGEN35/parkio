@@ -129,7 +129,7 @@ change.
 | Postgres (10 service DBs) | BLOCKED (see Scenarios); isolated drill only |
 | MinIO media | BLOCKED (see Scenarios) |
 | Production VM disk (snapshots) | BLOCKED by rule, with one emergency exception (see Scenarios) |
-| Kafka topics | Ephemeral; the outbox is the source of truth (redeploy / replay from outbox) |
+| Kafka topics | Not backed up. The relays send only the outbox rows that are not published yet; a published event that no consumer had read is lost |
 | App images | Rollback by image tag / digest (no data restore) |
 
 ## Incident response while data recovery is BLOCKED
@@ -158,12 +158,9 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, not one made from a
    production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked-by-default)).
-2. Install Docker, clone the repo at a known good tag, restore `docker/.env.azure-hosted-beta` from the secrets
-   store. The host needs read access to the registry of the digest-pinned images (GHCR): log in
-   with the recovery credential from the secrets store and run
-   `scripts/registry-recovery-images.sh pull`, which pulls and verifies every pinned private
-   digest (see [registry-pull-recovery.md](registry-pull-recovery.md)). Every app service is
-   pinned by digest (U13), so none is built on the new host.
+2. Install Docker and follow the [fresh-host procedure](registry-pull-recovery.md#fresh-host-procedure): checkout of the
+   last pin commit, cosign, registry sign-in with the recovery credential, `docker/.env.azure-hosted-beta` from the
+   secrets store, and all images. Every image is pinned by digest, so none is built on the new host.
 3. Copy the backup set from the bucket. The new VM needs the `gcloud` CLI and an attached service
    account that may read the bucket (`roles/storage.objectViewer`; the nightly upload also needs
    `roles/storage.objectCreator`) and the access scope `cloud-platform`, because the default scope of a VM only
@@ -196,20 +193,12 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 
 ### Bad deploy (no data loss) — forward fix; the rollback is refused while every app service is pinned
 
-```bash
-cd /opt/parkio
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/rollback-hosted-beta.sh --manifest deploy-artifacts/deploy-<sha>-<time>.json
-```
+Since U13 the production list pins every app service, so `scripts/rollback-hosted-beta.sh` refuses
+(exit 3, "image plan builds no service") before anything changes: there is nothing to re-point.
 
-Since U13 the production list pins every app service, so this refuses (exit 3, "image plan builds
-no service") before anything changes: there is nothing to re-point. (Without `--manifest` it stops
-earlier, exit 2, as a usage error.) It also refuses until a deploy made with the F-INV-3 change has
-recorded its manifest, and whenever the schema gate does not pass (see the rollback schema gate
-above).
-
-Recover with a forward fix: merge the corrected pins through a reviewed pin PR, then deploy them on
-parkio-civo-prod with the canonical wrapper (`scripts/parkio-prod-compose.sh up -d --no-build
---no-deps <service>`, see [gmp-release-pins.md](gmp-release-pins.md)). Committed migrations are
+Recover with a forward fix: merge the corrected pins through a reviewed pin PR, then fetch, pull and
+start them on the host as in
+[Rollback Checklist](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist). Committed migrations are
 forward-fix only, so a deploy of earlier pins is not an accepted rollback unless schema compatibility
 with the live databases is proven first.
 

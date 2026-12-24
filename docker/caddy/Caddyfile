@@ -28,12 +28,12 @@
 (parkio_gateway_api) {
 	encode zstd gzip
 
-	# Request body caps, counted while Caddy streams the body to the gateway (chunked bodies too).
-	# The photo upload is the only large body; it keeps the upload cap, which stays above
-	# media-service's 15 MB multipart limit. Every other path carries small JSON (a report or appeal
-	# note is at most about 12 KB). A body over its cap is not refused up front: Caddy stops it
-	# part-way, so up to the cap can reach the gateway first, and answers 413 with an empty body,
-	# not the JSON error envelope the apps parse.
+	# Request body caps. The photo upload is the only large body; it keeps the upload cap, which
+	# stays above media-service's 15 MB multipart limit. Every other path carries small JSON (a report
+	# or appeal note is at most about 12 KB). A body whose Content-Length is over its cap is refused
+	# before anything reaches the gateway. A body without a length is counted while Caddy streams it,
+	# so up to the cap can reach the gateway first. Both get 413 with an empty body, not the JSON error
+	# envelope the apps parse.
 	@upload_body path /api/v1/media/upload
 	request_body @upload_body {
 		max_size {$PARKIO_MAX_UPLOAD_SIZE:25MB}
@@ -44,12 +44,14 @@
 	}
 
 	# Baseline security headers for API responses (defense in depth). The SPA's page policy (CSP,
-	# Permissions-Policy) belongs to documents, not to JSON, and is not sent here.
+	# Permissions-Policy) belongs to documents, not to JSON, and is not sent here. Server and, on
+	# every proxied answer, Via (Caddy 2.10 and later) would name the software; all sites drop both.
 	header {
 		Strict-Transport-Security "{$PARKIO_HSTS_HEADER_VALUE:max-age=31536000; includeSubDomains}"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
+		-Via
 	}
 
 	# Defense in depth: never proxy sensitive actuator paths publicly. The gateway
@@ -106,6 +108,7 @@
 			Referrer-Policy "strict-origin-when-cross-origin"
 			Permissions-Policy "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(self), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()"
 			-Server
+			-Via
 		}
 
 		reverse_proxy {$PARKIO_WEB_UPSTREAM}
@@ -134,6 +137,7 @@
 		Strict-Transport-Security "{$PARKIO_HSTS_HEADER_VALUE:max-age=31536000; includeSubDomains}"
 		X-Content-Type-Options "nosniff"
 		-Server
+		-Via
 	}
 
 	# Browsers only read objects of the media bucket here. Uploads go through the API, and

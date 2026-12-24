@@ -1,5 +1,7 @@
 package com.parkio.parking.application.geocoding;
 
+import java.util.UUID;
+
 /**
  * A single forward-geocoding candidate (free text → coordinates), shaped to match
  * the frontend's existing {@code GeocodeResult} contract exactly so the migration
@@ -13,6 +15,8 @@ package com.parkio.parking.application.geocoding;
  *   <li>{@code province} — the province (il) the place lies in, e.g. "İzmir" for a result in Çeşme, whose
  *       secondary names only the town; {@code null} when the provider gives none. It may repeat the city in
  *       {@code secondary}.</li>
+ *   <li>{@code facilityId} — the car park, when the candidate is one that Parkio lists; {@code null} for a
+ *       place.</li>
  * </ul>
  */
 public record GeocodeResult(
@@ -22,9 +26,16 @@ public record GeocodeResult(
         String secondary,
         double lat,
         double lng,
-        String province) {
+        String province,
+        UUID facilityId) {
 
-    /** A candidate without a province. */
+    /** A place. */
+    public GeocodeResult(String id, String displayName, String primary, String secondary, double lat, double lng,
+                         String province) {
+        this(id, displayName, primary, secondary, lat, lng, province, null);
+    }
+
+    /** A place without a province. */
     public GeocodeResult(String id, String displayName, String primary, String secondary, double lat, double lng) {
         this(id, displayName, primary, secondary, lat, lng, null);
     }

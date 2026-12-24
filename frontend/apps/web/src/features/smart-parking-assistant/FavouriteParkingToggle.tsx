@@ -41,7 +41,8 @@ export function FavouriteParkingToggle({
         type="button"
         variant="outline"
         aria-pressed={favourited}
-        disabled={!status.isSuccess || mutation.isPending}
+        disabled={!status.isSuccess}
+        busy={mutation.isPending}
         data-testid="favourite-parking-toggle"
         onClick={() => mutation.mutate(facilityId)}
       >

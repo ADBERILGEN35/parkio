@@ -4,6 +4,7 @@ import com.parkio.auth.domain.EmailLocale;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -87,7 +88,7 @@ class AuthTransactionalEmailPreviewWriter {
     private static void writePasswordReset(Path out, EmailLocale locale) throws Exception {
         String url = AuthTransactionalEmailTemplates.pageUrl(RESET_BASE, SYNTHETIC_TOKEN, locale);
         AuthTransactionalEmailTemplates.Copy copy =
-                AuthTransactionalEmailTemplates.passwordReset(locale, url);
+                AuthTransactionalEmailTemplates.passwordReset(locale, url, Duration.ZERO);
         String code = locale.code();
         Files.writeString(
                 out.resolve("password-reset-" + code + ".html"),

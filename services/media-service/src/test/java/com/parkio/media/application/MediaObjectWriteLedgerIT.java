@@ -2,10 +2,14 @@ package com.parkio.media.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.event.UserErasureRequestedEvent;
 import com.parkio.media.application.port.ErasureAckOutbox;
 import com.parkio.media.application.port.MediaStoragePort;
 import com.parkio.media.infrastructure.persistence.MediaErasureJobStore;
+import com.parkio.media.infrastructure.persistence.jpa.ErasedUserTombstoneJpaRepository;
+import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
+import com.parkio.media.testsupport.TestImages;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.minio.BucketExistsArgs;
@@ -14,6 +18,7 @@ import io.minio.PutObjectArgs;
 import java.io.ByteArrayInputStream;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +43,8 @@ class MediaObjectWriteLedgerIT extends DelayedObjectWriteITSupport {
     @Autowired private ErasureAckOutbox ackOutbox;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private MeterRegistry meters;
+    @Autowired private ErasedUserTombstoneJpaRepository tombstones;
+    @Autowired private MediaFileJpaRepository mediaFiles;
 
     @DynamicPropertySource
     static void bucketProperty(DynamicPropertyRegistry registry) {
@@ -65,10 +72,38 @@ class MediaObjectWriteLedgerIT extends DelayedObjectWriteITSupport {
         assertThat(writes(owner)).isZero();
     }
 
+    /**
+     * One step back stays possible: the erasure of the media-service before this one removes the photo a row
+     * names, the owner's key namespace and the recorded writes, and none of the first two leads to a small copy.
+     */
+    @Test
+    void theErasureOfTheServiceBeforeThisOneFindsTheSmallCopiesStoredByThisOne() throws Exception {
+        UUID owner = UUID.randomUUID();
+        uploads.upload(new UploadMediaCommand(owner, "image/jpeg", TestImages.photoJpeg(900, 600)));
+        assertThat(stored.added()).hasSize(2);
+        MediaErasureJobStore earlierJobs = new MediaErasureJobStore(jdbc) {
+            @Override
+            public List<StoredMedia> remainingMedia(UUID authUserId) {
+                return super.remainingMedia(authUserId).stream()
+                        .map(media -> new StoredMedia(media.mediaId(), media.bucket(), media.objectKey(), null))
+                        .toList();
+            }
+        };
+        AccountErasureHandler earlier = new AccountErasureHandler(tombstones, mediaFiles, earlierJobs,
+                workerOn(earlierJobs), transactionManager, Clock.systemUTC(), 120_000);
+        UserErasureRequestedEvent event = request(owner);
+
+        earlier.handle(event);
+
+        assertThat(stored.added()).isEmpty();
+        assertThat(writes(owner)).isZero();
+        assertThat(ackRows(event)).isEqualTo(1);
+    }
+
     @Test
     void anUploadWhosePutOutcomeIsUnknownStaysRecordedAsPending() throws Exception {
         UUID owner = UUID.randomUUID();
-        relay().holdNext("PUT", namespaceFragment(owner));
+        relay().holdNext("PUT", photoFragment());
 
         Throwable uploadFailure = upload(owner);
         relay().release();
@@ -105,9 +140,7 @@ class MediaObjectWriteLedgerIT extends DelayedObjectWriteITSupport {
         byte[] late = png();
         direct.putObject(PutObjectArgs.builder().bucket(BUCKET).object(key)
                 .stream(new ByteArrayInputStream(late), late.length, -1).contentType("image/jpeg").build());
-        MediaObjectErasureWorker restarted = new MediaObjectErasureWorker(jobs, storage, ackOutbox, transactionManager,
-                Clock.systemUTC(), new SimpleMeterRegistry(), false, 20, 120_000, 5_000, 900_000, 60_000,
-                Duration.ofSeconds(2));
+        MediaObjectErasureWorker restarted = workerOn(jobs);
         for (int i = 0; i < 3 && ackRows(event) == 0; i++) {
             restarted.process(jobId);
         }
@@ -121,6 +154,11 @@ class MediaObjectWriteLedgerIT extends DelayedObjectWriteITSupport {
         softly.assertThat(storedVersions(owner)).as("stored versions after SUCCESS").isEmpty();
         softly.assertThat(writes(owner)).as("recorded writes after SUCCESS").isZero();
         softly.assertAll();
+    }
+
+    private MediaObjectErasureWorker workerOn(MediaErasureJobStore store) {
+        return new MediaObjectErasureWorker(store, storage, ackOutbox, transactionManager, Clock.systemUTC(),
+                new SimpleMeterRegistry(), false, 20, 120_000, 5_000, 900_000, 60_000, Duration.ofSeconds(2));
     }
 
     private long writes(UUID owner) {

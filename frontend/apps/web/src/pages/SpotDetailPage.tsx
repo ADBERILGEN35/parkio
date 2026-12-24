@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import {
   MODERATION_REASONS,
   VERIFICATION_RESULTS,
@@ -26,7 +26,7 @@ import {
   type ReportSpotFormValues,
   type VerifySpotFormValues,
 } from '@parkio/validation';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -60,7 +60,7 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
-import { showError, showInfo, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -392,7 +392,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
               <Button
                 variant="secondary"
                 onClick={retry}
-                disabled={mediaQuery.isFetching}
+                busy={mediaQuery.isFetching}
               >
                 {mediaQuery.isFetching ? t('spotDetail.retrying') : t('spotDetail.retry')}
               </Button>
@@ -537,8 +537,8 @@ function SpotMapSection({ spot }: { spot: PublicSpot }) {
 
 /** Shared select/textarea field styling (matches the Input primitive). */
 const FIELD_CLASSES =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
-  'ring-1 ring-outline-variant/40 transition-shadow focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
+  'transition-shadow focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 /**
  * moderation-service stores at most 1000 characters of a report description; a longer one is
@@ -592,10 +592,7 @@ function useSpotReport(spotId: string) {
         form.reset();
         showSuccess(t('spotDetail.reportSubmitted'));
       },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
-      },
+      onError: refreshAfterRefusal,
     });
   });
   return { form, mutation, onSubmit };
@@ -606,7 +603,7 @@ type SpotReport = ReturnType<typeof useSpotReport>;
 const LINK_BUTTON_CLASSES =
   'inline-flex items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md font-semibold ' +
   'text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none ' +
-  'focus-visible:ring-4 focus-visible:ring-primary/30';
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
 /**
  * What the driver who took this spot sees instead of the forms: their parking record, while it runs
@@ -701,7 +698,10 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
   const pending =
     verifyMutation.isPending || claimMutation.isPending || report.mutation.isPending;
   const terminal = TERMINAL_STATUSES.includes(spot.status);
-  const disabled = pending || terminal;
+  // The spot ended under a press: the pressed button is disabled for good, and the keyboard stays on this card.
+  useLayoutEffect(() => {
+    if (terminal && document.activeElement?.matches(':disabled')) headingRef.current?.focus();
+  }, [terminal]);
 
   const onVerify = handleVerifySubmit((values) => {
     verifyMutation.mutate(values, {
@@ -709,10 +709,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         resetVerify();
         showSuccess(t('spotDetail.verifySubmitted'));
       },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.verifyError'));
-      },
+      onError: refreshAfterRefusal,
     });
   });
 
@@ -733,11 +730,9 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         if (isActiveParkingSessionConflict(error)) {
           void refetchActiveParkingSession(queryClient, sdk)
             .catch(() => undefined);
-          showInfo(t('spotDetail.claimAlreadyActive'));
           return;
         }
         refreshAfterRefusal(error);
-        showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.claimError'));
       },
     });
   };
@@ -788,7 +783,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         <>
           {/* Verify availability */}
           <form onSubmit={onVerify} className="mt-lg">
-            <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+            <fieldset disabled={terminal} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
               <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.verify')}</h3>
               <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
                 {t('spotDetail.verifyObserve')}
@@ -815,14 +810,18 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               <p id="verify-effect" className="m-0 text-label-sm text-on-surface-variant">
                 {t(spot.status === 'SUSPICIOUS' ? 'spotDetail.reportEffectWarned' : 'spotDetail.reportEffect')}
               </p>
-              <Button type="submit" disabled={disabled} className="w-full">
+              <Button type="submit" disabled={terminal} busy={pending} className="w-full">
     {verifyMutation.isPending ? t('spotDetail.submitting') : t('spotDetail.submitVerification')}
               </Button>
             </fieldset>
           </form>
           {verifyMutation.isError ? (
             <div className="mt-sm">
-              <FriendlyApiErrorMessage error={verifyMutation.error} mapper={mapParkingActionError} />
+              <FriendlyApiErrorMessage
+                error={verifyMutation.error}
+                mapper={mapParkingActionError}
+                fallback={t('spotDetail.verifyError')}
+              />
             </div>
           ) : null}
           {verifyMutation.isSuccess ? (
@@ -864,7 +863,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                   <Button
                     variant="secondary"
                     onClick={onClaim}
-                    disabled={disabled}
+                    disabled={terminal}
+                    busy={pending}
                     className="flex-1"
                   >
     {claimMutation.isPending ? t('spotDetail.claiming') : t('spotDetail.claimConfirmYes')}
@@ -888,14 +888,19 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                 }}
                 variant="secondary"
                 onClick={() => setConfirmingClaim(true)}
-                disabled={disabled}
+                disabled={terminal}
+                busy={pending}
                 className="w-full"
               >
                 {t('spotDetail.claimThisSpot')}
               </Button>
             )}
             {claimMutation.isError ? (
-              <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
+              <FriendlyApiErrorMessage
+                error={claimMutation.error}
+                mapper={mapParkingActionError}
+                fallback={t('spotDetail.claimError')}
+              />
             ) : null}
             {isActiveParkingSessionConflict(claimMutation.error) ? (
               <Link to="/map" className="py-1.5 text-label-md font-semibold text-primary">
@@ -940,7 +945,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
   return (
     <>
       <form onSubmit={onSubmit} className="mt-lg border-t border-outline-variant/30 pt-lg">
-        <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+        <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.report')}</h3>
           <p className="m-0 text-label-sm text-on-surface-variant">
             {t(ended ? 'spotDetail.reportEndedHint' : 'spotDetail.reportHint')}
@@ -977,6 +982,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
               maxLength={REPORT_DESCRIPTION_MAX}
               aria-describedby="report-description-count"
               className={cn(FIELD_CLASSES, 'font-sans')}
+              readOnly={mutation.isPending}
               {...register('description')}
             />
           </label>
@@ -998,7 +1004,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
           <Button
             type="submit"
             variant="destructive-soft"
-            disabled={mutation.isPending}
+            busy={mutation.isPending}
             className="w-full"
           >
             {mutation.isPending ? t('spotDetail.reporting') : t('spotDetail.reportThisSpot')}
@@ -1007,7 +1013,11 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
       </form>
       {mutation.isError ? (
         <div className="mt-sm">
-          <FriendlyApiErrorMessage error={mutation.error} mapper={mapParkingReportError} />
+          <FriendlyApiErrorMessage
+            error={mutation.error}
+            mapper={mapParkingReportError}
+            fallback={t('spotDetail.reportError')}
+          />
         </div>
       ) : null}
       {mutation.isSuccess ? (

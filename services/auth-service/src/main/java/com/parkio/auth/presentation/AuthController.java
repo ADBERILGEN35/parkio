@@ -17,6 +17,7 @@ import com.parkio.auth.domain.EmailLocale;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.MailBudgetSpentException;
 import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import com.parkio.auth.infrastructure.config.AuthRecoveryDispatchConfig;
 import com.parkio.auth.infrastructure.metrics.AuthMetrics;
@@ -111,7 +112,8 @@ public class AuthController {
                         request.password(),
                         EmailLocale.fromNullable(request.locale()),
                         request.inviteToken(),
-                        request.displayName()));
+                        request.displayName(),
+                        clientIdentity.clientKey(httpRequest)));
         return ResponseEntity.status(HttpStatus.CREATED).body(AuthResponse.pendingVerification(result));
     }
 
@@ -226,7 +228,7 @@ public class AuthController {
         validateOriginIfPresent(httpRequest);
         ResendVerificationCommand command = new ResendVerificationCommand(
                 request.email(), EmailLocale.fromNullable(request.locale()));
-        dispatchRecovery("verification resend", () -> authService.resendVerification(command));
+        authService.resendVerification(command, afterTheAnswer("verification resend"));
         return ResponseEntity.accepted().build();
     }
 
@@ -237,7 +239,7 @@ public class AuthController {
         validateOriginIfPresent(httpRequest);
         ForgotPasswordCommand command = new ForgotPasswordCommand(
                 request.email(), EmailLocale.fromNullable(request.locale()));
-        dispatchRecovery("password-reset", () -> authService.forgotPassword(command));
+        authService.forgotPassword(command, afterTheAnswer("password-reset"));
         return ResponseEntity.ok().build();
     }
 
@@ -420,17 +422,19 @@ public class AuthController {
     }
 
     /**
-     * Enumeration-safe in status and in time (CL-F14.2): the public recovery work runs after the
-     * response is decided, so neither the provider call nor a delivery failure distinguishes an
-     * eligible account from an unknown or ineligible one. EmailDeliveryException still leaves the
-     * service method, which stores a new token only after its delivery; it is absorbed here.
+     * Enumeration-safe in status and in time (CL-F14.2): the public recovery work that depends on the
+     * account runs after the response is decided, so neither the provider call nor a delivery failure
+     * distinguishes an eligible account from an unknown or ineligible one. EmailDeliveryException still
+     * leaves that work, which stores a new token only after its delivery; it is absorbed here.
      */
-    private void dispatchRecovery(String what, Runnable work) {
-        recoveryDispatch.execute(() -> {
+    private Executor afterTheAnswer(String what) {
+        return work -> recoveryDispatch.execute(() -> {
             try {
                 work.run();
             } catch (EmailDeliveryException ex) {
                 log.warn("Public {} delivery failed; response remains enumeration-safe", what);
+            } catch (MailBudgetSpentException ex) {
+                log.debug("Public {} withheld; the mail limits have logged it", what);
             } catch (RuntimeException ex) {
                 log.error("Public {} failed after the response was sent", what, ex);
             }

@@ -14,6 +14,7 @@ import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.registry.PublicProvenancePublicationPolicy;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.RegistryProperties;
@@ -21,12 +22,53 @@ import com.parkio.parking.infrastructure.metrics.ProvenancePublicationMetrics;
 import com.parkio.parking.presentation.dto.MunicipalFacilityResponse;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 class MunicipalFacilityControllerProvenanceTest {
+
+    @Test
+    void theDetailOfAStreetNamesTheListOfTheCity() {
+        MunicipalFacilityResponse street = detail(true, true).getBody();
+
+        assertThat(street.id()).isEqualTo(view(1).id());
+        assertThat(street.contributingSourceKeys()).containsExactly("izelman-roadside-parking");
+        assertThat(street.selectedFieldProvenanceSummary())
+                .containsOnlyKeys(PublicProvenancePublicationPolicy.PUBLIC_FIELD_ALLOWLIST)
+                .containsEntry("NAME", "izelman-roadside-parking");
+    }
+
+    @Test
+    void theDetailOfAStreetNamesNoSourceWhileProvenanceIsNotPublished() {
+        MunicipalFacilityResponse street = detail(true, false).getBody();
+
+        assertThat(street.id()).isEqualTo(view(1).id());
+        assertThat(street.contributingSourceKeys()).isNull();
+        assertThat(street.selectedFieldProvenanceSummary()).isNull();
+    }
+
+    @Test
+    void anIdThatIsNeitherACarParkNorAStreetIsNotFound() {
+        assertThat(detail(false, true).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    private static ResponseEntity<MunicipalFacilityResponse> detail(boolean street, boolean provenance) {
+        MunicipalFacilityQueryService query = mock(MunicipalFacilityQueryService.class);
+        UUID id = view(1).id();
+        when(query.findStreet(id)).thenReturn(street ? Optional.of(view(1)) : Optional.empty());
+        RegistryProperties properties = new RegistryProperties();
+        properties.setProvenancePublicationEnabled(provenance);
+        IzelmanProperties izelman = new IzelmanProperties();
+        izelman.setRoadsidePublicationEnabled(true);
+        return new MunicipalFacilityController(query, new RegistryPublicationService(
+                properties, jdbcWithoutRows(), new MunicipalSourceProperties(), izelman,
+                new ProvenancePublicationMetrics(new SimpleMeterRegistry()))).byId(id);
+    }
 
     @Test
     void nearbyReadsTheProvenanceOfTheWholeListWithOneQuery() {

@@ -17,7 +17,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
-import { focusTarget } from '@/components/routeFocus';
+import { focusTarget, isFocusLost } from '@/components/routeFocus';
 import { INTL_LOCALE } from '@/i18n/config';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
@@ -25,6 +25,7 @@ import {
   useCancelSmartReturnTodayMutation,
   useSmartReturnLeftByCarMutation,
   useSmartReturnNotByCarMutation,
+  useSmartReturnSettingsWaiting,
   useUpdateSmartReturnSettingsMutation,
 } from '@/data/hooks/useSmartReturnMutations';
 import { showError, showSuccess } from '@/lib/toast';
@@ -134,6 +135,11 @@ function SmartReturnPanel({
 function SetupView({ settings }: { settings: SmartReturnSettings }) {
   const { t } = useTranslation('settings');
   const [setupOpen, setSetupOpen] = useState(false);
+  const setupRef = useRef<HTMLDivElement>(null);
+  const openSetup = () => {
+    setSetupOpen(true);
+    focusWhenReady(() => setupRef.current?.querySelector<HTMLElement>('input, button') ?? null, { onlyIfLost: true });
+  };
 
   return (
     <div className="flex flex-col gap-lg">
@@ -158,7 +164,7 @@ function SetupView({ settings }: { settings: SmartReturnSettings }) {
         </ul>
 
         {!setupOpen ? (
-          <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={() => setSetupOpen(true)}>
+          <Button type="button" className="min-h-11 w-full sm:w-auto" onClick={openSetup}>
             <Icon name="add" className="text-[1.125rem] leading-none" />
             {t('smartReturn.enable')}
           </Button>
@@ -166,7 +172,7 @@ function SetupView({ settings }: { settings: SmartReturnSettings }) {
       </div>
 
       {setupOpen ? (
-        <div className="animate-fade-in-up">
+        <div ref={setupRef} className="animate-fade-in-up">
           {/* A deleted home starts the form again without it. */}
           <SmartReturnSettingsForm
             key={String(settings.homeLatitude)}
@@ -207,6 +213,11 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
   const { t } = useTranslation('settings');
   const sectionRef = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<TodayMode>('idle');
+  /** The pressed button goes with the view it changes: the keyboard goes on with the first control of the new one. */
+  const show = (next: TodayMode) => {
+    setMode(next);
+    focusWhenReady(() => sectionRef.current?.querySelector<HTMLElement>('input, button') ?? null, { onlyIfLost: true });
+  };
   const [highlight, setHighlight] = useState(false);
 
   const active =
@@ -217,8 +228,13 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
   const cancel = useCancelSmartReturnTodayMutation();
 
   const busy = planMutation.isPending || notByCar.isPending || cancel.isPending;
-  const mutationError = planMutation.error ?? notByCar.error ?? cancel.error;
-  const hasMutationError = planMutation.isError || notByCar.isError || cancel.isError;
+  const failure = planMutation.isError
+    ? { error: planMutation.error, text: t('smartReturn.planSaveError') }
+    : notByCar.isError
+      ? { error: notByCar.error, text: t('smartReturn.planUpdateError') }
+      : cancel.isError
+        ? { error: cancel.error, text: t('smartReturn.cancelError') }
+        : null;
   // The error shown is the latest action's: an earlier failure does not stay under a later result.
   const clearErrors = () => {
     planMutation.reset();
@@ -233,10 +249,11 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
     if (typeof sectionRef.current?.scrollIntoView === 'function') {
       sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    const focusTimer = setTimeout(
-      () => sectionRef.current?.querySelector<HTMLButtonElement>('button')?.focus(),
-      350,
-    );
+    const focusTimer = setTimeout(() => {
+      // Only while the focus is where the page's opening left it: someone may already be using the page.
+      if (!isFocusLost() && !document.activeElement?.matches('.parkio-route-focus')) return;
+      sectionRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    }, 350);
     setHighlight(true);
     const highlightTimer = setTimeout(() => setHighlight(false), 2200);
     return () => {
@@ -263,7 +280,7 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
         <TimePicker
           settings={settings}
           pending={planMutation.isPending}
-          onCancel={() => setMode('idle')}
+          onCancel={() => show('idle')}
           onSave={(returnTime) => {
             const expectedReturnAt = todayAt(returnTime);
             if (!expectedReturnAt || expectedReturnAt.getTime() <= Date.now()) {
@@ -275,10 +292,9 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
               { expectedReturnAt: expectedReturnAt.toISOString() },
               {
                 onSuccess: () => {
-                  setMode('idle');
+                  show('idle');
                   showSuccess(t('smartReturn.planSetToast'));
                 },
-                onError: () => showError(t('smartReturn.planSaveError')),
               },
             );
           }}
@@ -287,39 +303,37 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
         <ActivePlan
           settings={settings}
           busy={busy}
-          onEdit={() => setMode('pickTime')}
+          onEdit={() => show('pickTime')}
           onCancel={() => {
             clearErrors();
             cancel.mutate(undefined, {
               onSuccess: () => {
-                setMode('idle');
+                show('idle');
                 showSuccess(t('smartReturn.cancelledToast'));
               },
-              onError: () => showError(t('smartReturn.cancelError')),
             });
           }}
         />
       ) : settings.todayStatus === 'NOT_BY_CAR' ? (
-        <NotDrivingState busy={busy} onChangedMind={() => setMode('pickTime')} />
+        <NotDrivingState busy={busy} onChangedMind={() => show('pickTime')} />
       ) : (
         <DrivingPrompt
           cancelled={settings.todayStatus === 'CANCELLED'}
           busy={busy}
-          onYes={() => setMode('pickTime')}
+          onYes={() => show('pickTime')}
           onNo={() => {
             clearErrors();
             notByCar.mutate(undefined, {
               onSuccess: () => {
-                setMode('idle');
+                show('idle');
                 showSuccess(t('smartReturn.noPlanToast'));
               },
-              onError: () => showError(t('smartReturn.planUpdateError')),
             });
           }}
         />
       )}
 
-      {hasMutationError ? <FriendlyApiErrorMessage error={mutationError} /> : null}
+      {failure ? <FriendlyApiErrorMessage error={failure.error} fallback={failure.text} /> : null}
     </section>
   );
 }
@@ -349,7 +363,7 @@ function DrivingPrompt({
           <Icon name="directions_car" className="text-[1.125rem] leading-none" />
           {t('smartReturn.yesDriving')}
         </Button>
-        <Button variant="secondary" type="button" disabled={busy} className="min-h-11 w-full" onClick={onNo}>
+        <Button variant="secondary" type="button" busy={busy} className="min-h-11 w-full" onClick={onNo}>
           {t('smartReturn.notByCar')}
         </Button>
       </div>
@@ -387,7 +401,7 @@ function TimePicker({
       <Input
         label={t('smartReturn.expectedReturnTime')}
         type="time"
-        disabled={pending}
+        readOnly={pending}
         error={errors.returnTime?.message}
         className="min-h-11 text-title-md"
         {...register('returnTime')}
@@ -399,7 +413,7 @@ function TimePicker({
         </p>
       ) : null}
       <div className="flex flex-col gap-sm sm:flex-row">
-        <Button type="submit" disabled={pending} className="min-h-11 w-full sm:w-auto">
+        <Button type="submit" busy={pending} className="min-h-11 w-full sm:w-auto">
           {pending ? t('smartReturn.saving') : t('smartReturn.saveTodayPlan')}
         </Button>
         {onCancel ? (
@@ -484,7 +498,7 @@ function ActivePlan({
           <Icon name="edit" className="text-[1rem] leading-none" />
           {t('smartReturn.edit')}
         </Button>
-        <Button type="button" variant="ghost" disabled={busy} className="min-h-11 w-full sm:w-auto" onClick={onCancel}>
+        <Button type="button" variant="ghost" busy={busy} className="min-h-11 w-full sm:w-auto" onClick={onCancel}>
           {t('smartReturn.cancel')}
         </Button>
       </div>
@@ -592,6 +606,7 @@ function SmartReturnSettingsForm({
   const { t } = useTranslation('settings');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const mutation = useUpdateSmartReturnSettingsMutation();
+  const waiting = useSmartReturnSettingsWaiting();
   const schema = useMemo(() => createSmartReturnSettingsSchema(t), [t]);
 
   const {
@@ -626,9 +641,12 @@ function SmartReturnSettingsForm({
     setValue('homeLabel', place.secondary || place.primary, { shouldDirty: true, shouldValidate: true });
   };
 
-  const toastCallbacks = {
-    onSuccess: () => showSuccess(t('smartReturn.savedToast')),
-    onError: () => showError(t('smartReturn.saveError')),
+  const saveCallbacks = {
+    onSuccess: () => {
+      showSuccess(t('smartReturn.savedToast'));
+      // Turned on or off, the whole view goes with the pressed button: the keyboard goes on from the card's top.
+      focusWhenReady(() => document.getElementById(SMART_RETURN_HEADING_ID), { onlyIfLost: true });
+    },
   };
 
   const onSubmit = handleSubmit(
@@ -642,7 +660,7 @@ function SmartReturnSettingsForm({
           defaultReturnTime: values.defaultReturnTime,
           reminderLeadMinutes: values.reminderLeadMinutes,
         },
-        toastCallbacks,
+        saveCallbacks,
       );
     },
     (invalid) => {
@@ -652,12 +670,11 @@ function SmartReturnSettingsForm({
     },
   );
 
-  const turnOff = () => mutation.mutate({ enabled: false }, toastCallbacks);
-
+  const turnOff = () => mutation.mutate({ enabled: false }, saveCallbacks);
 
   return (
     // A fieldset is as wide as its longest line unless it is told otherwise.
-    <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
+    <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
       <HomeLocationField
         hasHome={hasHome}
         stored={homeStored}
@@ -696,14 +713,16 @@ function SmartReturnSettingsForm({
         />
       ) : null}
 
-      {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+      {mutation.isError ? (
+        <FriendlyApiErrorMessage error={mutation.error} fallback={t('smartReturn.saveError')} />
+      ) : null}
 
       <div className="flex flex-col gap-sm sm:flex-row">
-        <Button type="button" onClick={onSubmit} disabled={mutation.isPending} className="min-h-11 w-full sm:w-auto">
+        <Button type="button" onClick={onSubmit} busy={waiting} className="min-h-11 w-full sm:w-auto">
           {mutation.isPending ? t('smartReturn.saving') : submitLabel}
         </Button>
         {allowTurnOff ? (
-          <Button type="button" variant="ghost" onClick={turnOff} disabled={mutation.isPending} className="min-h-11 w-full sm:w-auto">
+          <Button type="button" variant="ghost" onClick={turnOff} busy={waiting} className="min-h-11 w-full sm:w-auto">
             {t('smartReturn.turnOff')}
           </Button>
         ) : null}
@@ -720,13 +739,14 @@ function SmartReturnSettingsForm({
 function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
   const { t } = useTranslation('settings');
   const mutation = useUpdateSmartReturnSettingsMutation();
+  const waiting = useSmartReturnSettingsWaiting();
   const { isStillSignedIn } = useSignedInAccount();
   const [confirming, setConfirming] = useState(false);
   if (settings.homeLatitude === null || settings.homeLongitude === null) return null;
 
   const deleteHome = () => {
     setConfirming(false);
-    // The button is disabled while the request runs, so the dialog's focus return missed it.
+    // The dialog gives the focus back to the button, but the answer can bring the card's other view, which has its own.
     const refocus = () =>
       focusWhenReady(() => document.getElementById(DELETE_HOME_BUTTON_ID), { onlyIfLost: true });
     // mutateAsync settles even when this control has unmounted (the settings view closes on success), and
@@ -761,7 +781,7 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         type="button"
         variant="ghost"
         onClick={() => setConfirming(true)}
-        disabled={mutation.isPending}
+        busy={waiting}
         className="min-h-11 w-full text-error sm:w-auto"
       >
         {t('smartReturn.deleteHome')}
@@ -795,24 +815,21 @@ function HomeLocationField({
 }) {
   const { t } = useTranslation('settings');
   const [editing, setEditing] = useState(!hasHome);
-  const changeRef = useRef<HTMLButtonElement>(null);
-  // Set when "Change" is cancelled, so focus goes back to it instead of to the page.
-  const [refocusChange, setRefocusChange] = useState(false);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  /** The search and "Change" take each other's place: the keyboard goes along. */
+  const showSearch = (search: boolean) => {
+    setEditing(search);
+    focusWhenReady(() => fieldRef.current?.querySelector<HTMLElement>('input, button') ?? null, { onlyIfLost: true });
+  };
 
   // Collapse back to the chip whenever a home becomes set (e.g. after a pick).
   useEffect(() => {
     if (hasHome) setEditing(false);
   }, [hasHome]);
 
-  useEffect(() => {
-    if (!refocusChange) return;
-    changeRef.current?.focus();
-    setRefocusChange(false);
-  }, [refocusChange]);
-
   if (hasHome && !editing) {
     return (
-      <div className="flex flex-col gap-xs">
+      <div ref={fieldRef} className="flex flex-col gap-xs">
         <span className="text-label-sm font-medium text-on-surface-variant">{t('smartReturn.homeArea')}</span>
         <div className="flex items-center gap-sm tight:flex-wrap rounded-xl border border-outline-variant/40 bg-surface p-sm">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 tight:hidden">
@@ -830,9 +847,8 @@ function HomeLocationField({
             )}
           </span>
           <button
-            ref={changeRef}
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={() => showSearch(true)}
             className="flex min-h-11 items-center rounded-full px-sm text-label-sm font-semibold text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {t('smartReturn.change')}
@@ -843,13 +859,13 @@ function HomeLocationField({
   }
 
   return (
-    <div className="flex flex-col gap-xs">
+    <div ref={fieldRef} className="flex flex-col gap-xs">
       <PlaceSearch
         label={t('smartReturn.homeArea')}
         placeholder={t('smartReturn.homeSearchPlaceholder')}
         onSelect={(place) => {
           onSelect(place);
-          setEditing(false);
+          showSearch(false);
         }}
       />
       {error ? (
@@ -862,10 +878,7 @@ function HomeLocationField({
           type="button"
           variant="ghost"
           className="self-start"
-          onClick={() => {
-            setEditing(false);
-            setRefocusChange(true);
-          }}
+          onClick={() => showSearch(false)}
         >
           {t('smartReturn.cancel')}
         </Button>
@@ -910,7 +923,7 @@ function SettingsLoadError({ onRetry, retrying }: { onRetry: () => void; retryin
         <h3 className="m-0 text-title-md text-on-surface">{t('smartReturn.loadErrorTitle')}</h3>
         <p className="m-0 mt-xs text-body-sm text-on-surface-variant">{t('smartReturn.loadErrorBody')}</p>
       </div>
-      <Button type="button" onClick={onRetry} disabled={retrying} className="min-h-11 w-full sm:w-auto">
+      <Button type="button" onClick={onRetry} busy={retrying} className="min-h-11 w-full sm:w-auto">
         <Icon name="refresh" className="text-[1.125rem] leading-none" />
         {retrying ? t('smartReturn.retrying') : t('smartReturn.tryAgain')}
       </Button>

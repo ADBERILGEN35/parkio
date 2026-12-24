@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SelectedMunicipalFacilityPreview } from './SelectedMunicipalFacilityPreview';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 
 describe('SelectedMunicipalFacilityPreview', () => {
   it('shows normalized data source without field provenance', () => {
@@ -81,6 +81,78 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(
       screen.getByText('İzmir Büyükşehir Belediyesi / İZUM · OpenStreetMap'),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Data source', 'İzmir Büyükşehir Belediyesi / İZELMAN (street parking)'],
+    ['tr', 'Veri kaynağı', 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)'],
+  ] as const)('names the source of a street, which Explore gives by its label alone, %s (DQ-11)', async (locale, heading, source) => {
+    await withLocale(locale);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({
+          facilityType: 'ON_STREET',
+          contributingSourceKeys: null,
+          sourceLabel: 'İZELMAN roadside',
+        })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByText(heading).closest('div')).toHaveTextContent(source);
+  });
+
+  it.each([
+    ['UNKNOWN', 'help', 'Access unknown'],
+    ['PUBLIC', 'lock_open', 'Public access'],
+    ['PRIVATE', 'lock', 'Private'],
+  ] as const)('puts no padlock beside an access that nobody knows: %s (DQ-14)', (accessClassification, icon, text) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ accessClassification })}
+        onClose={() => undefined}
+      />,
+    );
+    const access = screen.getByTestId('municipal-access-restriction');
+    expect(access.querySelector('[aria-hidden]')?.textContent).toBe(icon);
+    expect(access).toHaveTextContent(text);
+  });
+
+  it.each([
+    ['tr', 'Herkese açık'],
+    ['en', 'Open to the public'],
+  ] as const)('says that a car park with access until further notice is open to everybody, %s (AY-1)', async (locale, text) => {
+    await withLocale(locale);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ accessClassification: 'PERMISSIVE' })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-access-restriction')).toHaveTextContent(text);
+  });
+
+  it.each([
+    ['en', '2022-11-25', 'City list, November 2022'],
+    ['tr', '2022-11-25', 'Belediye listesi, Kasım 2022'],
+    // The first of a month belongs to it in every time zone.
+    ['tr', '2022-12-01', 'Belediye listesi, Aralık 2022'],
+    ['en', 'soon', 'Free spaces not known'],
+  ] as const)('says how old the list of the city is, %s %s (DQ-4)', async (locale, sourceListDate, text) => {
+    await withLocale(locale);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ sourceListDate })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(text);
+  });
+
+  it('leads from the source line to the credits of the data (DQ-13)', () => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility()} distanceMeters={null} onClose={() => undefined} />,
+    );
+    expect(screen.getByText('OpenStreetMap').closest('dd')).toHaveTextContent('Data sources and licences');
   });
 
   it('links to the dedicated municipal facility detail route', () => {
@@ -166,6 +238,19 @@ describe('SelectedMunicipalFacilityPreview', () => {
       />,
     );
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Capacity: 1,240');
+  });
+
+  it.each([
+    ['UNAVAILABLE', 'Live occupancy is not shared · Capacity: 888'],
+    ['INVALID', 'Live occupancy could not be validated · Capacity: 888'],
+  ] as const)('says how many places a car park has without a reading, %s (DQ-8)', (freshness, copy) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ capacityTotal: 888, freshness, availabilityFreshness: freshness })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(copy);
   });
 
   it('calls a full car park full, and only while the reading holds (E2E-WB-29)', () => {
@@ -262,6 +347,52 @@ describe('SelectedMunicipalFacilityPreview', () => {
       );
     });
 
+    describe('of a car park that the city calls closed (DQ-1)', () => {
+      const closed = {
+        ...liveIzum,
+        capacityTotal: 120,
+        openState: 'CLOSED' as const,
+        availableSpaces: null,
+        freshness: 'UNAVAILABLE' as const,
+        availabilityFreshness: 'UNAVAILABLE' as const,
+      };
+
+      it.each([
+        ['en', 'OFF_STREET', 'Closed now', 'Capacity: 120'],
+        ['tr', 'OFF_STREET', 'Şu anda kapalı', '120 kapasite'],
+        ['en', 'ON_STREET', 'Not in service now', 'Capacity: 120'],
+        ['tr', 'ON_STREET', 'Şu anda hizmet vermiyor', '120 kapasite'],
+      ] as const)('says so in place of the access and the occupancy, %s %s', async (locale, facilityType, says, capacity) => {
+        await withLocale(locale);
+        renderWithProviders(
+          <SelectedMunicipalFacilityPreview
+            facility={{ ...closed, facilityType }}
+            freshnessClock={clockAt(60_000)}
+            onClose={() => undefined}
+          />,
+        );
+        expect(screen.getByTestId('municipal-closed')).toHaveTextContent(says);
+        expect(screen.queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('municipal-occupancy-status')).not.toBeInTheDocument();
+        expect(screen.getByTestId('municipal-availability-copy').textContent).toBe(capacity);
+      });
+
+      it('does not say so on the word of an old reading', () => {
+        renderWithProviders(
+          <SelectedMunicipalFacilityPreview
+            facility={closed}
+            freshnessClock={clockAt(16 * 60_000)}
+            onClose={() => undefined}
+          />,
+        );
+        expect(screen.queryByTestId('municipal-closed')).not.toBeInTheDocument();
+        expect(screen.getByTestId('municipal-access-restriction')).toHaveTextContent('Public access');
+        expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+          'Live data temporarily out of date · 16m ago',
+        );
+      });
+    });
+
     it('stops presenting live numbers once the observation is older than the bound', () => {
       renderWithProviders(
         <SelectedMunicipalFacilityPreview
@@ -276,6 +407,42 @@ describe('SelectedMunicipalFacilityPreview', () => {
       const copy = screen.getByTestId('municipal-availability-copy');
       expect(copy).toHaveTextContent('The number of free spaces is not known right now');
       expect(copy).not.toHaveTextContent('42 open');
+    });
+
+    it.each([
+      ['tr', 23 * 60, /Canlı veri geçici olarak güncel değil · 23 sa\. önce$/],
+      ['tr', 43 * 24 * 60, /Belediye bu otopark için veri göndermiyor · 43 gün önce güncellendi$/],
+      ['en', 43 * 24 * 60, /The city is not sending data for this car park · Updated 43d ago$/],
+    ] as const)('calls a gap of weeks no longer temporary, %s after %i minutes (DQ-12)', async (locale, minutes, text) => {
+      await withLocale(locale);
+      const receivedAtMs = observedMs + minutes * 60_000;
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={{ ...liveIzum, availableSpaces: null, freshness: 'STALE', availabilityFreshness: 'STALE' }}
+          freshnessClock={{ nowMs: receivedAtMs, receivedAtMs }}
+          onClose={() => undefined}
+        />,
+      );
+      const status = screen.getByTestId('municipal-occupancy-status');
+      expect(status).toHaveTextContent(text);
+    });
+
+    it('does not say that the city stopped where it never sent a number: the time is that of the import', () => {
+      const receivedAtMs = observedMs + 43 * 24 * 60 * 60_000;
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={{
+            ...liveIzum,
+            availableSpaces: null,
+            freshness: 'UNAVAILABLE',
+            availabilityFreshness: 'UNAVAILABLE',
+            availabilityObservationTimestamp: null,
+          }}
+          freshnessClock={{ nowMs: receivedAtMs, receivedAtMs }}
+          onClose={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(/Free spaces not known$/);
     });
 
     it('keeps a reading the server just called live, live on a device clock 20 min ahead', () => {

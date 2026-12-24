@@ -25,10 +25,12 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
      * </ul>
      * An answer saved without its day counts for {@code smart_return_today_date}. A suspended account is
      * never due: it can no longer answer or switch the feature off. Only the preference rows are locked.
+     * The rows up to {@code after} are not read: a run claimed them already.
      */
     @Query(value = """
             SELECT * FROM user_preferences
-            WHERE smart_return_enabled = true
+            WHERE user_profile_id > :after
+              AND smart_return_enabled = true
               AND notifications_enabled = true
               AND home_latitude IS NOT NULL
               AND home_longitude IS NOT NULL
@@ -46,6 +48,7 @@ public interface UserPreferenceJpaRepository extends JpaRepository<UserPreferenc
             """, nativeQuery = true)
     List<UserPreferenceEntity> claimDueSmartReturnPrompts(
             @Param("promptDate") LocalDate promptDate,
+            @Param("after") UUID after,
             @Param("limit") int limit);
 
     /** Plans due their return check; as above, never for a suspended account. */

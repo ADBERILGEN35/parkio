@@ -97,4 +97,18 @@ if PATH="$tmp/bin:$PATH" \
 fi
 grep -q 'must provide both identifier and password' "$tmp/partial.out"
 
+# Production has no seeded account. --no-account proves it from outside; without the option the account stays required.
+PATH="$tmp/bin:$PATH" TMPDIR="$tmp" PARKIO_TEST_LOGIN_PAYLOAD="$payload" PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta \
+  bash scripts/smoke-hosted-beta.sh --no-account > "$output" 2>&1
+grep -q '=== Parkio smoke (https://api.parkio.dev) ===' "$output"
+grep -q 'PASS: clean-production login rejects unprovisioned credentials (401 INVALID_CREDENTIALS)' "$output"
+grep -q '=== smoke summary: pass=5 fail=0 ===' "$output"
+grep -q '@parkio.invalid' "$payload"
+for profile in azure-hosted-beta hosted-beta; do
+  if PARKIO_DEPLOYMENT_PROFILE="$profile" bash scripts/smoke-hosted-beta.sh --check-credentials > "$tmp/none.out" 2>&1; then
+    echo "FAIL: $profile smoke without --no-account must require the seeded account" >&2
+    exit 1
+  fi
+done
+
 echo 'Invite-production clean-login smoke contract: PASS'

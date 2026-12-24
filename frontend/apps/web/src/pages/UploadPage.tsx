@@ -57,7 +57,7 @@ import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazyMapPicker as MapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
-import { moveLostFocus } from '@/components/routeFocus';
+import { isFocusLost, moveLostFocus } from '@/components/routeFocus';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { enumLabel, formatFileSize, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
@@ -300,6 +300,8 @@ export function UploadPage() {
     setShowRestored(restored !== null);
   }, [restored]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const removePhotoRef = useRef<HTMLButtonElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
   const [step, setStep] = useState(STEP_PHOTO);
@@ -624,6 +626,10 @@ export function UploadPage() {
     setSubmitError(null);
     setFileError(null);
     setPreparingPhoto(false);
+    // The drop zone gives way to the photo and comes back without it: the keyboard goes along.
+    requestAnimationFrame(() => {
+      if (isFocusLost()) (removePhotoRef.current ?? dropZoneRef.current)?.focus();
+    });
     if (!selected) return;
     if (!isAllowedImageType(selected.type)) {
       setFileError(t('upload.unsupportedType'));
@@ -806,10 +812,12 @@ export function UploadPage() {
     }
   });
 
-  // After the user's own cancel the Cancel button, which had the focus, is gone: the focus goes to
-  // the button that starts the upload again.
+  // The Cancel button goes away with the upload, and the focus it may have had goes to the button that
+  // starts it again. After a failure the page scrolls to the reason, and stays there.
   useEffect(() => {
-    if (uploadCancelled && phase === 'idle') submitButtonRef.current?.focus();
+    if (phase !== 'idle') return;
+    if (uploadCancelled) submitButtonRef.current?.focus();
+    else if (isFocusLost()) submitButtonRef.current?.focus({ preventScroll: true });
   }, [uploadCancelled, phase]);
 
   /**
@@ -867,7 +875,7 @@ export function UploadPage() {
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
       <div>
-        <fieldset disabled={pending} className="m-0 min-w-0 border-0 p-0">
+        <fieldset className="m-0 min-w-0 border-0 p-0">
           {/* Step 1 — Photo */}
           <StepPanel active={step === STEP_PHOTO} title={t(STEP_PANEL_TITLE_KEYS[0])} description={t(STEP_DESC_KEYS[0])}>
             <div className="flex flex-col gap-sm">
@@ -882,8 +890,12 @@ export function UploadPage() {
                 onChange={onFileChange}
               />
               <p className="m-0 text-body-md text-on-surface">{t('upload.photoContent')}</p>
+              {/* With keys, or React makes one box out of the other: it then has the focus a moment longer, and loses it. */}
               {file ? (
-                <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md sm:flex-row sm:items-center">
+                <div
+                  key="photo"
+                  className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md sm:flex-row sm:items-center"
+                >
                   <div className="h-28 w-full shrink-0 overflow-hidden rounded-xl bg-surface-container-high sm:w-40">
                     {previewUrl ? (
                       <img
@@ -904,7 +916,7 @@ export function UploadPage() {
                     <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
                       {formatFileSize(preparedPhoto?.file.size ?? file.size)}
                     </p>
-                    <div className="mt-sm empty:hidden">
+                    <div role="status" className="mt-sm empty:sr-only">
                       {uploadedMedia ? (
                         <SoftBadge tone="success" icon="cloud_done">
                           {t('upload.uploadedReuse')}
@@ -929,7 +941,7 @@ export function UploadPage() {
                         <Icon name="autorenew" className="text-[1rem] leading-none" />
                         {t('upload.replace')}
                       </Button>
-                      <Button type="button" variant="ghost" className="px-sm" onClick={clearFile}>
+                      <Button ref={removePhotoRef} type="button" variant="ghost" className="px-sm" onClick={clearFile}>
                         <Icon name="delete" className="text-[1rem] leading-none" />
                         {t('upload.remove')}
                       </Button>
@@ -938,6 +950,8 @@ export function UploadPage() {
                 </div>
               ) : (
                 <div
+                  key="drop-zone"
+                  ref={dropZoneRef}
                   role="button"
                   tabIndex={0}
                   onClick={() => fileInputRef.current?.click()}
@@ -1026,7 +1040,8 @@ export function UploadPage() {
                 <MapPicker latitude={pickerLat} longitude={pickerLng} onPick={handlePick} height={320} view={mapView} />
               </div>
 
-              <div className="flex flex-wrap items-center gap-sm">
+              {/* A live region: tells that the pin is set, also when the map set it. */}
+              <div role="status" className="flex flex-wrap items-center gap-sm">
                 <span className="text-label-sm font-medium text-on-surface-variant">
                   {t('upload.selectedCoordinates')}
                 </span>
@@ -1282,7 +1297,7 @@ export function UploadPage() {
                   if (event.detail > 1) return;
                   void submitCreate();
                 }}
-                disabled={pending}
+                busy={pending}
               >
                 {pending ? (
                   <Icon
@@ -1300,7 +1315,6 @@ export function UploadPage() {
           </div>
         </fieldset>
 
-        {/* Outside the fieldset, which disables every control while a request runs. */}
         {phase === 'uploading' && uploadPercent !== null ? (
           <UploadProgress percent={uploadPercent} onCancel={cancelUpload} />
         ) : null}
@@ -1826,9 +1840,9 @@ function SelectField({
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={cn(
-          'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
-          'focus:outline-none focus:ring-2',
-          error ? 'ring-1 ring-error focus:ring-error' : 'ring-1 ring-outline-variant/40 focus:ring-primary',
+          'w-full rounded-lg border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
+          'focus:outline-none focus:ring-1',
+          error ? 'border-error focus:ring-error' : 'border-control-border focus:border-primary focus:ring-primary',
         )}
         {...registration}
       >
@@ -1872,9 +1886,9 @@ function TextAreaField({
         aria-describedby={describedBy(error && errorId, countId)}
         placeholder={placeholder}
         className={cn(
-          'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
-          'placeholder:text-outline focus:outline-none focus:ring-2',
-          error ? 'ring-1 ring-error focus:ring-error' : 'ring-1 ring-outline-variant/40 focus:ring-primary',
+          'w-full rounded-lg border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm',
+          'placeholder:text-outline focus:outline-none focus:ring-1',
+          error ? 'border-error focus:ring-error' : 'border-control-border focus:border-primary focus:ring-primary',
         )}
         {...registration}
       />

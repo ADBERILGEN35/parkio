@@ -1,0 +1,17 @@
+name: Trivy image
+description: Sets TRIVY_IMAGE for the later steps of the job to the image that the Dockerfile beside this file pins.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned Trivy image
+      shell: bash
+      run: |
+        set -euo pipefail
+        image="$(sed -n 's/^FROM //p' "$GITHUB_ACTION_PATH/Dockerfile")"
+        if ! [[ "$image" =~ ^[a-z]+/trivy:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::.github/actions/trivy-image/Dockerfile does not pin the image by version and digest"
+          exit 1
+        fi
+        echo "TRIVY_IMAGE=$image" >> "$GITHUB_ENV"
+        echo "Trivy: $image"

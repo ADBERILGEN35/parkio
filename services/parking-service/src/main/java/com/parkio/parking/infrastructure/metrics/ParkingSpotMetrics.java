@@ -7,7 +7,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Parking-spot lifecycle gauges exported at {@code /actuator/prometheus}:
- * {@code parkio.parking.{active,verified,suspicious,expired}.count}.
+ * {@code parkio.parking.{active,verified,suspicious,expired}.count} and
+ * {@code parkio.parking.expiry.overdue.count}, the spots that ended but are still open.
  *
  * <p>The gauges read {@link ParkingSpotStatusCounts}: one count per status at most once a minute,
  * shared with the moderation gauges, not one query per gauge per scrape. The expiry job
@@ -29,6 +30,10 @@ public class ParkingSpotMetrics {
                 "Parking spots currently SUSPICIOUS");
         register(registry, "parkio.parking.expired.count", ParkingSpotStatus.EXPIRED,
                 "Parking spots in the terminal EXPIRED state");
+        Gauge.builder("parkio.parking.expiry.overdue.count", this, m -> m.counts.expiryOverdue())
+                .description("Open spots that ended more than " + ParkingSpotStatusCounts.EXPIRY_OVERDUE_GRACE.toMinutes()
+                        + "m ago, which the expiry job should already have expired")
+                .register(registry);
     }
 
     private void register(MeterRegistry registry, String name, ParkingSpotStatus status, String description) {

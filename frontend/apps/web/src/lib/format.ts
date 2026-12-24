@@ -23,6 +23,14 @@ export function formatInstantWithSeconds(value: string, locale?: ParkioLocale): 
   return formatDateAndTime(value, 'medium', locale);
 }
 
+/** `2022-11-25` → `Kasım 2022`; null when the value is no date. */
+export function formatMonth(day: string, locale?: ParkioLocale): string | null {
+  const date = new Date(day);
+  if (Number.isNaN(date.getTime())) return null;
+  // A day without a time is midnight in UTC, which is the day before in half of the world.
+  return date.toLocaleDateString(INTL_LOCALE[resolveLocale(locale)], { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
 /**
  * A count, sum or share in the app language's grouping (`12.345` in Turkish, `12,345` in English);
  * float noise is cut at two decimals unless `options` says otherwise.

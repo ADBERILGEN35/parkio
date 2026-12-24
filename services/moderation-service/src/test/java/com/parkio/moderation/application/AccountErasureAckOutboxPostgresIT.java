@@ -452,7 +452,7 @@ class AccountErasureAckOutboxPostgresIT {
         moderation.handleAccountSuspended(new AccountSuspendedEvent(UUID.randomUUID(), caseId, user,
                 UUID.randomUUID(), Instant.parse("2026-12-10T10:00:00Z"), "ADMIN_PANEL"));
         moderation.handleParkingSpotEnded("ParkingSpotExpired", new ParkingSpotEndedEvent(UUID.randomUUID(),
-                UUID.randomUUID(), "OWNER_SUSPENDED", Instant.parse("2026-12-10T10:00:00Z")));
+                UUID.randomUUID(), "ACTIVE", "OWNER_SUSPENDED", Instant.parse("2026-12-10T10:00:00Z")));
         assertThat(count("SELECT COUNT(*) FROM moderation_cases WHERE id = ? AND target_id = ?", caseId, user))
                 .isEqualTo(1);
 
