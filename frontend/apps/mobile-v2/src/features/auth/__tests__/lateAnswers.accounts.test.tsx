@@ -19,6 +19,7 @@ import {
   type GatewayRoute,
 } from '@/test/fakeGateway';
 import { ThemeProvider } from '@/theme/ThemeProvider';
+import LoginScreen from '../../../../app/(auth)/login';
 import PreferencesScreen from '../../../../app/(main)/profile/preferences';
 import VehicleScreen from '../../../../app/(main)/profile/vehicle';
 
@@ -281,5 +282,42 @@ describe('an answer to the first person, when the second is signed in', () => {
     await start.arrives(refused);
 
     expect(mockToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sign-in whose page was left before the answer', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockKeystore.clear();
+    __resetSecureStoreCoordinatorForTests();
+    act(() => useAuthStore.getState().clearSession());
+  });
+
+  afterEach(async () => {
+    gateway.uninstall();
+    await act(async () => useAuthStore.getState().clearSession());
+  });
+
+  it.each<[string, Person | null]>([
+    ['the next person is still typing', null],
+    ['the next person is signed in', 'user-b'],
+  ])('signs nobody in, and ends the session on the server: %s', async (_case, next) => {
+    const login = lateAnswer();
+    serve({ 'POST /auth/login': login.route });
+    const page = renderApp(<LoginScreen />);
+    fireEvent.changeText(screen.getByLabelText('E-posta'), 'user-a@example.test');
+    fireEvent.changeText(screen.getByLabelText('Şifre'), 'test-password-value');
+    fireEvent.press(screen.getByRole('button', { name: 'Giriş yap' }));
+    await waitFor(() => expect(sent('POST /auth/login')).toHaveLength(1));
+
+    page.unmount();
+    if (next) await act(async () => adoptSession(sessionOf(next)));
+    await login.arrives({ status: 200, data: sessionOf('user-a') });
+
+    expect(useAuthStore.getState().user?.id ?? null).toBe(next);
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(sent('POST /auth/logout').map((request) => request.body)).toEqual([
+      { refreshToken: 'refresh-user-a' },
+    ]);
   });
 });
