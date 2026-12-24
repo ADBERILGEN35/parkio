@@ -593,7 +593,7 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |
 | `AiVisionFailClosedShareHigh` | warning | `increase(parkio_ai_vision_validations_total{outcome="FAIL_CLOSED"}[1d])` over the non-`REUSED` validations > 0.5, with at least 3 validations, one `FAIL_CLOSED` in the last 6h, and the provider exported in the last 1h | most photos of the last day failed closed, for 10m, for a reason the two alerts above miss: refusals, truncated or malformed answers, media fetch failures, provider errors too few to open the breaker |
 | `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
-| `ParkioSpotExpiredBeforeApproval` | critical | `increase(parkio_parking_expired_before_approved_count_total[1h]) > 0` | a spot ended without ever having been published |
+| `ParkioSpotExpiredBeforeApproval` | critical | `increase(parkio_parking_expired_before_approved_count_total[1h]) > 0` | a spot's time ran out without it ever having been published (a withdrawal by its owner does not count) |
 | `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing

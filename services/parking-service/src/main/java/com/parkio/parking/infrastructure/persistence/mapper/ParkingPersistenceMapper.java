@@ -8,6 +8,7 @@ import com.parkio.parking.domain.ParkingSpotVerification;
 import com.parkio.parking.domain.ParkingSpotViewLog;
 import com.parkio.parking.domain.RejectionReasonCode;
 import com.parkio.parking.domain.RejectionSource;
+import com.parkio.parking.domain.SpotEndReason;
 import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.ViolationReason;
 import com.parkio.parking.infrastructure.persistence.entity.ParkingSpotEntity;
@@ -37,7 +38,8 @@ public final class ParkingPersistenceMapper {
                 e.getVerificationCount(), e.getFilledReportCount(), e.getExpiresAt(), e.getCreatedAt(),
                 e.getUpdatedAt(), e.getVersion(), e.getActivatedAt(), e.getModerationDeadlineAt(),
                 e.getModerationAttempts(), e.getModerationDecidedAt(), e.getModerationRequestId(),
-                e.getReviewSlaBreachedAt(), toRejection(e), e.getLastAiPolicyVersion());
+                e.getReviewSlaBreachedAt(), toRejection(e), e.getLastAiPolicyVersion(),
+                toEndReason(e.getEndReason()));
     }
 
     public static ParkingSpotEntity toEntity(ParkingSpot s) {
@@ -56,7 +58,15 @@ public final class ParkingPersistenceMapper {
                 rejection == null ? null : rejection.rejectedAt(),
                 rejection == null ? null : rejection.rejectedBy(),
                 rejection == null ? null : rejection.policyVersion(),
-                s.lastAiPolicyVersion());
+                s.lastAiPolicyVersion(), s.endReason() == null ? null : s.endReason().name());
+    }
+
+    /** A reason this build does not know (written by a newer image) reads as none. */
+    private static SpotEndReason toEndReason(String stored) {
+        return Arrays.stream(SpotEndReason.values())
+                .filter(reason -> reason.name().equals(stored))
+                .findFirst()
+                .orElse(null);
     }
 
     private static ParkingSpotRejection toRejection(ParkingSpotEntity e) {

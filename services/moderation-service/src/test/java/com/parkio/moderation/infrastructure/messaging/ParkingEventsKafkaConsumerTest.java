@@ -213,6 +213,28 @@ class ParkingEventsKafkaConsumerTest {
         verify(ack).acknowledge();
     }
 
+    /** A spot its owner withdrew ends like any other one, with its own reason and what it was before. */
+    @Test
+    void readsTheReasonOfASpotItsOwnerWithdrew() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("status", "EXPIRED");
+        payload.put("previousStatus", "PENDING_REVIEW");
+        payload.put("occurredAt", "2026-12-24T09:00:00Z");
+        payload.put("reason", "WITHDRAWN_BY_OWNER");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotExpired", payload), "ParkingSpotExpired", ack);
+
+        verify(service).handleParkingSpotEnded("ParkingSpotExpired", new ParkingSpotEndedEvent(
+                eventId, spotId, "PENDING_REVIEW", "WITHDRAWN_BY_OWNER", Instant.parse("2026-12-24T09:00:00Z")));
+        verify(service, never()).handleParkingSpotReviewFailed(any());
+        verify(ack).acknowledge();
+    }
+
     /** A published spot's end is recorded (its case stays open); an undone claim is taken back. */
     @Test
     void dispatchesTheEndsOfASpotAndAnUndoneClaimAndAcks() throws Exception {
@@ -232,7 +254,7 @@ class ParkingEventsKafkaConsumerTest {
 
             ArgumentCaptor<ParkingSpotEndedEvent> captor = ArgumentCaptor.forClass(ParkingSpotEndedEvent.class);
             verify(service).handleParkingSpotEnded(org.mockito.ArgumentMatchers.eq(type), captor.capture());
-            assertThat(captor.getValue()).isEqualTo(new ParkingSpotEndedEvent(eventId, spotId,
+            assertThat(captor.getValue()).isEqualTo(new ParkingSpotEndedEvent(eventId, spotId, null,
                     type.equals("ParkingSpotExpired") ? "OWNER_SUSPENDED" : null,
                     Instant.parse("2026-06-08T12:00:00Z")));
         }
