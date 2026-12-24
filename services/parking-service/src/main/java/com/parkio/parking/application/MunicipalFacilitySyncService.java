@@ -51,6 +51,7 @@ public class MunicipalFacilitySyncService {
     private final StableRejectedRecords stableRejected;
     private final KnownFeedAbsences knownIzumAbsences;
     private final MunicipalSyncBackoff backoff = new MunicipalSyncBackoff();
+    private final MissingFacilityNews missingFacilityNews = new MissingFacilityNews();
 
     public MunicipalFacilitySyncService(
             List<MunicipalParkingSourceAdapter> adapters,
@@ -176,6 +177,8 @@ public class MunicipalFacilitySyncService {
                         sourceKey, runId.get(), refused, MAX_REFUSED_RECORD_LINES);
             }
 
+            Set<String> missing = without(previouslyActive, seen);
+
             // Authoritative missing-set reconciliation only after a fully successful, non-empty feed.
             int received = adapter.receivedRecordCount(payload).orElse(payload.size());
             int accepted = normalized.size() - refused;
@@ -227,7 +230,7 @@ public class MunicipalFacilitySyncService {
                         && accepted < previouslyActive.size()
                         && authoritativeValidUniqueExternalIds <= accepted) {
                     incompleteSnapshotSkipped = true;
-                    log.warn(
+                    logGap(sourceKey, missing,
                             "municipal_sync_skip_reconcile_incomplete_snapshot sourceKey={} "
                                     + "previouslyActive={} accepted={} received={} "
                                     + "authoritativeValid={}",
@@ -265,16 +268,17 @@ public class MunicipalFacilitySyncService {
                             listed.add(record.externalId());
                         }
                     }
-                    long missing = previouslyActive.stream().filter(id -> !listed.contains(id)).count();
+                    Set<String> notListed = without(previouslyActive, listed);
                     // A list that suddenly shrinks keeps the safe behaviour: nothing leaves, and the run counts
                     // as incomplete below. IZUM keeps its own rule that a smaller list never removes anything.
                     boolean shrinks = IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)
                             ? listed.size() < previouslyActive.size()
-                            : missing > previouslyActive.size() * LARGE_SHRINK_RATIO;
+                            : notListed.size() > previouslyActive.size() * LARGE_SHRINK_RATIO;
                     if (shrinks) {
-                        log.warn("municipal_sync_skip_reconcile_stable_rejected_shrink sourceKey={} "
+                        logGap(sourceKey, notListed,
+                                "municipal_sync_skip_reconcile_stable_rejected_shrink sourceKey={} "
                                         + "previouslyActive={} listed={} missing={}",
-                                sourceKey, previouslyActive.size(), listed.size(), missing);
+                                sourceKey, previouslyActive.size(), listed.size(), notListed.size());
                     } else {
                         if (!runs.isRunning(runId.get())) {
                             log.warn("municipal_sync_ownership_lost sourceKey={} runId={} phase=before_reconcile",
@@ -295,7 +299,7 @@ public class MunicipalFacilitySyncService {
             // feed has no row to distrust and is not reported.
             if (!reconciled && adapter.reconciliationMode() == ReconciliationMode.AUTHORITATIVE_FULL_SET) {
                 if (!incompleteSnapshotSkipped && received > 0) {
-                    log.warn(
+                    logGap(sourceKey, missing,
                             "municipal_sync_skip_reconcile_untrusted_snapshot sourceKey={} "
                                     + "previouslyActive={} accepted={} received={} "
                                     + "authoritativeValid={}",
@@ -322,13 +326,11 @@ public class MunicipalFacilitySyncService {
             Set<String> knownAbsent = Set.of();
             boolean onlyKnownAbsences = false;
             if (incompleteSnapshotSkipped && IzumMunicipalParkingAdapter.SOURCE_KEY.equals(sourceKey)) {
-                Set<String> missing = new TreeSet<>(previouslyActive);
-                missing.removeAll(seen);
                 knownAbsent = knownAbsent(source.id(), missing, fetchedAt);
-                Set<String> unexplained = new TreeSet<>(missing);
-                unexplained.removeAll(knownAbsent);
+                Set<String> unexplained = without(missing, knownAbsent);
                 onlyKnownAbsences = rejected == 0 && unexplained.isEmpty() && !knownAbsent.isEmpty();
-                log.warn("municipal_sync_missing_facilities sourceKey={} runId={} rejected={} known={} knownIds=\"{}\" "
+                logGap(sourceKey, missing,
+                        "municipal_sync_missing_facilities sourceKey={} runId={} rejected={} known={} knownIds=\"{}\" "
                                 + "unexplained={} unexplainedIds=\"{}\"",
                         sourceKey, runId.get(), rejected, knownAbsent.size(), printable(knownAbsent),
                         unexplained.size(), printable(unexplained));
@@ -349,9 +351,11 @@ public class MunicipalFacilitySyncService {
                             authoritativeValidUniqueExternalIds,
                             received)
                     && activeLinkCount > seen.size()) {
-                log.warn(
+                logGap(sourceKey, missing,
                         "municipal_sync_active_exceeds_set sourceKey={} activeLinks={} authoritativeSet={}",
                         sourceKey, activeLinkCount, seen.size());
+            } else if (reconciled) {
+                missingFacilityNews.closed(sourceKey);
             }
 
             MunicipalSyncResult result = new MunicipalSyncResult(status, received, accepted, rejected,
@@ -384,6 +388,18 @@ public class MunicipalFacilitySyncService {
                     MunicipalSyncRunStatus.FAILED, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                     MunicipalSourceFailureClassifier.wireValue(failure), truncate(failure.getMessage())));
         }
+    }
+
+    /** A line about missing car parks: a warning when they changed since the last run, else information. */
+    private void logGap(String sourceKey, Set<String> missing, String line, Object... arguments) {
+        log.atLevel(missingFacilityNews.level(sourceKey, line, missing)).log(line, arguments);
+    }
+
+    /** Sorted for the log. */
+    private static Set<String> without(Set<String> ids, Set<String> others) {
+        Set<String> left = new TreeSet<>(ids);
+        left.removeAll(others);
+        return left;
     }
 
     /** The missing car parks whose absence is recorded and still holds, sorted for the log. */

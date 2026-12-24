@@ -542,6 +542,9 @@ is published changes:
   - **Restart:** the gauge lives in memory, so a parking-service restart starts it again at 0.
   - **Which car parks:** every such run logs
     `municipal_sync_missing_facilities sourceKey=… rejected=… known=… knownIds="…" unexplained=… unexplainedIds="…"`.
+    This line, `municipal_sync_active_exceeds_set` and `municipal_sync_skip_reconcile_*` are WARN when the missing
+    car parks changed since the last run and on the first run after a start, and INFO while they stay the same: look
+    for the name of the line, not for its level.
   - **Check:** the `municipal_sync_skip_reconcile_incomplete_snapshot` log lines (guard skips) and
     `municipal_sync_skip_reconcile_untrusted_snapshot` (invalid or duplicate rows), both with
     previouslyActive, accepted, received and authoritativeValid. Then decide whether the feed is
