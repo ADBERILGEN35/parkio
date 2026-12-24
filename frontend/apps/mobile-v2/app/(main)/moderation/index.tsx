@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,7 @@ import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PressableScale } from '@/components/ui/PressableScale';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -57,6 +58,10 @@ export default function ModerationQueueScreen() {
   const [status, setStatus] = useState<ModerationStatus>('OPEN');
   // The spinner is for the user's own pull only, not for the minute poll.
   const [pulling, setPulling] = useState(false);
+  // Either answer to an appeal is final, so the admin confirms it (MB-23).
+  const [deciding, setDeciding] = useState<{ appealId: string; accepted: boolean } | null>(null);
+  // Two presses can land in one frame: the second would be refused and look like a failure.
+  const sending = useRef(false);
   const now = useNowTick(60_000);
   const { colors } = theme;
 
@@ -91,7 +96,17 @@ export default function ModerationQueueScreen() {
         void queryClient.invalidateQueries({ queryKey: moderationKeys.appeals() });
       }
     },
+    onSettled: () => {
+      sending.current = false;
+      setDeciding(null);
+    },
   });
+
+  const decide = () => {
+    if (!deciding || sending.current) return;
+    sending.current = true;
+    resolveAppeal.mutate(deciding);
+  };
 
   if (!staff) {
     return <Redirect href="/(main)/(tabs)/map" />;
@@ -196,11 +211,21 @@ export default function ModerationQueueScreen() {
               now={now}
               admin={admin}
               busy={resolveAppeal.isPending}
-              onResolve={(accepted) => resolveAppeal.mutate({ appealId: item.id, accepted })}
+              onResolve={(accepted) => setDeciding({ appealId: item.id, accepted })}
             />
           )}
         />
       )}
+      <ConfirmModal
+        visible={deciding !== null}
+        title={t(deciding?.accepted ? 'mod.appeals.confirmAcceptTitle' : 'mod.appeals.confirmRejectTitle')}
+        body={t(deciding?.accepted ? 'mod.appeals.givesBack' : 'mod.appeals.rejectKeeps')}
+        confirmLabel={t(deciding?.accepted ? 'mod.appeals.confirmAccept' : 'mod.appeals.confirmReject')}
+        cancelLabel={t('common.cancel')}
+        loading={resolveAppeal.isPending}
+        onConfirm={decide}
+        onCancel={() => setDeciding(null)}
+      />
     </SafeAreaView>
   );
 }

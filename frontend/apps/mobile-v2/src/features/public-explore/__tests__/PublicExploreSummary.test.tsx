@@ -85,6 +85,24 @@ describe('PublicExploreSummary contextual copy', () => {
   });
 });
 
+describe('PublicExploreSummary failures', () => {
+  const show = (error: 'error' | 'offline') =>
+    renderWithProviders(
+      <PublicExploreSummary visible loading={false} error={error} visibleCount={0} origin="area" />,
+    );
+
+  // CT-5: "error" is always an answer of the server, so the phone is online.
+  it('does not blame the connection for a failure of the server', () => {
+    const { queryByText, getByText } = show('error');
+    expect(getByText('Otoparklar yüklenemedi.')).toBeTruthy();
+    expect(queryByText(/Bağlantı/)).toBeNull();
+  });
+
+  it('names the missing connection when the phone is offline', () => {
+    expect(show('offline').getByText('Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.')).toBeTruthy();
+  });
+});
+
 describe('PublicExploreSummary retry', () => {
   it('offers the retry after a failed load as a real button', () => {
     const onRetry = jest.fn();

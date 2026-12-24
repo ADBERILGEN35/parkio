@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RateLimitError, isParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import type { ParkingSessionResponse } from '@parkio/types';
 import { needsActiveConfirmation } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
@@ -22,6 +22,7 @@ import { useAuthStore } from '@/state/authStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { parkingApi } from '@/services/api';
+import { describeApiError } from '@/lib/apiErrors';
 import { formatClock } from '@/lib/time';
 import { serverDeadline } from '@/services/serverClock';
 import { formatElapsedFromStartedAt } from './elapsedDuration';
@@ -165,11 +166,8 @@ export function ActiveParkingSessionBanner() {
             <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
               {t('parkingSession.error')}
             </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-              {/* A 429 from the gateway is rate limiting, not a lost connection (#688). */}
-              {query.error instanceof RateLimitError
-                ? t('common.error.rateLimited')
-                : t('common.error.network')}
+            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+              {describeApiError(query.error, t).message}
             </AppText>
           </View>
           <Button

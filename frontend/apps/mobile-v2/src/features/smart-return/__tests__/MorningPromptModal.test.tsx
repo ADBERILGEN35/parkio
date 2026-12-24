@@ -138,7 +138,7 @@ describe('MorningPromptModal (#682)', () => {
     fireEvent.press(view.getByText('Hayır'));
     await flush();
 
-    expect(view.getByText('Yanıtınız kaydedilemedi. Bağlantınızı kontrol edip tekrar deneyin.')).toBeTruthy();
+    expect(view.getByText('Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.')).toBeTruthy();
     expect(view.getByText('Hayır')).toBeTruthy();
   });
 

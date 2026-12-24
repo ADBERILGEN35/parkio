@@ -11,7 +11,20 @@ jest.mock('@/state/authStore', () => ({
     selector({ user: { id: 'me' } }),
 }));
 
-import { fireEvent, waitFor } from '@testing-library/react-native';
+// The tab stays mounted: a visit is a focus, not a mount.
+let mockVisitTab: () => void = () => undefined;
+jest.mock('expo-router', () => {
+  const { useEffect } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useFocusEffect: (effect: () => undefined | (() => void)) => {
+      mockVisitTab = effect;
+      useEffect(effect, [effect]);
+    },
+  };
+});
+
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { onlineManager } from '@tanstack/react-query';
 import type { LeaderboardEntry } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
@@ -52,6 +65,62 @@ describe('LeaderboardScreen', () => {
     getLeaderboard.mockRejectedValue(new Error('boom'));
     const { findByText } = renderWithProviders(<LeaderboardScreen />);
     expect(await findByText(/Sıralama yüklenemedi/)).toBeTruthy();
+  });
+
+  // MB-11: neither an empty board nor a lost one.
+  it('says that there is no connection instead of "no rankings yet"', async () => {
+    getLeaderboard.mockResolvedValue([entry({ userId: 'me', rank: 1, totalPoints: 30 })]);
+    act(() => onlineManager.setOnline(false));
+    try {
+      const { findByText, queryByText } = renderWithProviders(<LeaderboardScreen />);
+      expect(await findByText('Bağlantı yok')).toBeTruthy();
+      expect(queryByText(/Henüz sıralama yok/)).toBeNull();
+
+      act(() => onlineManager.setOnline(true));
+      expect(await findByText(/İlk sıradasınız/)).toBeTruthy();
+    } finally {
+      act(() => onlineManager.setOnline(true));
+    }
+  });
+
+  it('keeps the board on screen when a later read fails', async () => {
+    getLeaderboard
+      .mockResolvedValueOnce([entry({ userId: 'me', rank: 1, totalPoints: 30 })])
+      .mockRejectedValue(new Error('boom'));
+    const { findByText, queryByText, queryClient } = renderWithProviders(<LeaderboardScreen />);
+    await findByText(/İlk sıradasınız/);
+
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['gamification', 'leaderboard'] });
+    });
+
+    expect(getLeaderboard).toHaveBeenCalledTimes(2);
+    expect(queryByText(/Sıralama yüklenemedi/)).toBeNull();
+    expect(queryByText(/İlk sıradasınız/)).toBeTruthy();
+  });
+
+  // MB-22: nothing else refreshes points and rank after a share or a check.
+  it('reads the board and the points again on a visit after more than a minute, not before', async () => {
+    getLeaderboard.mockResolvedValue([entry({ userId: 'me', rank: 1, totalPoints: 30 })]);
+    const { findByText } = renderWithProviders(<LeaderboardScreen />);
+    await findByText(/İlk sıradasınız/);
+    expect(getLeaderboard).toHaveBeenCalledTimes(1);
+
+    const start = Date.now();
+    const clock = jest.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(start + 40_000);
+      await act(async () => mockVisitTab());
+      expect(getLeaderboard).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(start + 70_000);
+      await act(async () => mockVisitTab());
+      expect(getLeaderboard).toHaveBeenCalledTimes(2);
+      expect(getMyLevel).toHaveBeenCalledTimes(2);
+      expect(getMyProgress).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('renders the empty board with how-to-earn and share CTA', async () => {

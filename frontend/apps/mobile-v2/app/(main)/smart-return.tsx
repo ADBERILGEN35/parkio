@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,6 +16,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
 import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
@@ -24,6 +25,7 @@ import { SmartReturnTodayCard } from '@/features/smart-return/SmartReturnTodayCa
 import { useSmartReturn, useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { appConfig } from '@/config/env';
 import { useT } from '@/i18n/LocaleProvider';
+import { describeApiError } from '@/lib/apiErrors';
 import { parseTimeOfDay } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -44,6 +46,8 @@ export default function SmartReturnScreen() {
   // server value — no hydration effect needed.
   const [homeLabelEdit, setHomeLabelEdit] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Only the switch turns the feature on; choosing a home by itself does not (MB-16).
+  const [enableWithHome, setEnableWithHome] = useState(false);
   const [deleteHomeOpen, setDeleteHomeOpen] = useState(false);
   const [returnMinutesEdit, setReturnMinutesEdit] = useState<number | null>(null);
 
@@ -71,14 +75,9 @@ export default function SmartReturnScreen() {
   const mm = returnMinutes % 60;
   const timeLabel = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 
-  const save = (
-    body: Parameters<typeof mutations.updateSettings.mutate>[0],
-    quiet = false,
-    onSaved?: () => void,
-  ) => {
+  const save = (body: Parameters<typeof mutations.updateSettings.mutate>[0], quiet = false) => {
     mutations.updateSettings.mutate(body, {
       onSuccess: () => {
-        onSaved?.();
         if (!quiet) {
           toast.show(t('smartReturn.saved'), 'success');
         }
@@ -87,10 +86,28 @@ export default function SmartReturnScreen() {
     });
   };
 
+  const openPicker = (enable: boolean) => {
+    setEnableWithHome(enable);
+    setPickerOpen(true);
+  };
+
+  const saveHome = async (center: LatLng) => {
+    await mutations.updateSettings.mutateAsync({
+      homeLatitude: center.lat,
+      homeLongitude: center.lng,
+      // The server leaves the label unchanged for null; an empty label clears it.
+      homeLabel: homeLabel.trim(),
+      ...(enableWithHome ? { enabled: true } : {}),
+    });
+    // Show what the server stored from now on.
+    setHomeLabelEdit(null);
+    toast.show(t('smartReturn.saved'), 'success');
+  };
+
   const toggleEnabled = (enabled: boolean) => {
     if (enabled && data?.homeLatitude == null) {
       toast.show(t('smartReturn.needsHome'));
-      setPickerOpen(true);
+      openPicker(true);
       return;
     }
     save({ enabled }, true);
@@ -192,7 +209,7 @@ export default function SmartReturnScreen() {
                 variant="tonal"
                 size="sm"
                 block={false}
-                onPress={() => setPickerOpen(true)}
+                onPress={() => openPicker(false)}
               />
             </View>
             {data.homeLatitude != null ? (
@@ -274,22 +291,8 @@ export default function SmartReturnScreen() {
         }
         label={homeLabel}
         onChangeLabel={setHomeLabelEdit}
-        onCancel={() => setPickerOpen(false)}
-        onConfirm={(center) => {
-          setPickerOpen(false);
-          save(
-            {
-              homeLatitude: center.lat,
-              homeLongitude: center.lng,
-              // The server leaves the label unchanged for null; an empty label clears it.
-              homeLabel: homeLabel.trim(),
-              enabled: true,
-            },
-            false,
-            // Show what the server stored from now on.
-            () => setHomeLabelEdit(null),
-          );
-        }}
+        onClose={() => setPickerOpen(false)}
+        onSave={saveHome}
       />
     </SafeAreaView>
   );
@@ -300,11 +303,12 @@ interface HomePickerProps {
   initial: LatLng | null;
   label: string;
   onChangeLabel: (value: string) => void;
-  onCancel: () => void;
-  onConfirm: (center: LatLng) => void;
+  onClose: () => void;
+  /** Resolves once the server has the home. */
+  onSave: (center: LatLng) => Promise<void>;
 }
 
-function HomePickerModal({ visible, onCancel, ...picker }: HomePickerProps) {
+function HomePickerModal({ visible, onClose, ...picker }: HomePickerProps) {
   const device = useLocation();
   return (
     <Modal
@@ -312,10 +316,10 @@ function HomePickerModal({ visible, onCancel, ...picker }: HomePickerProps) {
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onCancel}
+      onRequestClose={onClose}
     >
       {/* Mounted with each opening, so nothing of a cancelled choice is left (S-D8). */}
-      <HomePicker device={device} onCancel={onCancel} {...picker} />
+      <HomePicker device={device} onClose={onClose} {...picker} />
     </Modal>
   );
 }
@@ -325,33 +329,78 @@ function HomePicker({
   initial,
   label,
   onChangeLabel,
-  onCancel,
-  onConfirm,
+  onClose,
+  onSave,
 }: Omit<HomePickerProps, 'visible'> & { device: ReturnType<typeof useLocation> }) {
   const theme = useTheme();
   const t = useT();
+  const toast = useToast();
   const mapRef = useRef<MapSurfaceHandle>(null);
   // The map reads its first centre once. What is saved is always what it shows: a position that
   // arrives later moves neither.
   const [start] = useState<LatLng>(initial ?? device.position ?? DEFAULT_MAP_CENTER);
   const [center, setCenter] = useState<LatLng>(start);
-  const { failed: locateFailed, clear: clearLocateFailed, locate } = useGoToMyLocation(device);
+  // With no home and no position the map shows the middle of the city, which is nobody's home.
+  const [chosen, setChosen] = useState(initial !== null || device.position !== null);
+  const {
+    failed: locateFailed,
+    searching: locating,
+    clear: clearLocateFailed,
+    locate,
+  } = useGoToMyLocation(device);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const savingRef = useRef(false);
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+  useAnnounceOnIos(saveError);
   const { colors } = theme;
+
+  const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(center);
+      // A save that ends after "Geri" must not close the picker that was opened since.
+      if (openRef.current) onClose();
+    } catch (error) {
+      const { message } = describeApiError(error, t);
+      if (openRef.current) {
+        setSaveError(message);
+        setSaving(false);
+      } else {
+        toast.show(message, 'error');
+      }
+    } finally {
+      savingRef.current = false;
+    }
+  };
 
   return (
     <SafeAreaView style={[styles.pickerSafe, { backgroundColor: colors.background }]}>
-      <ScreenHeader title={t('smartReturn.setHome')} onBack={onCancel} />
+      <ScreenHeader title={t('smartReturn.setHome')} onBack={onClose} />
       {/* A modal window is not resized for the keyboard: the map gives way instead. */}
       <KeyboardSpace ios testID="home-picker-keyboard">
         <View style={styles.pickerMapWrap}>
           <MapSurface
             ref={mapRef}
-            initialCenter={start}
+            // Read again by a map that has to restart (dark mode, a renderer the system ended).
+            initialCenter={center}
             initialZoom={initial ? LOCATED_ZOOM : DEFAULT_PICKER_ZOOM}
             interactiveSpots={false}
             onMoveEnd={(event) => {
               // Not for the move that a resized map reports, by this text or the keyboard.
-              if (event.byGesture) clearLocateFailed();
+              if (event.byGesture) {
+                clearLocateFailed();
+                setChosen(true);
+              }
               setCenter({ lat: event.lat, lng: event.lng });
             }}
             style={styles.pickerMap}
@@ -365,12 +414,14 @@ function HomePicker({
               size={44}
               variant="surface"
               elevated
+              busy={locating}
               accessibilityLabel={t('share.location.useMyLocation')}
               onPress={() => {
                 void locate({ pressed: true }).then((position) => {
                   if (position) {
                     mapRef.current?.flyTo({ ...position, zoom: LOCATED_ZOOM });
                     setCenter(position);
+                    setChosen(true);
                   }
                 });
               }}
@@ -378,6 +429,9 @@ function HomePicker({
           </View>
         </View>
         <View style={styles.pickerFooter}>
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {t('smartReturn.homeHint')}
+          </AppText>
           {locateFailed ? (
             // A toast would stay behind this modal window.
             <View accessibilityLiveRegion="polite">
@@ -395,9 +449,21 @@ function HomePicker({
             value={label}
             onChangeText={onChangeLabel}
           />
+          {saveError ? (
+            <AppText
+              variant="bodySm"
+              color={colors.error}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+            >
+              {saveError}
+            </AppText>
+          ) : null}
           <Button
             label={t('common.save')}
-            onPress={() => onConfirm(center)}
+            disabled={!chosen}
+            loading={saving}
+            onPress={() => void save()}
           />
         </View>
       </KeyboardSpace>

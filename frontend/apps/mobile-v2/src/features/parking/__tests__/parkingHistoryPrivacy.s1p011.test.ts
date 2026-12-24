@@ -7,6 +7,7 @@ const HISTORY_FILES = [
   'useParkingSessionHistory.ts',
   'parkingHistoryModel.ts',
   'ParkingSessionHistoryRow.tsx',
+  'useParkingPlaceActions.ts',
   path.join('__tests__', 'useParkingSessionHistory.s1p011.test.tsx'),
   path.join('__tests__', 'ParkingHistoryScreen.s1p011.test.tsx'),
   path.join('__tests__', 'parkingHistoryModel.test.ts'),

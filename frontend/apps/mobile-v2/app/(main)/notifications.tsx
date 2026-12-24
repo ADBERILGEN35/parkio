@@ -24,7 +24,7 @@ import {
 } from '@/data/query-options/notifications';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
-import { localizeNotification } from '@/features/notifications/localizeNotification';
+import { isModerationNotification, localizeNotification } from '@/features/notifications/localizeNotification';
 import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -35,9 +35,9 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 type Filter = 'all' | 'unread' | 'moderation' | 'gamification';
 
-const FILTER_TYPES: Record<Exclude<Filter, 'all' | 'unread'>, NotificationType[]> = {
-  moderation: ['WARNING', 'SYSTEM'],
-  gamification: ['LEVEL_UP', 'POINT_EARNED'],
+const FILTER_RULES: Record<Exclude<Filter, 'all' | 'unread'>, (item: AppNotification) => boolean> = {
+  moderation: isModerationNotification,
+  gamification: (item) => item.type === 'LEVEL_UP' || item.type === 'POINT_EARNED',
 };
 
 const TYPE_ICON: Record<NotificationType, React.ComponentProps<typeof MaterialCommunityIcons>['name']> = {
@@ -143,7 +143,7 @@ export default function NotificationsScreen() {
       case 'unread':
         return unread;
       default:
-        return notifications.filter((item) => FILTER_TYPES[filter].includes(item.type));
+        return notifications.filter(FILTER_RULES[filter]);
     }
   }, [notifications, unread, filter]);
 

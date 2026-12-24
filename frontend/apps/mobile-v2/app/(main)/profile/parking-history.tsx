@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -8,6 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ParkingSessionHistoryRow } from '@/features/parking/ParkingSessionHistoryRow';
+import { useParkingPlaceActions } from '@/features/parking/useParkingPlaceActions';
 import { useDeleteParkingSessionActions } from '@/features/parking/useParkingSessionHistory';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -22,6 +24,7 @@ export default function ParkingHistoryScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = theme;
   const history = useDeleteParkingSessionActions();
+  const { openPlace, sharePlace } = useParkingPlaceActions();
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
 
@@ -47,8 +50,8 @@ export default function ParkingHistoryScreen() {
   }, [history]);
 
   const { query, items } = history;
-  const showInitialLoading = query.isPending && items.length === 0;
-  const showError = query.isError && items.length === 0;
+  // Offline, the first page waits without an answer: grey boxes would never end (MB-11).
+  const listState = queryScreenState(query);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -67,18 +70,18 @@ export default function ParkingHistoryScreen() {
         </View>
       ) : null}
 
-      {showInitialLoading ? (
+      {listState === 'loading' ? (
         <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel={t('parkingSession.history.loading')}>
           <Skeleton height={64} radius={14} />
           <Skeleton height={64} radius={14} />
           <Skeleton height={64} radius={14} />
         </View>
-      ) : showError ? (
-        <EmptyState
+      ) : listState !== 'ready' ? (
+        <QueryFailureState
+          state={listState}
+          error={query.error}
           title={t('parkingSession.history.error')}
-          body={t('parkingSession.history.errorBody')}
-          ctaLabel={t('common.retry')}
-          onCtaPress={() => void history.refetch()}
+          onRetry={() => void history.refetch()}
         />
       ) : items.length === 0 ? (
         <EmptyState
@@ -116,6 +119,8 @@ export default function ParkingHistoryScreen() {
               deleteDisabled={history.rowDeleteDisabled}
               deleting={history.pendingRowId === item.id}
               onDeletePress={onDeletePress}
+              onOpenPlace={openPlace}
+              onSharePlace={sharePlace}
             />
           )}
           ItemSeparatorComponent={() => <View style={styles.sep} />}

@@ -1,6 +1,7 @@
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { pageColumn } from '@/components/layout/pageColumn';
 import { accountDeletionOutcome } from '@/features/account/deleteAccount';
+import { useSpotLinkAfterSignIn } from '@/features/auth/authGateIntents';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -16,6 +17,7 @@ export default function MainLayout() {
   const sessionEnded = useAuthStore((s) => s.sessionEndReason !== null);
   const deletionOutcome = useAuthStore(accountDeletionOutcome);
   const pathname = usePathname();
+  useSpotLinkAfterSignIn(authStatus, pathname);
 
   if (authStatus === 'anonymous') {
     // The person asked for the deletion of the account: say what has become of that.
@@ -35,6 +37,10 @@ export default function MainLayout() {
   // USER_NOT_ACTIVE) suspends the session while any screen is open: leave it for the wall.
   if (authStatus === 'suspended' && pathname !== '/suspended') {
     return <Redirect href="/(main)/suspended" />;
+  }
+  // A link to the wall must not tell an active person that the account is suspended.
+  if (authStatus === 'authenticated' && pathname === '/suspended') {
+    return <Redirect href="/(main)/(tabs)/map" />;
   }
 
   return (

@@ -4,6 +4,7 @@
  * logout-all without a valid access token.
  */
 
+import { waitFor } from '@testing-library/react-native';
 import { useAuthStore } from '@/state/authStore';
 import {
   gatewayErrorBody,
@@ -146,7 +147,10 @@ describe('signOut({ allDevices: true }) through the real api client (#665)', () 
     const result = await signOut({ allDevices: true });
 
     expect(result).toEqual({ allDevicesRevoked: false });
-    expect(seen.map(({ call }) => call)).toEqual(['POST /auth/logout-all', 'POST /auth/logout']);
+    // Sent without anybody waiting for its answer (MB-27).
+    await waitFor(() =>
+      expect(seen.map(({ call }) => call)).toEqual(['POST /auth/logout-all', 'POST /auth/logout']),
+    );
     // This device's refresh token is still revoked, as on a plain sign-out.
     expect(seen[1].body).toEqual({ refreshToken: 'refresh-live' });
     expectSignedOutLocally();
@@ -167,11 +171,13 @@ describe('signOut({ allDevices: true }) through the real api client (#665)', () 
     const result = await signOut({ allDevices: true });
 
     expect(result).toEqual({ allDevicesRevoked: false });
-    expect(seen.map(({ call }) => call)).toEqual([
-      'POST /auth/logout-all',
-      'POST /auth/refresh-token',
-      'POST /auth/logout',
-    ]);
+    await waitFor(() =>
+      expect(seen.map(({ call }) => call)).toEqual([
+        'POST /auth/logout-all',
+        'POST /auth/refresh-token',
+        'POST /auth/logout',
+      ]),
+    );
     expect(seen[2].body).toEqual({ refreshToken: 'refresh-live' });
     expectSignedOutLocally();
   });
@@ -199,9 +205,11 @@ describe('signOut({ allDevices: true }) through the real api client (#665)', () 
     const result = await signOut();
 
     expect(result).toEqual({ allDevicesRevoked: false });
-    expect(seen).toEqual([
-      { call: 'POST /auth/logout', authorization: null, body: { refreshToken: 'refresh-live' } },
-    ]);
+    await waitFor(() =>
+      expect(seen).toEqual([
+        { call: 'POST /auth/logout', authorization: null, body: { refreshToken: 'refresh-live' } },
+      ]),
+    );
     expect(signedInAtRequest).toEqual([false]);
     expectSignedOutLocally();
   });

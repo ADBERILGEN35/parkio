@@ -201,11 +201,11 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
           return;
         }
         setPhase('requestingPermission');
-        const grantedPosition = await location.request();
+        const granted = await location.requestPermission();
         if (!stillSameUser(startedUserId, startedEpoch)) {
           return;
         }
-        if (!grantedPosition) {
+        if (!granted) {
           setPhase(location.getCanAskAgain() ? 'permissionDeniedAsk' : 'permissionDeniedSettings');
           return;
         }

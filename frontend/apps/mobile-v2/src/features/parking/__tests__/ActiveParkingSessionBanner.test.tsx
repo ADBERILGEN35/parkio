@@ -136,6 +136,25 @@ describe('ActiveParkingSessionBanner', () => {
     expect(api.parkingApi.getActiveParkingSession).toHaveBeenCalledTimes(2);
   });
 
+  // CT-5: these are answers of the server; the phone is online.
+  it.each([
+    ["the gateway's 503 while parking-service restarts", {
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service unavailable.',
+      traceId: 'trace-503',
+      timestamp: '2026-12-24T00:00:00Z',
+    }, 503],
+    ["the proxy's 502 without a body while the gateway restarts", '', 502],
+  ])('names the service, not the connection, for %s', async (_label, body, status) => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockRejectedValueOnce(toParkioError(status, body));
+
+    renderBanner();
+
+    await waitFor(() => expect(screen.getByText('Aktif park oturumu alınamadı')).toBeTruthy());
+    expect(screen.getByText(tr['apiError.SERVICE_UNAVAILABLE'])).toBeTruthy();
+    expect(screen.queryByText(tr['common.error.network'])).toBeNull();
+  });
+
   // MM-2: weak signal in a garage is when the driver looks for the car.
   it('keeps the record and its actions when a later refresh fails, and says so', async () => {
     const getActive = api.parkingApi.getActiveParkingSession as jest.Mock;
