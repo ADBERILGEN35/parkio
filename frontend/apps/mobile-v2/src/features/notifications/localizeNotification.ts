@@ -135,7 +135,7 @@ export function localizeNotification(notification: AppNotification, t: Translato
       if (points === null || trust === null) return stored;
       return {
         title: t('notifications.message.moderationPenalty.title'),
-        body: sentences(t('notifications.message.moderationPenalty.body'), points, trust),
+        body: sentences(points, trust, t('notifications.message.seeDecision')),
       };
     }
     case 'appealAccepted': {

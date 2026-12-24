@@ -398,11 +398,11 @@ describe('decision notices in the app language', () => {
     const metadata = { messageKey: 'moderationPenalty', points: '15', previousScore: '60', newScore: '50' };
     expect(copy('WARNING', metadata, tr)).toEqual({
       title: 'Moderasyon kararı',
-      body: 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü.',
+      body: '15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü. Kararı Raporlarım sayfasında görebilirsiniz.',
     });
     expect(copy('WARNING', { messageKey: 'moderationPenalty', points: '15' }, en)).toEqual({
       title: 'Moderation decision',
-      body: 'A moderation case about your account was resolved. 15 points were deducted.',
+      body: '15 points were deducted. You can see the decision in My reports.',
     });
   });
 
@@ -440,7 +440,7 @@ describe('decision notices in the app language', () => {
   it('says "1 point" when a decision took or gave one point', () => {
     const one = { points: '1' };
     expect(copy('WARNING', { messageKey: 'moderationPenalty', ...one }, en).body).toBe(
-      'A moderation case about your account was resolved. 1 point was deducted.',
+      '1 point was deducted. You can see the decision in My reports.',
     );
     expect(
       copy(
@@ -456,7 +456,7 @@ describe('decision notices in the app language', () => {
       'The driver who claimed your spot took the claim back, so your spot is listed again. The 1 point you earned for that claim was taken back.',
     );
     expect(copy('WARNING', { messageKey: 'moderationPenalty', ...one }, tr).body).toBe(
-      'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 1 puan düşüldü.',
+      '1 puan düşüldü. Kararı Raporlarım sayfasında görebilirsiniz.',
     );
   });
 

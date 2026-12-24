@@ -214,7 +214,7 @@ function OpenSpotSheet({
             ))}
           </View>
           <Button
-            label={t('spot.communitySignal')}
+            label={t('spot.openDetail')}
             variant="ghost"
             size="md"
             icon="chevron-right"

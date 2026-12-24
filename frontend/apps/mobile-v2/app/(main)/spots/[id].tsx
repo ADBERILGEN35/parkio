@@ -441,11 +441,9 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               />
             ))}
           </View>
-          {spot.legalStatus === 'UNCERTAIN' && (
-            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {t('legal.advisory')}
-            </AppText>
-          )}
+          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+            {t('legal.advisory')}
+          </AppText>
 
           {spot.description ? <AppText variant="bodyLg">{spot.description}</AppText> : null}
 
