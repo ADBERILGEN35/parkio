@@ -75,7 +75,9 @@ When 01E is authorized:
    `Content-Security-Policy` and `Strict-Transport-Security` with `web/marketing/.htaccess`;
    load both pages in a browser and confirm the console shows no CSP violation. Confirm that
    `http://parkio.dev/` redirects to HTTPS: browsers ignore HSTS sent over plain HTTP. Confirm
-   that `https://www.parkio.dev/privacy/?x=1` answers 301 to `https://parkio.dev/privacy/?x=1`.
+   that `https://www.parkio.dev/privacy/?x=1` answers 301 to `https://parkio.dev/privacy/?x=1`,
+   and that both pages answer `Cache-Control: no-cache`: otherwise browsers keep an old page for
+   days and load the scripts of the next upload into it.
 
 No credential, FTP secret, resolved environment file, or Hostinger token belongs in Git.
 
@@ -168,7 +170,7 @@ Rollback / containment:
 
 
 The deterministic validator checks the required `.htaccess` directives statically, including
-a `script-src` without `'unsafe-inline'`, an HSTS header, the `www` → apex redirect, and no
+a `script-src` without `'unsafe-inline'`, an HSTS header, `no-cache` for HTML, the `www` → apex redirect, and no
 executable inline script, inline event handler or `javascript:` URL in any page (CL-F39.5).
 Its local Node server validates routes, content types, links, assets, crawler equivalence, and
 responsive rendering, and sends the `Header always set` directives of `.htaccess`, so the

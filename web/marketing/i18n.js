@@ -458,6 +458,8 @@
     document.documentElement.lang = lang;
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
+      // A browser may still show the page of an earlier upload: a text that is gone keeps the words it has.
+      if (!DICT.tr[key]) return;
       const value = t(lang, key);
       if (el.dataset.i18nAttr) {
         el.setAttribute(el.dataset.i18nAttr, value);

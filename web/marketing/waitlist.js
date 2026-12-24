@@ -191,6 +191,8 @@
     }
     el.dataset.feedbackKey = key;
     el.dataset.kind = kind || '';
+    // Pages of an earlier upload, which a browser may have stored, start with a hidden line.
+    el.hidden = false;
     el.textContent = tr(key);
   }
 

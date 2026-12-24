@@ -9,7 +9,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const scripts = ['i18n.js', 'waitlist.js'].map((file) => readFileSync(resolve(root, file), 'utf8')).join('\n');
 
 /** The waiting-list form of the landing page, as far as waitlist.js touches it. */
-function openForm({ fullName = '', email = '', consent = true, answer = { status: 202 } } = {}) {
+function openForm({ fullName = '', email = '', consent = true, answer = { status: 202 }, hiddenLine = false } = {}) {
   const page = { requests: 0, focused: null, everDisabled: false };
   const element = (extra = {}) => {
     const attributes = {};
@@ -28,7 +28,7 @@ function openForm({ fullName = '', email = '', consent = true, answer = { status
     '#waitlist-full-name': element({ value: fullName }),
     '#waitlist-email': element({ value: email }),
     '#waitlist-consent': element({ checked: consent }),
-    '[data-waitlist-feedback]': element({ hidden: false }),
+    '[data-waitlist-feedback]': element({ hidden: hiddenLine }),
     '[data-waitlist-full-name-error]': element(),
     '[data-waitlist-email-error]': element(),
     '[type="submit"]': element({
@@ -118,6 +118,13 @@ test('a corrected field says nothing any more, in no language', async () => {
   assert.equal(form.parts['#waitlist-full-name'].attributes['aria-invalid'], undefined);
   form.speak('en');
   assert.deepEqual(form.said(), [form.texts.en['waitlist.success']]);
+});
+
+test('the status line of a page from an earlier upload shows its message too', async () => {
+  const form = openForm({ fullName: 'Ayşe Yılmaz', email: 'a@example.com', hiddenLine: true });
+  await form.send();
+  assert.deepEqual(form.said(), [form.texts.tr['waitlist.success']]);
+  assert.equal(form.parts['[data-waitlist-feedback]'].hidden, false);
 });
 
 for (const [name, answer] of [['success', { status: 202 }], ['refusal', { status: 503 }]]) {

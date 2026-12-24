@@ -32,4 +32,8 @@ ErrorDocument 404 /404.html
   <FilesMatch "\.(js)$">
     Header set Cache-Control "public, max-age=300"
   </FilesMatch>
+  # A page names the versions of its styles and scripts: a stored one is used only after asking the server.
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
 </IfModule>

@@ -72,6 +72,15 @@ test('confirm and withdraw pages name their title key and run no inline script (
   }
 });
 
+test('a text that an earlier upload had keeps its words, the others follow the language', () => {
+  const element = (key, textContent) => ({ textContent, dataset: {}, getAttribute: () => key });
+  const [gone, known] = [element('proof.explore.label', 'Canlı ürün'), element('cta.signin', 'Giriş yap')];
+  const page = createSandbox();
+  page.document.querySelectorAll = (selector) => (selector === '[data-i18n]' ? [gone, known] : []);
+  page.ParkioI18n.applyLocale('en');
+  assert.deepEqual([gone.textContent, known.textContent], ['Canlı ürün', 'Sign in']);
+});
+
 test('the document title follows data-i18n-title, else meta.title', () => {
   const confirm = createSandbox('', { i18nTitle: 'waitlist.page.confirm.title' });
   confirm.ParkioI18n.applyLocale('en');
