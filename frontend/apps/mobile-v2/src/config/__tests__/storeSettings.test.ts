@@ -104,3 +104,38 @@ describe('Android settings', () => {
     expect(read('android/gradle.properties')).toMatch(new RegExp(`^${key.replace(/\./g, '\\.')}=false\\r?$`, 'm'));
   });
 });
+
+describe('launcher icon', () => {
+  const RES = 'android/app/src/main/res';
+  const DENSITIES = { mdpi: 108, hdpi: 162, xhdpi: 216, xxhdpi: 324, xxxhdpi: 432 };
+
+  /** Width, height and whether it has transparency, from the header of a PNG file. */
+  function pngHeader(file: string) {
+    const bytes = fs.readFileSync(path.join(appRoot, file));
+    expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), alpha: bytes[25] === 6 };
+  }
+
+  // Android 13 colours the icons of a themed home screen itself. Without a single-colour layer
+  // the phone keeps the full-colour icon, the only one among the others.
+  it('has a single-colour layer, in the recipe and in the committed project', () => {
+    const { adaptiveIcon } = JSON.parse(read('app.json')).expo.android as {
+      adaptiveIcon: { monochromeImage?: string };
+    };
+
+    expect(adaptiveIcon.monochromeImage).toBeTruthy();
+    expect(pngHeader(adaptiveIcon.monochromeImage!)).toEqual({ width: 1024, height: 1024, alpha: true });
+    for (const name of ['ic_launcher', 'ic_launcher_round']) {
+      expect(read(`${RES}/mipmap-anydpi-v26/${name}.xml`)).toContain(
+        '<monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>',
+      );
+    }
+    for (const [density, size] of Object.entries(DENSITIES)) {
+      expect(pngHeader(`${RES}/mipmap-${density}/ic_launcher_monochrome.webp`)).toEqual({
+        width: size,
+        height: size,
+        alpha: true,
+      });
+    }
+  });
+});
