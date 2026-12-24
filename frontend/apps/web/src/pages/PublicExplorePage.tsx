@@ -26,6 +26,7 @@ import {
 import { frontendConfig } from '@/config/env';
 import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
+import { outsideCoveredCities } from '@/lib/coveredCities';
 import { focusIsLost } from '@/lib/focusIsLost';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
 import {
@@ -308,6 +309,12 @@ export function PublicExplorePage() {
   // A failed refresh keeps the answer before it: the list stays, and the alert says it may be old.
   const showListFallback = mapUnavailable && query.data !== undefined;
   const listFallbackEmpty = showListFallback && municipalFacilities.length === 0;
+  const showEmpty =
+    query.data !== undefined && !queryFailed && municipalFacilities.length === 0 && !showListFallback;
+  const outsideCities = outsideCoveredCities(discoveryOrigin);
+  const emptyText = outsideCities
+    ? `${t('map:municipal.emptyTitle')}. ${t('map:municipal.coverage')}`
+    : t('explore:emptyMunicipal');
   const retryStatus =
     retryOutcome?.kind === 'succeeded' && query.isSuccess && query.dataUpdatedAt === retryOutcome.at
       ? t('explore:retrySucceeded')
@@ -385,12 +392,7 @@ export function PublicExplorePage() {
     setLocationFeedback(null);
   }, []);
 
-  const searchThisArea = () => {
-    if (!searchableArea) return;
-    const next: LatLng = {
-      lat: Number(searchableArea.lat.toFixed(6)),
-      lng: Number(searchableArea.lng.toFixed(6)),
-    };
+  const searchArea = (next: LatLng) => {
     areaSearchPendingRef.current = true;
     questionRef.current += 1;
     // The results are for the area on the map now, not for the place searched before.
@@ -400,6 +402,21 @@ export function PublicExplorePage() {
     setDiscoveryOrigin(next);
     setSelectedId(null);
     setLocationFeedback(null);
+  };
+
+  const searchThisArea = () => {
+    if (!searchableArea) return;
+    searchArea({
+      lat: Number(searchableArea.lat.toFixed(6)),
+      lng: Number(searchableArea.lng.toFixed(6)),
+    });
+  };
+
+  /** From a place without car park data to a city that has it. */
+  const showCoveredCity = () => {
+    searchArea(DEFAULT_MAP_CENTER);
+    setMapZoom(DEFAULT_MAP_ZOOM);
+    setRecenterRequest((request) => request + 1);
   };
 
   const locate = useCallback(async () => {
@@ -672,7 +689,7 @@ export function PublicExplorePage() {
                   {locationFeedback}
                 </p>
               ) : null}
-              {query.data !== undefined && !queryFailed && municipalFacilities.length === 0 && !showListFallback ? (
+              {showEmpty ? (
                 <p
                   ref={emptyStatusRef}
                   tabIndex={-1}
@@ -680,7 +697,7 @@ export function PublicExplorePage() {
                   data-testid="public-explore-empty"
                   className="pointer-events-none m-0 max-w-md rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-sm text-on-surface-variant shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
                 >
-                  {t('explore:emptyMunicipal')}
+                  {emptyText}
                 </p>
               ) : null}
               {showListFallback ? (
@@ -696,7 +713,7 @@ export function PublicExplorePage() {
                       {t('explore:mapUnavailableTitle')}
                     </p>
                     <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">
-                      {listFallbackEmpty ? t('explore:emptyMunicipal') : t('explore:mapUnavailableBody')}
+                      {listFallbackEmpty ? emptyText : t('explore:mapUnavailableBody')}
                     </p>
                   </div>
                   {listFallbackEmpty ? null : (
@@ -730,6 +747,16 @@ export function PublicExplorePage() {
                     </>
                   )}
                 </section>
+              ) : null}
+              {outsideCities && (showEmpty || listFallbackEmpty) ? (
+                <button
+                  type="button"
+                  onClick={showCoveredCity}
+                  className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                  <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
+                  {t('map:municipal.showCoveredCity')}
+                </button>
               ) : null}
               {/* Contribution discoverability — AuthGate only; registration stays CLOSED. */}
               <button

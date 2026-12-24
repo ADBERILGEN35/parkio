@@ -364,6 +364,68 @@ describe('PublicExplorePage', () => {
     });
   });
 
+  describe('a place outside the cities with car parks (PG-7)', () => {
+    const COVERED = 'Car park information covers Izmir and Istanbul for now.';
+
+    /** Car parks around İzmir only; the visitor's position is in Ankara. */
+    async function locateInAnkara() {
+      getCurrentPosition.mockImplementation((success: PositionCallback) => {
+        success(grantedPosition(39.9334, 32.8597));
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, ({ request }) =>
+          HttpResponse.json(
+            new URL(request.url).searchParams.get('lat')?.startsWith('39')
+              ? discoveryResponse({ facilities: [], municipalTotalInScope: 0 })
+              : discoveryResponse(),
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('map-floating-locate'));
+      return { user, empty: await screen.findByTestId('public-explore-empty') };
+    }
+
+    it('names the cities and leads back to İzmir, with the keyboard too', async () => {
+      const { user, empty } = await locateInAnkara();
+      expect(empty).toHaveTextContent(COVERED);
+      // Neither moving on by some streets nor signing in finds car parks there.
+      expect(empty).not.toHaveTextContent('sign in');
+
+      screen.getByRole('button', { name: 'Show Izmir' }).focus();
+      await user.keyboard('{Enter}');
+
+      expect(await screen.findByTestId('municipal-facility-marker')).toBeInTheDocument();
+      expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.4237, lng: 27.1428 }, zoom: 12 });
+      await waitFor(() => expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus());
+      expect(screen.queryByRole('button', { name: 'Show Izmir' })).not.toBeInTheDocument();
+    });
+
+    it('names them under the notice of a map that did not load too', async () => {
+      const { user } = await locateInAnkara();
+      await user.click(screen.getByTestId('fail-map-style'));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(COVERED);
+      expect(screen.getByRole('button', { name: 'Show Izmir' })).toBeInTheDocument();
+    });
+
+    it('keeps the advice for a place near a covered city', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse({ facilities: [], municipalTotalInScope: 0 })),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+
+      const empty = await screen.findByTestId('public-explore-empty');
+      expect(empty).toHaveTextContent('Try another location or sign in for a wider search.');
+      expect(empty).not.toHaveTextContent(COVERED);
+      expect(screen.queryByRole('button', { name: 'Show Izmir' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('choosing a car park with the keyboard (AY-6)', () => {
     async function explore() {
       server.use(

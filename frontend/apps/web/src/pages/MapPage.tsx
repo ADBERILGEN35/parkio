@@ -42,7 +42,7 @@ import { useAuthStore } from '@/auth/store';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { BottomSheet, type SheetState } from '@/components/map/BottomSheet';
 import { useCollapsedPeek } from '@/components/map/collapsedPeek';
-import { DiscoveryResults } from '@/components/map/DiscoveryResults';
+import { DiscoveryResults, WIDER_SEARCH_METERS } from '@/components/map/DiscoveryResults';
 import { MapLayerVisibilityControls } from '@/components/map/MapLayerVisibilityControls';
 import { MunicipalFacilityResults } from '@/components/map/MunicipalFacilityResults';
 import {
@@ -361,6 +361,8 @@ const AMBIGUOUS_RADIUS = 'ambiguous-separator';
 const SMART_RETURN_DEFAULT_DISTANCE_METERS = 1_000;
 /** The number of a question that something newer has replaced from the start. */
 const QUESTION_OUTDATED = -1;
+/** The server's radius for a spot search that names none. */
+const SERVER_DEFAULT_RADIUS_METERS = 1_000;
 /** Where the keyboard goes from a closed card whose marker or row is out of reach. */
 const firstResultControl = (page: HTMLElement) =>
   page.querySelector<HTMLElement>('[data-map-results] button');
@@ -1363,6 +1365,17 @@ function MapView({
     runSearch({ lat: result.lat, lng: result.lng, ...optional });
   };
 
+  /** From a place without car park data to a city that has it. */
+  const showCoveredCity = () => {
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
+    applyCoords(DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng);
+    setMapZoom(DEFAULT_MAP_ZOOM);
+    setRecenterRequest((request) => request + 1);
+    setCenterSource({ kind: 'default' });
+    runSearch({ ...DEFAULT_MAP_CENTER, ...optional });
+  };
+
   /**
    * WMAP-18: a favourite car park or a recommended place that the current results do not hold.
    * The map moves there and searches around it, and the place is selected at once: a selection
@@ -1807,6 +1820,7 @@ function MapView({
         params={municipalParams}
         radiusMeters={municipalRadiusMeters}
         onRadiusMetersChange={handleMunicipalRadiusMetersChange}
+        onShowCoveredCity={showCoveredCity}
         facilities={visibleMunicipalFacilities}
         totalCount={municipalFacilities.length}
         resultsCapped={municipalFacilityResultsCapped}
@@ -1854,6 +1868,14 @@ function MapView({
       nowMs={nowMs}
       showRefreshFailedNotice={isDesktop}
       announceCount={isDesktop}
+      onSearchWider={
+        params && (params.radius ?? SERVER_DEFAULT_RADIUS_METERS) < WIDER_SEARCH_METERS
+          ? () => {
+              setValue('radius', WIDER_SEARCH_METERS);
+              runSearch({ ...params, radius: WIDER_SEARCH_METERS });
+            }
+          : undefined
+      }
     />
   ) : null;
 

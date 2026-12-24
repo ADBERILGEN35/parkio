@@ -5896,6 +5896,73 @@ describe('MapPage panels, order and keyboard', () => {
     );
   });
 
+  describe('a search that finds nothing (PG-7)', () => {
+    const IN_ANKARA = { initialEntries: ['/map?lat=39.9334&lng=32.8597'] };
+
+    it('searches 5 km around the same place at one press, and the keyboard stays in the results', async () => {
+      const radii: (string | null)[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          radii.push(query.get('radius'));
+          return HttpResponse.json(query.get('radius') === '5000' ? [spot] : []);
+        }),
+        http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([])),
+      );
+      renderAt(1280, 800);
+      const user = userEvent.setup();
+      const list = await results();
+      const wider = await within(list).findByRole('button', { name: 'Search wider (5 km)' });
+      expect(within(list).getByRole('link', { name: 'Share a spot' })).toHaveAttribute('href', '/upload');
+
+      wider.focus();
+      await user.keyboard('{Enter}');
+
+      expect(await within(list).findByText('Stub Address 7')).toBeInTheDocument();
+      expect(radii).toEqual([null, '5000']);
+      expect(list).toContainElement(document.activeElement as HTMLElement);
+      expect(screen.queryByRole('button', { name: /Search wider/ })).not.toBeInTheDocument();
+    });
+
+    it('offers no wider search where the search is as wide already', async () => {
+      server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: ['/map?lat=41.5&lng=29.5&radius=5000'],
+      });
+      expect(await screen.findByRole('link', { name: 'Share a spot' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Search wider/ })).not.toBeInTheDocument();
+    });
+
+    it('leads from a city without car park data to İzmir', async () => {
+      const centres: (string | null)[] = [];
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
+        http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) => {
+          const lat = new URL(request.url).searchParams.get('lat');
+          centres.push(lat);
+          return HttpResponse.json(lat === '38.4237' ? [facility] : []);
+        }),
+      );
+      screenSize = stubWindowSize(1280, 800);
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, IN_ANKARA);
+      const user = userEvent.setup();
+      const show = await screen.findByRole('button', { name: 'Show Izmir' });
+      const recentred = Number(screen.getByTestId('stub-recenter-request').textContent);
+
+      show.focus();
+      await user.keyboard('{Enter}');
+
+      expect(await screen.findByText('Municipal Lot')).toBeInTheDocument();
+      expect(centres).toEqual(['39.9334', '38.4237']);
+      expect(screen.getByText('Near the Izmir city centre')).toBeInTheDocument();
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
+      expect(stubMapProps.last.zoom).toBe(12);
+      expect(Number(screen.getByTestId('stub-recenter-request').textContent)).toBeGreaterThan(recentred);
+      expect(router.state.location.search).not.toContain('39.93');
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
   it("lists the drivers' own spots before the municipal car parks", async () => {
     renderAt(390, 844);
 

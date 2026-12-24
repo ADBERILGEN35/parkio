@@ -5,17 +5,21 @@ import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { RefreshFailedNotice } from './RefreshFailedNotice';
 import { scrollIntoList } from './scrollIntoList';
+import { formatMunicipalRadiusLabel } from '@/lib/municipalDiscoveryRadius';
 import {
   hasActiveFilters,
   type SpotFilters,
   type SpotSort,
   type SpotWithDistance,
 } from '@/lib/spotDiscovery';
+
+const ACTION_CLASS =
+  'inline-flex items-center gap-xs rounded-full border border-primary/40 bg-primary/10 px-md py-xs text-label-sm font-semibold text-primary no-underline hover:bg-primary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
 export interface DiscoveryResultsProps {
   search: UseQueryResult<PublicSpot[], Error>;
@@ -49,7 +53,12 @@ export interface DiscoveryResultsProps {
   showRefreshFailedNotice?: boolean;
   /** Say the number of results to a screen reader. The phone map leaves that to the grip of its sheet. */
   announceCount?: boolean;
+  /** Searches {@link WIDER_SEARCH_METERS} around the same place; left out where the search is that wide already. */
+  onSearchWider?: () => void;
 }
+
+/** As far as a search without results is widened at one press. */
+export const WIDER_SEARCH_METERS = 5_000;
 
 /**
  * Discovery panel: result count, sort control, presentation filter chips, and
@@ -75,7 +84,9 @@ export function DiscoveryResults({
   nowMs,
   showRefreshFailedNotice = true,
   announceCount = true,
+  onSearchWider,
 }: DiscoveryResultsProps) {
+  const listRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation('map');
   // Read here once for every card: the spot page links back to this map search.
   const { search: mapSearch } = useLocation();
@@ -110,7 +121,11 @@ export function DiscoveryResults({
     : t('discovery.resultsCount', { count: totalCount });
   /** Every state of the list stands below one status, so the status is there before its text comes into it. */
   const withStatus = (status: string, content: ReactNode) => (
-    <div className="flex flex-col gap-sm">
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      className="flex flex-col gap-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
       <span role="status" className="sr-only">
         {announceCount ? status : ''}
       </span>
@@ -161,6 +176,28 @@ export function DiscoveryResults({
               ? 'discovery.emptyWithMunicipalDescription'
               : 'discovery.emptyDescription',
           )}
+          action={
+            <div className="flex flex-wrap justify-center gap-sm">
+              {onSearchWider ? (
+                <button
+                  type="button"
+                  className={ACTION_CLASS}
+                  onClick={() => {
+                    // This button goes while the wider search runs: the focus stays in the list.
+                    listRef.current?.focus({ preventScroll: true });
+                    onSearchWider();
+                  }}
+                >
+                  <Icon name="zoom_out_map" className="text-[1rem] leading-none" />
+                  {t('discovery.searchWider', { radius: formatMunicipalRadiusLabel(WIDER_SEARCH_METERS) })}
+                </button>
+              ) : null}
+              <Link to="/upload" className={ACTION_CLASS}>
+                <Icon name="add_location_alt" className="text-[1rem] leading-none" />
+                {t('discovery.shareSpot')}
+              </Link>
+            </div>
+          }
         />
       </>,
     );

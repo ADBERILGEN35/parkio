@@ -33,6 +33,7 @@ import {
   type MunicipalFacilityFilters,
 } from '@/lib/spotDiscovery';
 import { hasMunicipalSource } from '@/lib/carParkKind';
+import { outsideCoveredCities } from '@/lib/coveredCities';
 import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts, sourceLabelText } from '@/lib/municipalSourceText';
@@ -44,6 +45,8 @@ export interface MunicipalFacilityResultsProps {
   /** Active municipal search radius (always sent as radiusMeters). */
   radiusMeters?: number;
   onRadiusMetersChange?: (radiusMeters: number) => void;
+  /** Leads from a place without car park data to a city that has it. */
+  onShowCoveredCity?: () => void;
   /** Already filtered facilities ready to render. */
   facilities: MunicipalFacility[];
   /** Count before presentation filters (for "x of y"). */
@@ -98,6 +101,7 @@ export function MunicipalFacilityResults({
   params,
   radiusMeters = DEFAULT_MUNICIPAL_RADIUS_METERS,
   onRadiusMetersChange,
+  onShowCoveredCity,
   facilities,
   totalCount,
   resultsCapped = false,
@@ -134,7 +138,8 @@ export function MunicipalFacilityResults({
   const sectionRef = useRef<HTMLElement>(null);
   const activeRadius =
     params?.radiusMeters ?? params?.radius ?? radiusMeters ?? DEFAULT_MUNICIPAL_RADIUS_METERS;
-  const expandTo = nextMunicipalRadiusMeters(activeRadius);
+  // Far from the cities with car parks a wider search finds nothing either.
+  const expandTo = params && outsideCoveredCities(params) ? null : nextMunicipalRadiusMeters(activeRadius);
   const reduceTo = previousMunicipalRadiusMeters(activeRadius);
   const radiusLabel = formatMunicipalRadiusLabel(activeRadius);
   const selectValue = MUNICIPAL_RADIUS_PRESETS_METERS.includes(
@@ -142,7 +147,12 @@ export function MunicipalFacilityResults({
   )
     ? String(activeRadius)
     : String(DEFAULT_MUNICIPAL_RADIUS_METERS);
-  const emptyDescription = t('municipal.emptyDescriptionWithRadius', { radius: radiusLabel });
+  const emptyDescription = [
+    t('municipal.emptyDescriptionWithRadius', { radius: radiusLabel }),
+    expandTo == null && t('municipal.coverage'),
+  ]
+    .filter(Boolean)
+    .join(' ');
   // Each list is cut at its own limit: the merged total says nothing about either.
   const showCapped = resultsCapped;
 
@@ -263,6 +273,21 @@ export function MunicipalFacilityResults({
                 {t('municipal.expandRadius', {
                   radius: formatMunicipalRadiusLabel(expandTo),
                 })}
+              </button>
+            </div>
+          ) : null}
+          {expandTo == null && onShowCoveredCity ? (
+            <div className="mt-sm">
+              <button
+                type="button"
+                className="inline-flex items-center gap-xs rounded-full border border-secondary/40 bg-secondary/10 px-md py-xs text-label-sm font-semibold text-secondary hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                onClick={() => {
+                  sectionRef.current?.focus({ preventScroll: true });
+                  onShowCoveredCity();
+                }}
+              >
+                <Icon name="travel_explore" className="text-[1rem] leading-none" />
+                {t('municipal.showCoveredCity')}
               </button>
             </div>
           ) : null}

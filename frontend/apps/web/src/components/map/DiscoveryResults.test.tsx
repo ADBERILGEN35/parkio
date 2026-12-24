@@ -194,6 +194,38 @@ describe('DiscoveryResults', () => {
     expect(speaking().map((status) => status.textContent)).toEqual(['No spots nearby']);
   });
 
+  it('leads on from a search without spots: search wider, share one (PG-7)', async () => {
+    const onSearchWider = vi.fn();
+    const empty = (wider?: () => void) => (
+      <DiscoveryResults
+        search={{ isPending: false, isError: false, error: null, data: [] } as unknown as UseQueryResult<PublicSpot[], Error>}
+        params={{ lat: center.lat, lng: center.lng }}
+        spots={[]}
+        totalCount={0}
+        filters={EMPTY_FILTERS}
+        onFiltersChange={() => undefined}
+        availableStatuses={[]}
+        sort="nearest"
+        onSortChange={() => undefined}
+        sortOptions={availableSorts(true)}
+        selectedId={null}
+        onSelect={() => undefined}
+        onSearchWider={wider}
+      />
+    );
+    const { unmount } = renderWithProviders(empty(onSearchWider));
+
+    expect(screen.getByRole('link', { name: 'Share a spot' })).toHaveAttribute('href', '/upload');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Search wider (5 km)' }));
+    expect(onSearchWider).toHaveBeenCalledOnce();
+
+    // Nothing wider to offer: the button goes, the way to share stays.
+    unmount();
+    renderWithProviders(empty());
+    expect(screen.queryByRole('button', { name: /Search wider/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Share a spot' })).toBeInTheDocument();
+  });
+
   it('keeps the filter row from being squeezed by the scrolling column around it', () => {
     renderWithProviders(<Harness />);
     // No layout in jsdom: as a scroll container the row may shrink to nothing unless it opts out.
