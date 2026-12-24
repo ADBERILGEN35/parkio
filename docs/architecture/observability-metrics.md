@@ -802,10 +802,13 @@ trace propagation, full structured JSON logs) are tracked in `production-readine
 
 ### Runbook — `GatewayHigh5xxRate`
 
-1. Check whether `ServiceDown` is firing; if yes, restore the unavailable downstream first.
-2. Inspect gateway logs for route/status patterns and correlate with per-service logs.
-3. Verify Caddy and gateway health, then check recent deploys or configuration changes.
-4. If the error is isolated to one route, roll back or disable the failing integration path.
+1. Look at `increase(parkio_media_limited_count_total{limit="parallel"}[15m])` first: a photo that an
+   account sends while another upload of its own is in progress is answered `503` at once, so one account
+   that keeps doing that can raise the rate alone, and then nothing is down.
+2. Check whether `ServiceDown` is firing; if yes, restore the unavailable downstream first.
+3. Inspect gateway logs for route/status patterns and correlate with per-service logs.
+4. Verify Caddy and gateway health, then check recent deploys or configuration changes.
+5. If the error is isolated to one route, roll back or disable the failing integration path.
 
 `Gateway error 503 for <method> <path>` at WARN in the gateway log means that the gateway could not reach
 the service; the line names the cause, and a few while a service restarts are normal.

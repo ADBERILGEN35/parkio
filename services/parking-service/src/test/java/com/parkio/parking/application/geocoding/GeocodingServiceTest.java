@@ -376,6 +376,35 @@ class GeocodingServiceTest {
         verify(provider, never()).search("Alsancak", 5, null);
     }
 
+    /** Each call would cost the whole time limit of a Redis that takes the connection and never answers. */
+    @Test
+    void aCacheThatDoesNotAnswerIsWaitedForOnceASearch() {
+        when(cache.get(anyString())).thenThrow(new GeocodingCacheUnavailableException("silent", null))
+                .thenReturn(Optional.of(List.of()));
+        when(provider.search("Taksm", 5, null)).thenReturn(List.of());
+        when(provider.search("Taksim", 5, null)).thenReturn(List.of(sample()));
+
+        assertThat(service().search("Taksm", 5, null, SIGNED_IN))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(sample())));
+
+        verify(cache, times(1)).get(anyString());
+        verify(cache, never()).put(anyString(), anyList(), any());
+    }
+
+    @Test
+    void theNextSearchAsksTheCacheAgain() {
+        when(cache.get(anyString())).thenThrow(new GeocodingCacheUnavailableException("silent", null))
+                .thenReturn(Optional.empty());
+        when(provider.search("Konak Pier", 5, null)).thenReturn(List.of(sample()));
+        GeocodingService service = service();
+        service.search("Konak Pier", 5, null, SIGNED_IN);
+
+        service.search("Konak Pier", 5, null, SIGNED_IN);
+
+        verify(cache, times(2)).get(anyString());
+        verify(cache, times(1)).put(anyString(), eq(List.of(sample())), eq(SIGNED_IN));
+    }
+
     /** The second question costs a visitor another place of the share; the first one is in the cache by then. */
     @Test
     void aVisitorsNextTryGoesOnWhereTheShareRanOut() {

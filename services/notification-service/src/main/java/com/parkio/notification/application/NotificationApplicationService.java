@@ -468,11 +468,10 @@ public class NotificationApplicationService {
         }
         UUID caseId = event.announcedCaseId();
         createInAppNotification(event.userId(), NotificationType.WARNING,
-                Map.of("messageKey", "accountSuspended"),
                 caseId == null
-                        ? Map.of("deeplink", "/reports")
-                        : Map.of("deeplink", "/reports", "caseId", caseId.toString()),
-                event.occurredAt());
+                        ? Map.of("messageKey", "accountSuspended")
+                        : Map.of("messageKey", "accountSuspended", "caseId", caseId.toString()),
+                Map.of("deeplink", "/reports"), event.occurredAt());
     }
 
     /**

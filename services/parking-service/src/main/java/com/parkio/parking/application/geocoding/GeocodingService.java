@@ -18,7 +18,8 @@ import org.springframework.stereotype.Service;
  * return, car parks first. The provider is not asked for the whole name of a car park, and asked once more when it
  * knows nothing and {@link KnownPlaces} tells what was meant. It allows one request
  * a second for all of Parkio, so on a miss a caller without an account needs a place in the {@link
- * AnonymousSearchShare} first; an answer from the cache costs nothing.
+ * AnonymousSearchShare} first; an answer from the cache costs nothing. A cache that does not answer is not asked
+ * again by the same search.
  * A {@link GeocodingUnavailableException} from the provider degrades to a result set without places, marked as
  * degraded and deliberately <em>not</em> cached (so an outage never poisons
  * the negative cache). The parking nearby-search path is unaffected: it takes
@@ -100,19 +101,21 @@ public class GeocodingService {
         }
         // Rounded once, so the cache entry holds exactly what the provider was asked for.
         GeocodeNear point = near == null ? null : near.rounded();
-        GeocodeSearchOutcome places = places(query, limit, point, caller);
+        SearchCache remembered = new SearchCache();
+        GeocodeSearchOutcome places = places(query, limit, point, caller, remembered);
         if (own.carParks().isEmpty()) {
             return places.degraded() || !places.results().isEmpty() ? places : KnownPlaces.meant(query)
-                    .map(meant -> places(meant, limit, point, caller)).orElse(places);
+                    .map(meant -> places(meant, limit, point, caller, remembered)).orElse(places);
         }
         return new GeocodeSearchOutcome(Stream.concat(own.carParks().stream(),
                 places.results().stream().filter(place -> !own.contains(place))).limit(limit).toList(),
                 places.degraded());
     }
 
-    private GeocodeSearchOutcome places(String query, int limit, GeocodeNear point, GeocodeCaller caller) {
+    private GeocodeSearchOutcome places(String query, int limit, GeocodeNear point, GeocodeCaller caller,
+                                        SearchCache remembered) {
         String key = cacheKey(query, limit, point);
-        Optional<List<GeocodeResult>> cached = cache.get(key);
+        Optional<List<GeocodeResult>> cached = remembered.get(key);
         if (cached.isPresent()) {
             return GeocodeSearchOutcome.answered(cached.get());
         }
@@ -128,8 +131,35 @@ public class GeocodingService {
             return GeocodeSearchOutcome.unanswered();
         }
 
-        cache.put(key, results, caller);
+        remembered.put(key, results, caller);
         return GeocodeSearchOutcome.answered(results);
+    }
+
+    /**
+     * The cache as one search uses it. A Redis that takes the connection and never answers costs the full time limit
+     * at every call, so after a read that failed the search neither writes nor reads again.
+     */
+    private final class SearchCache {
+
+        private boolean unavailable;
+
+        private Optional<List<GeocodeResult>> get(String key) {
+            if (unavailable) {
+                return Optional.empty();
+            }
+            try {
+                return cache.get(key);
+            } catch (GeocodingCacheUnavailableException ex) {
+                unavailable = true;
+                return Optional.empty();
+            }
+        }
+
+        private void put(String key, List<GeocodeResult> results, GeocodeCaller caller) {
+            if (!unavailable) {
+                cache.put(key, results, caller);
+            }
+        }
     }
 
     /**

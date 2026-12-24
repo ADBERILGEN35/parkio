@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
@@ -107,7 +108,10 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
                 .isEqualTo(MunicipalFacilityQueryService.OSM_ATTRIBUTION);
     }
 
-    /** The next row moves up, and the address of the row that is left out (a favourite, a session) still answers. */
+    /**
+     * The next row moves up, and the address of the row that is left out (a favourite, a session) shows the car park
+     * that took its place, as long as that one can be shown.
+     */
     @Test
     void aRowOfTheCityListIsLeftOutWhileIzumServesItsCarPark() {
         UUID izumId = UUID.fromString("00000000-0000-0000-0000-000000000113");
@@ -125,9 +129,10 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
         when(facilities.nearby(eq(38.4582), eq(27.0998), eq(1000), eq(4), anySet()))
                 .thenReturn(List.of(izum, listed, next));
         when(facilities.findById(listedId)).thenReturn(Optional.of(listed));
+        when(facilities.findById(izumId)).thenReturn(Optional.of(izum));
         when(snapshots.latestForFacility(izumId)).thenReturn(Optional.of(liveSnapshot()));
-        when(twins.reviewedTwins(38.4582, 27.0998, 1000))
-                .thenReturn(List.of(new MunicipalTwinRepository.Twin(listedId, false)));
+        when(twins.reviewedTwins(anyDouble(), anyDouble(), anyInt()))
+                .thenReturn(List.of(new MunicipalTwinRepository.Twin(listedId, false, izumId)));
         IzelmanProperties izelman = new IzelmanProperties();
         izelman.setFacilityPublicationEnabled(true);
         MunicipalSourceProperties municipal = props(true);
@@ -135,9 +140,24 @@ class MunicipalFacilityDiscoveryDuplicatePresentationTest {
                 facilities, snapshots, new MunicipalTwins(twins, municipal.getDiscovery()),
                 mock(RoadsideDiscoveryQueryPort.class), municipal, izelman, CLOCK);
 
+        assertThat(service.findById(izumId)).isPresent();
+        verifyNoInteractions(twins);
         assertThat(service.nearby(38.4582, 27.0998, 1000, 2))
                 .extracting(MunicipalFacilityQueryService.FacilityView::id).containsExactly(izumId, nextId);
-        assertThat(service.findById(listedId)).isPresent();
+        assertThat(service.findById(listedId)).get().satisfies(shown -> {
+            assertThat(shown.id()).isEqualTo(izumId);
+            assertThat(shown.displayName()).isEqualTo("Bostanlı Katlı Otopark");
+            assertThat(shown.availableSpaces()).isEqualTo(80);
+        });
+
+        when(facilities.findById(izumId)).thenReturn(Optional.empty());
+        assertThat(service.findById(listedId)).get()
+                .extracting(MunicipalFacilityQueryService.FacilityView::id).isEqualTo(listedId);
+        // Linked to another source since: not a row that the policy of the sources shows.
+        when(facilities.findById(izumId)).thenReturn(Optional.of(facility(izumId, "Bostanlı Katlı Otopark",
+                "İZELMAN A.Ş", MunicipalSourceIdentity.OSM, 38.458214, 27.099839, 254)));
+        assertThat(service.findById(listedId)).get()
+                .extracting(MunicipalFacilityQueryService.FacilityView::id).isEqualTo(listedId);
     }
 
     @Test

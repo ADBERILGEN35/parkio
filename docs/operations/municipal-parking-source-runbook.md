@@ -907,7 +907,9 @@ today (owner decision D-F1, 2026-12-10).
   of a car park that İZUM serves, while the İZUM row is active and in the circle. The rule never compares these two. Add
   a pair only after a look at both positions, with the reason. A new list of the city can write a name in another way:
   `OfficialIzelmanCsvIsolatedDryRunIT` imports the lists of the repository and fails when a pair finds no row.
-- Detail `GET /api/v1/parking/facilities/{id}` is never suppressed.
+- Detail `GET /api/v1/parking/facilities/{id}` is never suppressed. The id of a car park of İZELMAN's lists that is
+  left out answers with the values of the İZUM row that is shown instead, under the id that was asked for, so that
+  whoever saved it sees the live places.
 - Kill-switch: set env/property `false` to restore every row in all three lists immediately.
 - Zero suppressions is an acceptable safe result; false positives are avoided conservatively.
 - Independent of provenance publication, linking, and İZELMAN publication.

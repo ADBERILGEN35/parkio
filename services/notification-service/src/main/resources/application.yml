@@ -209,7 +209,8 @@ parkio:
         # Base retry backoff; attempt n is retried no earlier than
         # base-backoff-ms * 2^(n-1) after the failure (exponential).
         base-backoff-ms: ${PARKIO_PUSH_DELIVERY_BASE_BACKOFF_MS:30000}
-        # An attempt not sent within max-age of its creation is skipped (EXPIRED) instead of sent late.
+        # A push that comes late misleads. What happened longer ago than max-age queues no attempt at all, and a
+        # queued attempt is skipped (EXPIRED) once it has waited, or what it tells has aged, longer than that.
         # While delivery is disabled no attempt is queued at all (SKIPPED, PUSH_DELIVERY_DISABLED).
         max-age: ${PARKIO_PUSH_DELIVERY_MAX_AGE:60m}
         # A tick goes on with the next batch while batches come back full, and begins none after this time.
