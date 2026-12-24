@@ -449,7 +449,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
   });
 
   it('says how old the list of the city is (DQ-4)', async () => {
-    stubFacility({ sourceListDate: '2022-11-28' });
+    stubFacility({ sourceListDate: '2022-11-28', operatorName: 'İZELMAN A.Ş.' });
     renderDetail(`/facilities/${FACILITY_ID}`);
     expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent('City list, November 2022');
     // Said again only beside hours or a payment: the operator alone does not grow old.
