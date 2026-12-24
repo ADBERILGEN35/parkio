@@ -1469,7 +1469,7 @@ describe('MapPage', () => {
           'Bu tarayıcıda konum hizmeti yok; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.',
         ),
       ).toBeInTheDocument();
-      expect(await screen.findByText('İzmir şehir merkezi yakını')).toBeInTheDocument();
+      expect(await screen.findByText('İzmir şehir merkezinin yakını')).toBeInTheDocument();
     } finally {
       await withLocale('en');
     }
@@ -1596,7 +1596,7 @@ describe('MapPage', () => {
 
     expect(await screen.findByRole('region', { name: 'Search results' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
-    expect(await screen.findByText('Fits your Sedan')).toBeInTheDocument();
+    expect(await screen.findByText('Fits your vehicle')).toBeInTheDocument();
   });
 
   it('shows an empty state when no spots are found', async () => {
@@ -5019,8 +5019,8 @@ describe('MapPage searches where the user points the map', () => {
 
   describe('the search centre line in Turkish', () => {
     it.each([
-      ['the device position', '/map', 'Mevcut konumunuz yakını'],
-      ['a map point', '/map?lat=41.5&lng=29.5', 'Seçilen harita noktası yakını'],
+      ['the device position', '/map', 'Mevcut konumunuzun yakını'],
+      ['a map point', '/map?lat=41.5&lng=29.5', 'Seçilen harita noktasının yakını'],
       ['a place, which keeps its own casing', '/map?lat=41.5&lng=29.5&place=%C3%A7ar%C5%9F%C4%B1', 'çarşı yakını'],
     ])('starts with a capital letter for %s', async (_, entry, line) => {
       serveSpotOnlyAt('41.5');

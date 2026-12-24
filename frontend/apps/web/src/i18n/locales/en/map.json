@@ -99,7 +99,7 @@
     "viewDetails": "View details",
     "showOnMap": "Show on map",
     "showOnMapAria": "Show {{address}} on map",
-    "fitsYour": "Fits your {{vehicle}}",
+    "fitsYour": "Fits your vehicle",
     "notListedFor": "Not listed for {{vehicle}}",
     "closeAria": "Close preview",
     "selectedAria": "Selected spot: {{address}}",

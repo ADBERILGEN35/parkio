@@ -153,7 +153,7 @@ describe('DiscoveryResults', () => {
     expect(screen.getByRole('heading', { name: /2 spots/ })).toBeInTheDocument();
     // Distance chips are derived from real coordinates (no fabricated metrics).
     expect(screen.getAllByText(/^\d+(\.\d+)? (m|km)$/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Fits your Sedan')).toHaveLength(2);
+    expect(screen.getAllByText('Fits your vehicle')).toHaveLength(2);
   });
 
   it('tells the number of spots of each answer in one status, which was there before the answer (AY-5)', async () => {

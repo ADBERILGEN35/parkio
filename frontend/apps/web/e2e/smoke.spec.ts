@@ -405,7 +405,7 @@ test('map: search overlay and results sheet stay usable', async ({ page }) => {
   );
   await page.getByRole('link', { name: 'View details' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: 'View details' })).toBeVisible();
-  await expect(page.getByText('Fits your Sedan')).toBeVisible();
+  await expect(page.getByText('Fits your vehicle')).toBeVisible();
 
   if (mobile) {
     const handle = page.getByRole('button', { name: /Search results, half/ });
