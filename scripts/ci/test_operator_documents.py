@@ -57,6 +57,12 @@ def production_services():
     return services
 
 
+def alert_names():
+    return {rule["alert"] for path in (ROOT / "docker/prometheus").glob("*.yml")
+            for group in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("groups") or []
+            for rule in group["rules"] if "alert" in rule}
+
+
 def mebibytes(limit):
     return int(limit[:-1]) * {"m": 1, "g": 1024}[limit[-1].lower()]
 
@@ -71,15 +77,21 @@ class OperatorDocumentsTest(unittest.TestCase):
                 self.assertNotRegex(title, r"\.Value|ToUpper")
 
     def test_every_incident_runbook_names_alerts_that_exist(self):
-        known = {rule["alert"] for path in (ROOT / "docker/prometheus").glob("*.yml")
-                 for group in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("groups") or []
-                 for rule in group["rules"] if "alert" in rule}
+        known = alert_names()
         for path in sorted((OPERATIONS / "runbooks").glob("*.md")):
             with self.subTest(document=path.name):
                 row = re.search(r"^\| Alert \| (.+?) \|\s*$", read(path), re.MULTILINE)
                 self.assertIsNotNone(row)
                 self.assertTrue(row[1].startswith("None") or set(re.findall(r"`(\w+)`", row[1])) <= known, row[1])
                 self.assertTrue(row[1].startswith(("None", "`")), row[1])
+
+    def test_a_silence_names_alerts_that_exist(self):
+        # An alert that was renamed since would be sent although the page calls it quiet.
+        known = alert_names()
+        for path in sorted(OPERATIONS.rglob("*.md")):
+            for names in re.findall(r'alertname=~?"?(\w+(?:\|\w+)*)', read(path)):
+                with self.subTest(document=path.name, names=names):
+                    self.assertEqual(set(), set(names.split("|")) - known)
 
     def test_the_link_of_every_alert_leads_to_its_section(self):
         for path in sorted((ROOT / "docker/prometheus").glob("*.yml")):
