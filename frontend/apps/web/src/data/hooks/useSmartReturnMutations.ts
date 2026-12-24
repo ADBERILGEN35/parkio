@@ -12,28 +12,43 @@ import { accountMutationKey, useAccountMutation, useSignedInAccount } from './us
 /** Named apart from today's answers, which leave the settings alone. */
 const settingsKey = () => [...meKeys.smartReturn(), 'settings'];
 
-export function useSmartReturnLeftByCarMutation() {
+/** Runs after the page was left too, unlike the callbacks given to `mutate`. */
+type OnFailure = (error: Error) => void;
+
+export function useSmartReturnLeftByCarMutation(onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useAccountMutation(meKeys.smartReturn(), createSmartReturnLeftByCarMutationOptions(sdk, queryClient));
+  return useAccountMutation(meKeys.smartReturn(), {
+    ...createSmartReturnLeftByCarMutationOptions(sdk, queryClient),
+    onError,
+  });
 }
 
-export function useSmartReturnNotByCarMutation() {
+export function useSmartReturnNotByCarMutation(onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useAccountMutation(meKeys.smartReturn(), createSmartReturnNotByCarMutationOptions(sdk, queryClient));
+  return useAccountMutation(meKeys.smartReturn(), {
+    ...createSmartReturnNotByCarMutationOptions(sdk, queryClient),
+    onError,
+  });
 }
 
-export function useCancelSmartReturnTodayMutation() {
+export function useCancelSmartReturnTodayMutation(onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useAccountMutation(meKeys.smartReturn(), createCancelSmartReturnTodayMutationOptions(sdk, queryClient));
+  return useAccountMutation(meKeys.smartReturn(), {
+    ...createCancelSmartReturnTodayMutationOptions(sdk, queryClient),
+    onError,
+  });
 }
 
-export function useUpdateSmartReturnSettingsMutation() {
+export function useUpdateSmartReturnSettingsMutation(onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useAccountMutation(settingsKey(), createUpdateSmartReturnSettingsMutationOptions(sdk, queryClient));
+  return useAccountMutation(settingsKey(), {
+    ...createUpdateSmartReturnSettingsMutationOptions(sdk, queryClient),
+    onError,
+  });
 }
 
 /**

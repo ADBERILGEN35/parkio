@@ -12,7 +12,7 @@ import {
 import { API_ERROR_CATALOGUE } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
-import { describeAuthError } from './error-messages';
+import { describeAuthError, isAnswerLost } from './error-messages';
 
 function body(code: string) {
   return { code, message: 'Server message.', traceId: 'trace-test', timestamp: '2026-06-11T10:00:00Z' };
@@ -157,6 +157,50 @@ describe('describeAuthError', () => {
       message: 'Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.',
       traceId: undefined,
     });
+  });
+});
+
+describe('an answer that never came', () => {
+  const may = 'It may have gone through.';
+
+  // The gateway writes one code for every 5xx of its own; a proxy's page has none.
+  it.each([
+    ['the 503 of the gateway', 503, body('SERVICE_UNAVAILABLE'), 'trace-test'],
+    ['the 504 of the gateway', 504, body('SERVICE_UNAVAILABLE'), 'trace-test'],
+    ['the page of a proxy', 502, '<html>Bad gateway</html>', undefined],
+    ['an empty 504', 504, '', undefined],
+  ])('leaves open whether it was done: %s', (_case, status, answer, traceId) => {
+    const error = toParkioError(status, answer);
+
+    expect(isAnswerLost(error)).toBe(true);
+    expect(describeAuthError(error, 'Fallback.', i18n.getFixedT('en'), { timeoutMessage: may })).toEqual({
+      message: may,
+      traceId,
+    });
+  });
+
+  it.each([
+    ['a 503 with a reason of its own', 503, 'EMAIL_DELIVERY_UNAVAILABLE'],
+    ['a failure inside the service', 500, 'INTERNAL_ERROR'],
+    ['a refusal', 409, 'EMAIL_ALREADY_EXISTS'],
+  ] as const)('is not what %s means', (_case, status, code) => {
+    const error = toParkioError(status, body(code));
+
+    expect(isAnswerLost(error)).toBe(false);
+    expect(describeAuthError(error, 'Fallback.', i18n.getFixedT('en'), { timeoutMessage: may }).message).toBe(
+      API_ERROR_CATALOGUE[code].en,
+    );
+  });
+
+  it('counts a lost connection and a timeout too, and no failure of the page', () => {
+    expect([new NetworkError(), new TimeoutError(), new Error('boom')].map(isAnswerLost)).toEqual([true, true, false]);
+  });
+
+  // Nothing was to be changed, so there is nothing to check.
+  it('is an unavailable service to a page without advice of its own', () => {
+    expect(
+      describeAuthError(toParkioError(503, body('SERVICE_UNAVAILABLE')), 'Fallback.', i18n.getFixedT('en')).message,
+    ).toBe(SERVICE_UNAVAILABLE.en);
   });
 });
 

@@ -205,7 +205,8 @@ export function AdminUsersPage() {
                 <Button
                   type="button"
                   variant="ghost"
-                  disabled={page <= 0}
+                  // Not `disabled`: the press that leads to the first or last page would lose the keyboard.
+                  aria-disabled={page <= 0}
                   onClick={() => update({ page: String(page - 1) })}
                 >
                   {t('common.previous')}
@@ -213,7 +214,7 @@ export function AdminUsersPage() {
                 <Button
                   type="button"
                   variant="ghost"
-                  disabled={page + 1 >= query.data.totalPages}
+                  aria-disabled={page + 1 >= query.data.totalPages}
                   onClick={() => update({ page: String(page + 1) })}
                 >
                   {t('common.next')}

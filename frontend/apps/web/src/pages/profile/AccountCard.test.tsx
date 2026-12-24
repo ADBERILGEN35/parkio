@@ -82,8 +82,19 @@ describe('AccountCard change-password errors', () => {
     expect(screen.queryByText('Login page')).not.toBeInTheDocument();
   });
 
-  it('does not ask for a plain retry when the change got no answer', async () => {
-    server.use(http.post(`${API_BASE}/auth/change-password`, () => HttpResponse.error()));
+  it.each([
+    ['the connection broke', () => HttpResponse.error()],
+    ['a proxy lost the server', () => new HttpResponse('<html>Bad gateway</html>', { status: 502 })],
+    [
+      'the gateway lost the service',
+      () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Server message.'), { status: 503 }),
+    ],
+    [
+      'the gateway gave up waiting',
+      () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Server message.'), { status: 504 }),
+    ],
+  ])('does not ask for a plain retry when the change got no answer: %s', async (_case, answer) => {
+    server.use(http.post(`${API_BASE}/auth/change-password`, answer));
     renderAccountCard();
 
     await submitPasswordChange();
@@ -92,6 +103,22 @@ describe('AccountCard change-password errors', () => {
       await screen.findByText(/your password may already have changed\. Sign in with the new password/),
     ).toBeInTheDocument();
     expect(screen.queryByText('Password change failed. Please try again.')).not.toBeInTheDocument();
+  });
+
+  it('says why when auth-service itself refuses with a 503', async () => {
+    server.use(
+      http.post(`${API_BASE}/auth/change-password`, () =>
+        HttpResponse.json(apiErrorBody('SESSION_EPOCH_UNAVAILABLE', 'Server message.'), { status: 503 }),
+      ),
+    );
+    renderAccountCard();
+
+    await submitPasswordChange();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your session cannot be verified right now. Please try again.',
+    );
+    expect(screen.queryByText(/may already have changed/)).not.toBeInTheDocument();
   });
 });
 

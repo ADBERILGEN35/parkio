@@ -57,7 +57,7 @@ import { mapParkingActionError, mapParkingReportError } from '@/data/parking/err
 import { isGivenBackRefusal, rememberGivenBack, useGivenBack } from '@/data/parking/givenBackSpot';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { isWithdrawn } from '@/data/parking/spotWithdrawal';
-import { parkingKeys } from '@/data/keys';
+import { parkingKeys, reportsKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import '@/i18n/onDemandTexts';
 import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
@@ -66,6 +66,7 @@ import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { showSuccess } from '@/lib/toast';
+import { useLateFailure } from '@/lib/useLateFailure';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -90,7 +91,7 @@ function SpotDetail({ spotId }: { spotId: string }) {
 
   const spotQuery = useSpotDetailQuery(spotId);
   // Held here, so that what was typed stays when the spot ends and the page changes around the form.
-  const report = useSpotReport(spotId);
+  const report = useSpotReport(spotId, spotQuery.data);
   const now = useNowTicker(spotQuery.data !== undefined, REMAINING_TICK_MS);
   // A spot that expired or was taken answers 404; a malformed id never reaches the server.
   const gone =
@@ -196,6 +197,9 @@ function lifetimeText(spot: PublicSpot, now: number, t: (key: string) => string)
   return formatRemaining(spot.expiresAt, undefined, new Date(now));
 }
 
+/** What the page calls the spot. */
+const spotName = (spot: PublicSpot) => spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
+
 /** The status in words. A spot that its owner took back is `EXPIRED` too, but did not run out of time. */
 function stateLabel(spot: PublicSpot, t: TFunction): string {
   return isWithdrawn(spot)
@@ -289,7 +293,7 @@ function TrustStatusPanel({
 
       {/* The page's title; a long link or code in the address wraps instead of widening the page. */}
       <h1 className="m-0 mt-md text-headline-md text-on-surface [overflow-wrap:anywhere]">
-        {spot.addressText ?? `${spot.latitude}, ${spot.longitude}`}
+        {spotName(spot)}
       </h1>
 
       <p className="m-0 mt-xs flex items-center gap-xs text-label-sm text-on-surface-variant">
@@ -538,9 +542,7 @@ function SpotMapSection({ spot }: { spot: PublicSpot }) {
         <SpotMap
           latitude={spot.latitude}
           longitude={spot.longitude}
-          ariaLabel={t('spotDetail.mapAria', {
-            address: spot.addressText ?? `${spot.latitude}, ${spot.longitude}`,
-          })}
+          ariaLabel={t('spotDetail.mapAria', { address: spotName(spot) })}
         />
       </div>
     </PremiumSection>
@@ -590,21 +592,29 @@ function useRefreshAfterRefusal(spotId: string) {
 }
 
 /** The report form's state and its request. */
-function useSpotReport(spotId: string) {
+function useSpotReport(spotId: string, spot: PublicSpot | undefined) {
   const { t } = useTranslation('parking');
   const form = useForm<ReportSpotFormValues>({
     resolver: zodResolver(reportSpotFormSchema),
     defaultValues: { description: '' },
   });
-  const mutation = useReportSpotMutation(spotId);
   const refreshAfterRefusal = useRefreshAfterRefusal(spotId);
+  const tellLate = useLateFailure();
+  const mutation = useReportSpotMutation(spotId, (error) => {
+    tellLate(error, {
+      about: spot ? spotName(spot) : spotId,
+      failed: t('spotDetail.reportError'),
+      mapper: mapParkingReportError,
+      check: [reportsKeys.all],
+    });
+    refreshAfterRefusal(error);
+  });
   const onSubmit = form.handleSubmit((values) => {
     mutation.mutate(values, {
       onSuccess: () => {
         form.reset();
         showSuccess(t('spotDetail.reportSubmitted'));
       },
-      onError: refreshAfterRefusal,
     });
   });
   return { form, mutation, onSubmit };
@@ -704,8 +714,34 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
     formState: { errors: verifyErrors },
   } = useForm<VerifySpotFormValues>({ resolver: zodResolver(verifySpotSchema) });
 
-  const verifyMutation = useVerifySpotMutation(spot.id);
-  const claimMutation = useClaimSpotMutation(spot.id);
+  const tellLate = useLateFailure();
+  const verifyMutation = useVerifySpotMutation(spot.id, (error) => {
+    tellLate(error, {
+      about: spotName(spot),
+      failed: t('spotDetail.verifyError'),
+      mapper: mapParkingActionError,
+      check: [parkingKeys.spot(spot.id)],
+    });
+    refreshAfterRefusal(error);
+  });
+  // Whoever left before the answer believes that the place is recorded, and has the map in front of them: both have
+  // to say how it stands.
+  const claimMutation = useClaimSpotMutation(spot.id, (error) => {
+    tellLate(error, {
+      about: spotName(spot),
+      failed: t('spotDetail.claimError'),
+      mapper: mapParkingActionError,
+      check: [parkingKeys.spot(spot.id), parkingKeys.activeSession()],
+    });
+    if (isGivenBackRefusal(error)) {
+      // For good, so the page says it in the place of the claim.
+      rememberGivenBack(queryClient, spot.id);
+    } else if (isActiveParkingSessionConflict(error)) {
+      void refetchActiveParkingSession(queryClient, sdk).catch(() => undefined);
+    } else {
+      refreshAfterRefusal(error);
+    }
+  });
   const givenBack = useGivenBack(spot.id);
 
   const pending =
@@ -722,7 +758,6 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         resetVerify();
         showSuccess(t('spotDetail.verifySubmitted'));
       },
-      onError: refreshAfterRefusal,
     });
   });
 
@@ -740,18 +775,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
       },
       onError: (error) => {
         setConfirmingClaim(false);
-        if (isGivenBackRefusal(error)) {
-          // For good, so the page says it in the place of the claim, once.
-          rememberGivenBack(queryClient, spot.id);
-          claimMutation.reset();
-          return;
-        }
-        if (isActiveParkingSessionConflict(error)) {
-          void refetchActiveParkingSession(queryClient, sdk)
-            .catch(() => undefined);
-          return;
-        }
-        refreshAfterRefusal(error);
+        // Said once, in the place of the claim.
+        if (isGivenBackRefusal(error)) claimMutation.reset();
       },
     });
   };

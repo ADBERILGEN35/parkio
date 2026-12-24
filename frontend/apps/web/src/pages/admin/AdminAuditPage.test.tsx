@@ -225,6 +225,53 @@ describe('AdminAuditPage correlation search', () => {
   });
 });
 
+describe('AdminAuditPage pages', () => {
+  it('keeps the keyboard on the button that leads to the last or the first page', async () => {
+    listAuditEvents.mockReset().mockImplementation(async ({ page }: AdminAuditListParams) => ({
+      ...pageOf([page === 0 ? recentEvent : olderEvent]),
+      totalPages: 2,
+    }));
+    const user = userEvent.setup();
+    renderPage('/admin/audit');
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'Next' });
+
+    await user.click(next);
+    expect(await screen.findByText('Account suspended')).toBeInTheDocument();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(next).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(listAuditEvents).toHaveBeenCalledTimes(2);
+
+    const previous = screen.getByRole('button', { name: 'Previous' });
+    await user.click(previous);
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    expect(previous).toHaveFocus();
+  });
+
+  it('does not say that nothing matches before the next search has been answered', async () => {
+    let answer!: () => void;
+    listAuditEvents.mockReset().mockImplementation(({ result }: AdminAuditListParams) =>
+      result === 'FAILURE'
+        ? Promise.resolve(pageOf([]))
+        : new Promise((resolve) => (answer = () => resolve(pageOf([recentEvent])))),
+    );
+    const user = userEvent.setup();
+    renderPage('/admin/audit?result=FAILURE');
+    expect(await screen.findByText('No matching audit events')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Result'), 'SUCCESS');
+    expect(await screen.findByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByText('No matching audit events')).not.toBeInTheDocument();
+
+    answer();
+    expect(await screen.findByText('Account reactivated')).toBeInTheDocument();
+  });
+});
+
 describe('AdminAuditPage rows', () => {
   beforeEach(() => {
     listAuditEvents.mockReset();

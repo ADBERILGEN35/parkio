@@ -6,7 +6,7 @@ import {
   type SharerCaseLink,
 } from '@parkio/types';
 import { Button, Icon, LoadingState } from '@parkio/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -14,9 +14,11 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
+import { useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { moderationKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
 import { showSuccess } from '@/lib/toast';
+import { useLateFailure } from '@/lib/useLateFailure';
 import { AccountRef, isStaffReadUnavailable, ownCaseOf, reasonLabel } from './ModerationPage.reports';
 import { AdminConfirmDialog } from './admin/AdminConfirmDialog';
 
@@ -45,10 +47,13 @@ export function OpenSharerCaseButton({ onClick }: { onClick: () => void }) {
  */
 export function SharerCaseDialog({
   from,
+  about,
   onClose,
   onOpenCase,
 }: {
   from: SharerCaseOrigin;
+  /** What the page calls the spot, or the case about it. */
+  about: string;
   onClose: () => void;
   onOpenCase: (caseId: string) => void;
 }) {
@@ -56,7 +61,8 @@ export function SharerCaseDialog({
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
   const [reason, setReason] = useState<ModerationReason | ''>('');
-  const step = useMutation({
+  const tellLate = useLateFailure();
+  const step = useAccountMutation(moderationKeys.sharerCasesRoot(), {
     mutationFn: (chosen: ModerationReason) => moderationApi.openSharerCase(from, { reason: chosen }),
     onSuccess: ({ moderationCase, isNew }) => {
       showSuccess(t(isNew ? 'sharer.opened' : 'sharer.alreadyOpen'));
@@ -65,6 +71,12 @@ export function SharerCaseDialog({
       onClose();
       onOpenCase(moderationCase.id);
     },
+    onError: (error) =>
+      tellLate(error, {
+        about,
+        failed: t('sharer.notOpened'),
+        check: [moderationKeys.casesRoot(), moderationKeys.sharerCasesRoot()],
+      }),
   });
 
   return (

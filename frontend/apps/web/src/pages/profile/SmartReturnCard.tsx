@@ -20,6 +20,7 @@ import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { focusTarget, isFocusLost } from '@/components/routeFocus';
 import { INTL_LOCALE } from '@/i18n/config';
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
+import { meKeys } from '@/data/keys';
 import { useMySmartReturnTodayQuery } from '@/data/hooks/useMeQueries';
 import {
   useCancelSmartReturnTodayMutation,
@@ -29,6 +30,7 @@ import {
   useUpdateSmartReturnSettingsMutation,
 } from '@/data/hooks/useSmartReturnMutations';
 import { showError, showSuccess } from '@/lib/toast';
+import { useLateFailure } from '@/lib/useLateFailure';
 import { type GeocodeResult } from '@/lib/geocoding';
 import {
   createSmartReturnSettingsSchema,
@@ -203,6 +205,14 @@ function PrivacyNote() {
   );
 }
 
+/** Says a failure of the card once the page was left: `failed` is one of the card's own sentences. */
+function useLateSmartReturnFailure() {
+  const { t } = useTranslation('settings');
+  const tellLate = useLateFailure();
+  return (failed: string) => (error: Error) =>
+    tellLate(error, { about: t('smartReturn.title'), failed: t(failed), check: [meKeys.smartReturn()] });
+}
+
 /* -------------------------------------------------------------------------- */
 /* Today's plan — the centre of the feature                                   */
 /* -------------------------------------------------------------------------- */
@@ -223,9 +233,10 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
   const active =
     settings.todayStatus === 'LEFT_BY_CAR' || settings.todayStatus === 'RETURN_CHECK_IN_PROGRESS';
 
-  const planMutation = useSmartReturnLeftByCarMutation();
-  const notByCar = useSmartReturnNotByCarMutation();
-  const cancel = useCancelSmartReturnTodayMutation();
+  const tellLate = useLateSmartReturnFailure();
+  const planMutation = useSmartReturnLeftByCarMutation(tellLate('smartReturn.planSaveError'));
+  const notByCar = useSmartReturnNotByCarMutation(tellLate('smartReturn.planUpdateError'));
+  const cancel = useCancelSmartReturnTodayMutation(tellLate('smartReturn.cancelError'));
 
   const busy = planMutation.isPending || notByCar.isPending || cancel.isPending;
   const failure = planMutation.isError
@@ -605,7 +616,7 @@ function SmartReturnSettingsForm({
 }) {
   const { t } = useTranslation('settings');
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const mutation = useUpdateSmartReturnSettingsMutation();
+  const mutation = useUpdateSmartReturnSettingsMutation(useLateSmartReturnFailure()('smartReturn.saveError'));
   const waiting = useSmartReturnSettingsWaiting();
   const schema = useMemo(() => createSmartReturnSettingsSchema(t), [t]);
 

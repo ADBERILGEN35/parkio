@@ -66,6 +66,7 @@ import {
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
+import { useLateFailure } from '@/lib/useLateFailure';
 import { useOnPage } from '@/lib/useOnPage';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
@@ -137,6 +138,12 @@ const SELECT_CLASS =
 const TEXTAREA_CLASS =
   'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm placeholder:text-outline focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
+/** The step from a spot to the person who shared it, and what the page calls the spot or its case. */
+type SharerStep = { from: SharerCaseOrigin; about: string };
+type AskSharerCase = (from: SharerCaseOrigin, about: string) => void;
+
+const namedCase = (t: TFunction<'moderation'>, caseId: string) => t('cases.name', { id: `${caseId.slice(0, 8)}…` });
+
 function moderationLabel(t: TFunction<'moderation'>, group: string, value: string): string {
   const key = `${group}.${value}`;
   const translated = t(key);
@@ -171,7 +178,7 @@ export function ModerationPage() {
   }, [selected]);
 
   // Held by the page, not by the row it was asked from: a colleague's decision can take that row away.
-  const [sharerStep, setSharerStep] = useState<SharerCaseOrigin | null>(null);
+  const [sharerStep, setSharerStep] = useState<SharerStep | null>(null);
   // Closed without a case, and the button that asked for it has gone: the keyboard starts at the top.
   useEffect(() => {
     if (!sharerStep) return undefined;
@@ -183,7 +190,7 @@ export function ModerationPage() {
   return (
     <PageShell title={t('title')}>
       <div className="flex flex-col gap-lg">
-        <SpotReviewQueueCard onAskSharerCase={setSharerStep} />
+        <SpotReviewQueueCard onAskSharerCase={(from, about) => setSharerStep({ from, about })} />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-3 lg:items-start">
           <div className="lg:col-span-1">
             <CasesCard selectedCaseId={selectedCaseId} onSelect={selectCase} />
@@ -204,7 +211,7 @@ export function ModerationPage() {
                 key={selectedCaseId}
                 caseId={selectedCaseId}
                 onOpenCase={selectCase}
-                onAskSharerCase={setSharerStep}
+                onAskSharerCase={(from, about) => setSharerStep({ from, about })}
               />
             ) : (
               <Card title={t('detail.title')}>
@@ -221,7 +228,7 @@ export function ModerationPage() {
         <ReportsWithoutCaseCard />
       </div>
       {sharerStep ? (
-        <SharerCaseDialog from={sharerStep} onClose={() => setSharerStep(null)} onOpenCase={selectCase} />
+        <SharerCaseDialog {...sharerStep} onClose={() => setSharerStep(null)} onOpenCase={selectCase} />
       ) : null}
     </PageShell>
   );
@@ -288,11 +295,7 @@ function useReviewTimeLeft({ item, receivedAt }: QueuedReview): {
  * with its real age (time since it was submitted) and the time left before an approval stops
  * publishing it. A decision is recorded on a moderation case, so it is audited like any other.
  */
-function SpotReviewQueueCard({
-  onAskSharerCase,
-}: {
-  onAskSharerCase: (from: SharerCaseOrigin) => void;
-}) {
+function SpotReviewQueueCard({ onAskSharerCase }: { onAskSharerCase: AskSharerCase }) {
   const { parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const heading = useSectionHeading('spot-reviews');
@@ -381,7 +384,7 @@ function SpotReviewQueueCard({
                   queued={queued}
                   onDecided={() => hideDecided(queued.item.id)}
                   onReviewOver={() => updateConflicted((next) => next.set(queued.item.id, queued))}
-                  onAskSharerCase={() => onAskSharerCase({ spotId: queued.item.id })}
+                  onAskSharerCase={() => onAskSharerCase({ spotId: queued.item.id }, queuedSpotName(queued.item))}
                   onDismiss={() => {
                     updateConflicted((next) => next.delete(queued.item.id));
                     hideDecided(queued.item.id);
@@ -468,7 +471,9 @@ function SpotReviewItem({
   const inFlight = useRef(false);
   // A moderator may not decide on a spot they shared (#808); moderation-service refuses it too.
   const ownSpot = item.submittedByYou;
-  const onPage = useOnPage();
+  const mapDecisionError = (error: ParkioApiError) =>
+    decidedByOther(error) ? t('spotReviews.decidedByOther') : mapModerationError(t, error);
+  const tellLate = useLateFailure();
 
   const decideMutation = useAccountMutation(moderationKeys.spotReviewQueue(), {
     mutationFn: (decision: SpotReviewDecision) =>
@@ -494,7 +499,12 @@ function SpotReviewItem({
       // The next fetch leaves the spot out. The row stays, with the reason and the note, until the
       // moderator removes it.
       if (isReviewOver(error)) onReviewOver();
-      if (!onPage.current && decidedByOther(error)) showError(t('spotReviews.decidedByOther'));
+      tellLate(error, {
+        about: queuedSpotName(item),
+        failed: decidedByOther(error) ? '' : t('spotReviews.notRecorded'),
+        mapper: mapDecisionError,
+        check: [moderationKeys.casesRoot()],
+      });
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
     onSettled: () => {
@@ -546,7 +556,7 @@ function SpotReviewItem({
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-xs">
           <p className="m-0 break-words text-body-md font-semibold text-on-surface">
-            {item.addressText ?? `${item.latitude}, ${item.longitude}`}
+            {queuedSpotName(item)}
           </p>
           <p className="m-0 flex items-center gap-xs text-label-sm text-on-surface-variant">
             <Icon name="schedule" className="text-[0.875rem] leading-none" />
@@ -659,14 +669,7 @@ function SpotReviewItem({
           {ownSpot ? null : <OpenSharerCaseButton onClick={onAskSharerCase} />}
         </div>
         {decideMutation.isError ? (
-          <FriendlyApiErrorMessage
-            error={decideMutation.error}
-            mapper={(error) =>
-              decidedByOther(error)
-                ? t('spotReviews.decidedByOther')
-                : mapModerationError(t, error)
-            }
-          />
+          <FriendlyApiErrorMessage error={decideMutation.error} mapper={mapDecisionError} />
         ) : null}
         {reviewOver ? (
           <Button ref={dismissRef} variant="ghost" className="self-start" onClick={onDismiss}>
@@ -677,6 +680,9 @@ function SpotReviewItem({
     </li>
   );
 }
+
+/** What the queue calls a spot. */
+const queuedSpotName = (item: SpotReviewQueueItem) => item.addressText ?? `${item.latitude}, ${item.longitude}`;
 
 /** A decision refused because the spot already has one; other 409s keep their own text. */
 function decidedByOther(error: unknown): boolean {
@@ -988,7 +994,7 @@ function CaseDetailCard({
 }: {
   caseId: string;
   onOpenCase: (caseId: string) => void;
-  onAskSharerCase: (from: SharerCaseOrigin) => void;
+  onAskSharerCase: AskSharerCase;
 }) {
   const { moderationApi, parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
@@ -1060,7 +1066,18 @@ function CaseDetailCard({
       checkingHolder.current = false;
     }
   };
-  const onPage = useOnPage();
+  const caseName = query.data
+    ? `${namedCase(t, caseId)} (${moderationLabel(t, 'reason', query.data.reason)})`
+    : namedCase(t, caseId);
+  const tellLate = useLateFailure();
+  const tellLateHere = (error: unknown, failed: string) =>
+    tellLate(error, {
+      about: caseName,
+      failed,
+      // An open case refuses some actions with this code as well: the page's "already closed" could be wrong.
+      mapper: (refused) => (refused.code === 'INVALID_CASE_STATE' ? null : mapModerationError(t, refused)),
+      check: [moderationKeys.casesRoot(), moderationKeys.caseDetail(caseId)],
+    });
   const assignMutation = useAccountMutation(moderationKeys.casesRoot(), {
     mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
@@ -1068,7 +1085,7 @@ function CaseDetailCard({
       void invalidateCases();
     },
     onError: (error) => {
-      if (!onPage.current) showError(t('detail.assignError'));
+      tellLateHere(error, t('detail.assignError'));
       refreshAfterRefusal(error);
     },
     onSettled: () => setTakeOverFrom(null),
@@ -1108,7 +1125,7 @@ function CaseDetailCard({
       showSuccess(t('detail.resolveSuccess'));
     },
     onError: (error) => {
-      if (!onPage.current) showError(t('detail.resolveError'));
+      tellLateHere(error, t('detail.resolveError'));
       refreshAfterRefusal(error);
     },
     onSettled: () => setConfirming(null),
@@ -1275,7 +1292,7 @@ function CaseDetailCard({
         {hasAdminRole(roles) && ownCase === null ? (
           <SharerCasesSection
             moderationCase={moderationCase}
-            onAsk={() => onAskSharerCase({ caseId })}
+            onAsk={() => onAskSharerCase({ caseId }, caseName)}
             onOpenCase={onOpenCase}
           />
         ) : null}
@@ -1681,6 +1698,7 @@ function AppealItem({
         admin ? (
           <ResolveAppealForm
             appealId={appeal.id}
+            caseId={appeal.caseId}
             givesBack={t(appealGivesBackKey(decision?.action))}
             onAnswered={onAnswered}
           />
@@ -1710,10 +1728,12 @@ function AppealItem({
 
 function ResolveAppealForm({
   appealId,
+  caseId,
   givesBack,
   onAnswered,
 }: {
   appealId: string;
+  caseId: string;
   givesBack: string;
   /** The appeal was answered, here or by somebody else, or is gone: the next read takes this form away. */
   onAnswered: () => void;
@@ -1741,6 +1761,7 @@ function ResolveAppealForm({
   // Either answer is final: the admin confirms it, with what accepting gives back in view.
   const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
   const onPage = useOnPage();
+  const tellLate = useLateFailure();
   const resolveMutation = useAccountMutation(moderationKeys.appealsRoot(), {
     mutationFn: (values: ResolveAppealFormValues) =>
       moderationApi.resolveModerationAppeal(appealId, {
@@ -1755,11 +1776,15 @@ function ResolveAppealForm({
     onError: (error) => {
       if (isAppealOver(error)) {
         // The next read takes this form away, and a message in it would go along.
-        showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
+        if (onPage.current) showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
         onAnswered();
-      } else if (!onPage.current) {
-        showError(t('appeals.resolveError'));
       }
+      tellLate(error, {
+        about: namedCase(t, caseId),
+        failed: t('appeals.resolveError'),
+        mapper: (refused) => mapModerationError(t, refused, 'admin'),
+        check: [moderationKeys.appealsRoot(), moderationKeys.casesRoot()],
+      });
       if (isRefusal(error)) refresh();
     },
     onSettled: () => setConfirming(null),

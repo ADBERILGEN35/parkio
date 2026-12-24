@@ -167,6 +167,38 @@ describe('AdminUsersPage search and paging', () => {
     expect(router.state.location.search).toBe('?q=oldx&page=0');
   });
 
+  it('keeps the keyboard on the button that leads to the first or the last page', async () => {
+    const requests: Array<string | null> = [];
+    server.use(
+      http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
+      http.get(`${API_BASE}/admin/users`, ({ request }) => {
+        const requested = new URL(request.url).searchParams.get('page');
+        requests.push(requested);
+        const user = requested === '0' ? { ...ERASING_USER, email: 'first@example.test' } : ERASING_USER;
+        return HttpResponse.json({ content: [user], page: Number(requested), size: 20, totalElements: 21, totalPages: 2 });
+      }),
+    );
+    renderWithProviders(<AdminUsersPage />, { authRoles: ['ADMIN'], initialEntries: ['/admin/users?page=1'] });
+    expect(await screen.findByText('leaving@example.test')).toBeInTheDocument();
+    const user = userEvent.setup();
+    const previous = screen.getByRole('button', { name: 'Previous' });
+
+    await user.click(previous);
+    expect(await screen.findByText('first@example.test')).toBeInTheDocument();
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    expect(previous).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests).toEqual(['1', '0']);
+
+    const next = screen.getByRole('button', { name: 'Next' });
+    await user.click(next);
+    expect(await screen.findByText('leaving@example.test')).toBeInTheDocument();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(next).toHaveFocus();
+  });
+
   it('offers the last page for a page past the end', async () => {
     const pages: Array<string | null> = [];
     server.use(

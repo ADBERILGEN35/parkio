@@ -132,6 +132,29 @@ describe('AdminUserDetailPage confirm dialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('keeps the keyboard in the dialog while the request runs, and the reason as it was sent', async () => {
+    let done!: () => void;
+    suspendUser.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    const dialog = screen.getByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Suspend' });
+    await user.type(reasonField(), 'spam');
+
+    await user.click(confirm);
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-busy', 'true'));
+    expect(confirm).toHaveFocus();
+    await user.type(reasonField(), ' and more');
+    expect(reasonField()).toHaveValue('spam');
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeInTheDocument();
+
+    await act(async () => done());
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(suspendUser).toHaveBeenCalledExactlyOnceWith(USER_ID, { reason: 'spam' });
+  });
+
   it('keeps Shift+Tab inside the dialog after a click on its text', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -730,9 +753,17 @@ describe('AdminUserDetailPage when the address names another account', () => {
   });
 
   it.each([
-    ['a refusal', refused],
-    ['a lost connection', new Error('offline')],
-  ])('tells %s of the account left behind in a message, not on the other one', async (_case, error) => {
+    [
+      'a refusal',
+      refused,
+      'driver@example.test: The action was not carried out. This administrative action is invalid.',
+    ],
+    [
+      'a lost connection',
+      new Error('offline'),
+      'driver@example.test: We did not hear back, so it may have been saved all the same. Check before you try again.',
+    ],
+  ])('tells %s of the account left behind in a message, not on the other one', async (_case, error, says) => {
     let fail!: (error: Error) => void;
     suspendUser.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
     const said = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
@@ -744,9 +775,22 @@ describe('AdminUserDetailPage when the address names another account', () => {
     expect(screen.getByRole('heading', { name: 'other@example.test' })).toBeInTheDocument();
     await act(async () => fail(error));
 
-    await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith('Action failed'));
+    await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(says));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('names the account left behind when its action is done, too', async () => {
+    let done!: () => void;
+    suspendUser.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
+    const said = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    const { user, back } = await askToSuspend();
+    await user.keyboard('{Enter}');
+
+    await back();
+    await act(async () => done());
+
+    await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith('driver@example.test: Admin action completed'));
   });
 });
 

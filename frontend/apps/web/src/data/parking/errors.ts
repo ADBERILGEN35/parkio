@@ -35,8 +35,8 @@ export function mapParkingActionError(error: ParkioApiError): string | null {
   if (error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
     return i18n.t('errors:code.IDEMPOTENCY_REQUEST_IN_PROGRESS');
   }
-  // Says how long to wait, which the server named.
-  if (error.code === 'CLAIM_LIMIT_REACHED') {
+  // How long to wait, which the server named, and that this one is over for this driver.
+  if (error.code === 'CLAIM_LIMIT_REACHED' || error.code === 'SPOT_ALREADY_GIVEN_BACK') {
     return describeLocalizedApiError(error, i18n.t).message;
   }
   if (error.status === 409) {

@@ -1,6 +1,6 @@
 import type { WaitlistSubscriptionStatus } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -83,6 +83,8 @@ export function AdminWaitlistPage() {
 
   const listQuery = useQuery({
     queryKey: adminKeys.waitlist(status, createdFrom, createdTo, page),
+    // The list and its buttons stay while the next page or search loads, and the keyboard with them.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       waitlistApi.adminList({
         status: status || undefined,
@@ -265,7 +267,7 @@ export function AdminWaitlistPage() {
           <p role="alert" className="m-0 text-body-md text-error">
             {t('waitlist.rangeInvalid')}
           </p>
-        ) : listQuery.isPending ? (
+        ) : listQuery.isPending || (listQuery.isPlaceholderData && listQuery.data.content.length === 0) ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : listQuery.data === undefined || isReadRefused(listQuery.error) ? (
           <RetryableErrorAlert error={listQuery.error} onRetry={listQuery.refetch} retrying={listQuery.isFetching} />
@@ -335,14 +337,15 @@ export function AdminWaitlistPage() {
               <Button
                 type="button"
                 variant="ghost"
-                disabled={page <= 0}
+                // Not `disabled`: the press that leads to the first or last page would lose the keyboard.
+                aria-disabled={page <= 0}
                 onClick={() => update({ page: String(page - 1) })}
               >
                 {t('common.previous')}
               </Button>
               <span className="text-body-md text-on-surface-variant">
                 {t('waitlist.pageLabel', {
-                  page: page + 1,
+                  page: listQuery.data.page + 1,
                   pages: Math.max(listQuery.data.totalPages, 1),
                   total: listQuery.data.totalElements,
                 })}
@@ -350,7 +353,7 @@ export function AdminWaitlistPage() {
               <Button
                 type="button"
                 variant="ghost"
-                disabled={page + 1 >= listQuery.data.totalPages}
+                aria-disabled={page + 1 >= listQuery.data.totalPages}
                 onClick={() => update({ page: String(page + 1) })}
               >
                 {t('common.next')}

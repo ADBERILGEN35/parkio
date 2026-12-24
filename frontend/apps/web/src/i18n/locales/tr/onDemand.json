@@ -40,5 +40,8 @@
   },
   "notifications": {
     "openPointHistory": "Puan geçmişini aç"
+  },
+  "leftPage": {
+    "unanswered": "Yanıt alınamadı; işleminiz kaydedilmiş olabilir. Yeniden denemeden önce kontrol edin."
   }
 }
