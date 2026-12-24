@@ -21,7 +21,10 @@ describe('buildRasterStyle', () => {
   it('builds a valid key-free OSM style by default', () => {
     const style = buildRasterStyle();
     expect(style.version).toBe(8);
-    expect(style.sources['osm-raster'].tiles).toHaveLength(3);
+    // The one address OpenStreetMap's tile policy names; its a/b/c names are the old way.
+    expect(style.sources['osm-raster'].tiles).toEqual([
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    ]);
     expect(style.layers[0]).toEqual({ id: 'osm-raster', type: 'raster', source: 'osm-raster' });
     expect(style.sources['osm-raster'].attribution).toContain('OpenStreetMap');
   });

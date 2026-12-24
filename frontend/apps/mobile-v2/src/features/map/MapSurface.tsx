@@ -22,6 +22,7 @@ import {
   type MapMunicipalMarkerPayload,
   type MapSpotMarker,
 } from './mapHtml';
+import { mapUserAgentName } from './mapUserAgent';
 import {
   shouldAllowMapWebViewNavigation,
   shouldAllowMapWebViewOpenWindow,
@@ -428,6 +429,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         }}
         // Inline HTML document only — no remote top-level origins.
         originWhitelist={['about:blank']}
+        applicationNameForUserAgent={mapUserAgentName()}
         javaScriptEnabled
         // MapLibre DOM markers / localStorage not required; keep false for surface area.
         domStorageEnabled={false}
