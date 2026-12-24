@@ -182,11 +182,17 @@ jobs:
       - name: The drill leaves none of its rows behind
         run: |
           set -euo pipefail
-          rows() { docker exec "parkio-postgres-$1" psql -U "parkio_$1" -d "parkio_$1" -tAc "SELECT count(*) FROM $2"; }
+          source scripts/lib/restore-drill-services.sh
+          ask() { docker exec "parkio-postgres-$1" psql -U "parkio_${1//-/}" -d "parkio_${1//-/}" -tAc "$2"; }
           for place in "parking parking_spots" "gateway waitlist_interest" "auth auth_users" "auth erased_user_tombstones"; do
-            left="$(rows $place)"
+            left="$(ask "${place% *}" "SELECT count(*) FROM ${place#* }")"
             echo "$place: $left"
             [ "$left" = 0 ]
+          done
+          for database in "${PARKIO_POSTGRES_COMPOSE_SERVICES[@]#postgres-}"; do
+            left="$(ask "$database" "SELECT to_regclass('parkio_restore_drill')")"
+            echo "$database: ${left:-no table of the drill}"
+            [ -z "$left" ]
           done
 
       - name: Isolated MinIO backup/restore checksum

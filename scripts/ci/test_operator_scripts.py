@@ -157,6 +157,10 @@ class OperatorScriptsTest(unittest.TestCase):
                 run, log = self.drill("docker-compose.yml", *args)
                 self.assertEqual((2, ""), (run.returncode, log), run.stdout + run.stderr)
                 self.assertIn("docs/operations/restore-drill-01-isolated-database.md", run.stderr)
+        # The offsite drill hands the variables of that file on to the drill.
+        run, log = self.run_script(ROOT / "scripts/restore-drill-offsite.sh", "--env-file", env_file.as_posix())
+        self.assertEqual((2, ""), (run.returncode, log), run.stdout + run.stderr)
+        self.assertIn("PARKIO_DRILL_CONFIRM=local-or-ci", run.stderr)
 
     def test_the_drill_never_writes_into_production(self):
         copy = self.folder / "copy"
@@ -173,6 +177,16 @@ class OperatorScriptsTest(unittest.TestCase):
     def test_the_drill_starts_on_a_stack_that_may_be_thrown_away(self):
         run, log = self.drill("docker-compose.yml", PARKIO_DRILL_CONFIRM="local-or-ci")
         self.assertIn("exec -i parkio-postgres-gateway psql", log, run.stdout + run.stderr)
+
+    def test_a_drill_that_breaks_off_takes_its_table_and_rows_out_again(self):
+        self.stand_in("docker", 'echo "$*" >> "$LOG"\ncase "$*" in *to_regclass*) echo t ;; *"CREATE TABLE"*) exit 1 ;; esac\n')
+        run, log = self.run_script(ROOT / "scripts/restore-drill.sh", "--service", "gateway",
+                                   PARKIO_DRILL_CONFIRM="local-or-ci")
+        self.assertEqual(1, run.returncode, run.stdout + run.stderr)
+        self.assertIn("INSERT INTO waitlist_interest", log)
+        last = log[log.rindex("exec -i parkio-postgres-gateway"):]
+        self.assertIn("DROP TABLE IF EXISTS parkio_restore_drill;", last)
+        self.assertIn("DELETE FROM waitlist_interest WHERE id = 'aaaaaaaa-", last)
 
     # --- the clean-up of the test accounts ---------------------------------------------------------------------
 
