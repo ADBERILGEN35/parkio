@@ -256,6 +256,10 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count(
             "Error catalogue coverage passed: 124 codes, each with a tr and an en message.",
             pattern["error catalogue codes"]), 124)
+        # The summary line of frontend/scripts/contracts/client-operations.mjs.
+        self.assertEqual(ci_gate.evidence_count(
+            "Client operation coverage passed: 130 operations of the shared client, each mapped by a controller (177 mappings read).",
+            pattern["client operations compared"]), 130)
         # The summary line of frontend/scripts/contracts/enum-labels.mjs (#809).
         self.assertEqual(ci_gate.evidence_count(
             "Enum label coverage passed: 19 constants in 2 enums, each with a tr and an en label.",

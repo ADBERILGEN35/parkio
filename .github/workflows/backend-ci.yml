@@ -125,6 +125,13 @@ jobs:
       - name: Enum label coverage
         run: node frontend/scripts/contracts/enum-labels.mjs
 
+      # Each operation of the client that both apps share (frontend/packages/api-client) has to be mapped by a
+      # controller. The services' tests change with a renamed path and the apps' tests are mocked, so no other
+      # test sees one. It must fail on a backend-only change as well, and the CI gate requires its summary line
+      # (.github/ci-gate-policy.json).
+      - name: Client operation coverage
+        run: node frontend/scripts/contracts/client-operations.mjs
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v7
