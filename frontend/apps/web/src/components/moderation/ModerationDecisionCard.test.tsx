@@ -72,7 +72,7 @@ describe('ModerationDecisionCard', () => {
     );
     expect(screen.getByText(/system policy migration/i)).toBeInTheDocument();
     expect(screen.getByTestId('decision-subtitle')).toHaveTextContent(
-      /NOT rejected because of image quality/i,
+      /not rejected for the quality of the photo/i,
     );
     expect(screen.queryByText(/Automatic check/)).not.toBeInTheDocument();
   });

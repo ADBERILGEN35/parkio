@@ -496,7 +496,7 @@ function MapView({
   );
   /** The car park asked for by name: by the URL, or picked from the favourites or the recommendations (WMAP-18). */
   const [namedFacilityId, setNamedFacilityId] = useState(initialSearch.facilityId);
-  /** One that could not be read: the address keeps it for the next reload, until another place is chosen. */
+  /** One that could not be read: the address keeps it for a reload, until the next search or choice. */
   const [unreadFacilityId, setUnreadFacilityId] = useState<string | null>(null);
   // A selection restored from the URL counts as made on the map: the list brings its card into view.
   const [selectionOrigin, setSelectionOrigin] = useState<DiscoverySelectionOrigin | null>(
@@ -1343,6 +1343,7 @@ function MapView({
       if (!counted) questionRef.current += 1;
       // A notice about the position speaks of the search before this one, or of the default centre.
       if (!defaultCenter) setGeoError(null);
+      setUnreadFacilityId(null);
       setParams(values);
       if (!reveal) return;
       if (!isDesktop) setSheetState('half');
@@ -1453,17 +1454,6 @@ function MapView({
     return null;
   }, [getValues, trigger]);
 
-  /** Center on a geocoded place and run the existing nearby search there. */
-  const selectPlace = (result: GeocodeResult) => {
-    const optional = currentOptionalSearchFields();
-    if (!optional) return;
-    applyCoords(result.lat, result.lng);
-    setMapZoom(LOCATED_ZOOM);
-    setRecenterRequest((request) => request + 1);
-    setCenterSource({ kind: 'place', label: result.primary || result.secondary });
-    runSearch({ lat: result.lat, lng: result.lng, ...optional });
-  };
-
   /** From a place without car park data to a city that has it. */
   const showCoveredCity = () => {
     const optional = currentOptionalSearchFields();
@@ -1476,10 +1466,10 @@ function MapView({
   };
 
   /**
-   * WMAP-18: a favourite car park or a recommended place that the current results do not hold.
-   * The map moves there and searches around it, and the place is selected at once: a selection
-   * waits for the answers of the current search, so it stays once that search returns it. False
-   * when the search cannot run (an unreadable radius, which the form then shows).
+   * A place chosen in the search field, or a favourite car park or a recommended place that the current
+   * results do not hold (WMAP-18). The map moves there and searches around it. A car park or a spot is
+   * selected at once: a selection waits for the answers of the current search, so it stays once that
+   * search returns it. False when the search cannot run (an unreadable radius, which the form then shows).
    */
   const searchAroundPlace = useCallback(
     (place: { latitude: number; longitude: number; label: string }) => {
@@ -1494,6 +1484,18 @@ function MapView({
     },
     [applyCoords, currentOptionalSearchFields, runSearch],
   );
+
+  /** A car park that was found by its name opens, too. */
+  const selectPlace = (result: GeocodeResult) => {
+    const { facilityId, lat, lng } = result;
+    const searched = searchAroundPlace({ latitude: lat, longitude: lng, label: result.primary || result.secondary });
+    if (!searched || !facilityId || !municipalDiscoveryEnabled) return;
+    if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
+    setNamedFacilityId(facilityId);
+    selectMunicipalFacility(facilityId, 'list');
+    // The card is what was asked for, and on a phone the keyboard of the field would cover it.
+    moveFocusToPreview(document.activeElement as HTMLElement | null, true);
+  };
 
   const handleQuickFavouriteParking = useCallback(
     (facilityId: string) => {

@@ -30,11 +30,12 @@ import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { outsideCoveredCities } from '@/lib/coveredCities';
 import { focusIsLost } from '@/lib/focusIsLost';
-import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
+import { GEOCODING_FETCH_LIMIT, type GeocodeResult } from '@/lib/geocoding';
 import {
   publicExploreAnswerTime,
   toMunicipalFacilityFromPublicExplore,
 } from '@/lib/publicExploreFacilityAdapter';
+import { PUBLIC_EXPLORE_LIMIT, PUBLIC_EXPLORE_RADIUS_METERS } from '@/lib/publicExploreScope';
 import { municipalOccupancyText } from '@/lib/municipalOccupancyText';
 import { hasFacilityPage } from '@/lib/roadsideInventory';
 import { useAreaSearchOffer } from '@/lib/useAreaSearchOffer';
@@ -51,9 +52,6 @@ const NearbySpotsMap = lazy(
   ),
 );
 
-/** Certified R6A anonymous caps — never exceed on the client. */
-const PUBLIC_EXPLORE_LIMIT = 6;
-const PUBLIC_EXPLORE_RADIUS_METERS = 5_000;
 /** CL-F20: one automatic retry after a failed public query; after that the visitor retries. */
 const PUBLIC_EXPLORE_QUERY_RETRIES = 1;
 /** How often an open page asks again, as the phone app does; TanStack Query pauses it in a hidden tab. */
@@ -76,6 +74,8 @@ interface SelectedDestination {
   label: string;
   lat: number;
   lng: number;
+  /** Set for a car park that was found by its name. */
+  facilityId?: string | null;
 }
 
 /**
@@ -189,9 +189,7 @@ export function PublicExplorePage() {
 
   const publicSearchFn = useCallback(
     (query: string, signal: AbortSignal, near?: LatLng | null) =>
-      publicGeocodingApi
-        .searchPlacesResponse(query, GEOCODING_FETCH_LIMIT, signal, near)
-        .then(placesFromSearchResponse),
+      publicGeocodingApi.searchPlacesResponse(query, GEOCODING_FETCH_LIMIT, signal, near),
     [publicGeocodingApi],
   );
 
@@ -263,16 +261,17 @@ export function PublicExplorePage() {
         })
       : null;
 
+  // A car park has its own pin, which the flag would cover.
   const destinationMarker = useMemo(
     () =>
-      selectedDestination
+      selectedDestination && !municipalFacilities.some(({ id }) => id === selectedDestination.facilityId)
         ? {
             latitude: selectedDestination.lat,
             longitude: selectedDestination.lng,
             label: selectedDestination.label,
           }
         : null,
-    [selectedDestination],
+    [municipalFacilities, selectedDestination],
   );
 
   // The map frames the first answer to each search. A refresh may bring other car parks, but it must
@@ -385,11 +384,13 @@ export function PublicExplorePage() {
   }, [selectedDestination, userLocation, userLocationZoom]);
 
   const selectDestination = useCallback((result: GeocodeResult) => {
+    const { facilityId } = result;
     const next: SelectedDestination = {
       id: result.id,
       label: result.primary,
       lat: result.lat,
       lng: result.lng,
+      facilityId,
     };
     questionRef.current += 1;
     // Never assign destination coordinates to userLocation.
@@ -397,9 +398,11 @@ export function PublicExplorePage() {
     setDiscoveryOrigin({ lat: next.lat, lng: next.lng });
     setMapCenter({ lat: next.lat, lng: next.lng });
     setMapZoom(DESTINATION_ZOOM);
-    setSelectedId(null);
+    setSelectedId(facilityId ?? null);
+    // The card is what was asked for, and on a phone the keyboard of the field would cover it.
+    if (facilityId) moveFocusToPreview(document.activeElement as HTMLElement | null, true);
     setLocationFeedback(null);
-  }, []);
+  }, [moveFocusToPreview]);
 
   const searchArea = (next: LatLng) => {
     areaSearchPendingRef.current = true;

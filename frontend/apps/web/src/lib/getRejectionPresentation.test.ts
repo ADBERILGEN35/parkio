@@ -35,7 +35,7 @@ describe('getRejectionPresentation', () => {
     expect(result.title).toMatch(/system policy migration/i);
     expect(result.sourceLabel).toMatch(/system migration/i);
     expect(result.displayStatus).toMatch(/system policy migration/i);
-    expect(result.message).toMatch(/does not mean the photo was judged inappropriate by AI/i);
+    expect(result.message).toMatch(/does not mean the check found the photo unsuitable/i);
     expect(result.tone).toBe('neutral');
   });
 
@@ -84,7 +84,7 @@ describe('getRejectionPresentation', () => {
       source: 'AI_POLICY',
       t,
     });
-    expect(withoutServer.message).toMatch(/rejected under the validation policy/i);
+    expect(withoutServer.message).toMatch(/did not pass our check/i);
   });
 
   it('resolves TR copy for legacy migration', async () => {

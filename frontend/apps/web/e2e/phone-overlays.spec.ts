@@ -288,6 +288,28 @@ test.describe('floating parts at 360x740', () => {
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
   });
 
+  test('a message with a button keeps the width for its words, with text at 200 % on a 320 px phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const session = await page.context().newCDPSession(page);
+    await session.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+    await expect(page.getByRole('button', { name: /Search results, half/ })).toBeVisible({ timeout: 15_000 });
+    await page.evaluate(async () => {
+      const { showErrorWithReload } = await import('/src/lib/toast.ts');
+      showErrorWithReload('This part of Parkio could not be loaded.', 'Reload');
+    });
+    const toast = page.locator('[data-sonner-toast]');
+    await expect(toast).toBeVisible();
+    await toastSettled(page);
+
+    const whole = (await toast.boundingBox())!;
+    const words = (await toast.locator('[data-title]').boundingBox())!;
+    const button = (await toast.getByRole('button', { name: 'Reload' }).boundingBox())!;
+    expect(words.width).toBeGreaterThan(whole.width * 0.6);
+    expect(button.y).toBeGreaterThanOrEqual(words.y + words.height);
+    expect(button.x + button.width).toBeLessThanOrEqual(whole.x + whole.width);
+  });
+
   test('on /map "I parked" keeps its button in view above a selected spot while a toast shows', async ({ page }) => {
     // WEBX-07 (WMAP-27): a toast moves the cards down by its room. While a place is selected, "I parked"
     // keeps one row, so its button and the spot's details link both lie inside the cards' room, which

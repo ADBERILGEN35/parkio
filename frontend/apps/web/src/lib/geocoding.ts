@@ -9,7 +9,7 @@
  */
 import type { GeocodingApi } from '@parkio/api-client';
 import type { LatLng } from '@parkio/geo';
-import type { GeocodeResult, GeocodeSearchResponse } from '@parkio/types';
+import type { GeocodeSearchResponse } from '@parkio/types';
 
 export type { GeocodeResult } from '@parkio/types';
 
@@ -38,13 +38,13 @@ export class PlaceSearchBusyError extends Error {
 }
 
 /**
- * The places of a search answer. An answer marked `degraded` has none and is raised as
- * {@link PlaceSearchBusyError}, so no caller reads it as an empty result. Backends that predate
- * the flag never send it.
+ * A search answer as it came, unless it is marked `degraded` and holds nothing: that is raised as
+ * {@link PlaceSearchBusyError}, so no caller reads it as an empty result. One that is marked and holds car
+ * parks keeps its mark: no places were searched. Backends that predate the flag never send it.
  */
-export function placesFromSearchResponse(response: GeocodeSearchResponse): GeocodeResult[] {
+export function answeredSearch(response: GeocodeSearchResponse): GeocodeSearchResponse {
   if (response.degraded === true && response.results.length === 0) throw new PlaceSearchBusyError();
-  return response.results;
+  return response;
 }
 
 /**
@@ -60,10 +60,8 @@ export async function geocodePlaces(
   query: string,
   signal?: AbortSignal,
   near?: LatLng | null,
-): Promise<GeocodeResult[]> {
+): Promise<GeocodeSearchResponse> {
   const trimmed = query.trim();
-  if (!trimmed) return [];
-  return placesFromSearchResponse(
-    await geocodingApi.searchPlacesResponse(trimmed, GEOCODING_FETCH_LIMIT, signal, near),
-  );
+  if (!trimmed) return { results: [] };
+  return geocodingApi.searchPlacesResponse(trimmed, GEOCODING_FETCH_LIMIT, signal, near);
 }

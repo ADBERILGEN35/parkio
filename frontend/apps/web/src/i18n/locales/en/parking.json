@@ -27,7 +27,7 @@
       "UNKNOWN": "Unknown"
     },
     "codes": {
-      "LEGACY_POLICY_RESET": "This record was closed during migration from the old validation policy to the new one. This does not mean the photo was judged inappropriate by AI.",
+      "LEGACY_POLICY_RESET": "This submission was closed when our photo check changed. That does not mean the check found the photo unsuitable.",
       "CLEARLY_UNRELATED_CONTENT": "The photo does not seem to show a parking spot or a road.",
       "INDOOR_SCENE": "The photo was rejected because it shows an indoor scene.",
       "SELFIE_OR_PERSONAL_PHOTO": "The photo contains a personal image rather than a parking space.",
@@ -41,8 +41,8 @@
       "LEGALITY_CONCERN": "The spot was not published because parking there looks prohibited or risky.",
       "DUPLICATE_SUBMISSION": "The submission was rejected as a duplicate.",
       "MANUAL_MODERATOR_REJECTION": "The submission was rejected by a moderator.",
-      "OTHER": "The submission was rejected under the validation policy.",
-      "UNKNOWN": "The submission was rejected under the validation policy."
+      "OTHER": "The submission did not pass our check.",
+      "UNKNOWN": "The submission did not pass our check."
     }
   },
   "decision": {
@@ -57,7 +57,7 @@
       "SYSTEM_MIGRATION_STATUS": "System migration"
     },
     "subtitle": {
-      "SYSTEM_MIGRATION": "This submission was closed as part of the migration to the new validation policy. It was NOT rejected because of image quality."
+      "SYSTEM_MIGRATION": "This submission was closed when our photo check changed. It was not rejected for the quality of the photo."
     },
     "moderatorNote": {
       "title": "Moderator note",

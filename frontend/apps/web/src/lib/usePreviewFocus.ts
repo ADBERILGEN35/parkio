@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { focusIsLost } from '@/lib/focusIsLost';
 
+/** The card in `box` takes the focus. */
+function focusCard(box: HTMLElement) {
+  const card = box.querySelector<HTMLElement>('[role="group"]');
+  if (!card) return;
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+}
+
 /**
  * The way of the keyboard into the card of a chosen place and back, the same on every page with a map.
  * A place chosen with the keyboard or by a screen reader moves the focus to its card; Escape, or such a
  * press of the card's close button, takes it back to the marker or the row the place was chosen with.
- * So does a card that goes by itself, such as when its spot was taken, with the focus in it.
+ * So does a card that goes by itself, such as when its spot was taken, with the focus in it. A card that
+ * has to wait for an answer takes the focus when it comes, unless the user has gone on by then.
  */
 export function usePreviewFocus({
   cardKey,
@@ -26,6 +35,8 @@ export function usePreviewFocus({
   // reader (such a click has no `detail`), and the one the open preview was chosen with.
   const keyboardPressRef = useRef<HTMLElement | null>(null);
   const previewTriggerRef = useRef<HTMLElement | null>(null);
+  /** The control with the focus, and its text, when a place was chosen whose card waits for an answer. */
+  const awaitingCardRef = useRef<{ control: HTMLInputElement; text: string } | null>(null);
   const [previewFocusRequest, setPreviewFocusRequest] = useState(0);
   const rememberKeyboardPress = useCallback((event: MouseEvent) => {
     keyboardPressRef.current =
@@ -33,17 +44,17 @@ export function usePreviewFocus({
   }, []);
   /**
    * A place chosen with the keyboard: its preview is next, not every marker or result after it. `wayBack`: where the
-   * focus returns to, when it is not the pressed control.
+   * focus returns to, when it is not the pressed control. `always`: not only after a press of the keyboard.
    */
-  const moveFocusToPreview = useCallback((wayBack = keyboardPressRef.current) => {
+  const moveFocusToPreview = useCallback((wayBack = keyboardPressRef.current, always = false) => {
     previewTriggerRef.current = wayBack;
-    if (keyboardPressRef.current) setPreviewFocusRequest((request) => request + 1);
+    if (always || keyboardPressRef.current) setPreviewFocusRequest((request) => request + 1);
   }, []);
   useLayoutEffect(() => {
-    const card = previewFocusRequest > 0 && previewRef.current?.querySelector<HTMLElement>('[role="group"]');
-    if (!card) return;
-    card.tabIndex = -1;
-    card.focus({ preventScroll: true });
+    if (previewFocusRequest === 0) return;
+    const control = document.activeElement as HTMLInputElement;
+    if (previewRef.current) focusCard(previewRef.current);
+    else awaitingCardRef.current = { control, text: control.value };
   }, [previewFocusRequest]);
   /** Back to where the place was chosen, or to the fallback. */
   const leavePreview = useCallback(() => {
@@ -66,6 +77,9 @@ export function usePreviewFocus({
     (box: HTMLDivElement) => {
       previewRef.current = box;
       pressedAwayRef.current = false;
+      const awaiting = awaitingCardRef.current;
+      awaitingCardRef.current = null;
+      if (awaiting?.control === document.activeElement && awaiting.control.value === awaiting.text) focusCard(box);
       return () => {
         previewRef.current = null;
         const goesAlong = !pressedAwayRef.current && box.contains(document.activeElement);

@@ -140,6 +140,33 @@ describe('PlaceSearch', () => {
   });
 
   it.each([
+    ['en', 'Search location', "Address search isn't responding right now. Only known car parks are shown."],
+    ['tr', 'Konum ara', 'Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.'],
+  ] as const)('says that only car parks were searched, chooses none, and asks again with Enter, %s', async (locale, label, says) => {
+    await withLocale(locale);
+    const carPark = { ...place('car-park:1', 'Konak'), kind: 'CAR_PARK', facilityId: '5b0c2f0e-0000-4000-8000-000000000001' };
+    const calls = serveSearch({ results: [carPark], degraded: true }, { results: [carPark], degraded: true }, { results: konakMatches });
+    const onSelect = vi.fn();
+    renderWithProviders(<PlaceSearch onSelect={onSelect} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(label), 'Konak');
+
+    expect((await screen.findByText(says)).closest('[aria-live="polite"]')).not.toBeNull();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+
+    // Its whole name was typed, but the street or the district of that name may be what is meant.
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(calls.count).toBe(2));
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('option', { name: /Konak Mahallesi/ })).toBeInTheDocument();
+    expect(calls.count).toBe(3);
+    expect(screen.queryByText(says)).not.toBeInTheDocument();
+  });
+
+  it.each([
     ['en', 'Search location', 'Type at least 3 characters', 'Could not load suggestions'],
     ['tr', 'Konum ara', 'En az 3 karakter yazın', 'Öneriler yüklenemedi'],
   ] as const)(

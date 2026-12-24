@@ -194,7 +194,7 @@ describe('MySpotsPage', () => {
     expect(await screen.findByText(/rejected by a moderator/i)).toBeInTheDocument();
     expect(screen.queryByText('Internal text')).not.toBeInTheDocument();
     expect(screen.queryByText(/—/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent(/rejected under the validation policy/);
+    expect(screen.getAllByRole('listitem')[1]).toHaveTextContent(/did not pass our check/);
   });
 
   it('links to the spot page when the list does not carry the rejection, and keeps the review-failed sentence', async () => {

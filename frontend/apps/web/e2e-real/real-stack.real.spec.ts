@@ -296,7 +296,7 @@ test('map search finds the real uploaded spot, marker selection works, and detai
   await page.getByText('Advanced coordinates').click();
   await page.getByLabel('Latitude').fill(String(uploadedSpot.latitude));
   await page.getByLabel('Longitude').fill(String(uploadedSpot.longitude));
-  await page.getByLabel('Radius (m, default 1000)').fill('500');
+  await page.getByLabel('Search radius (metres)').fill('500');
   await page.getByRole('button', { name: 'Search nearby' }).click();
 
   await expect(page.getByRole('region', { name: 'Search results' })).toBeVisible();
