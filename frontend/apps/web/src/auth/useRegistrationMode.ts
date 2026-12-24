@@ -8,6 +8,9 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
  */
 export type RegistrationModeStatus = RegistrationMode | 'CHECKING' | 'UNAVAILABLE';
 
+/** Where a visitor who wants an account goes while the mode is `CLOSED`. */
+export const WAITLIST_URL = 'https://parkio.dev/#waitlist';
+
 export interface RegistrationModeState {
   readonly mode: RegistrationModeStatus;
   /** Whether the server gave `mode`. An answer this build does not know shows as `CLOSED`, unconfirmed. */

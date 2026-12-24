@@ -319,6 +319,28 @@ test.describe('floating parts at 360x740', () => {
     expect(await coveredParts(page, MAP_PARTS), 'with a toast').toEqual([]);
   });
 
+  for (const [locale, show, detailsLink, wayButton] of [
+    ['en', 'Show 6 Harbour Road on map', 'View spot details', /^Directions:/],
+    ['tr', '6 Harbour Road konumunu haritada göster', 'Park yeri detaylarını gör', /^Yol tarifi:/],
+  ] as const) {
+    test(`on /map the way to a selected spot takes no row of its own (${locale})`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('parkio.locale', value), locale);
+      await page.goto(`/map?lat=${CENTER.lat}&lng=${CENTER.lng}`);
+      const showLast = page.getByRole('button', { name: show, exact: true });
+      await showLast.focus();
+      await showLast.press('Enter');
+      const details = page.getByRole('link', { name: detailsLink });
+      await expect(details).toBeVisible();
+      const way = await page.getByRole('button', { name: wayButton }).elementHandle();
+      // Both in one look at the page: the card still moves in.
+      const [detailsRow, wayRow] = await details.evaluate(
+        (link, button) => [link, button!].map((part) => part.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })),
+        way,
+      );
+      expect(wayRow).toEqual(detailsRow);
+    });
+  }
+
   test('on /map a selected spot keeps its details link in view when the cards outgrow their room', async ({ page }) => {
     // WMAP-27: a shorter screen, where "I parked" and the selected spot's card are taller than the
     // room between the top controls and the sheet, so the cards scroll. The spot's card comes last.

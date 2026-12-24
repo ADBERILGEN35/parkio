@@ -15,6 +15,9 @@ import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 /** Typing pause after which the correlation id goes to the URL, and so to the server. */
 const CORRELATION_SEARCH_DEBOUNCE_MS = 300;
 
+/** The actor of a row that a command on the server's host wrote: no account, so nothing to link to. */
+const NO_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
+
 function roleList(t: (key: string) => string, roles: string): string {
   return roles
     .split(',')
@@ -104,7 +107,7 @@ export function AdminAuditPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('audit.resultLabel')}</span>
             <select
-              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm"
+              className="h-11 max-w-full rounded-md border border-control-border bg-surface px-sm"
               value={result}
               onChange={(e) => {
                 const next = new URLSearchParams(params);
@@ -178,8 +181,14 @@ export function AdminAuditPage() {
                     </div>
                     <div className="mt-xs text-on-surface-variant">
                       {formatInstantWithSeconds(event.occurredAt)} · {t('audit.actorLabel')}{' '}
-                      <AccountLink id={event.actorUserId} email={event.actorEmail} />{' '}
-                      ({roleList(t, event.actorRoles)})
+                      {event.actorUserId === NO_ACTOR_ID ? (
+                        roleList(t, event.actorRoles)
+                      ) : (
+                        <>
+                          <AccountLink id={event.actorUserId} email={event.actorEmail} />{' '}
+                          ({roleList(t, event.actorRoles)})
+                        </>
+                      )}
                     </div>
                     <div className="text-on-surface-variant">
                       {t('audit.targetLabel')} {auditTargetLabel(t, event.targetResourceType)}

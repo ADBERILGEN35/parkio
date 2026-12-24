@@ -69,6 +69,12 @@ REVIEW_FAILED (terminal)
   publication. Clients must never render a countdown for pending / null expiry.
 - AI approval and human moderator approval share the same `publishFromPending` domain path
   — one TTL calculation, one freshness check.
+- The owner can end the spot in every state before the terminal ones, pending included
+  (`POST /parking/spots/{id}/withdraw`). It becomes `EXPIRED` with
+  `parking_spots.end_reason = 'WITHDRAWN_BY_OWNER'` and a history row of that reason; a photo
+  check, an approval or a queue decision that arrives later changes nothing. An open case about
+  a spot that was published stays in moderation-service, with `spotEndReason` `WITHDRAWN_BY_OWNER`,
+  until staff close it; the case of a spot that was never published closes by itself (next section).
 - `REVIEW_FAILED` is the explicit alternative to "pending forever" or "publish stale".
   It is a platform failure, not a contributor penalty — no points are deducted and the
   owner is invited to resubmit.
@@ -143,8 +149,8 @@ nothing is audited as a decision and no event is sent; the case leaves the open 
 web case detail says why it closed. From then on every decision on the spot is refused with 409
 `CASE_EXPIRED` (owner decision, 2026-12-05: a late approve and a late reject alike, from the
 case list or the queue), because parking-service would ignore it. Abuse or illegal content seen
-in the photo is handled through a separate case about the user. moderation-service opens no new
-case for the spot (a late AI result or a report is recorded without one). A case a moderator
+in the photo is handled through a separate case about the user (next section). moderation-service
+opens no new case for the spot (a late AI result or a report is recorded without one). A case a moderator
 already decided keeps its decision when parking-service then fails the spot as stale. The failure
 and an AI result, report or decision about the same spot take the spot's lock in
 moderation-service, so they never interleave: no case is left open on a failed spot.
@@ -153,7 +159,28 @@ A spot whose photo the automatic check refuses closes the same way: parking-serv
 `REJECTED` and publishes `ParkingSpotRejectionApplied` with `source=AI`; moderation-service closes the
 spot's and its photo's open cases as `EXPIRED` with reason `AI_REJECTED`. The refusal of a photo no spot
 uses opens no case. The refusal of a spot that is already published changes nothing in parking-service,
-so its case stays open and staff decide it.
+so its case stays open and staff decide it. A spot its owner takes back while it still waits for its
+review closes this way too, with reason `WITHDRAWN_BY_OWNER` (`ParkingSpotExpired` whose
+`previousStatus` is a pending one).
+
+### A case about the person who shared a spot
+
+A decision on a spot's case is about the spot. Rejecting a published spot through a case already
+costs the person the documented points and trust. To suspend them, or to take more, an administrator
+opens a case about them: **Admin › Moderation**, "Open a case about the person", on the case about the
+spot or its photo (open or closed) or on the spot in the review queue. The page asks for a reason, and
+shows whose account it is only in the new case, which offers the account decisions.
+
+- ADMIN or SUPER_ADMIN only; a MODERATOR sees neither the step nor what it led to.
+- An account has at most one open case: when there already is one, the page shows that one, and its
+  reason stays.
+- Every step is a row of `sharer_case_links` (who, when, why, both cases and the spot). The two
+  cases show each other, so an appeal can be traced back to the spot.
+- The spot is still decided by itself, and the person is told nothing about the new case before a
+  decision in it.
+- "It is no longer known who shared this spot" (`409 SPOT_OWNER_UNKNOWN`): the account was deleted,
+  the spot is from before moderation V20, or its notes were deleted 90 days after its last case
+  closed (D-P1). Nothing brings that back.
 
 **Spots that failed before #814 (once, after deploying it).** Before that release
 moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that
@@ -201,23 +228,24 @@ ignore it, so owners are not notified again.
    failed spot that are still on the media.
 3. **Dry run on parking-service.** Start parking-service once with the runner on, as the only
    parking-service, so the stack's scheduled jobs do not run twice (the same one-off runner pattern
-   as [legacy-policy-reset.md](legacy-policy-reset.md)); use the deployed stack's own compose files
-   and env file:
+   as [legacy-policy-reset.md](legacy-policy-reset.md)). First the shell with the registry sign-in, as in
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). The command starts
+   with a rehearsal: when that is refused, parking-service keeps running.
 
    ```bash
-   docker compose <stack -f/--env-file flags> stop parking-service
-   docker compose <stack -f/--env-file flags> run --rm \
+   w=scripts/parkio-prod-compose.sh
+   $w --dry-run up -d --no-build --no-deps parking-service && $w stop parking-service && $w run --rm --no-deps \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
      parking-service 2>&1 | tee -ia review-failure-reemission.log
    ```
 
    Keep the output: `run --rm` removes the container when it stops, so its lines are not in
-   `docker compose logs parking-service` afterwards; `tee -ia` appends every run's output to the
+   `docker logs parkio-parking-service-1` afterwards; `tee -ia` appends every run's output to the
    file (`-i` keeps it writing through Ctrl-C). The file holds spot ids and counts, no user id; keep
    it with the run's evidence. Wait for the line `Review failure re-emission DRY_RUN`, stop the
-   container (Ctrl-C), and `docker compose <stack flags> start parking-service`. A dry run writes
-   nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
+   container (Ctrl-C), and `scripts/parkio-prod-compose.sh start parking-service`, also when the
+   container ended with an error: parking is off until then. A dry run writes nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
    an execution would append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`,
    `erasedOwnerSpots`, `complete`, `startAfter` and `lastSpotId`. One run walks at most
    `..._BATCH_SIZE` × `..._MAX_BATCHES` spots (200 × 50 = 10,000 by default); past that it stops
@@ -482,9 +510,9 @@ spot in review with its submission age.
 | An AI result decides only about the photo the spot shows | `AiValidationEventsKafkaConsumer` compares the result's `mediaId` with the spot's photo before it claims the inbox row. A result for another photo is logged, counted (processing outcome `OTHER_PHOTO`) and acknowledged; it is never applied |
 | A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
 | A moderator never decides on a spot they submitted | moderation-service `ModerationApplicationService.decideSpotReview` / `resolveCase` refuse it with 403 `OWN_SPOT_DECISION` before anything is recorded (`decideSpotReview` always asks parking-service's internal submitter check; `resolveCase` compares the case's owner id when the case carries one, and asks otherwise; 503 `PARKING_UNAVAILABLE` when that check cannot run). Backstop: `ParkingApplicationService.applyModeratorDecision` ignores and acknowledges a decision whose `moderatorUserId` submitted the spot (processing outcome `OWN_SPOT`), so the spot is not published and no `ParkingSpotActivated` reaches gamification's upload reward |
-| An erased owner's spot never stays open without its photo | `AccountErasureHandler` ends the user's open spots before it clears their photos, in the same transaction: pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, version bumped, no event (#816). A spot without a photo loads only in a closed status, so a late verdict about it settles as `REVIEW_ALREADY_FAILED` or `NO_CHANGE`. V44 ended the rows an earlier erasure left open. See [An erased owner's spots](#an-erased-owners-spots) for what is written |
+| An erased owner's spot never stays open without its photo | `AccountErasureHandler` locks the user's spots and ends the open ones before it clears their photos, in the same transaction: pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, version bumped, no event (#816). A spot without a photo loads only in a closed status, so a late verdict about it settles as `REVIEW_ALREADY_FAILED` or `NO_CHANGE`. V44 ended the rows an earlier erasure left open; the expiry job ends a later one once its time is up. See [An erased owner's spots](#an-erased-owners-spots) for what is written |
 | An erased owner's spot case does not stay open to take a decision nobody applies | moderation-service `AccountErasureHandler` → `SpotOwners`, in the erasure transaction: the owner's spots (from `spot_owners`, kept from `ParkingSpotCreated`, and from the owner's own cases) are all locked first, in spot-id order; each is recorded in `spot_review_failures` (`OWNER_ERASED`), its open cases (an AI result's, a report's, a community signal's) and its linked photos' cases close as `EXPIRED`, a later decision is refused with 409 `CASE_EXPIRED`, and the owner's `spot_owners` rows are deleted. A `ParkingSpotCreated` arriving after the erasure closes its spot the same way (`ParkingSpotCreatedHandler`). V19 closed the cases of earlier erasures (#841). A spot created before V20 whose case carries no owner id is closed by parking-service's one-off `OWNER_ERASED` re-emission (`ReviewFailureReemissionRunner`, mode `ERASED_OWNER_SPOTS`, off by default), which moderation-service handles with the same `SpotOwners` code (see [An erased owner's spots](#an-erased-owners-spots)) |
-| One broken elapsed spot never stops expiry | `ParkingApplicationService.expireElapsedSpots`: each spot runs in its own transaction; one the job cannot load or update is logged (`Spot expiry skipped`), counted and left as it was, and the rest of the batch goes on (#816). Candidates are picked earliest expiry first (`ParkingSpotJpaRepository.findExpiredCandidates`), so a spot that always fails takes a batch slot on every run; a full batch of them (`PARKIO_PARKING_EXPIRY_BATCH_SIZE`, 100) stops expiry for every spot behind them |
+| One broken elapsed spot never stops expiry | `ParkingApplicationService.expireElapsedSpots`: each spot runs in its own transaction; one the job cannot load or update is logged (`Spot expiry skipped`), counted and left as it was, and the rest of the batch goes on (#816). Candidates are picked earliest expiry first (`ParkingSpotJpaRepository.findExpiredCandidates`), so a spot that always fails takes a slot of every batch; a full batch of them (`PARKIO_PARKING_EXPIRY_BATCH_SIZE`, 100) stops expiry for every spot behind them. A run goes on batch after batch while spots expire, for at most `PARKIO_PARKING_EXPIRY_MAX_RUN` (30 s) |
 | Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly for them. Decisions reach parking-service only as events; moderation-service asks parking-service's read-only submitter check (#808) before it records a queue decision, or a decision on a spot case that does not carry the owner's id |
 
 ## An erased owner's spots
@@ -492,7 +520,8 @@ spot in review with its submission age.
 Account erasure ([PRIV-001](../architecture/priv-001-account-data-erasure.md)) moves every spot
 the user owns to the erased-user sentinel and clears its photo, description and address.
 parking-service cannot load an open spot without its photo, so erasure first ends the user's open
-spots, in the same transaction (#816):
+spots, in the same transaction (#816). It locks all of the user's spots before that, the taken ones
+too, so a driver who gives one back at the same moment comes before the deletion or after it:
 
 - A spot waiting on moderation (`PENDING_VALIDATION`, `PENDING_REVIEW`) moves to `REVIEW_FAILED`.
   Its decision watermark (`moderation_decided_at`) becomes at least its last update (a later
@@ -510,6 +539,10 @@ id with that time and is never purged, so a spot or history row stamped with it 
 back to the user. `updated_at` is left as it was, and the history row is stamped one microsecond
 after the spot's last recorded change, so it still sorts last. V44 ended, the same way, the open
 spots an erasure left without a photo before this fix.
+
+Before erasure locked the taken spots too, it could still leave a published spot open without its photo
+when a driver gave that spot back at the same moment. The expiry job ends such a row the same way once
+its time is up, and logs `Ended an open spot without a photo` once.
 
 **moderation-service closes the moderation of the erased owner's spots (#841, owner decision
 2026-12-06).** parking-service publishes no event for the spots erasure ends, and it does not need
@@ -640,9 +673,12 @@ before #821" steps in [Human review](#human-review-the-spot-review-queue).
    `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES=<total / 200 + 1>` on every run.
 3. **Dry run.**
 
+   In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), with
+   a rehearsal first, as in the #814 steps:
+
    ```bash
-   docker compose <stack -f/--env-file flags> stop parking-service
-   docker compose <stack -f/--env-file flags> run --rm \
+   w=scripts/parkio-prod-compose.sh
+   $w --dry-run up -d --no-build --no-deps parking-service && $w stop parking-service && $w run --rm --no-deps \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MODE=ERASED_OWNER_SPOTS \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
@@ -650,11 +686,11 @@ before #821" steps in [Human review](#human-review-the-spot-review-queue).
    ```
 
    Keep the output, as in the #814 steps: `run --rm` removes the container, so neither the totals
-   line nor the WARN lines naming `withoutHistory` spots are in `docker compose logs
-   parking-service` afterwards. `tee -ia` appends every run's output to the file (spot ids and
+   line nor the WARN lines naming `withoutHistory` spots are in `docker logs
+   parkio-parking-service-1` afterwards. `tee -ia` appends every run's output to the file (spot ids and
    counts, no user id; keep it with the run's evidence). Wait for the line
    `Erased-owner spot re-emission DRY_RUN`, stop the container (Ctrl-C) and
-   `docker compose <stack flags> start parking-service`. A dry run writes nothing. `scanned` is the
+   `scripts/parkio-prod-compose.sh start parking-service`, also after an error. A dry run writes nothing. `scanned` is the
    number of sentinel spots the run walked: the step 2 total when the line says `complete=true`,
    at most the cap otherwise. `emitted` is the events an execution would append, then
    `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `complete`, `failed`, `startAfter` and
@@ -744,7 +780,7 @@ All on parking-service `/actuator/prometheus`.
 | Metric | Meaning | Alert |
 |---|---|---|
 | `parkio_parking_expired_before_approved_count_total` | live invariant violations | `ParkioSpotExpiredBeforeApproval`: any rise within an hour pages |
-| `parkio_parking_expired_before_approved` | stored rows expired without publication | none: rows from before V16 can keep it above 0. A rise belongs to the counter above |
+| `parkio_parking_expired_before_approved` | stored rows expired without publication, except those their owner withdrew (`end_reason`; an image from before V66 counts them too) | none: rows from before V16 can keep it above 0. A rise belongs to the counter above |
 | `parkio_parking_moderation_overdue_count` | spots still pending more than 5m past `max-publishable-age`, counted from the database whether or not the timeout job runs | `ParkioSpotReviewOverdue`: above 0 for 10m |
 | `parkio_parking_moderation_pending_oldest_seconds` | longest-waiting submission | above `max-publishable-age` plus a few job intervals, the timeout job is not running (`ParkioSpotReviewOverdue` alerts on that). Above `review-timeout` is informational: such a spot still waits in the [spot review queue](#human-review-the-spot-review-queue) and can be decided until `max-publishable-age` |
 | `parkio_parking_moderation_review_sla_breach_count_total` | human review SLA elapsed while the spot could still be published | sustained non-zero |
@@ -754,7 +790,8 @@ All on parking-service `/actuator/prometheus`.
 | `parkio_parking_moderation_retry_count_total` | bounded AI-gate retries, tagged by attempt | sustained non-zero |
 | `parkio_parking_moderation_timeout_count_total` | deadlines breached, tagged by status | sustained non-zero |
 | `parkio_parking_moderation_timeout_job_skipped_count_total` | spots the timeout job could not load or update; each stays pending and the rest of its batch goes on | any increase: find `Moderation timeout skipped` in the log; `ParkioSpotReviewOverdue` fires once such a spot is past the age |
-| `parkio_parking_expiry_job_skipped_count_total` | elapsed spots the expiry job could not load or update; each stays as it was and the rest of its batch goes on. A spot that always fails is skipped, and counted, on every run, and takes one of the batch's 100 slots each time | any increase: find `Spot expiry skipped` in the log. Do not edit such rows by hand; open an issue with the cause and counts only, never spot ids |
+| `parkio_parking_expiry_job_skipped_count_total` | elapsed spots the expiry job could not load or update; each stays as it was and the rest of its batch goes on. A spot that always fails is skipped, and counted, in every batch, and takes one of its 100 slots each time | any increase: find `Spot expiry skipped` in the log. Do not edit such rows by hand; open an issue with the cause and counts only, never spot ids |
+| `parkio_parking_expiry_overdue_count` | open spots that ended more than 5m ago, counted from the database whether or not the expiry job runs. The map already leaves them out; their `EXPIRED` status, history row and event are late | above 0 for some minutes: the job is off (`PARKIO_PARKING_EXPIRY_ENABLED`), has stopped, is behind, or cannot expire these spots (`Spot expiry skipped` in the log) |
 | `parkio_parking_moderation_failed_count_total` | spots moved to `REVIEW_FAILED`, tagged by `reason` and `path`: `timeout_job` (the timeout job) or `late_verdict` (a verdict after `max-publishable-age`) | `ParkioSpotReviewExpired`: `STALE_BEFORE_PUBLICATION` from `timeout_job` in the last hour |
 | `parkio_parking_consumer_dlq_count_total` | records dead-lettered to `parkio.dlt.parking` | any non-zero |
 
@@ -769,35 +806,35 @@ Every transition logs one line from `ParkingApplicationService` carrying `spotId
 
 ```bash
 # Trace one spot end to end
-docker compose logs parking-service | grep '<spot-uuid>'
+docker logs parkio-parking-service-1 2>&1 | grep '<spot-uuid>'
 
 # Everything that failed review in the last deploy
-docker compose logs parking-service | grep 'Moderation failed terminally'
+docker logs parkio-parking-service-1 2>&1 | grep 'Moderation failed terminally'
 
 # Spots the timeout job could not process (WARN, with the spot id and the cause)
-docker compose logs parking-service | grep 'Moderation timeout skipped'
+docker logs parkio-parking-service-1 2>&1 | grep 'Moderation timeout skipped'
 
 # Elapsed spots the expiry job could not process (WARN, with the spot id and the cause)
-docker compose logs parking-service | grep 'Spot expiry skipped'
+docker logs parkio-parking-service-1 2>&1 | grep 'Spot expiry skipped'
 
-# The re-emission runners (#814, #841) run in a one-off `docker compose run --rm` container, so
-# their lines are not in `docker compose logs`: grep the file the run's output was tee'd into
+# The re-emission runners (#814, #841) run in a one-off container that is removed at its end, so
+# `docker logs` does not have their lines: grep the file the run's output was tee'd into
 grep 'Review failure re-emission' review-failure-reemission.log
 grep 'Erased-owner spot re-emission' erased-owner-reemission.log
 
 # The invariant alarm — this should return nothing, ever
-docker compose logs parking-service | grep 'Invariant violated'
+docker logs parkio-parking-service-1 2>&1 | grep 'Invariant violated'
 ```
 
-## Hosted-beta validation
+## Validation on a local stack
 
-Use a disposable account. `<API>` is `https://<PARKIO_DOMAIN>`, `$TOKEN` a bearer token
-for that account.
+**Only on a local stack:** the hosted beta is production, and step 1 stops the photo check for everybody. The
+commands run in `docker/`. `$API` is `http://localhost:8080`, `$TOKEN` a bearer token of a disposable account.
 
 1. **Stall moderation.** Stop the AI consumer so no verdict can arrive:
 
    ```bash
-   docker compose stop ai-validation-service
+   docker compose -f docker-compose.yml -f docker-compose.apps.yml stop ai-validation-service
    ```
 
 2. **Create a spot** (upload media first, then):
@@ -827,7 +864,7 @@ for that account.
 4. **Approve it** and confirm the TTL starts only now:
 
    ```bash
-   docker compose start ai-validation-service
+   docker compose -f docker-compose.yml -f docker-compose.apps.yml start ai-validation-service
    # …or, for the human path, resolve the spot's moderation case with APPROVE.
    curl -fsS "$API/api/v1/parking/my-spots/<spot-id>" \
      -H "Authorization: Bearer $TOKEN" | jq '{status, expiresAt}'
@@ -842,11 +879,12 @@ for that account.
    spot and watch:
 
    ```bash
-   docker compose logs -f parking-service | grep -E 'Moderation retry|Moderation review SLA|Moderation failed'
+   docker logs -f parkio-parking-service-1 2>&1 | grep -E 'Moderation retry|Moderation review SLA|Moderation failed'
    ```
 
    Expect two retry lines, then one terminal failure, then `status: "REVIEW_FAILED"`.
-   Confirm the apps show "Review failed" rather than an indefinite "Under review".
+   Confirm the apps show "Not reviewed in time" ("Review failed" in an older phone build) rather
+   than an indefinite "Under review".
    For the human path, leave a spot in `PENDING_REVIEW`: each breach re-arms the review
    window, so with `PARKIO_MODERATION_REVIEW_TIMEOUT=2m` expect a
    `Moderation review SLA breached` line about every 2 minutes (about 14 in all; the 15m

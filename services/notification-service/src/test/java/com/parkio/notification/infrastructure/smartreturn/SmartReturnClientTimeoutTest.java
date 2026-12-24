@@ -51,7 +51,7 @@ class SmartReturnClientTimeoutTest {
         runner.run(context -> {
             SmartReturnUserClient users = context.getBean(SmartReturnUserClient.class);
             assertBounded(() -> users.claimDueReturnChecks(Instant.now(), 10));
-            assertBounded(() -> users.claimDuePrompts(LocalDate.now(), 10));
+            assertBounded(() -> users.claimDuePrompts(LocalDate.now(), null, 10));
             assertBounded(() -> users.completeReturnCheck(UUID.randomUUID(), Instant.now(), true, Instant.now()));
         });
     }

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402
@@ -39,11 +40,11 @@ for _file in FILES:
 
 
 def code_of(name, text):
-    """The text without comments, with @ for each variable, and once more with quoted parts joined: "a" / "b", ("a", "b")."""
+    """The text without comments, with @ for each variable, and once more with quoted parts joined: "a" / "b", ("a", "b"), "a"/b."""
     comment = re.compile(r"^\s*(//|/?\*).*|\s//\s.*" if SLASH_COMMENTS.search(name) else r"^\s*#.*|\s#\s.*")
     text = "\n".join(comment.sub("", line) for line in text.splitlines())
     text = re.sub(r"\$\{[^}]*\}|\$\w+", "@", text)
-    return text + "\n" + re.sub(r"""["']\s*[,/]\s*["']""", "/", text)
+    return text + "\n" + re.sub(r"""["']\s*[,/]\s*["']|(?<=[\w@])["']/(?=[\w@])""", "/", text)
 
 
 def named(name, text=None):
@@ -73,21 +74,21 @@ def reads(workflow, stop=()):
     definition = WORKFLOWS[workflow]
     steps = [value for job in definition["jobs"].values() for step in job["steps"]
              for value in (step.get("run"), step.get("with"), step.get("env"))]
-    found = {}
+    found, followed = {}, set(stop)
     waiting = [(f".github/workflows/{workflow}", "\n".join(map(str, [*steps, definition.get("env")])))]
     while waiting:
         name, text = waiting.pop()
         for file, itself in named(name, text).items():
-            if itself and file not in found and file not in stop and any(
-                    kind.search(file) for kind in (SCRIPT, COMPOSE, DOCKERFILE)):
+            if itself and file not in followed and any(kind.search(file) for kind in (SCRIPT, COMPOSE, DOCKERFILE)):
+                followed.add(file)
                 waiting.append((file, None))
             found.setdefault(file, set()).add(name)
     return found
 
 
-def scope(workflow, step="scope"):
+def scope(workflow, step="scope", job="detect"):
     """The rule of a detect job (scripts/ci/detect_path_scope.sh): does a change of this path alone start the work?"""
-    job = WORKFLOWS[workflow]["jobs"]["detect"]
+    job = WORKFLOWS[workflow]["jobs"][job]
     env = {**job.get("env", {}), **next(entry for entry in job["steps"] if entry.get("id") == step).get("env", {})}
     counted, ignored = re.compile(env["PATH_REGEX"]), re.compile(env.get("IGNORE_REGEX") or "$^")
     return lambda path: bool(counted.search(path)) and not ignored.search(path)
@@ -106,6 +107,27 @@ class PathFilterTest(unittest.TestCase):
     maxDiff = None
 
 
+class NamedFiles(PathFilterTest):
+    def test_a_file_is_found_however_the_code_puts_its_name_together(self):
+        file = "docs/operations/alerting.md"
+        for script, code in (("x.sh", f"cat {file}"), ("x.sh", f'cat "$ROOT/{file}"'), ("x.sh", f'cat "$ROOT"/{file}'),
+                             ("x.sh", f'cat "${{ROOT}}"/"{file}"'), ("x.sh", f"cat '../'{file}"),
+                             ("x.sh", 'cat "$ROOT/docs"/operations/alerting.md'),
+                             ("x.py", 'open(ROOT / "docs" / "operations" / "alerting.md")'),
+                             ("x.mjs", "readFileSync(path.join(root, 'docs', 'operations/alerting.md'))")):
+            with self.subTest(code=code):
+                self.assertTrue(named(f"scripts/{script}", code_of(script, code)).get(file))
+
+    def test_a_script_is_followed_also_when_its_folder_was_named_first(self):
+        # Which of the two comes first is up to the order of a set, and that differs from run to run.
+        names = {".github/workflows/w.yml": {"scripts/a.sh": False, "scripts/b.sh": True},
+                 "scripts/b.sh": {"scripts/a.sh": True}, "scripts/a.sh": {"docs/a.md": True}}
+        with mock.patch.dict(WORKFLOWS, {"w.yml": {"jobs": {}}}), \
+                mock.patch.dict(globals(), named=lambda name, text=None: names[name]):
+            self.assertEqual(reads("w.yml"), {"scripts/a.sh": {".github/workflows/w.yml", "scripts/b.sh"},
+                                              "scripts/b.sh": {".github/workflows/w.yml"}, "docs/a.md": {"scripts/a.sh"}})
+
+
 class StackFilters(PathFilterTest):
     """The three checks that build the images and start the Compose stack (18 to 27 minutes each)."""
 
@@ -117,7 +139,7 @@ class StackFilters(PathFilterTest):
         MINIO_PINS: "a text check of a second; Workflow security runs it on its change",
         "frontend/apps/web/Dockerfile": "the web image: Security CI builds and scans it on a change under frontend/",
         "gradlew": "a source of the images, like services/*/src: Security CI builds and scans what it reaches",
-        "gradle/wrapper/gradle-wrapper.properties": "the same; the stacks only copy its distribution from the cache",
+        "gradle/wrapper/gradle-wrapper.properties": "the Gradle that builds the jars: Backend CI runs it on every change",
     }
 
     def test_a_release_pin_or_a_document_starts_no_stack(self):
@@ -163,7 +185,8 @@ class AlertingFilters(PathFilterTest):
     LINKS = {"scripts/alertmanager_slack_preview.py", "scripts/lib/deploy-common.sh", "scripts/lib/disk-space.sh",
              "scripts/lib/parking-session-smoke-config.cjs", "scripts/lib/prod-nonroot-volume-gate.sh",
              "scripts/lib/recovery_evidence_bundle.py", "scripts/ops/verify-real-e2e-accounts.sh",
-             "scripts/preflight-hosted-beta.sh", "scripts/test-alertmanager-slack-render.sh",
+             "scripts/preflight-hosted-beta.sh", "scripts/restore-drill.sh",
+             "scripts/test-alertmanager-slack-render.sh",
              "scripts/test_alertmanager_presentation.py"}
 
     def test_a_document_that_no_step_opens_starts_neither(self):
@@ -225,6 +248,10 @@ class IntegrationScope(PathFilterTest):
                        if {posixpath.basename(parent)[:-5] for parent in tagged}
                        & set(re.findall(r"\bextends\s+(\w+)", sources[file]))}:
             tagged |= more
+        classes = {(file.split("/src/")[0], posixpath.basename(file)[:-5]): file for file in sources}
+        tagged |= {classes[name] for file in tagged  # it may borrow from a unit test of its module
+                   for name in ((file.split("/src/")[0], word) for word in re.findall(r"\b[A-Z]\w+", sources[file]))
+                   if name in classes}
         missed, seen = {}, set()
         for file, text in sources.items():
             if re.search(r"@(Parameterized)?Test\b", text) and file not in tagged:
@@ -234,8 +261,47 @@ class IntegrationScope(PathFilterTest):
                 if not self.IN_SCOPE(name):
                     missed.setdefault(name, []).append(file)
         self.assertLessEqual({"docker/docker-compose.yml", "scripts/notifications-switch-resync.sh",
-                              "scripts/azure/sql/managed-parking-public-census.sql"}, seen)
+                              "scripts/azure/sql/managed-parking-public-census.sql",
+                              "docs/architecture/event-fixtures/NotificationsSwitchChanged.json"}, seen)
         self.assertEqual(missed, {}, "read by integration tests: PATH_REGEX in backend-integration.yml must match it")
+
+    def test_only_other_services_and_docker_leave_the_timing_class_out(self):
+        timing = scope("backend-integration.yml", "timing")
+        others = {path.split("/")[1] for path in listed("services/*/build.gradle.kts")} - {"auth-service"}
+        left_out = {path for path in (*FILES, "services/new-service/Dockerfile") if self.IN_SCOPE(path) and not timing(path)}
+        self.assertEqual({path.split("/")[0] for path in left_out}, {"docker", "services"})
+        self.assertEqual({path.split("/")[1] for path in left_out if path.startswith("services/")}, others)
+        # The class starts auth-service, which is built from no other service. Tests of that module read docker/, but
+        # neither this one nor a helper that it could be started with.
+        self.assertNotIn('":services:', (ROOT / "services/auth-service/build.gradle.kts").read_text(encoding="utf-8"))
+        readers = {file for file in listed("services/auth-service/src") if file.endswith(".java") and left_out & named(file).keys()}
+        self.assertIn("InviteOperatorTokenPolicyTest.java", {posixpath.basename(file) for file in readers})
+        self.assertEqual([file for file in sorted(readers) if "AccountExistenceTiming" in file
+                          or not re.search(r"@(Parameterized)?Test\b", (ROOT / file).read_text(encoding="utf-8"))], [])
+
+
+class JavaAnalysisScope(PathFilterTest):
+    """CodeQL for Java (7 to 11 minutes: it builds the backend): the step `java` of Security CI's selection job."""
+
+    IN_SCOPE = staticmethod(scope("security-ci.yml", "java", job="select"))
+
+    def test_every_source_and_build_file_of_the_backend_starts_it(self):
+        build = {file for file in FILES if re.search(r"\.(java|kts?|gradle)$|^gradle", file)}
+        self.assertGreater(len(build), 3000)
+        self.assertEqual({file.split("/")[0] for file in build} & {"platform", "services", "tools", "buildSrc", "gradle"},
+                         {"platform", "services", "tools", "buildSrc", "gradle"})
+        for path in (*build, *listed("services", "platform", "tools"), "services/new-service/src/main/resources/x.xml",
+                     "new-module/src/main/java/A.java", "new-module/build.gradle", "scripts/New.kt",
+                     "scripts/ci/detect_path_scope.sh", ".github/workflows/security-ci.yml"):
+            if not self.IN_SCOPE(path):
+                self.fail(f"{path}: PATH_REGEX of the step `java` in security-ci.yml must match it")
+
+    def test_a_change_without_java_does_not(self):
+        for path in ("frontend/apps/web/src/main.tsx", "frontend/pnpm-lock.yaml", "web/marketing/index.html",
+                     "docs/operations/alerting.md", "docker/docker-compose.yml", "docker/prometheus/alerts.yml",
+                     "scripts/deploy-hosted-beta.sh", ".github/workflows/frontend-ci.yml"):
+            with self.subTest(path=path):
+                self.assertFalse(self.IN_SCOPE(path))
 
 
 class WebScope(PathFilterTest):
@@ -276,6 +342,25 @@ class WebScope(PathFilterTest):
     def test_a_push_and_a_pull_request_have_the_same_scope(self):
         for path in (*FILES, "frontend/new", "web/marketing/new"):
             self.assertEqual(ci_gate.filter_matches(path, paths_of("frontend-ci.yml", "push")), self.IN_SCOPE(path), path)
+
+
+class PhoneFilter(PathFilterTest):
+    """Mobile CI. Phone tests compare their texts and links with files of the web app and of the landing page."""
+
+    def test_every_file_that_the_phone_apps_name_starts_it(self):
+        read = {}
+        for file in listed("frontend/apps/mobile", "frontend/apps/mobile-v2", "frontend/packages"):
+            if re.search(r"\.(ts|tsx|mjs|cjs|js|json)$", file):
+                for name in named(file):
+                    if "/" in name:  # without a folder it is the app's own, like gradlew
+                        read.setdefault(name, set()).add(file)
+        self.assertLessEqual({"frontend/apps/web/src/pages/RegisterPage.tsx",
+                              "frontend/apps/web/src/i18n/locales/tr/parking.json"}, read.keys())
+        missed = {name: files for name, files in read.items() if not ci_gate.filter_matches(name, paths_of("mobile-ci.yml"))}
+        self.assertEqual(missed, {}, "read by phone tests: list it in both paths of mobile-ci.yml")
+
+    def test_a_push_and_a_pull_request_start_it_alike(self):
+        self.assertEqual(paths_of("mobile-ci.yml", "push"), paths_of("mobile-ci.yml"))
 
 
 class BrowserSuites(PathFilterTest):

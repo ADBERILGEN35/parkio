@@ -103,7 +103,7 @@ public class MediaProperties {
         this.scanner = scanner;
     }
 
-    /** How many uploads are processed at once; see {@code UploadSlots}. */
+    /** How many uploads are processed at once, and whose; see {@code UploadSlots} and {@code UploadGate}. */
     public static class Upload {
 
         /**
@@ -115,6 +115,11 @@ public class MediaProperties {
         private Duration maxWait = Duration.ofSeconds(20);
         /** Uploads one account may make in any 24 hours; the next is answered 429. Zero switches it off. */
         private int dailyLimit = 50;
+        /**
+         * Uploads one account may attempt in any hour, refused and repeated ones included; the next is
+         * answered 429. Zero switches it off.
+         */
+        private int hourlyAttempts = 30;
 
         public int getMaxConcurrent() {
             return maxConcurrent;
@@ -138,6 +143,14 @@ public class MediaProperties {
 
         public void setDailyLimit(int dailyLimit) {
             this.dailyLimit = dailyLimit;
+        }
+
+        public int getHourlyAttempts() {
+            return hourlyAttempts;
+        }
+
+        public void setHourlyAttempts(int hourlyAttempts) {
+            this.hourlyAttempts = hourlyAttempts;
         }
     }
 

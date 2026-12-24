@@ -191,6 +191,8 @@ describe('boot assets', () => {
       `${repo}/packages/api-client/src/appeal.ts`,
       `${repo}/apps/web/src/features/smart-parking-assistant/MapAssistant.tsx`,
       `${repo}/apps/web/src/lib/assistantUrlState.ts`,
+      `${repo}/apps/web/src/components/parking/InlineConfirmPanel.tsx`,
+      `${repo}/packages/validation/src/quick-actions.ts`,
     ];
 
     // AnalyticsPage was renamed: its rule matches nothing and must be named.
@@ -200,6 +202,9 @@ describe('boot assets', () => {
     // The assistant's folder was renamed: with the switch off, nothing else would say so.
     const assistantMoved = build.map((id) => id.replace('/smart-parking-assistant/', '/assistant/'));
     expect(unmatchedRules(assistantMoved).map(String).filter((rule) => rule.includes('assistant'))).toHaveLength(2);
+    // A part kept out of the folding was renamed: it would be folded again.
+    const partRenamed = build.map((id) => id.replace('/InlineConfirmPanel.tsx', '/ConfirmPanel.tsx'));
+    expect(unmatchedRules(partRenamed).map(String).filter((rule) => rule.includes('InlineConfirmPanel'))).toHaveLength(1);
     expect(PROTECTED_ON_DEMAND.length).toBeGreaterThan(0);
   });
 

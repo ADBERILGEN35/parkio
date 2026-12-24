@@ -222,6 +222,7 @@ updates:
 
   # One docker entry covers every runtime Dockerfile: the ten services, docker/ and the web
   # image. Keep this list aligned with `.github/workflows/security-ci.yml`'s image scan matrix.
+  # The last folder is no runtime image: its Dockerfile names the Trivy image that scans them.
   - package-ecosystem: docker
     directories:
       - "/services/ai-validation-service"
@@ -236,6 +237,7 @@ updates:
       - "/services/user-service"
       - "/docker"
       - "/frontend/apps/web"
+      - "/.github/actions/trivy-image"
     target-branch: "api"
     schedule:
       interval: weekly
@@ -249,8 +251,9 @@ updates:
       # them and would open one PR per service (#584–#594).
       java-base-images:
         patterns: ["eclipse-temurin"]
+      # Trivy comes alone: a newer scanner can find more, and that must not hold up a base image.
       docker-minor-and-patch:
-        exclude-patterns: ["eclipse-temurin"]
+        exclude-patterns: ["eclipse-temurin", "aquasec/trivy"]
         update-types: ["minor", "patch"]
     ignore:
       # Java base images stay on the 21 LTS line (#32–#41 proposed the non-LTS 24-jre, V3).

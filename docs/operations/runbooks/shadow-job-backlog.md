@@ -23,7 +23,7 @@ Disable scheduler via kill switch
 - Grafana, if it runs ([first steps](../alert-response-runbook.md#first-steps-any-alert)): parkio-operational-readiness, parkio-api-health
 - Prometheus: http://localhost:9090 (SSH tunnel)
 - Logs: `docker logs parkio-<service>-1 --since 1h` (Loki is off in production)
-- Compose: docker compose ps (from docker/)
+- Containers: `docker ps -a --filter name=parkio`
 
 ## Containment
 
@@ -37,7 +37,7 @@ See ../rollback-runbook.md and ../kill-switch-catalogue.md.
 
 - /actuator/health/readiness green for affected services
 - Error rate normalized 15m
-- Run smoke: scripts/smoke-hosted-beta.sh (hosted-beta; export PARKIO_REAL_USER_PASSWORD from the secret store first)
+- From outside: `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account` in `/opt/parkio`, then sign in once in the app
 
 ## Escalation
 

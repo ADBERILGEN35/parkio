@@ -162,7 +162,7 @@ public class GlobalExceptionHandler {
             case ACCOUNT_ERASED -> HttpStatus.FORBIDDEN;
             case MEDIA_INFECTED -> HttpStatus.UNPROCESSABLE_ENTITY;
             case MEDIA_SCAN_UNAVAILABLE, SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-            case MEDIA_QUOTA_EXCEEDED -> HttpStatus.TOO_MANY_REQUESTS;
+            case MEDIA_QUOTA_EXCEEDED, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
         };
     }
 }

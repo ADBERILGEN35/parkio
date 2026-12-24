@@ -51,12 +51,12 @@ account's appeal session (`POST /api/v1/auth/appeal-session`) checks the passwor
 counters, order, dummy hash and answers, so neither endpoint gives an attacker extra attempts.
 
 **Secret rotation** (every 180 days, or at once on suspicion of compromise): put the new secret in
-`PARKIO_LOGIN_THROTTLE_HMAC_KEY` and the old one in `PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS`, restart
-auth-service. During the overlap the entries written under the old secret keep their effect (running
+`PARKIO_LOGIN_THROTTLE_HMAC_KEY` and the old one in `PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS`, recreate
+auth-service (a restart keeps the old environment). During the overlap the entries written under the old secret keep their effect (running
 waits are honoured but never renewed; a client known under the old secret is known; a reset or an
 erasure clears both key ids) while every new entry is written under the new secret only. After 14 days
 (the overlap; no entry lives longer, so nothing written under the old secret is still needed) remove
-`PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS` and restart. A compromised secret is rotated without the
+`PARKIO_LOGIN_THROTTLE_HMAC_KEY_PREVIOUS` and recreate it again. A compromised secret is rotated without the
 overlap: the throttle then starts from empty counters (as after a Redis loss). The preflight requires the
 secret (32+ characters, no placeholder, distinct from the gateway and waitlist secrets) and refuses a
 previous secret equal to the current one; auth-service refuses to start without a secret outside the

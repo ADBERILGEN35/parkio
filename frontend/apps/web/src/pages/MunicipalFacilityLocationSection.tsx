@@ -3,10 +3,8 @@ import { Button, Surface } from '@parkio/ui';
 import { useTranslation } from 'react-i18next';
 import { isUsableParkedCoordinate } from '@/components/map/parkedCarCoords';
 import { LazySpotMap as SpotMap } from '@/components/map/lazyMaps';
-import { openParkingLocationInMaps } from '@/components/parking/openParkingMaps';
 import { hasMunicipalSource } from '@/lib/carParkKind';
-import { showError } from '@/lib/toast';
-import { trackNavigationStarted } from '@/services/spaTelemetry';
+import { openCarParkInMaps } from '@/lib/openCarParkInMaps';
 
 export type MunicipalFacilityLocationSectionProps = {
   facility: MunicipalFacility;
@@ -31,16 +29,6 @@ export function MunicipalFacilityLocationSection({
   // A car park without a name has its address as the title of the page.
   const address = addressText === facilityTitle ? null : addressText;
 
-  const openInMaps = () => {
-    if (!coordsValid) {
-      return;
-    }
-    trackNavigationStarted('MUNICIPAL_FACILITY');
-    if (!openParkingLocationInMaps(facility.latitude, facility.longitude)) {
-      showError(t('parkingSession.maps.failed'));
-    }
-  };
-
   return (
     <Surface
       level="raised"
@@ -60,7 +48,7 @@ export function MunicipalFacilityLocationSection({
               type="button"
               variant="secondary"
               className="w-full shrink-0 sm:w-auto"
-              onClick={openInMaps}
+              onClick={() => openCarParkInMaps(facility, t)}
               aria-label={t('municipal.detail.openInMapsA11y')}
               data-testid="municipal-facility-open-in-maps"
             >

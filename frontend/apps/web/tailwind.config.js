@@ -72,6 +72,8 @@ export default {
         'on-surface-variant': v('color-on-surface-variant'),
         outline: v('color-outline'),
         'outline-variant': v('color-outline-variant'),
+        // The edge of a field. `outline-variant` is for lines that only divide or decorate.
+        'control-border': v('color-control-border'),
         'inverse-surface': v('color-inverse-surface'),
         'inverse-on-surface': v('color-inverse-on-surface'),
         // Semantic aliases (see CSS variables — success = secondary, warning = tertiary)

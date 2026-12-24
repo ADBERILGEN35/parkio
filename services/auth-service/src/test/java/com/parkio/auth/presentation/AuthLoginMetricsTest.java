@@ -3,6 +3,8 @@ package com.parkio.auth.presentation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,6 +22,7 @@ import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
 import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import com.parkio.auth.infrastructure.metrics.AuthMetrics;
+import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import com.parkio.auth.infrastructure.web.ClientIdentityResolver;
 import com.parkio.auth.presentation.dto.ForgotPasswordRequest;
 import com.parkio.auth.presentation.dto.LoginRequest;
@@ -28,7 +31,9 @@ import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
@@ -143,15 +148,13 @@ class AuthLoginMetricsTest {
                 new ForgotPasswordRequest("User@Example.com", null), new MockHttpServletRequest());
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
-        verify(authService).forgotPassword(new ForgotPasswordCommand("User@Example.com", EmailLocale.TR));
+        verify(authService).forgotPassword(
+                eq(new ForgotPasswordCommand("User@Example.com", EmailLocale.TR)), any(Executor.class));
     }
 
     @Test
     void publicResendVerificationReturnsAcceptedWhenDeliveryFails() {
-        org.mockito.Mockito.doThrow(new com.parkio.auth.infrastructure.notification.EmailDeliveryException(
-                        "provider 429", null))
-                .when(authService)
-                .resendVerification(any());
+        doAnswer(failingAfterwards("provider 429")).when(authService).resendVerification(any(), any());
 
         var response = controller.resendVerification(
                 new com.parkio.auth.presentation.dto.ResendVerificationRequest("user@example.com", "en"),
@@ -162,15 +165,22 @@ class AuthLoginMetricsTest {
 
     @Test
     void publicForgotPasswordReturnsOkWhenDeliveryFails() {
-        org.mockito.Mockito.doThrow(new com.parkio.auth.infrastructure.notification.EmailDeliveryException(
-                        "provider 500", null))
-                .when(authService)
-                .forgotPassword(any());
+        doAnswer(failingAfterwards("provider 500")).when(authService).forgotPassword(any(), any());
 
         var response = controller.forgotPassword(
                 new ForgotPasswordRequest("user@example.com", "en"), new MockHttpServletRequest());
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
+    }
+
+    /** The service hands the delivery to the executor it is given, and the provider fails there. */
+    private static Answer<Void> failingAfterwards(String reason) {
+        return call -> {
+            call.getArgument(1, Executor.class).execute(() -> {
+                throw new EmailDeliveryException(reason, null);
+            });
+            return null;
+        };
     }
 
     /** Of two rotations of one token only one wins. The loser's cookie is by then the winner's, so it stays. */

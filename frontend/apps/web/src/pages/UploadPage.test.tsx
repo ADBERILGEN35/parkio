@@ -186,7 +186,7 @@ async function completeLocationStep(user: User) {
 /** Step 3 → Step 4: choose vehicle/context/legal and advance to Review. */
 async function completeDetailsStep(user: User) {
   await user.click(screen.getByText('Sedan'));
-  await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+  await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
   await user.click(screen.getByText('Looks legal'));
   await clickNext(user);
 }
@@ -269,6 +269,23 @@ describe('UploadPage', () => {
     expect(
       await screen.findByText('Yalnızca JPEG ve PNG görselleri yüklenebilir'),
     ).toBeInTheDocument();
+  });
+
+  it('goes on with the photo that takes the place of the drop zone and says that it is ready, and back', async () => {
+    renderUpload();
+    const user = userEvent.setup();
+    const dropZone = () => screen.getByRole('button', { name: /^Drag & drop a photo/ });
+    dropZone().focus();
+    // As the browser's file window leaves it: the focus still on the drop zone.
+    fireEvent.change(screen.getByLabelText('Spot photo'), { target: { files: [imageFile()] } });
+
+    const ready = await screen.findByText('Ready to upload');
+    expect(ready.closest('[role="status"]')).toHaveTextContent('Ready to upload');
+    expect(screen.queryByRole('button', { name: /^Drag & drop a photo/ })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(dropZone()).toHaveFocus());
   });
 
   it('requires a photo before advancing past the first step, and says so', async () => {
@@ -374,9 +391,9 @@ describe('UploadPage', () => {
       const sedan = within(vehicles).getByRole('checkbox', { name: 'Sedan' });
       expect(sedan).toHaveAttribute('aria-invalid', 'true');
       expect(sedan).toHaveAccessibleDescription('Select at least one vehicle type');
-      const context = screen.getByRole('combobox', { name: 'Parking context' });
+      const context = screen.getByRole('combobox', { name: 'Kind of place' });
       expect(context).toHaveAttribute('aria-invalid', 'true');
-      expect(context).toHaveAccessibleDescription('Parking context is required');
+      expect(context).toHaveAccessibleDescription('Choose the kind of place');
       expect(legal).toHaveAttribute('aria-invalid', 'true');
       expect(legal).toHaveAccessibleDescription(
         'Spots marked illegal or risky cannot be shared. Legal status is required',
@@ -395,9 +412,9 @@ describe('UploadPage', () => {
 
       await user.click(screen.getByText('Sedan'));
       await clickNext(user);
-      await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Parking context' })).toHaveFocus());
+      await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind of place' })).toHaveFocus());
 
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Kind of place' }), 'STREET_PARKING');
       await clickNext(user);
       await vi.waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus());
 
@@ -425,10 +442,10 @@ describe('UploadPage', () => {
       await waitFor(() => expect(screen.queryByText('Select at least one vehicle type')).not.toBeInTheDocument());
       expect(screen.getByRole('checkbox', { name: 'Sedan' })).not.toHaveAttribute('aria-invalid');
       // The other two are still missing, and still said.
-      expect(screen.getByText('Parking context is required')).toBeInTheDocument();
+      expect(screen.getByText('Choose the kind of place')).toBeInTheDocument();
 
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
-      await waitFor(() => expect(screen.queryByText('Parking context is required')).not.toBeInTheDocument());
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Kind of place' }), 'STREET_PARKING');
+      await waitFor(() => expect(screen.queryByText('Choose the kind of place')).not.toBeInTheDocument());
       await user.click(screen.getByText('Looks legal'));
       await waitFor(() => expect(screen.queryByText('Legal status is required')).not.toBeInTheDocument());
       expect(screen.getByRole('radiogroup', { name: 'Legal status' })).not.toHaveAttribute('aria-invalid');
@@ -948,7 +965,7 @@ describe('UploadPage', () => {
     expect(box(/^Van/)).toBeChecked();
 
     await user.click(box(/^All vehicles/));
-    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
     await user.click(screen.getByText('Looks legal'));
     await clickNext(user);
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
@@ -1482,7 +1499,10 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
     expect(await screen.findByText(/did not finish uploading.*slow connection/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Upload & create spot' })).toBeEnabled();
+    // It was busy, not `disabled`: the keyboard is still on it.
+    const again = screen.getByRole('button', { name: 'Upload & create spot' });
+    expect(again).not.toHaveAttribute('aria-disabled');
+    expect(again).toHaveFocus();
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -1760,7 +1780,7 @@ describe('UploadPage', () => {
     await completePhotoStep(user);
     await completeLocationStep(user);
     await user.click(screen.getByText('Sedan'));
-    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
     await user.click(screen.getByText('Illegal or risky'));
     await user.click(screen.getByText('No-parking sign'));
     await user.click(screen.getByText('Looks legal'));
@@ -1813,6 +1833,31 @@ describe('UploadPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Leave and discard changes' }));
     expect(await screen.findByText('Map stub')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/map');
+  });
+
+  it('asks at the photo step to keep faces and plates out of the photo (PG-15)', () => {
+    renderUpload();
+
+    expect(screen.getByText('Keep faces and readable licence plates out of the photo.')).toBeInTheDocument();
+    // The server writes the image anew, without its EXIF block (ImageIoImageNormalizer).
+    expect(screen.getByText(/ The location stored in the photo file is removed\.$/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['PENDING_VALIDATION', true],
+    ['ACTIVE', false],
+  ] as const)('says after sharing that the photo is checked first (%s, PG-9)', async (status, checked) => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue({ ...createdSpot, status });
+    renderUpload();
+    const user = userEvent.setup();
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await screen.findByRole('heading', { name: 'Spot created' });
+    const note = screen.queryByText(/^Your photo is being checked, usually in under a minute\./);
+    if (checked) expect(note).toBeInTheDocument();
+    else expect(note).not.toBeInTheDocument();
   });
 
   it('says once, on the page, that the spot was created, and takes the keyboard there (LK-28)', async () => {
@@ -2036,7 +2081,7 @@ describe('UploadPage', () => {
       await screen.findByTestId('upload-submit-error');
       await user.click(submit());
       await waitFor(() => expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(submit()).toBeEnabled());
+      await waitFor(() => expect(submit()).not.toHaveAttribute('aria-busy'));
       await clickBack(user);
       await clickBack(user);
       await clickBack(user);
@@ -2192,7 +2237,7 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Devam et' }));
 
     expect(await screen.findByText('En az bir araç türü seçin')).toBeInTheDocument();
-    expect(screen.getByText('Park bağlamını seçin')).toBeInTheDocument();
+    expect(screen.getByText('Park yerinin türünü seçin')).toBeInTheDocument();
     expect(screen.getByText('Yasal durumu seçin')).toBeInTheDocument();
     expect(screen.queryByText(/is required|Select at least/)).not.toBeInTheDocument();
   });

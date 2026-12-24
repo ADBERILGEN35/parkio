@@ -3,6 +3,7 @@ package com.parkio.parking.application;
 import com.parkio.parking.application.port.OutboxEventAppender;
 import com.parkio.parking.application.port.ParkingOwnerFence;
 import com.parkio.parking.application.port.ParkingSessionRepository;
+import com.parkio.parking.application.port.ParkingSpotClaimRepository;
 import com.parkio.parking.domain.ParkingSession;
 import com.parkio.parking.domain.ParkingSessionCompletionReason;
 import com.parkio.parking.domain.ParkingSessionReminderStage;
@@ -14,6 +15,7 @@ import com.parkio.parking.domain.event.ParkingSessionCancelledEvent;
 import com.parkio.parking.domain.event.ParkingSessionCompletedEvent;
 import com.parkio.parking.domain.event.ParkingSessionReminderRequestedEvent;
 import com.parkio.parking.domain.event.ParkingSessionStartedEvent;
+import com.parkio.parking.domain.exception.ClaimLimitReachedException;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.infrastructure.config.ParkingProperties;
@@ -41,17 +43,24 @@ public class ParkingSessionService {
 
     private static final Logger log = LoggerFactory.getLogger(ParkingSessionService.class);
 
+    /** The two periods in which the claims of an account are limited. */
+    private static final Duration HOUR = Duration.ofMinutes(60);
+    private static final Duration DAY = Duration.ofHours(24);
+
     private final ParkingSessionRepository sessions;
+    private final ParkingSpotClaimRepository claims;
     private final OutboxEventAppender outbox;
     private final ParkingOwnerFence ownerFence;
     private final Clock clock;
     private final ParkingSessionStalePolicy stalePolicy;
     private final ParkingProperties.Session sessionConfig;
+    private final ParkingProperties.Claim claimConfig;
     private final ParkingSessionLifecycleMetrics metrics;
     private final ParkingSessionStaleRowProcessor staleRows;
 
     public ParkingSessionService(
             ParkingSessionRepository sessions,
+            ParkingSpotClaimRepository claims,
             OutboxEventAppender outbox,
             ParkingOwnerFence ownerFence,
             Clock clock,
@@ -60,14 +69,20 @@ public class ParkingSessionService {
             ParkingSessionLifecycleMetrics metrics,
             ParkingSessionStaleRowProcessor staleRows) {
         this.sessions = sessions;
+        this.claims = Objects.requireNonNull(claims, "claims");
         this.outbox = outbox;
         this.ownerFence = Objects.requireNonNull(ownerFence, "ownerFence");
         this.clock = clock;
         this.stalePolicy = Objects.requireNonNull(stalePolicy, "stalePolicy");
         this.sessionConfig = Objects.requireNonNull(parkingProperties, "parkingProperties").getSession();
+        this.claimConfig = parkingProperties.getClaim();
         this.metrics = Objects.requireNonNull(metrics, "metrics");
         this.staleRows = Objects.requireNonNull(staleRows, "staleRows");
         requirePositiveBatch(this.sessionConfig.getSchedulerBatchSize());
+        if (claimConfig.getMaxPerHour() < 1 || claimConfig.getMaxPerDay() < 1) {
+            throw new IllegalArgumentException(
+                    "parkio.parking.claim.max-per-hour and max-per-day must be at least 1");
+        }
     }
 
     public ParkingSession startSession(UUID userId,
@@ -102,8 +117,8 @@ public class ParkingSessionService {
 
     /**
      * Starts the COMMUNITY record of a claim on {@code spotId}, as {@link #startSession} starts any other
-     * record. Cancelling it before {@code undoableUntil} may re-open the spot, unless the user already
-     * took back a claim on this spot once; then, as for a null {@code undoableUntil}, it cannot.
+     * record. Ending it before {@code undoableUntil} (null: never) may re-open the spot. Refused for a spot
+     * the user gave back before, and once the user has claimed as many spots as an account may.
      *
      * @param claimedAt the instant of the claim, which its {@code ParkingSpotClaimed} carries: the record
      *                  starts at it, so taking the claim back names exactly that instant
@@ -119,19 +134,48 @@ public class ParkingSessionService {
             throw new ParkingException(
                     ParkingErrorCode.FORBIDDEN, "This account cannot start a parking session.");
         }
+        // The record knows of a claim that an image without the claims table took back.
+        if (claims.existsGivenBack(spotId, ownerId) || sessions.existsUndoneCommunityClaim(spotId, ownerId)) {
+            throw new ParkingException(
+                    ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK,
+                    "You gave this spot back, so you cannot claim it again.");
+        }
         if (sessions.findActiveByUserId(ownerId).isPresent()) {
             throw new ParkingException(
                     ParkingErrorCode.ACTIVE_PARKING_SESSION_EXISTS,
                     "The user already has an active parking session.");
         }
-        Instant until = undoableUntil != null && !sessions.existsUndoneCommunityClaim(spotId, ownerId)
-                ? undoableUntil
-                : null;
         Instant now = Objects.requireNonNull(claimedAt, "claimedAt");
         ParkingSession saved = sessions.save(
-                ParkingSession.startCommunityClaim(ownerId, spotId, latitude, longitude, until, now));
+                ParkingSession.startCommunityClaim(ownerId, spotId, latitude, longitude, undoableUntil, now));
+        // Counted after the record is stored: a user has one active record, so another claim of this user has
+        // committed by now, and is counted, or waits for this one.
+        refuseOverClaimLimit(ownerId, now);
+        claims.save(saved.getId(), ownerId, spotId, now);
         outbox.append(ParkingSessionStartedEvent.of(saved, now));
         return saved;
+    }
+
+    private void refuseOverClaimLimit(UUID userId, Instant now) {
+        int perHour = claimConfig.getMaxPerHour();
+        int perDay = claimConfig.getMaxPerDay();
+        List<Instant> newestFirst =
+                claims.findClaimTimesNewestFirst(userId, now.minus(DAY), Math.max(perHour, perDay));
+        Duration hourWait = waitForRoom(newestFirst, perHour, HOUR, now);
+        Duration dayWait = waitForRoom(newestFirst, perDay, DAY, now);
+        Duration wait = hourWait.compareTo(dayWait) > 0 ? hourWait : dayWait;
+        if (wait.isPositive()) {
+            throw new ClaimLimitReachedException(
+                    "You can claim at most " + perHour + " spots in 60 minutes and " + perDay + " in 24 hours.",
+                    wait);
+        }
+    }
+
+    /** How long until fewer than {@code max} of the claims lie within {@code period}; not positive: now. */
+    private static Duration waitForRoom(List<Instant> newestFirst, int max, Duration period, Instant now) {
+        return newestFirst.size() < max
+                ? Duration.ZERO
+                : Duration.between(now, newestFirst.get(max - 1).plus(period));
     }
 
     /**
@@ -146,12 +190,29 @@ public class ParkingSessionService {
     /** Records that cancelling {@code cancelled} re-opened its spot. */
     public ParkingSession recordClaimUndone(ParkingSession cancelled, Instant now) {
         cancelled.markClaimUndone(now);
+        claims.markGivenBack(cancelled.getId(), now);
         return sessions.save(cancelled);
     }
 
     public ParkingSession completeSession(UUID userId, UUID sessionId) {
-        Instant now = clock.instant();
+        return complete(requireOwnedSession(userId, sessionId), clock.instant());
+    }
+
+    public ParkingSession cancelSession(UUID userId, UUID sessionId) {
+        return cancel(requireOwnedSession(userId, sessionId), clock.instant());
+    }
+
+    /**
+     * Completes a record its user says they left, or cancels it while its claim can still be taken back. One
+     * reading of the clock decides and ends it, so a cancelled record always ended inside the undo window.
+     */
+    public ParkingSession completeOrCancelUndoableClaim(UUID userId, UUID sessionId) {
         ParkingSession session = requireOwnedSession(userId, sessionId);
+        Instant now = clock.instant();
+        return session.isClaimUndoableAt(now) ? cancel(session, now) : complete(session, now);
+    }
+
+    private ParkingSession complete(ParkingSession session, Instant now) {
         session.complete(now, ParkingSessionCompletionReason.MANUAL);
         ParkingSession saved = sessions.save(session);
         outbox.append(ParkingSessionCompletedEvent.of(saved, now));
@@ -164,9 +225,7 @@ public class ParkingSessionService {
         return saved;
     }
 
-    public ParkingSession cancelSession(UUID userId, UUID sessionId) {
-        Instant now = clock.instant();
-        ParkingSession session = requireOwnedSession(userId, sessionId);
+    private ParkingSession cancel(ParkingSession session, Instant now) {
         session.cancel(now);
         ParkingSession saved = sessions.save(session);
         outbox.append(ParkingSessionCancelledEvent.of(saved, now));
@@ -192,7 +251,8 @@ public class ParkingSessionService {
 
     /**
      * Completes one page of forgotten ACTIVE sessions using configured
-     * {@link ParkingSessionStalePolicy#autoCompleteAfter()}. Each candidate runs in its own
+     * {@link ParkingSessionStalePolicy#autoCompleteAfter()}; while reminders are on, only those
+     * whose second reminder is old enough. Each candidate runs in its own
      * transaction ({@link ParkingSessionStaleRowProcessor}) so concurrent scheduler nodes and
      * user mutations remain idempotent without poisoning sibling rows.
      *
@@ -210,14 +270,17 @@ public class ParkingSessionService {
         requirePositiveBatch(batchSize);
         Instant now = clock.instant();
         Instant threshold = now.minus(stalePolicy.autoCompleteAfter());
-        List<ParkingSession> candidates = sessions.findStaleActiveCandidates(
-                threshold, threshold, batchSize);
+        boolean remindersOn = remindersOn();
+        List<ParkingSession> candidates = remindersOn
+                ? sessions.findRemindedStaleCandidates(
+                        now.minus(stalePolicy.noticeBeforeEnd()), threshold, threshold, batchSize)
+                : sessions.findStaleActiveCandidates(threshold, threshold, batchSize);
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }
         StalePage page = new StalePage();
         for (ParkingSession candidate : candidates) {
-            page.run(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), now));
+            page.run(candidate.getId(), () -> staleRows.tryAutoComplete(candidate.getId(), remindersOn, now));
         }
         metrics.recordAutoCompleted(page.succeeded);
         metrics.recordSchedulerProcessed(candidates.size());
@@ -249,6 +312,11 @@ public class ParkingSessionService {
         }
     }
 
+    /** A reminder that nobody is notified of is no reminder, so both settings have to be on. */
+    private boolean remindersOn() {
+        return sessionConfig.isRemindersEnabled() && sessionConfig.isNotificationEnabled();
+    }
+
     /**
      * Publishes one page of due reminder events for the given next stage and persists
      * {@code reminderStage} so the same reminder is never sent twice. Each candidate is
@@ -257,7 +325,7 @@ public class ParkingSessionService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ParkingSessionStaleBatchResult sendDueRemindersPage(
             ParkingSessionReminderStage stage, int batchSize) {
-        if (!sessionConfig.isRemindersEnabled() || !sessionConfig.isNotificationEnabled()) {
+        if (!remindersOn()) {
             return ParkingSessionStaleBatchResult.empty();
         }
         Objects.requireNonNull(stage, "stage");
@@ -266,18 +334,11 @@ public class ParkingSessionService {
         }
         requirePositiveBatch(batchSize);
         Instant now = clock.instant();
-        Instant confirmedThreshold = now.minus(
-                stage == ParkingSessionReminderStage.FIRST
-                        ? stalePolicy.confirmAfter()
-                        : stalePolicy.reminder2After());
-        Instant startedThreshold = stage == ParkingSessionReminderStage.SECOND
-                ? now.minus(stalePolicy.reminder2After())
-                : null;
-        int currentStage = stage == ParkingSessionReminderStage.FIRST
-                ? ParkingSessionReminderStage.NONE.wireValue()
-                : ParkingSessionReminderStage.FIRST.wireValue();
-        List<ParkingSession> candidates = sessions.findReminderCandidates(
-                currentStage, confirmedThreshold, startedThreshold, batchSize);
+        Instant secondDue = now.minus(stalePolicy.reminder2After());
+        List<ParkingSession> candidates = stage == ParkingSessionReminderStage.FIRST
+                ? sessions.findFirstReminderCandidates(
+                        now.minus(stalePolicy.confirmAfter()), secondDue, batchSize)
+                : sessions.findSecondReminderCandidates(secondDue, secondDue, batchSize);
         if (candidates.isEmpty()) {
             return ParkingSessionStaleBatchResult.empty();
         }

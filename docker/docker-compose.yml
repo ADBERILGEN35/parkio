@@ -103,7 +103,7 @@ services:
   # parking-service needs PostGIS for geospatial spot search (ai-context/05).
   postgres-parking:
     <<: *postgres-common
-    image: ${POSTGIS_IMAGE:-postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5}
+    image: ${POSTGIS_IMAGE:-postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf}
     container_name: parkio-postgres-parking
     environment:
       POSTGRES_DB: ${POSTGRES_PARKING_DB:-parkio_parking}
@@ -415,7 +415,7 @@ services:
     # 12 MB) and its size-capped logs in /var/log/clamav.
     read_only: true
     tmpfs: ["/tmp:size=128m", "/run/clamav:size=1m", "/run/lock:size=1m", "/var/log/clamav:size=16m"]
-    image: ${CLAMAV_IMAGE:-clamav/clamav@sha256:b5b910ce43d595bf8a2fe401e34db56434602b2c755b7c2b07f00c917d04d469}
+    image: ${CLAMAV_IMAGE:-clamav/clamav@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b}
     container_name: parkio-clamav
     restart: unless-stopped
     logging: *default-logging

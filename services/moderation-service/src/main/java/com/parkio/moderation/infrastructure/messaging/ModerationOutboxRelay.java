@@ -16,6 +16,7 @@ import com.parkio.moderation.domain.event.UserSuspendedEvent;
 import com.parkio.moderation.domain.event.UserErasureAcknowledgedEvent;
 import com.parkio.moderation.domain.event.UserErasureRestoreAcknowledgedEvent;
 import com.parkio.moderation.infrastructure.config.KafkaTopicsConfig;
+import com.parkio.moderation.infrastructure.config.OutboxRelaySchedulingConfig;
 import com.parkio.moderation.infrastructure.persistence.entity.OutboxEventEntity;
 import com.parkio.moderation.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import io.micrometer.core.instrument.Counter;
@@ -125,7 +126,8 @@ public class ModerationOutboxRelay {
                 .register(registry);
     }
 
-    @Scheduled(fixedDelayString = "${parkio.kafka.relay.poll-interval-ms:1000}")
+    @Scheduled(fixedDelayString = "${parkio.kafka.relay.poll-interval-ms:1000}",
+            scheduler = OutboxRelaySchedulingConfig.OUTBOX_RELAY_SCHEDULER)
     @Transactional
     public void publishPending() {
         List<OutboxEventEntity> batch = outbox.findUnpublishedBatchForUpdate(batchSize);

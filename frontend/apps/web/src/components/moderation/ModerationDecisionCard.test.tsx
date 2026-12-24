@@ -40,14 +40,14 @@ describe('ModerationDecisionCard', () => {
     expect(screen.queryByTestId('moderation-decision-card')).not.toBeInTheDocument();
   });
 
-  it('renders AI decision with localized reason', () => {
+  it('renders the automatic check with localized reason', () => {
     renderWithProviders(<ModerationDecisionCard rejection={AI} status="REJECTED" />);
 
     const card = screen.getByTestId('moderation-decision-card');
     expect(card).toHaveAttribute('data-rejection-variant', 'AI_POLICY');
-    expect(screen.getByText(/AI decision/i)).toBeInTheDocument();
+    expect(screen.getByText('Automatic check result')).toBeInTheDocument();
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
-      /does not appear related to a parking space/i,
+      'The photo does not seem to show a parking spot or a road.',
     );
     expect(screen.getByTestId('decision-metadata')).toBeInTheDocument();
   });
@@ -74,7 +74,7 @@ describe('ModerationDecisionCard', () => {
     expect(screen.getByTestId('decision-subtitle')).toHaveTextContent(
       /NOT rejected because of image quality/i,
     );
-    expect(screen.queryByText(/AI decision/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Automatic check/)).not.toBeInTheDocument();
   });
 
   it('shows staff an unknown code and the server text', () => {

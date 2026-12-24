@@ -60,6 +60,8 @@ export const ON_DEMAND_METHODS = {
     'resolveModerationCase',
     'decideSpotReview',
     'getCaseReports',
+    'openSharerCase',
+    'getSharerCaseLinks',
     'getReportsWithoutCase',
     'getModerationAppeals',
     'resolveModerationAppeal',

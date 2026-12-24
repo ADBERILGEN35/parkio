@@ -75,6 +75,16 @@ describe('canonicalLabelForSourceKey', () => {
 });
 
 describe('canonicalLabelForSourceLabel', () => {
+  it.each([
+    ['İZELMAN roadside', 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)'],
+    ['IZELMAN roadside', 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)'],
+    ['İzmir Büyükşehir Belediyesi / İZELMAN', 'İzmir Büyükşehir Belediyesi / İZELMAN'],
+    ['İzmir Büyükşehir Belediyesi / İZUM', 'İzmir Büyükşehir Belediyesi / İZUM'],
+    ['İstanbul Büyükşehir Belediyesi / İSPARK', 'İstanbul Büyükşehir Belediyesi / İSPARK'],
+  ])('recognizes %s, with and without the Turkish İ (DQ-11)', (sent, shown) => {
+    expect(canonicalLabelForSourceLabel(sent)).toBe(shown);
+  });
+
   it('recognizes OSM backend copy without exposing Geofabrik', () => {
     expect(canonicalLabelForSourceLabel('OpenStreetMap contributors / Geofabrik GmbH')).toBe(
       MUNICIPAL_CANONICAL_LABEL_OSM,

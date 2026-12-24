@@ -96,6 +96,7 @@ class AccountErasureHandlerTest {
                 + "WHERE resolver_moderator_id = ?", sentinel, user);
         verify(jdbc).update("UPDATE moderation_decisions SET moderator_id = ? WHERE moderator_id = ?",
                 sentinel, user);
+        verify(jdbc).update("UPDATE sharer_case_links SET opened_by = ? WHERE opened_by = ?", sentinel, user);
     }
 
     @Test

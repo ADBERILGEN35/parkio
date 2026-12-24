@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
  * Deletes published outbox rows and processed inbox rows past their retention. Each run deletes
  * in batches until a table has no expired rows left or its time budget is spent, so a backlog
  * drains within a few runs instead of one batch per run. The deletes run on a thread of their own:
- * the scheduler has one thread, shared with the outbox relay, which must keep publishing meanwhile.
+ * the scheduler has one thread, shared with the other jobs, which must keep running meanwhile.
  */
 @Component
 @EnableScheduling
