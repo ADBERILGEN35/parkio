@@ -85,9 +85,9 @@ def reads(workflow, stop=()):
     return found
 
 
-def scope(workflow, step="scope"):
+def scope(workflow, step="scope", job="detect"):
     """The rule of a detect job (scripts/ci/detect_path_scope.sh): does a change of this path alone start the work?"""
-    job = WORKFLOWS[workflow]["jobs"]["detect"]
+    job = WORKFLOWS[workflow]["jobs"][job]
     env = {**job.get("env", {}), **next(entry for entry in job["steps"] if entry.get("id") == step).get("env", {})}
     counted, ignored = re.compile(env["PATH_REGEX"]), re.compile(env.get("IGNORE_REGEX") or "$^")
     return lambda path: bool(counted.search(path)) and not ignored.search(path)
@@ -237,6 +237,30 @@ class IntegrationScope(PathFilterTest):
         self.assertLessEqual({"docker/docker-compose.yml", "scripts/notifications-switch-resync.sh",
                               "scripts/azure/sql/managed-parking-public-census.sql"}, seen)
         self.assertEqual(missed, {}, "read by integration tests: PATH_REGEX in backend-integration.yml must match it")
+
+
+class JavaAnalysisScope(PathFilterTest):
+    """CodeQL for Java (7 to 11 minutes: it builds the backend): the step `java` of Security CI's selection job."""
+
+    IN_SCOPE = staticmethod(scope("security-ci.yml", "java", job="select"))
+
+    def test_every_source_and_build_file_of_the_backend_starts_it(self):
+        build = {file for file in FILES if re.search(r"\.(java|kts?|gradle)$|^gradle", file)}
+        self.assertGreater(len(build), 3000)
+        self.assertEqual({file.split("/")[0] for file in build} & {"platform", "services", "tools", "buildSrc", "gradle"},
+                         {"platform", "services", "tools", "buildSrc", "gradle"})
+        for path in (*build, *listed("services", "platform", "tools"), "services/new-service/src/main/resources/x.xml",
+                     "new-module/src/main/java/A.java", "new-module/build.gradle", "scripts/New.kt",
+                     "scripts/ci/detect_path_scope.sh", ".github/workflows/security-ci.yml"):
+            if not self.IN_SCOPE(path):
+                self.fail(f"{path}: PATH_REGEX of the step `java` in security-ci.yml must match it")
+
+    def test_a_change_without_java_does_not(self):
+        for path in ("frontend/apps/web/src/main.tsx", "frontend/pnpm-lock.yaml", "web/marketing/index.html",
+                     "docs/operations/alerting.md", "docker/docker-compose.yml", "docker/prometheus/alerts.yml",
+                     "scripts/deploy-hosted-beta.sh", ".github/workflows/frontend-ci.yml"):
+            with self.subTest(path=path):
+                self.assertFalse(self.IN_SCOPE(path))
 
 
 class WebScope(PathFilterTest):
