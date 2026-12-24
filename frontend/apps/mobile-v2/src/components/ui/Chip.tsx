@@ -58,7 +58,12 @@ export function Chip({
       ]}
     >
       {icon && <MaterialCommunityIcons name={icon} size={size === 'sm' ? 13 : 15} color={fg} />}
-      <AppText variant={size === 'sm' ? 'labelSm' : 'bodySm'} color={fg} numberOfLines={numberOfLines}>
+      <AppText
+        variant={size === 'sm' ? 'labelSm' : 'bodySm'}
+        color={fg}
+        numberOfLines={numberOfLines}
+        style={styles.label}
+      >
         {label}
       </AppText>
     </View>
@@ -95,4 +100,6 @@ const styles = StyleSheet.create({
     gap: 5,
     alignSelf: 'flex-start',
   },
+  // A label wider than its row takes the next line instead of running out of the chip.
+  label: { flexShrink: 1 },
 });

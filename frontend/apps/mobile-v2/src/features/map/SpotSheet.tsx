@@ -14,6 +14,7 @@ import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { SpotDirectionsButton, canDriveTo } from '@/features/spots/SpotDirectionsButton';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
+import { useSavedVehicleType } from '@/features/spots/useSavedVehicleType';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
@@ -76,6 +77,7 @@ function OpenSpotSheet({
 
   const { ownership } = useOwnSpot(spot.id, spot.viewerOwnsSpot);
   const directions = canDriveTo(spot, ownership);
+  const savedVehicle = useSavedVehicleType(directions);
   const { fontScale } = useWindowDimensions();
   const peekHeight =
     PEEK_HEIGHT +
@@ -102,7 +104,7 @@ function OpenSpotSheet({
     live && spot.expiresAt ? remainingFraction(spot.createdAt, spot.expiresAt, now) : 0;
   const remaining = live && spot.expiresAt ? remainingMs(spot.expiresAt, now) : 0;
   const visual = statusVisual(spot.status, theme);
-  const chips = spotChips(spot, t);
+  const chips = spotChips(spot, t, { vehicle: savedVehicle });
   const warning = spotCommunityWarning(spot);
 
   return (
@@ -198,7 +200,15 @@ function OpenSpotSheet({
           {spot.description ? <AppText variant="bodyMd">{spot.description}</AppText> : null}
           <View style={styles.chips}>
             {chips.map((chip) => (
-              <Chip key={chip.key} icon={chip.icon} label={chip.label} accessibilityLabel={chip.accessibilityLabel} size="sm" />
+              <Chip
+                key={chip.key}
+                icon={chip.icon}
+                label={chip.label}
+                accessibilityLabel={chip.accessibilityLabel}
+                selected={chip.selected}
+                size="sm"
+                numberOfLines={2}
+              />
             ))}
           </View>
           <Button

@@ -29,6 +29,7 @@ jest.mock('@tanstack/react-query', () => {
       const key = options.queryKey.join('/');
       if (key.includes('/media-access-url')) return { data: undefined };
       if (key.endsWith('/own')) return { data: undefined, refetch: jest.fn() };
+      if (key.endsWith('/vehicle')) return { data: undefined };
       if (key.includes('my-spots')) {
         mockMySpotsOptions.push(options);
         return { data: [], refetch: jest.fn(), isPending: false, fetchStatus: 'idle' };

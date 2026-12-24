@@ -34,6 +34,7 @@ jest.mock('@tanstack/react-query', () => {
         return { data: undefined };
       }
       if (key.endsWith('/own')) return { data: undefined, refetch: jest.fn() };
+      if (key.endsWith('/vehicle')) return { data: undefined };
       if (key.includes('my-spots')) return { data: mockMySpots(), refetch: mockRefetchMySpots };
       if (key.includes('sessions/active')) return { data: null, isPending: false };
       if (key.includes('cases-about-me')) return { data: undefined };
