@@ -368,6 +368,20 @@ class OperatorDocumentsTest(unittest.TestCase):
                     with self.subTest(page=name):
                         self.assertEqual(databases, started)
 
+    def test_a_page_that_starts_the_whole_local_stack_leaves_out_the_host_exporter(self):
+        """With Docker Desktop node-exporter cannot start, and Compose then starts nothing."""
+        starts = []
+        for name in documents():
+            text = read(ROOT / name).replace("\r", "")
+            blocks = "".join(re.findall(r"(?ms)^ *```\w*\n(.*?)^ *```", text)).replace("\\\n", " ")
+            # No service is named after the options, so all of them start.
+            if not finished(text) and not name.startswith("benchmarks/reports/") \
+                    and re.search(r"(?m)^ *docker compose\b.* up(?: +-{1,2}\S+(?:=\S+)?| +node-exporter=0)* *(?:#.*)?$", blocks):
+                starts.append(name)
+                with self.subTest(page=name):
+                    self.assertIn("--scale node-exporter=0", text)
+        self.assertGreater(len(starts), 3)
+
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
         for name in documents():
