@@ -49,6 +49,13 @@ describe('DestinationSearchSheet search states', () => {
     mockSavedPlaces = [];
   });
 
+  // CT-4
+  it('takes no more characters than the server searches for', () => {
+    mockPlaceSearch.mockReturnValue(search({}));
+    renderSheet();
+    expect(screen.getByTestId('assistant-destination-search').props.maxLength).toBe(256);
+  });
+
   it('lists and hands on a home without a name of its own under the word of the app', () => {
     mockPlaceSearch.mockReturnValue(search({}));
     mockSavedPlaces = [

@@ -48,6 +48,13 @@ function renderOverlay() {
   return view;
 }
 
+/** CT-4: the server refuses more than 256 characters, and the panel then said that the search cannot run. */
+it('takes no more characters than the server searches for', () => {
+  mockPlaceSearch.mockReturnValue(search({}));
+  const { getByLabelText } = renderOverlay();
+  expect(getByLabelText('Nereye park edeceksiniz?').props.maxLength).toBe(256);
+});
+
 /** #683 (MAP-10): a 429, a 503 or being offline used to read "Sonuç bulunamadı". */
 describe('MapSearchOverlay search states', () => {
   beforeEach(() => mockPlaceSearch.mockReset());

@@ -44,6 +44,12 @@ describe('PublicMapSearchOverlay', () => {
   beforeEach(() => mockPublicSearch.mockReturnValue(search({})));
   afterEach(() => jest.restoreAllMocks());
 
+  // CT-4
+  it('takes no more characters than the server searches for', () => {
+    const { input } = renderOverlay();
+    expect(input.props.maxLength).toBe(256);
+  });
+
   it('closes the panel and keeps the chosen destination', () => {
     const { input, getByLabelText, onClearDestination } = renderOverlay(destination);
     fireEvent(input, 'focus');
