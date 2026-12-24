@@ -417,9 +417,9 @@ uses only the user account.
 These are optional unless an operator deliberately pins images or tunes runtime
 limits. Defaults come from compose files. The `*_IMAGE` defaults are digests in `docker/docker-compose.yml`
 (Caddy: `docker/docker-compose.hosted-beta.yml`). In production they come from
-`docker/docker-compose.infra-release-pins.yml`, which leaves these variables without effect; only
-`MINIO_IMAGE` and `MINIO_MC_IMAGE` still count there
-([minio-upgrade-runbook.md](docs/operations/minio-upgrade-runbook.md)).
+`docker/docker-compose.infra-release-pins.yml`, which leaves these variables without effect, except three:
+`MINIO_IMAGE` and `MINIO_MC_IMAGE` ([minio-upgrade-runbook.md](docs/operations/minio-upgrade-runbook.md)), and
+`CADDY_IMAGE`, which must stay unset there (its row below).
 
 | Variable | Req | Default / example | Secret |
 |----------|-----|-------------------|--------|
