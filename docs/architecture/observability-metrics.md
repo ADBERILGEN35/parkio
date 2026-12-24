@@ -1019,8 +1019,9 @@ the outbox relay, Loki and MinIO simultaneously, so act before the critical (<10
 3. Slack: check that the incoming webhook still exists and its app is still installed (a revoked
    webhook answers 404 or `no_service`). Generic webhook: check the URL and, if one is used, the
    bearer secret.
-4. If a value in the env file changed (a new webhook), recreate Alertmanager; a restart keeps the old value:
-   `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate alertmanager`.
+4. If a value in the env file changed (a new webhook), recreate Alertmanager; a restart keeps the old value. In the shell of
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+   `scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate alertmanager`.
    The alert resolves 15m after the last failure.
 5. See [alerting.md](../operations/alerting.md#delivery-failures) for why this alert can share the
    failing path.

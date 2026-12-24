@@ -14,11 +14,12 @@ Companion docs:
 
 ## Containers and commands (production host)
 
+A changed value needs a recreated container; a restart keeps the old environment. The second line is refused without the registry
+sign-in of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+
 ```bash
-cd /opt/parkio
 docker ps -a --filter name=parkio
-# A changed value needs a recreated container; a restart keeps the old environment:
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate parking-service
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate parking-service
 ```
 
 | Role | Compose service | Typical container |

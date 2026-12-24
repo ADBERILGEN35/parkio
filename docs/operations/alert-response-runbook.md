@@ -11,6 +11,7 @@ Paging architecture, secrets, silences, and the synthetic probe:
 1. `docker ps -a --filter name=parkio` on the host: what is not running or not healthy.
 2. The firing alert in Prometheus (`http://127.0.0.1:9090`, **Alerts**) or Alertmanager (`http://127.0.0.1:9093`), both through an SSH tunnel.
 3. The query of the alert in Prometheus. **Grafana is off in production** (decided 2026-12-22): where a runbook names a board, take the query of the panel from `docker/grafana/provisioning/dashboards/`. Whoever wants the boards starts it with `scripts/parkio-prod-compose.sh up -d --no-build --no-deps grafana` (224 MB, needs `GRAFANA_ADMIN_PASSWORD` in the env file) and opens `http://127.0.0.1:3000` through an SSH tunnel.
+4. A runbook tells you to recreate a container or to use `scripts/parkio-prod-compose.sh up`: first the registry sign-in and the rehearsal of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). Without them the command is refused.
 
 On the production host no service, database, Redis or MinIO publishes a port, and Loki, Promtail and Tempo are off. Ask a service from inside its container (`docker exec parkio-parking-service-1 curl -fsS http://127.0.0.1:8083/...`) and read logs with `docker logs`.
 
@@ -138,8 +139,9 @@ limit is 0.
    Rate-limit and throttle keys expire on their own; a family without a TTL is a bug to report.
 3. Raise the limit when the growth is real load: set `PARKIO_REDIS_MAXMEMORY` (for example
    `300mb`) in the host env file, run the preflight and the Compose validator (both refuse a value
-   at or above the container limit), then recreate only redis:
-   `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps redis`.
+   at or above the container limit), then recreate only redis, in the shell of
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+   `scripts/parkio-prod-compose.sh up -d --no-build --no-deps redis`.
    A larger value than the container allows needs the
    `mem_limit` in `docker/docker-compose.hosted-beta.yml` raised first (`runtime-sizing.md`).
 4. To switch the limit off in an emergency, set `PARKIO_REDIS_MAXMEMORY=0` and recreate redis; the
@@ -203,7 +205,7 @@ Means: less than 14 days are left. Caddy renews 30 days before the end and tries
 Means: auth-service could not hand at least three letters to the e-mail provider in 30 minutes. People who register or reset a password see the usual answer and wait for a letter that does not come.
 
 1. `docker logs parkio-auth-service-1 --since 1h 2>&1 | grep -i 'resend\|email'`: 401 or 403 means the API key, 422 or "domain is not verified" the sender domain, 429 the limit of the plan, a timeout the network.
-2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container (`scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service`); a restart keeps the old one.
+2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container, a restart keeps the old one: `scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service` in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 3. Nothing is sent again by itself. People ask for a new letter in the app.
 
 The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.

@@ -201,12 +201,13 @@ ignore it, so owners are not notified again.
    failed spot that are still on the media.
 3. **Dry run on parking-service.** Start parking-service once with the runner on, as the only
    parking-service, so the stack's scheduled jobs do not run twice (the same one-off runner pattern
-   as [legacy-policy-reset.md](legacy-policy-reset.md)), in `/opt/parkio`:
+   as [legacy-policy-reset.md](legacy-policy-reset.md)). First the shell with the registry sign-in, as in
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). The command starts
+   with a rehearsal: when that is refused, parking-service keeps running.
 
    ```bash
-   export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
-   scripts/parkio-prod-compose.sh stop parking-service
-   scripts/parkio-prod-compose.sh run --rm --no-deps \
+   w=scripts/parkio-prod-compose.sh
+   $w --dry-run up -d --no-build --no-deps parking-service && $w stop parking-service && $w run --rm --no-deps \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
      parking-service 2>&1 | tee -ia review-failure-reemission.log
@@ -216,8 +217,8 @@ ignore it, so owners are not notified again.
    `docker logs parkio-parking-service-1` afterwards; `tee -ia` appends every run's output to the
    file (`-i` keeps it writing through Ctrl-C). The file holds spot ids and counts, no user id; keep
    it with the run's evidence. Wait for the line `Review failure re-emission DRY_RUN`, stop the
-   container (Ctrl-C), and `scripts/parkio-prod-compose.sh start parking-service`. A dry run writes
-   nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
+   container (Ctrl-C), and `scripts/parkio-prod-compose.sh start parking-service`, also when the
+   container ended with an error: parking is off until then. A dry run writes nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
    an execution would append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`,
    `erasedOwnerSpots`, `complete`, `startAfter` and `lastSpotId`. One run walks at most
    `..._BATCH_SIZE` × `..._MAX_BATCHES` spots (200 × 50 = 10,000 by default); past that it stops
@@ -640,10 +641,12 @@ before #821" steps in [Human review](#human-review-the-spot-review-queue).
    `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES=<total / 200 + 1>` on every run.
 3. **Dry run.**
 
+   In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), with
+   a rehearsal first, as in the #814 steps:
+
    ```bash
-   export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta      # in /opt/parkio
-   scripts/parkio-prod-compose.sh stop parking-service
-   scripts/parkio-prod-compose.sh run --rm --no-deps \
+   w=scripts/parkio-prod-compose.sh
+   $w --dry-run up -d --no-build --no-deps parking-service && $w stop parking-service && $w run --rm --no-deps \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MODE=ERASED_OWNER_SPOTS \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
@@ -655,7 +658,7 @@ before #821" steps in [Human review](#human-review-the-spot-review-queue).
    parkio-parking-service-1` afterwards. `tee -ia` appends every run's output to the file (spot ids and
    counts, no user id; keep it with the run's evidence). Wait for the line
    `Erased-owner spot re-emission DRY_RUN`, stop the container (Ctrl-C) and
-   `scripts/parkio-prod-compose.sh start parking-service`. A dry run writes nothing. `scanned` is the
+   `scripts/parkio-prod-compose.sh start parking-service`, also after an error. A dry run writes nothing. `scanned` is the
    number of sentinel spots the run walked: the step 2 total when the line says `complete=true`,
    at most the cap otherwise. `emitted` is the events an execution would append, then
    `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `complete`, `failed`, `startAfter` and

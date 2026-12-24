@@ -179,8 +179,8 @@ them to the guard.
   deploys.
 - What it holds: Tomcat deletes each upload's temp file when the request ends, so the volume holds
   only Tomcat's work directories and files from requests that a crash interrupted.
-- To start it empty, recreate the service:
-  `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate --renew-anon-volumes media-service`.
+- To start it empty, recreate the service in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+  `scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate --renew-anon-volumes media-service`.
 
 **Local probes.** Each image was started locally the way the production model starts it:
 `cap_drop ALL`, `no-new-privileges`, the same `cap_add`, `--read-only`, and these mounts with their

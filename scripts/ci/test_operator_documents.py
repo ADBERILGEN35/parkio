@@ -231,6 +231,19 @@ class OperatorDocumentsTest(unittest.TestCase):
                 # The deployment wrapper reads the signatures of the images with this sign-in at every `up`.
                 self.assertNotRegex("".join(re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL)), "docker logout")
 
+    def test_a_start_in_production_comes_with_the_sign_in_it_needs(self):
+        """The wrapper refuses `up` and `run` without the registry sign-in, and root has none of its own."""
+        for name in documents():
+            text = re.sub(r"\\\n\s*", "", read(ROOT / name).replace("\r", ""))
+            for section in [] if "kept as history" in text[:900] else re.split(r"^(?=## )", text, flags=re.MULTILINE):
+                if re.search(r"parkio-prod-compose\.sh (--\S+ )*(up -d|run --rm|create )", section):
+                    with self.subTest(document=name, section=section.split("\n", 1)[0]):
+                        self.assertRegex(section, r"DOCKER_CONFIG|#commands-on-the-production-host")
+                for block in re.findall(r"^ *```bash\n(.*?)^ *```", section, re.MULTILINE | re.DOTALL):
+                    if re.search(r"(?s)(\.sh|\$w) stop .*(\.sh|\$w) (run|up) ", block):
+                        with self.subTest(document=name, block=block[:120]):  # a refusal must come before the stop
+                            self.assertRegex(block, r"--dry-run up [^&]*&& \S+ stop ")
+
     def test_every_secret_of_production_has_a_row_that_says_how_it_is_changed(self):
         page = read(OPERATIONS / "runbooks/secret-expiration.md")
         files = re.findall(r"^docker/\S+\.yml", read(ROOT / "docker/compose.production.files"), re.MULTILINE)

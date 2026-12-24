@@ -303,6 +303,8 @@ These are topology limits of the single-host beta, documented in
 
 ## 9. Operational quick reference
 
+`up` is refused without the registry sign-in of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
+
 ```bash
 # Health of all containers:
 docker ps -a --filter name=parkio
@@ -314,8 +316,8 @@ docker inspect --format '{{.State.Health.Status}}' parkio-auth-service-1
 docker exec parkio-<service>-1 java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
 
 # Recreate one service, for example after a changed limit (production):
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service
 
 # Graceful stop (sends SIGTERM, waits stop_grace_period). It stays off, also after a restart of the machine, until somebody starts it:
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh stop auth-service
+scripts/parkio-prod-compose.sh stop auth-service
 ```
