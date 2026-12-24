@@ -73,8 +73,10 @@ CONSTRAINT = rf"ADD\s+(?:CONSTRAINT\s+(?P<added>{NAME})\s+)?"
 ALTER_COLUMN = rf"ALTER\s+(?:COLUMN\s+)?(?!COLUMN\b){NAME}\s+"
 ADD_COLUMN = (rf"ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"
               rf"(?!(?:COLUMN|IF|CONSTRAINT|CHECK|FOREIGN|UNIQUE|PRIMARY|EXCLUDE)\b){NAME}\s.*")
+# now() gives every row the same value. Any other function may give each row its own; a type after :: is no function.
+SAME_FOR_ALL = r"(?:now|(?:statement_|transaction_|current_|local)timestamp)"
 VALUE_PER_ROW = (r"(?:\bSTORED\b|\bAS\s+IDENTITY\b|\b(?:big|small)?serial\d?\b"
-                 r"|\bDEFAULT\b.*\b(?:gen_random_uuid|uuid_generate_v\w+|random|clock_timestamp|timeofday|nextval)\s*\()")
+                 rf"|\bDEFAULT\b.*(?<!::)\b(?!{SAME_FOR_ALL}\b)\w+\s*\()")
 NOT_VALID = r"\bNOT\s+VALID\b"
 # The first form that fits an action of ALTER TABLE names it. PostgreSQL 16 reads or rewrites the table for each.
 FORMS = tuple((re.compile(pattern, FLAGS), form) for pattern, form in (
@@ -87,8 +89,8 @@ FORMS = tuple((re.compile(pattern, FLAGS), form) for pattern, form in (
     (CONSTRAINT + r"EXCLUDE\b", "EXCLUDE"),
     (ADD_COLUMN + r"\bCHECK\s*\(", "ADD COLUMN with CHECK"),
     (ADD_COLUMN + r"\b(?:UNIQUE|PRIMARY\s+KEY)\b", "ADD COLUMN with UNIQUE"),
-    (ADD_COLUMN + VALUE_PER_ROW, "ADD COLUMN with a new value"),
     (rf"(?=.*\bREFERENCES\b){ADD_COLUMN}\bDEFAULT\b", "ADD COLUMN with REFERENCES and DEFAULT"),
+    (ADD_COLUMN + VALUE_PER_ROW, "ADD COLUMN with a new value"),
 ))
 ADDED_NOT_VALID = re.compile(rf"{CONSTRAINT}(?:CHECK|FOREIGN)\b.*{NOT_VALID}", FLAGS)
 VALIDATE = re.compile(rf"VALIDATE\s+CONSTRAINT\s+(?P<name>{NAME})", FLAGS)
@@ -166,7 +168,7 @@ def actions(text: str) -> Iterator[tuple[int, str]]:
     """The actions of one ALTER TABLE with their places: what stands between the commas outside brackets."""
     depth, start = 0, 0
     for i, char in enumerate(text + ","):
-        depth += (char == "(") - (char == ")")
+        depth += (char in "([") - (char in ")]")
         if char == "," and depth == 0:
             action = text[start:i]
             yield start + len(action) - len(action.lstrip()), action.strip()
