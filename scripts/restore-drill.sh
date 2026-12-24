@@ -494,7 +494,7 @@ for svc in "${SERVICES[@]}"; do
 
   if [ "${svc_failed}" = "no" ] && [ "${svc}" = "parking" ]; then
     ext="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_extension WHERE extname = 'postgis';")"
-    gist="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_parking_spots_location';")"
+    gist="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_parking_spots_location_live';")"
     trig="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_parking_spots_sync_location';")"
     spatial="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT ST_DWithin(ST_SetSRID(ST_MakePoint(0,0),4326)::geography, ST_SetSRID(ST_MakePoint(0,0.001),4326)::geography, 1000);")"
     echo "    PostGIS: extension=${ext} gist_index=${gist} sync_trigger=${trig} spatial_query=${spatial}"

@@ -564,7 +564,7 @@ seeds a uniquely-tagged canary row into every service DB, runs the real
 `backup-databases.sh`, runs `verify-backup.sh`, then restores each dump into its own
 disposable `*_drill_*` database and **asserts the canary survived the round-trip**. For
 `parking` it additionally asserts the real PostGIS objects restore — the `postgis`
-extension, the `idx_parking_spots_location` GiST index, the `trg_parking_spots_sync_location`
+extension, the `idx_parking_spots_location_live` GiST index, the `trg_parking_spots_sync_location`
 trigger — and that a live spatial query still works. If `parking`'s schema is not already
 present (DB-only stack), the drill applies the real `V*.sql` migrations first so the dump
 contains the production objects. Live business data is never overwritten; the canary table
