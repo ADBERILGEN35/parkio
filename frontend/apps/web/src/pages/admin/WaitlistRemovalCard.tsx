@@ -57,7 +57,7 @@ export function WaitlistRemovalCard() {
     event.preventDefault();
     if (search.isPending) return;
     setOutcome(null);
-    const checked = createForgotPasswordSchema(t).safeParse({ email: address.trim() });
+    const checked = createForgotPasswordSchema(t).safeParse({ email: address });
     setAddressError(checked.error?.issues[0]?.message);
     search.reset();
     if (checked.success) search.mutate(checked.data.email);

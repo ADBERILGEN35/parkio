@@ -289,7 +289,9 @@ describe('AdminWaitlistPage taking someone off the list', () => {
 
   async function openConfirmation() {
     await find(ENTRY.email);
-    fireEvent.click(await screen.findByRole('button', { name: 'Take off the list' }));
+    const remove = await screen.findByRole('button', { name: 'Take off the list' });
+    remove.focus();
+    fireEvent.click(remove);
     return screen.getByRole('dialog', { name: 'Take this person off the list?' });
   }
 
@@ -364,7 +366,7 @@ describe('AdminWaitlistPage taking someone off the list', () => {
     await find('leaving.person');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid email');
-    expect(screen.getByLabelText('Email address')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^Email address/)).toHaveAttribute('aria-invalid', 'true');
     expect(adminFindByAddress).toHaveBeenCalledExactlyOnceWith(ENTRY.email);
     // The entry of the search before does not stay as the answer to this one.
     expect(screen.queryByRole('button', { name: 'Take off the list' })).not.toBeInTheDocument();
@@ -383,10 +385,11 @@ describe('AdminWaitlistPage taking someone off the list', () => {
     fireEvent.click(searching);
     expect(searching).toHaveFocus();
     expect(searching).toBeEnabled();
-    expect(adminFindByAddress).toHaveBeenCalledTimes(1);
 
     answer(ENTRY);
     expect(await screen.findByRole('button', { name: 'Find' })).toHaveFocus();
+    // Counted at the end: a second search would start only after the press.
+    expect(adminFindByAddress).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -410,14 +413,19 @@ describe('AdminWaitlistPage taking someone off the list', () => {
   });
 
   it('keeps the question open after a failure, and sends it again', async () => {
-    adminWithdraw.mockRejectedValueOnce(refusal(503, 'SERVICE_UNAVAILABLE'));
+    let fail: (error: unknown) => void = () => undefined;
+    adminWithdraw.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
     renderPage();
     const dialog = await openConfirmation();
+    const confirm = within(dialog).getByRole('button', { name: 'Take off the list' });
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off the list' }));
+    fireEvent.click(confirm);
+    // Like a request, it fails after the page has shown that it waits.
+    await waitFor(() => expect(confirm).toBeDisabled());
+    fail(refusal(503, 'SERVICE_UNAVAILABLE'));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('trace-removal');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off the list' }));
+    fireEvent.click(confirm);
     expect(await screen.findByText(/^Taken off the list\./)).toBeInTheDocument();
     expect(adminWithdraw).toHaveBeenCalledTimes(2);
   });
