@@ -54,9 +54,9 @@ test('confirm and withdraw pages wire all visible copy through i18n keys', () =>
   for (const html of [confirmHtml, withdrawHtml]) {
     assert.match(html, /data-i18n="brand\.tagline"/);
     assert.match(html, /data-i18n="waitlist\.page\.kicker"/);
-    assert.match(html, /i18n\.js\?v=w02n1/);
-    assert.match(html, /waitlist\.js\?v=w02n1/);
-    assert.match(html, /styles\.css\?v=w02n1/);
+    assert.match(html, /i18n\.js\?v=w02n2/);
+    assert.match(html, /waitlist\.js\?v=w02n2/);
+    assert.match(html, /styles\.css\?v=w02n2/);
     assert.doesNotMatch(html, /GET istekleri/);
     assert.doesNotMatch(html, /Alternatif silme talepleri/);
   }
@@ -154,7 +154,7 @@ test('the landing page names the live address once and its contact line in the p
   const { DICT } = loadI18n();
   const html = readFileSync(resolve(root, 'index.html'), 'utf8');
   for (const locale of ['tr', 'en']) assert.doesNotMatch(DICT[locale]['status.note'], /parkio\.dev/, locale);
-  assert.equal([...html.matchAll(/>app\.parkio\.dev\/explore</g)].length, 1);
+  assert.equal([...html.replaceAll('<wbr>', '').matchAll(/>app\.parkio\.dev\/explore</g)].length, 1);
   const contact = html.slice(html.indexOf('id="contact"'), html.indexOf('</section>', html.indexOf('id="contact"')));
   assert.ok(contact.includes('data-i18n="about.contact.linkedin">LinkedIn’de Parkio</'));
   assert.equal(DICT.en['about.contact.linkedin'], 'Parkio on LinkedIn');
