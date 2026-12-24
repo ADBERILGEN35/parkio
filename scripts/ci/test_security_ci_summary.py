@@ -126,6 +126,7 @@ REPORTS = "Require every scan report"
 LIBRARY = "Block on high and critical library findings with a fix"
 CRITICAL = "Block on critical image findings"
 REPORT = "Scan image for high and critical findings"
+SAVE = "Save the image for the scans"
 
 
 def container_step(name):
@@ -204,10 +205,11 @@ class ContainerScanStepsTest(unittest.TestCase):
                 self.assertEqual(value(call, "--scanners"), "vuln")
         self.assertEqual([value(call, "--exit-code") for call in calls], ["0", "1"])
 
-    def image_scan_calls(self, name):
-        """Run an image step with ${{ matrix.service }} set to x and a fake docker; return its Trivy image calls."""
+    def docker_calls(self, name):
+        """Run an image step with ${{ matrix.service }} set to x and a fake docker; return its calls."""
         bin_dir = self.dir / "bin"
-        bin_dir.mkdir()
+        bin_dir.mkdir(exist_ok=True)
+        (self.dir / "calls.log").unlink(missing_ok=True)
         fake = bin_dir / "docker"
         fake.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" >>calls.log\necho "--end--" >>calls.log\n'
                         'out=""; code=0\n'
@@ -215,11 +217,26 @@ class ContainerScanStepsTest(unittest.TestCase):
                         'if [ -n "$out" ]; then echo "CRITICAL finding with a fix" >"$out"; exit "$code"; fi\n')
         fake.chmod(0o755)
         script = container_step(name).replace("${{ matrix.service }}", "x")
-        env = {"PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}", "TRIVY_IMAGE": "trivy:test",
+        env = {"PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}", "SERVICE": "x", "TRIVY_IMAGE": "trivy:test",
                "TRIVY_CACHE_DIR": str(self.dir), "GITHUB_WORKSPACE": str(self.dir)}
         code = subprocess.run(["bash", "-c", script], cwd=self.dir, env=env, capture_output=True, text=True).returncode
-        calls = [call.strip("\n").split("\n") for call in (self.dir / "calls.log").read_text().split("--end--\n") if call.strip()]
+        return code, [call.strip("\n").split("\n") for call in (self.dir / "calls.log").read_text().split("--end--\n") if call.strip()]
+
+    def image_scan_calls(self, name):
+        code, calls = self.docker_calls(name)
         return code, [call for call in calls if "image" in call]
+
+    def test_every_scan_reads_the_saved_image_under_its_name(self):
+        """Reports and Code Scanning alerts name what Trivy was given, so the file's path is the image's name."""
+        self.assertEqual(self.docker_calls(SAVE), (0, [["save", "parkio/x:security-ci", "-o", "parkio/x:security-ci"]]))
+        self.assertTrue((self.dir / "parkio").is_dir())
+        for name, scans in ((REPORT, 1), (CRITICAL, 1), (LIBRARY, 2)):
+            with self.subTest(step=name):
+                _, calls = self.image_scan_calls(name)
+                self.assertEqual([call[call.index("image") + 1:call.index("image") + 3] for call in calls],
+                                 [["--input", "parkio/x:security-ci"]] * scans)
+                for call in calls:  # the relative path starts at the workspace, where the file was saved
+                    self.assertEqual((call[call.index("-w") + 1], f"{self.dir}:/work" in call), ("/work", True))
 
     def test_the_critical_image_gate_applies_only_the_reviewed_ignore_file(self):
         """CVE-2026-47884 (owner decision 2026-10-06): the gate reads .trivyignore.yaml; its threshold is unchanged."""
