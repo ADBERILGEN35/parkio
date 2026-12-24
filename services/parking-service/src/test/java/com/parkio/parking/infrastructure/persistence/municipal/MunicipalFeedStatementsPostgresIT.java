@@ -231,10 +231,11 @@ class MunicipalFeedStatementsPostgresIT {
                         c.longitude(), null, c.accessClassification()),
                 c -> with(c, c.operatorName(), c.facilityType(), c.displayName(), c.addressText(), c.latitude(),
                         c.longitude(), c.capacityTotal(), MunicipalAccessClassification.CUSTOMERS));
-        // One after the other on the same car park: each differs from what it shows in one or two values.
+        // Each on top of the ones before it, so that a run finds the car park with exactly one other value.
         sync(2);
+        NormalizedMunicipalFacility changed = carPark(0);
         for (int i = 0; i < changes.size(); i++) {
-            NormalizedMunicipalFacility changed = changes.get(i).apply(carPark(0));
+            changed = changes.get(i).apply(changed);
 
             sync(List.of(changed, carPark(1)), readings(2));
 
