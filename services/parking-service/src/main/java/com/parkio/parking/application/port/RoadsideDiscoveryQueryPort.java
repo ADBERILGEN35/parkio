@@ -1,6 +1,7 @@
 package com.parkio.parking.application.port;
 
 import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
+import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
@@ -20,7 +21,8 @@ public interface RoadsideDiscoveryQueryPort {
             double latitude,
             double longitude,
             Integer capacityTotal,
-            Instant contentAt) {
+            Instant contentAt,
+            String openingHoursJson) {
 
         public String shownName() {
             return MunicipalDisplayNamePolicy.displayName(IzelmanSourceKeys.ROADSIDE, null, displayName, addressText);
@@ -28,7 +30,8 @@ public interface RoadsideDiscoveryQueryPort {
 
         public MunicipalSourceFacts facts() {
             return new MunicipalSourceFacts(
-                    null, MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE, contentAt));
+                    null, MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE, contentAt),
+                    MunicipalHoursAndFeesPolicy.ofStreet(openingHoursJson));
         }
     }
 

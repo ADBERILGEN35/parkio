@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.testsupport.PostgisTestImages;
 import java.time.Instant;
@@ -97,10 +99,10 @@ class RoadsideParkingControllerTimestamptzIT {
                 INSERT INTO municipal_roadside_segments(
                   id, display_name, district, neighborhood, address_or_description,
                   latitude, longitude, capacity_total, geometry_kind, source_age_classification,
-                  publication_status, active, source_content_at, created_at, updated_at)
+                  publication_status, active, opening_hours_json, source_content_at, created_at, updated_at)
                 VALUES (?, 'LİMAN -3', 'Konak', 'Alsancak', 'test roadside',
                   38.438, 27.142, 10, 'POINT', 'HISTORICAL',
-                  'PUBLISHED', true, ?, ?, ?)
+                  'PUBLISHED', true, '{"opens":"07:00","closes":"21:00"}', ?, ?, ?)
                 """,
                 SEGMENT_ID, java.sql.Timestamp.from(LIST_DATED), ts, ts);
         jdbc.update("""
@@ -154,7 +156,30 @@ class RoadsideParkingControllerTimestamptzIT {
                 .andExpect(jsonPath("$.lastUpdatedAt").value(nullValue()))
                 .andExpect(jsonPath("$.accessClassification").value("UNKNOWN"))
                 .andExpect(jsonPath("$.sourceLabel").value("İZELMAN roadside"))
-                .andExpect(jsonPath("$.sourceListDate").value("2022-11-25"));
+                .andExpect(jsonPath("$.sourceListDate").value("2022-11-25"))
+                .andExpect(jsonPath("$.openingHours.opens").value("07:00"))
+                .andExpect(jsonPath("$.openingHours.closes").value("21:00"))
+                .andExpect(jsonPath("$.openAroundTheClock").value(false))
+                .andExpect(jsonPath("$.paid").value(nullValue()));
+    }
+
+    @Test
+    void aStreetInTheListsCarriesItsHours() throws Exception {
+        mvc.perform(throughTheGateway("/api/v1/parking/roadside/nearby?lat=38.438&lng=27.142"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].openingHours.opens").value("07:00"))
+                .andExpect(jsonPath("$[0].openingHours.closes").value("21:00"))
+                .andExpect(jsonPath("$[0].openAroundTheClock").value(false));
+        assertThat(discovery.nearby(38.438, 27.142, 5000, 6, Set.of()).getFirst().facts().hoursAndFees())
+                .isEqualTo(new MunicipalHoursAndFees(new MunicipalOpeningHours("07:00", "21:00"), false, null, null));
+
+        jdbc.update("UPDATE municipal_roadside_segments SET opening_hours_json=NULL");
+
+        mvc.perform(throughTheGateway("/api/v1/parking/roadside/nearby?lat=38.438&lng=27.142"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value(hasKey("openingHours")))
+                .andExpect(jsonPath("$[0].openingHours").value(nullValue()))
+                .andExpect(jsonPath("$[0].openAroundTheClock").value(nullValue()));
     }
 
     @ParameterizedTest

@@ -7,8 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import java.time.Instant;
@@ -105,10 +107,16 @@ class MunicipalFacilityResponseTest {
                         "BOSTANLI", 38.4581, 27.0999, 254, null, null, MunicipalOccupancyFreshness.UNAVAILABLE,
                         "Attribution", "İZELMAN A.Ş.", null, null,
                         com.parkio.parking.externalsource.MunicipalAccessClassification.PUBLIC,
-                        new MunicipalSourceFacts(MunicipalOpenState.CLOSED, LocalDate.parse("2022-11-25"))));
+                        new MunicipalSourceFacts(MunicipalOpenState.CLOSED, LocalDate.parse("2022-11-25"),
+                                new MunicipalHoursAndFees(
+                                        new MunicipalOpeningHours("07:00", "23:00"), false, true, 15))));
 
         assertThat(response.openState()).isEqualTo(MunicipalOpenState.CLOSED);
         assertThat(response.sourceListDate()).isEqualTo(LocalDate.parse("2022-11-25"));
+        assertThat(response.openingHours()).isEqualTo(new MunicipalOpeningHours("07:00", "23:00"));
+        assertThat(response.openAroundTheClock()).isFalse();
+        assertThat(response.paid()).isTrue();
+        assertThat(response.firstFreeMinutes()).isEqualTo(15);
     }
 
     @Test

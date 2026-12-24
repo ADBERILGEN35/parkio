@@ -27,7 +27,7 @@ public class RoadsideDiscoveryQueryAdapter implements RoadsideDiscoveryQueryPort
             """;
     private static final String SELECT = """
             SELECT s.id,s.display_name,s.address_or_description,s.latitude,s.longitude,
-                   s.capacity_total,s.source_content_at
+                   s.capacity_total,s.source_content_at,s.opening_hours_json
             FROM municipal_roadside_segments s
             """;
 
@@ -100,6 +100,7 @@ public class RoadsideDiscoveryQueryAdapter implements RoadsideDiscoveryQueryPort
                 rs.getDouble("latitude"),
                 rs.getDouble("longitude"),
                 (Integer) rs.getObject("capacity_total"),
-                contentAt == null ? null : contentAt.toInstant());
+                contentAt == null ? null : contentAt.toInstant(),
+                rs.getString("opening_hours_json"));
     }
 }

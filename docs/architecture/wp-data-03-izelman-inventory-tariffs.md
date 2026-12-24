@@ -27,6 +27,10 @@ The answers date these rows by the city's list: `sourceListDate` is the day of t
 never the time of the import. A street has no reading time: `updatedAt` of `GET /parking/roadside/nearby` and
 `dataUpdatedAt` of a street in Public Explore are null.
 
+The two times of a row go out as `openingHours`, and as `openAroundTheClock: true` for 00:00 to 24:00. Two car
+parks add `PAZAR GÜNLERİ KAPALI` (closed on Sundays) in `EK_BILGI`: the city names a day with other hours, so the
+answers carry none for them. After a new list, look for other notes about days in that column.
+
 A published street has a detail like a car park: `GET /parking/facilities/{id}` answers for its id under the
 same conditions as the lists, so no row leads to "not found".
 

@@ -37,7 +37,7 @@ class PublicExploreRoadsidePublicationTest {
     void storedPublishedSegments() {
         when(roadside.countNearby(38.42, 27.14, 5_000, Set.of())).thenReturn(1L);
         when(roadside.nearby(38.42, 27.14, 5_000, 6, Set.of())).thenReturn(List.of(new RoadsideSegment(
-                SEGMENT, "Synthetic roadside", "Synthetic Street", 38.4201, 27.1401, 12, NOW)));
+                SEGMENT, "Synthetic roadside", "Synthetic Street", 38.4201, 27.1401, 12, NOW, null)));
     }
 
     @Test

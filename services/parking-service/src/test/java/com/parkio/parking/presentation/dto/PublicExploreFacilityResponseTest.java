@@ -8,11 +8,14 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -23,7 +26,8 @@ class PublicExploreFacilityResponseTest {
             "id", "displayName", "operatorName", "facilityType", "addressText",
             "latitude", "longitude", "capacityTotal", "availableSpaces",
             "availabilityFreshness", "dataUpdatedAt", "sourceLabel", "attribution",
-            "accessClassification", "openState", "sourceListDate");
+            "accessClassification", "openState", "sourceListDate",
+            "openingHours", "openAroundTheClock", "paid", "firstFreeMinutes");
 
     @Test
     void serializedContractIsTheExactReviewedAllowlist() throws Exception {
@@ -83,7 +87,7 @@ class PublicExploreFacilityResponseTest {
                 40.9712, 28.7185, 270, null,
                 MunicipalOccupancyFreshness.UNAVAILABLE, Instant.parse("2026-09-25T07:14:19Z"),
                 "label", "attribution", MunicipalAccessClassification.PUBLIC,
-                new MunicipalSourceFacts(MunicipalOpenState.CLOSED, null)));
+                new MunicipalSourceFacts(MunicipalOpenState.CLOSED, null, MunicipalHoursAndFees.NONE)));
 
         var json = new ObjectMapper().findAndRegisterModules().valueToTree(response);
 
@@ -96,7 +100,7 @@ class PublicExploreFacilityResponseTest {
                 UUID.randomUUID(), "Bostanlı Katlı", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, "BOSTANLI",
                 38.4581, 27.0999, 254, null, MunicipalOccupancyFreshness.UNAVAILABLE, null,
                 "label", "attribution", MunicipalAccessClassification.PUBLIC,
-                new MunicipalSourceFacts(null, LocalDate.parse("2022-11-25"))));
+                new MunicipalSourceFacts(null, LocalDate.parse("2022-11-25"), MunicipalHoursAndFees.NONE)));
 
         // As application.yml sets the mapper of the answers.
         var json = new ObjectMapper().findAndRegisterModules()
@@ -104,6 +108,34 @@ class PublicExploreFacilityResponseTest {
 
         assertThat(json.get("sourceListDate").asText()).isEqualTo("2022-11-25");
         assertThat(json.get("dataUpdatedAt").isNull()).isTrue();
+    }
+
+    @Test
+    void theHoursAndTheWordsAboutPayingAreSent() {
+        var said = new MunicipalHoursAndFees(new MunicipalOpeningHours("07:00", "01:00"), false, true, 0);
+
+        var json = new ObjectMapper().findAndRegisterModules().valueToTree(PublicExploreFacilityMapper.from(
+                new PublicExploreQueryService.FacilityView(
+                        UUID.randomUUID(), "Kadıköy Otoparkı", "İSPARK", MunicipalFacilityType.OFF_STREET, "KADIKÖY",
+                        40.99, 29.02, 120, null, MunicipalOccupancyFreshness.UNAVAILABLE, null,
+                        "label", "attribution", MunicipalAccessClassification.PUBLIC,
+                        new MunicipalSourceFacts(null, null, said))));
+
+        assertThat(json.get("openingHours").toString()).isEqualTo("{\"opens\":\"07:00\",\"closes\":\"01:00\"}");
+        assertThat(json.get("openAroundTheClock").toString()).isEqualTo("false");
+        assertThat(json.get("paid").toString()).isEqualTo("true");
+        assertThat(json.get("firstFreeMinutes").toString()).isEqualTo("0");
+    }
+
+    /** Null is "the city says nothing", so the key is there. */
+    @Test
+    void whatTheCityDoesNotSayIsSentAsNull() {
+        var json = new ObjectMapper().findAndRegisterModules()
+                .valueToTree(PublicExploreFacilityMapper.from(view("IZUM", "CC BY 4.0")));
+
+        for (String field : List.of("openingHours", "openAroundTheClock", "paid", "firstFreeMinutes")) {
+            assertThat(json.path(field).isNull()).as(field).isTrue();
+        }
     }
 
     private static PublicExploreQueryService.FacilityView view(String label, String attribution) {

@@ -19,8 +19,10 @@ import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
@@ -405,6 +407,40 @@ class PublicExploreQueryServiceTest {
         assertThat(view.availabilityFreshness()).isEqualTo(MunicipalOccupancyFreshness.STALE);
     }
 
+    /** The hours and the free minutes are no reading: an old answer keeps them. */
+    @ParameterizedTest
+    @ValueSource(longs = {60, 960})
+    void theHoursAndFreeMinutesOfIsparkAreSent(long readSecondsAgo) {
+        var view = discoverIspark(
+                liveFacility(UUID.randomUUID(), MunicipalSourceIdentity.ISPARK,
+                        "{\"isOpen\":1,\"workHours\":\"07:00-23:00\",\"freeTimeMinutes\":15}"),
+                new MunicipalOccupancySnapshotRepository.Snapshot(
+                        270, 7, 263, NOW.minusSeconds(readSecondsAgo), null, true));
+
+        assertThat(view.facts().hoursAndFees()).isEqualTo(new MunicipalHoursAndFees(
+                new MunicipalOpeningHours("07:00", "23:00"), false, null, 15));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "IZUM    | izmir-izum-otoparklar             | {\"nonstop\":true,\"isPaid\":true}                  | true | true",
+        "IZELMAN | izelman-barrier-parking-facilities | {\"openingTime\":\"00:00\",\"closingTime\":\"24:00\"} | true |",
+        "OSM     | osm-geofabrik-turkey              | {\"tags\":{\"fee\":\"yes\"}}                      |      |",
+    })
+    void whatTheOtherSourcesSayAboutHoursAndPayingIsSent(
+            String family, String sourceKey, String metadata, Boolean aroundTheClock, Boolean paid) {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
+                .thenReturn(List.of(liveFacility(UUID.randomUUID(), sourceKey, metadata)));
+
+        var view = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies(family))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null))
+                .facilities().getFirst();
+
+        assertThat(view.facts().hoursAndFees())
+                .isEqualTo(new MunicipalHoursAndFees(null, aroundTheClock, paid, null));
+    }
+
     @Test
     void aCarParkWithoutAReadingHasNoOpenState() {
         var facilities = mock(MunicipalFacilityRepository.class);
@@ -713,9 +749,11 @@ class PublicExploreQueryServiceTest {
     void aStreetCarriesTheDayOfTheListAndNoReadingTime() {
         var view = PublicExploreQueryService.projectRoadside(new RoadsideDiscoveryQueryPort.RoadsideSegment(
                 UUID.randomUUID(), "1393 SK.", "1393 SK. ÜZERİNDEKİ OTOPARK CEPLERİ", 38.43, 27.14, 61,
-                Instant.parse("2022-11-25T00:00:00Z")));
+                Instant.parse("2022-11-25T00:00:00Z"), "{\"opens\":\"07:00\",\"closes\":\"21:00\"}"));
 
         assertThat(view.displayName()).isEqualTo("1393 Sk.");
+        assertThat(view.facts().hoursAndFees()).isEqualTo(new MunicipalHoursAndFees(
+                new MunicipalOpeningHours("07:00", "21:00"), false, null, null));
         assertThat(view.facts().listDate()).isEqualTo(LocalDate.parse("2022-11-25"));
         assertThat(view.dataUpdatedAt()).isNull();
     }
@@ -772,7 +810,8 @@ class PublicExploreQueryServiceTest {
                         38.4201,
                         27.1401,
                         12,
-                        NOW)));
+                        NOW,
+                        null)));
 
         var result = service(facilities, snapshots, roadside, enabledFamilies("IZELMAN"))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(38.42, 27.14, 5_000, null));
@@ -810,7 +849,7 @@ class PublicExploreQueryServiceTest {
                         facility(live, 38.423, 27.14, MunicipalSourceIdentity.IZUM), bareMapRow(bare, 38.421, 27.14)));
         when(roadside.nearby(eq(38.42), eq(27.14), eq(5_000), anyInt(), eq(Set.of())))
                 .thenReturn(List.of(new RoadsideDiscoveryQueryPort.RoadsideSegment(
-                        street, "1393 SK.", "Alsancak", 38.425, 27.14, 12, NOW)));
+                        street, "1393 SK.", "Alsancak", 38.425, 27.14, 12, NOW, null)));
         var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), roadside, properties);
 
         assertThat(service.discover(new PublicExploreQueryService.DiscoveryQuery(38.42, 27.14, 5_000, null)).facilities())

@@ -15,8 +15,10 @@ import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
@@ -54,7 +56,8 @@ class MunicipalFacilityQueryServiceTest {
                 38.438, 27.142, 10, null, null, MunicipalOccupancyFreshness.UNAVAILABLE,
                 "İzmir Metropolitan Municipality / İZELMAN A.Ş.", "İZELMAN roadside", null, null,
                 MunicipalAccessClassification.UNKNOWN,
-                new MunicipalSourceFacts(null, LocalDate.parse("2022-11-25"))));
+                new MunicipalSourceFacts(null, LocalDate.parse("2022-11-25"), new MunicipalHoursAndFees(
+                        new MunicipalOpeningHours("07:00", "21:00"), false, null, null))));
     }
 
     @Test
@@ -80,7 +83,8 @@ class MunicipalFacilityQueryServiceTest {
 
     private static RoadsideDiscoveryQueryPort.RoadsideSegment liman3() {
         return new RoadsideDiscoveryQueryPort.RoadsideSegment(
-                STREET, "LİMAN -3", "Atatürk Caddesi", 38.438, 27.142, 10, Instant.parse("2022-11-25T00:00:00Z"));
+                STREET, "LİMAN -3", "Atatürk Caddesi", 38.438, 27.142, 10, Instant.parse("2022-11-25T00:00:00Z"),
+                "{\"opens\":\"07:00\",\"closes\":\"21:00\"}");
     }
 
     @Test
@@ -411,6 +415,53 @@ class MunicipalFacilityQueryServiceTest {
                         recordKey, "id", "{}", Instant.parse("2022-11-25T00:00:00Z")))));
         return service(facilities, mock(MunicipalOccupancySnapshotRepository.class), municipal, izelman)
                 .findById(id).orElseThrow().facts().listDate();
+    }
+
+    /** What the city writes about a car park is no reading: a list and an old answer keep it. */
+    @Test
+    void theHoursAndFeesOfThePublishedRecordAreSent() {
+        IzelmanProperties published = new IzelmanProperties();
+        published.setFacilityPublicationEnabled(true);
+
+        assertThat(hoursAndFeesOf(Set.of(MunicipalSourceIdentity.ISPARK), MunicipalSourceIdentity.ISPARK,
+                "{\"isOpen\":1,\"workHours\":\"24 Saat\",\"freeTimeMinutes\":15}", new IzelmanProperties()))
+                .isEqualTo(new MunicipalHoursAndFees(null, true, null, 15));
+        assertThat(hoursAndFeesOf(Set.of(MunicipalSourceIdentity.IZUM), MunicipalSourceIdentity.IZUM,
+                "{\"status\":\"Opened\",\"nonstop\":true,\"isPaid\":false}", new IzelmanProperties()))
+                .isEqualTo(new MunicipalHoursAndFees(null, true, false, null));
+        assertThat(hoursAndFeesOf(Set.of(IzelmanSourceKeys.CLOSED), IzelmanSourceKeys.CLOSED,
+                CITY_LIST_HOURS, published))
+                .isEqualTo(new MunicipalHoursAndFees(
+                        new MunicipalOpeningHours("07:00", "23:00"), false, null, null));
+    }
+
+    @Test
+    void anUnpublishedCityListLeavesNoHours() {
+        assertThat(hoursAndFeesOf(Set.of(IzelmanSourceKeys.CLOSED, MunicipalSourceIdentity.OSM),
+                IzelmanSourceKeys.CLOSED, CITY_LIST_HOURS, new IzelmanProperties()))
+                .isEqualTo(MunicipalHoursAndFees.NONE);
+    }
+
+    private static final String CITY_LIST_HOURS = "{\"openingTime\":\"07:00\",\"closingTime\":\"23:00\"}";
+
+    private MunicipalHoursAndFees hoursAndFeesOf(
+            Set<String> linked, String recordKey, String metadata, IzelmanProperties izelman) {
+        UUID id = UUID.randomUUID();
+        var facilities = mock(MunicipalFacilityRepository.class);
+        MunicipalSourceProperties municipal = new MunicipalSourceProperties();
+        municipal.getOsm().setPublicationEnabled(true);
+        var row = new MunicipalFacilityRepository.Facility(
+                id, "BOSTANLI KATLI", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, "", 38.4, 27.1,
+                254, false, false, "label", "attribution", 300, 900, recordKey, linked,
+                MunicipalAccessClassification.PUBLIC, null,
+                new MunicipalFacilityRepository.SourceRecord(recordKey, "id", metadata, null));
+        when(facilities.findById(id)).thenReturn(Optional.of(row));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
+        var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), municipal, izelman);
+
+        var detail = service.findById(id).orElseThrow().facts().hoursAndFees();
+        assertThat(service.nearby(38.4, 27.1, 1000, 10).getFirst().facts().hoursAndFees()).isEqualTo(detail);
+        return detail;
     }
 
     @Test

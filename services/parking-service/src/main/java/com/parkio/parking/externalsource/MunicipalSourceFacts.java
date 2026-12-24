@@ -8,7 +8,9 @@ import java.time.LocalDate;
  *
  * @param openState open or closed now, from a reading that is not stale; an older reading says nothing about now
  * @param listDate  day of the city's list the row was copied from; only İZELMAN's rows come from a dated list
+ * @param hoursAndFees never null; its values may be
  */
-public record MunicipalSourceFacts(MunicipalOpenState openState, LocalDate listDate) {
-    public static final MunicipalSourceFacts NONE = new MunicipalSourceFacts(null, null);
+public record MunicipalSourceFacts(
+        MunicipalOpenState openState, LocalDate listDate, MunicipalHoursAndFees hoursAndFees) {
+    public static final MunicipalSourceFacts NONE = new MunicipalSourceFacts(null, null, MunicipalHoursAndFees.NONE);
 }

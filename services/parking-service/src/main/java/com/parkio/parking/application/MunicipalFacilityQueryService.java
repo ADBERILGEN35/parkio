@@ -263,6 +263,7 @@ public class MunicipalFacilityQueryService {
 
         DisplayProvenance display = displayProvenance(facility, linked);
         String availabilitySource = available == null ? null : liveSource;
+        String publishedKey = publishedRecordKey(facility, linked).orElse(null);
         return new FacilityView(
                 facility.id(),
                 facility.shownName(),
@@ -282,8 +283,8 @@ public class MunicipalFacilityQueryService {
                 facility.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
                         : facility.accessClassification(),
-                new MunicipalSourceFacts(staleReading ? null : stated,
-                        publishedRecordKey(facility, linked).map(facility::listDateOf).orElse(null)));
+                new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishedKey),
+                        facility.hoursAndFeesOf(publishedKey)));
     }
 
     /** The source of the record the row carries; nothing when that source is linked but not published. */

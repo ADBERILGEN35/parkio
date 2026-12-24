@@ -7,6 +7,7 @@ import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -42,7 +43,12 @@ public record MunicipalFacilityResponse(
         /** The city's word on a reading that is not stale; null when it says nothing about now. */
         MunicipalOpenState openState,
         /** Day of the city's list the row was copied from; null for a source that is read live. */
-        LocalDate sourceListDate) {
+        LocalDate sourceListDate,
+        /** Hours and words about paying as the city gives them (MunicipalHoursAndFees), never an amount of money. */
+        MunicipalOpeningHours openingHours,
+        Boolean openAroundTheClock,
+        Boolean paid,
+        Integer firstFreeMinutes) {
 
     public static MunicipalFacilityResponse from(MunicipalFacilityQueryService.FacilityView view) {
         return from(view, RegistryPublicationService.Enrichment.hidden());
@@ -77,6 +83,10 @@ public record MunicipalFacilityResponse(
                         ? MunicipalAccessClassification.UNKNOWN
                         : view.accessClassification(),
                 view.facts().openState(),
-                view.facts().listDate());
+                view.facts().listDate(),
+                view.facts().hoursAndFees().openingHours(),
+                view.facts().hoursAndFees().aroundTheClock(),
+                view.facts().hoursAndFees().paid(),
+                view.facts().hoursAndFees().firstFreeMinutes());
     }
 }

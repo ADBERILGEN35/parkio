@@ -1,6 +1,7 @@
 import type {
   MunicipalFacilityType,
   MunicipalOccupancyFreshness,
+  MunicipalOpeningHours,
   MunicipalOpenState,
 } from './municipal';
 
@@ -25,6 +26,11 @@ export interface PublicExploreFacility {
   openState?: MunicipalOpenState | null;
   /** Day (`YYYY-MM-DD`) of the city's list this row was copied from; null for a row that is read live. */
   sourceListDate?: string | null;
+  /** Hours and words about paying, as in `MunicipalFacility`. */
+  openingHours?: MunicipalOpeningHours | null;
+  openAroundTheClock?: boolean | null;
+  paid?: boolean | null;
+  firstFreeMinutes?: number | null;
 }
 
 /**
