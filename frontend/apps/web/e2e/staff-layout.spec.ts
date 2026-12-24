@@ -139,6 +139,7 @@ const ANSWERS: Record<string, unknown> = {
   '/moderation/cases': [CASE],
   [`/moderation/cases/${CASE_ID}`]: CASE,
   [`/moderation/cases/${CASE_ID}/reports`]: [],
+  [`/moderation/cases/${CASE_ID}/sharer-cases`]: [],
   [`/parking/spots/${SPOT_ID}`]: {
     id: SPOT_ID,
     ownerId: DRIVER_ID,
@@ -405,6 +406,87 @@ test.describe('Staff pages on phones and tablets', () => {
       }
     });
   }
+
+  test('a case about the person who shared a spot is opened with the keyboard alone, at 360 px', async ({ page }) => {
+    const accountCase = { ...CASE, id: '0b8f6c3a-0000-4000-8000-0000000000c3', targetType: 'USER', targetId: DRIVER_ID };
+    const step = {
+      caseId: accountCase.id,
+      originCaseId: null,
+      parkingSpotId: SPOT_ID,
+      reason: 'ILLEGAL_OR_RISKY',
+      openedBy: '0b8f6c3a-0000-4000-8000-0000000000a3',
+      openedAt: `${DAY}T09:30:00Z`,
+    };
+    await openStaffPage(page, '/admin/moderation', 360, 'tr', {
+      '/parking/review-queue': [
+        {
+          id: SPOT_ID,
+          mediaId: '0b8f6c3a-0000-4000-8000-0000000000d1',
+          latitude: 38.42,
+          longitude: 27.14,
+          addressText: 'Synthetic Street 1',
+          description: null,
+          manualLocationEdited: false,
+          suitableVehicleTypes: ['SEDAN'],
+          parkingContext: 'STREET_PARKING',
+          legalStatus: 'UNCERTAIN',
+          violationReasons: [],
+          status: 'PENDING_REVIEW',
+          createdAt: `${DAY}T09:00:00Z`,
+          publishableUntil: '2999-01-01T00:00:00Z',
+          submittedByYou: false,
+        },
+      ],
+      [`/moderation/spot-reviews/${SPOT_ID}/sharer-cases`]: accountCase,
+      [`/moderation/cases/${accountCase.id}`]: accountCase,
+      [`/moderation/cases/${accountCase.id}/reports`]: [],
+      [`/moderation/cases/${accountCase.id}/sharer-cases`]: [step],
+      [`/moderation/cases/${CASE_ID}/sharer-cases`]: [{ ...step, originCaseId: CASE_ID }],
+    });
+    const ask = page.getByRole('button', { name: 'Kişi hakkında vaka aç' });
+    await expect(ask).toBeVisible();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    await ask.focus();
+    await page.keyboard.press('Enter');
+
+    const dialog = page.getByRole('dialog', { name: 'Bu yeri paylaşan kişi hakkında vaka açılsın mı?' });
+    await expect(dialog.getByRole('combobox', { name: 'Neden' })).toBeFocused();
+    await page.keyboard.type('Spam');
+    await expect(dialog.getByRole('combobox')).toHaveValue('SPAM_BEHAVIOR');
+    for (const button of await dialog.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Vakayı aç' })).toBeFocused();
+    await page.route(
+      '**/moderation/spot-reviews/*/sharer-cases',
+      (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"code":"SERVICE_UNAVAILABLE"}' }),
+      { times: 1 },
+    );
+    await page.keyboard.press('Enter');
+
+    // It failed. The button that waited, disabled, had lost the keyboard: it goes on at the reason.
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(dialog.getByRole('combobox')).toBeFocused();
+    await expect(dialog.getByRole('combobox')).toHaveValue('SPAM_BEHAVIOR');
+    for (const button of await dialog.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+
+    const detail = page.getByRole('region', { name: 'Vaka detayı' });
+    await expect(detail).toBeFocused();
+    await expect(detail.getByText(DRIVER_ID)).toBeInViewport();
+    await expect(detail.getByRole('list', { name: 'Bir yer nedeniyle açıldı' })).toBeVisible();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+    // The other side: the spot's case, with the same step in its list.
+    await page.getByRole('button', { name: /Sahte fotoğraf/ }).click();
+    const opened = detail.getByRole('list', { name: 'Paylaşan kişi' });
+    await expect(opened).toBeVisible();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await brokenWords(opened.getByRole('button'))).toEqual([]);
+  });
 
   test('the time of a decision is never broken inside a word', async ({ page }) => {
     await openStaffPage(page, '/admin/moderation', 1366, 'en');

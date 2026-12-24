@@ -130,6 +130,9 @@ export const moderationKeys = {
   spotReviewQueue: () => [...moderationKeys.all, 'spot-review-queue'] as const,
   /** The reports behind a case (staff read). */
   caseReports: (caseId: string) => [...moderationKeys.all, 'case-reports', caseId] as const,
+  /** The steps between a case about a spot and the cases about its sharer (admin read). */
+  sharerCasesRoot: () => [...moderationKeys.all, 'sharer-cases'] as const,
+  sharerCases: (caseId: string) => [...moderationKeys.sharerCasesRoot(), caseId] as const,
   /** Reports that opened no case (staff read), by page. */
   reportsWithoutCase: (page: number) =>
     [...moderationKeys.all, 'reports-without-case', page] as const,
