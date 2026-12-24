@@ -1,0 +1,104 @@
+package com.parkio.gateway.infrastructure.waitlist;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+import com.parkio.gateway.application.waitlist.WaitlistRateLimiter;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+import reactor.core.publisher.Mono;
+
+/**
+ * One gateway, and the waitlist's real database behind it: it refuses the password when the gateway starts, takes it
+ * later, and goes away at last.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+class WaitlistDatabaseComesAndGoesPostgresIT {
+
+    private static final String NEW_PASSWORD = "synthetic-new-password";
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private WaitlistAvailability waitlist;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @MockitoBean
+    private WaitlistRateLimiter rateLimiter;
+
+    @DynamicPropertySource
+    static void theGatewayHasTheNewPassword(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", () -> NEW_PASSWORD);
+    }
+
+    @Test
+    void theWaitlistIsServedWheneverItsDatabaseIsThere() throws Exception {
+        when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
+        assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        waitlist.tryAgain();
+        assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+
+        try (Connection owner = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            owner.createStatement().execute(
+                    "ALTER ROLE " + POSTGRES.getUsername() + " PASSWORD '" + NEW_PASSWORD + "'");
+        }
+        // The pool looks for the database in the background, up to five seconds apart, and a try waits two for it.
+        await().atMost(Duration.ofSeconds(20)).until(() -> {
+            waitlist.tryAgain();
+            return waitlist.isAvailable();
+        });
+        assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(jdbc.queryForList("SELECT email FROM waitlist_interest", String.class))
+                .containsExactly("first@example.test");
+
+        POSTGRES.stop();
+        assertThat(signUp("second@example.test")).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    private HttpStatusCode signUp(String email) {
+        return WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port)
+                .responseTimeout(Duration.ofSeconds(30)).build()
+                .post().uri("/api/v1/waitlist")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("email", email, "source", "parkio.dev-landing", "consent", true,
+                        "consentTextVersion", "waitlist-consent-v1", "consentTimestamp", Instant.now().toString()))
+                .exchange().returnResult(Void.class).getStatus();
+    }
+}

@@ -240,6 +240,8 @@ Every refused or failed admin action is an audit row too (`result: FAILURE`, `de
 
 `POST /waitlist/confirm` · `POST /waitlist/withdraw` `{token}` (from the mail's link) → `202 {status: 'confirmed'}` / `202 {status: 'withdrawn'}`; the same link sent again gets the same answer, and only the first withdrawal sends a notice. An unknown or replaced link, or an expired confirmation link: 400 `WAITLIST_TOKEN_INVALID` (a withdrawal link does not expire)
 
+While the waitlist's database cannot be used, every address below `/waitlist` answers `503 SERVICE_UNAVAILABLE` (an admin address after the check of the token); the rest of the API does not need it
+
 ## 7. Key DTO shapes (exact field names)
 
 ```ts
