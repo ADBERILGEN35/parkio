@@ -595,6 +595,18 @@ export const tr = {
     'Bu yeri bir sürücü zaten bildirdi. "Dolu" ya da bir sorun bildirirseniz yer haritadan kalkar; "Müsait" yeri yeniden onaylar.',
   'spot.ownSpotNote':
     'Bu park yerini siz paylaştınız. Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız.',
+  'spot.withdraw': 'Paylaşımı geri çek',
+  'spot.withdraw.confirmTitle': 'Paylaşım geri çekilsin mi?',
+  'spot.withdraw.confirmBody':
+    'Park yeri haritadan kalkar; diğer sürücüler yeri ve fotoğrafını artık göremez. Kazandığınız puanlar sizde kalır.',
+  'spot.withdraw.confirmBodyPending':
+    'Park yeri haritada yayınlanmaz ve bu paylaşım için puan verilmez.',
+  'spot.withdraw.confirmEffect':
+    'Bu işlem geri alınamaz. Aynı yeri yeniden paylaşmak için yeni bir fotoğraf gerekir.',
+  'spot.withdraw.confirmCta': 'Geri çek',
+  'spot.withdraw.success': 'Paylaşımınız geri çekildi.',
+  'spot.withdrawn': 'Geri çekildi',
+  'spot.withdrawn.body': 'Bu paylaşım geri çekildi.',
   'spot.verifyResult.AVAILABLE': 'Müsait',
   'spot.verifyResult.FILLED': 'Dolu',
   'spot.verifyResult.INVALID': 'Geçersiz',
@@ -1188,6 +1200,7 @@ export const tr = {
   'mod.spotEndReason.CLAIMED': 'alındı',
   'mod.spotEndReason.OWNER_SUSPENDED': 'sahibinin hesabı askıya alındı',
   'mod.spotEndReason.OWNER_ERASED': 'sahibinin hesabı silindi',
+  'mod.spotEndReason.WITHDRAWN_BY_OWNER': 'sahibi geri çekti',
   'mod.severity.LOW': 'Düşük',
   'mod.severity.MEDIUM': 'Orta',
   'mod.severity.HIGH': 'Yüksek',
@@ -1260,6 +1273,8 @@ export const tr = {
   'parkingSession.complete.busy': 'Tamamlanıyor…',
   'parkingSession.complete.confirmTitle': 'Park oturumu bitirilsin mi?',
   'parkingSession.complete.confirmBody': 'Park yerinden ayrıldığınızı onaylayın.',
+  'parkingSession.complete.confirmBodyUndo':
+    'Park yerinden ayrıldığınızı onaylayın. Şimdi bitirirseniz park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.',
   'parkingSession.complete.confirmCta': 'Evet, ayrıldım',
   'parkingSession.keepSession': 'Parkta kal',
   'parkingSession.stale.prompt': 'Aracınız hâlâ burada park halinde mi?',
@@ -1980,6 +1995,17 @@ export const en: Record<TranslationKey, string> = {
   'spot.verifySheet.reportEffectWarned':
     'A driver has already reported this spot. If you report "Filled" or a problem, it leaves the map; "Available" confirms it again.',
   'spot.ownSpotNote': 'You shared this spot. You cannot verify or claim a spot you shared.',
+  'spot.withdraw': 'Withdraw listing',
+  'spot.withdraw.confirmTitle': 'Withdraw this listing?',
+  'spot.withdraw.confirmBody':
+    'The spot leaves the map; other drivers no longer see it or its photo. You keep the points you earned.',
+  'spot.withdraw.confirmBodyPending': 'The spot will not go live on the map, and it earns no points.',
+  'spot.withdraw.confirmEffect':
+    'This cannot be undone. To share the same place again, you need a new photo.',
+  'spot.withdraw.confirmCta': 'Withdraw',
+  'spot.withdraw.success': 'Your listing was withdrawn.',
+  'spot.withdrawn': 'Withdrawn',
+  'spot.withdrawn.body': 'This listing was withdrawn.',
   'spot.verifyResult.AVAILABLE': 'Available',
   'spot.verifyResult.FILLED': 'Filled',
   'spot.verifyResult.INVALID': 'Invalid',
@@ -2547,6 +2573,7 @@ export const en: Record<TranslationKey, string> = {
   'mod.spotEndReason.CLAIMED': 'it was taken',
   'mod.spotEndReason.OWNER_SUSPENDED': 'its owner’s account was suspended',
   'mod.spotEndReason.OWNER_ERASED': 'its owner’s account was deleted',
+  'mod.spotEndReason.WITHDRAWN_BY_OWNER': 'its owner withdrew it',
   'mod.severity.LOW': 'Low',
   'mod.severity.MEDIUM': 'Medium',
   'mod.severity.HIGH': 'High',
@@ -2618,6 +2645,8 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.complete.busy': 'Completing…',
   'parkingSession.complete.confirmTitle': 'End parking session?',
   'parkingSession.complete.confirmBody': 'Confirm that you have left the parking spot.',
+  'parkingSession.complete.confirmBodyUndo':
+    'Confirm that you have left the parking spot. If you end it now, the spot opens again for other drivers and the points given for this parking are taken back.',
   'parkingSession.complete.confirmCta': 'Yes, I left',
   'parkingSession.keepSession': 'Stay parked',
   'parkingSession.stale.prompt': 'Is your vehicle still parked here?',

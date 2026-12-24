@@ -2,10 +2,11 @@ import { useEffect, type ComponentType } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { AuthResponse, ParkingCandidate, SmartReturnSettings } from '@parkio/types';
+import type { AuthResponse, ParkingCandidate, PublicSpot, SmartReturnSettings } from '@parkio/types';
 import { meKeys } from '@/data/keys';
 import { RecommendationCard } from '@/features/smart-parking-assistant/RecommendationCard';
 import { useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
+import { WithdrawSpotButton } from '@/features/spots/WithdrawSpotButton';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { QueryProvider } from '@/providers/QueryProvider';
 import { adoptSession, signOut } from '@/services/auth';
@@ -289,6 +290,31 @@ describe('an answer to the first person, when the second is signed in', () => {
       expect(screen.getByText('Ev B')).toBeOnTheScreen();
       expect(mockToast).not.toHaveBeenCalled();
     });
+  });
+
+  const ownSpot = {
+    id: '0b8f6c3a-0000-4000-8000-000000000001',
+    status: 'ACTIVE',
+    endReason: null,
+  } as unknown as PublicSpot;
+
+  it.each<[string, GatewayReply]>([
+    ['it was withdrawn', { status: 200, data: { ...ownSpot, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' } }],
+    ['a failure', refused],
+  ])('says nothing about the spot that the first person took back: %s', async (_case, late) => {
+    const withdrawal = lateAnswer();
+    const call = `POST /parking/spots/${ownSpot.id}/withdraw`;
+    serve({ [call]: withdrawal.route });
+    const OwnSpot = () => <WithdrawSpotButton spot={ownSpot} />;
+    renderApp(<SignedIn page={OwnSpot} />);
+    fireEvent.press(screen.getByRole('button', { name: 'Paylaşımı geri çek' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Geri çek' }));
+    await waitFor(() => expect(sent(call)).toHaveLength(1));
+
+    await changeAccount();
+    await withdrawal.arrives(late);
+
+    expect(mockToast).not.toHaveBeenCalled();
   });
 
   it('does not tell them that their car could not be saved', async () => {
