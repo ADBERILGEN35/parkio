@@ -841,10 +841,10 @@ export default function MapScreen() {
     communityState !== 'ready' &&
     communityState !== 'loading';
   // An empty list says "none here" only once the streets have answered too.
-  const municipalState =
-    municipalFacilitiesRaw.length > 0 || roadside.settled
-      ? discoveryLoadState(municipalNearby)
-      : 'loading';
+  const carParkState = discoveryLoadState(municipalNearby);
+  const waitsForStreets =
+    carParkState === 'ready' && municipalFacilitiesRaw.length === 0 && !roadside.settled;
+  const municipalState = !waitsForStreets ? carParkState : roadside.paused ? 'offline' : 'loading';
   // A failed background refetch keeps the cached results (TanStack keeps `data`), so the map
   // still shows them: say they could not be refreshed and offer a retry (#669). With no data
   // the load-failure states above apply instead.

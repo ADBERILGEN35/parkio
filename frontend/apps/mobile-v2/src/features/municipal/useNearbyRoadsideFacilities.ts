@@ -43,5 +43,6 @@ export function useNearbyRoadsideFacilities(
     facilities: published ? (streets.data ?? NO_STREETS) : NO_STREETS,
     /** They have answered for this search, or could not, or are not asked for. */
     settled: !published || streets.isFetched,
+    paused: streets.fetchStatus === 'paused',
   };
 }

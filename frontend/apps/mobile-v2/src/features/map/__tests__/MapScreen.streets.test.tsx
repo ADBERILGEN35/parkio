@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { onlineManager } from '@tanstack/react-query';
 import type { MunicipalFacility, RoadsideSegment } from '@parkio/types';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -62,7 +63,13 @@ jest.mock('@/features/map/MapSurface', () => {
     }),
   };
 });
-jest.mock('@/features/map/MapSearchOverlay', () => ({ MapSearchOverlay: () => null }));
+const mockSearch: { current: { onSearchArea?: () => void } } = { current: {} };
+jest.mock('@/features/map/MapSearchOverlay', () => ({
+  MapSearchOverlay: (props: typeof mockSearch.current) => {
+    mockSearch.current = props;
+    return null;
+  },
+}));
 jest.mock('@/features/map/SpotSheet', () => ({ SpotSheet: () => null }));
 jest.mock('@/features/map/hooks', () => ({
   ...jest.requireActual('@/features/map/hooks'),
@@ -231,6 +238,37 @@ describe('MapScreen and the street car parks', () => {
     expect(await screen.findByText('Synthetic street 7')).toBeOnTheScreen();
     act(() => mockMapProps.current.onMapTap?.());
     expect(screen.getByText('1 belediye otoparkı')).toBeOnTheScreen();
+  });
+
+  describe('without a connection', () => {
+    afterEach(() => act(() => onlineManager.setOnline(true)));
+
+    async function expectOffline() {
+      expect(await screen.findByText(tr['map.state.offline'])).toBeOnTheScreen();
+      expect(screen.queryByText(tr['map.municipal.summary.loading'])).toBeNull();
+    }
+
+    it('says so when another area is searched after one with none', async () => {
+      mockCarParks.mockResolvedValue({ facilities: [], roadsidePublished: true });
+      mockStreets.mockResolvedValue([]);
+      renderWithProviders(<MapScreen />);
+      expect(await screen.findByText(tr['map.municipal.summary.noneNearby'])).toBeOnTheScreen();
+      act(() => onlineManager.setOnline(false));
+      act(() => mockMapProps.current.onMoveEnd?.({ lat: 38.6, lng: 27.4, zoom: 14, byGesture: true }));
+      act(() => mockSearch.current.onSearchArea?.());
+      await expectOffline();
+    });
+
+    it('says so when it is lost before the streets are asked for', async () => {
+      let answer: (carParks: unknown) => void = () => undefined;
+      mockCarParks.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(mockCarParks).toHaveBeenCalled());
+      act(() => onlineManager.setOnline(false));
+      await act(async () => answer({ facilities: [], roadsidePublished: true }));
+      await expectOffline();
+      expect(mockStreets).not.toHaveBeenCalled();
+    });
   });
 
   it('does not wait for them for ever', async () => {
