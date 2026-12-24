@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { NetworkError, UnauthorizedError, ValidationError } from '@parkio/api-client';
+import { NetworkError, TimeoutError, UnauthorizedError, ValidationError } from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -274,14 +274,41 @@ describe('change password errors next to the field they are about', () => {
     expect(hint(tr['profile.password.new'])).toBeUndefined();
   });
 
-  it('shows a lost connection for the whole form, under neither field', async () => {
-    mockChangePassword.mockRejectedValue(new NetworkError());
+  // CT-3: the server may have changed the password and closed every session before the answer was lost.
+  it.each([
+    ['the connection dropped', () => new NetworkError()],
+    ['no answer came in time', () => new TimeoutError('timeout of 30000ms exceeded')],
+  ])('says that the password may have changed when %s, under neither field', async (_label, lost) => {
+    mockChangePassword.mockRejectedValue(lost());
     renderWithProviders(<ChangePasswordScreen />);
 
     submit();
 
-    expect(await screen.findByText(tr['common.error.network'])).toBeTruthy();
+    expect(await screen.findByText(/şifreniz değişmiş olabilir/)).toBeTruthy();
+    expect(screen.queryByText(tr['common.error.network'])).toBeNull();
+    expect(screen.queryByText(tr['common.error.timeout'])).toBeNull();
     expect(hint(tr['profile.password.current'])).toBeUndefined();
     expect(hint(tr['profile.password.new'])).toBeUndefined();
+  });
+
+  it('leaves that word for the sign-in page, which the next refused request opens', async () => {
+    useAuthStore.setState({ status: 'authenticated', sessionEndReason: null });
+    mockChangePassword.mockRejectedValue(new TimeoutError('timeout of 30000ms exceeded'));
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+    await screen.findByText(/şifreniz değişmiş olabilir/);
+    act(() => useAuthStore.getState().clearSession('expired'));
+
+    expect(useAuthStore.getState().sessionEndReason).toBe('passwordOutcomeUnknown');
+  });
+
+  it('names the new password first in both languages, as the web does', () => {
+    expect(tr['profile.password.outcomeUnknown']).toBe(
+      'Yanıt alınamadı; şifreniz değişmiş olabilir. Yeni şifrenizle giriş yapın; kabul edilmezse mevcut şifreniz hâlâ geçerlidir.',
+    );
+    expect(en['profile.password.outcomeUnknown']).toBe(
+      'We did not hear back, so your password may already have changed. Sign in with the new password; if it is not accepted, your current password still works.',
+    );
   });
 });

@@ -1071,6 +1071,8 @@ export const tr = {
   'profile.password.new': 'Yeni şifre',
   'profile.password.changed':
     'Şifreniz değiştirildi ve tüm cihazlardaki oturumlarınız kapatıldı. Yeni şifrenizle tekrar giriş yapın.',
+  'profile.password.outcomeUnknown':
+    'Yanıt alınamadı; şifreniz değişmiş olabilir. Yeni şifrenizle giriş yapın; kabul edilmezse mevcut şifreniz hâlâ geçerlidir.',
   'profile.appearance.system': 'Sistem',
   'profile.appearance.light': 'Açık',
   'profile.appearance.dark': 'Koyu',
@@ -2350,6 +2352,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.password.new': 'New password',
   'profile.password.changed':
     'Password changed, and your sessions on all devices were closed. Sign in again with your new password.',
+  'profile.password.outcomeUnknown':
+    'We did not hear back, so your password may already have changed. Sign in with the new password; if it is not accepted, your current password still works.',
   'profile.appearance.system': 'System',
   'profile.appearance.light': 'Light',
   'profile.appearance.dark': 'Dark',

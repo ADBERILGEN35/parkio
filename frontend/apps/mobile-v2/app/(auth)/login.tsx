@@ -25,13 +25,19 @@ import {
 } from '@/features/auth/useRegistrationMode';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
+import type { TranslationKey } from '@/i18n/translations';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { adoptSession, SessionPersistenceFailure } from '@/services/auth';
 import { trackProductEvent } from '@/services/productAnalytics';
-import { useAuthStore } from '@/state/authStore';
+import { useAuthStore, type SessionEndReason } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useToast } from '@/providers/ToastProvider';
+
+const END_REASON_COPY: Record<SessionEndReason, TranslationKey> = {
+  expired: 'auth.login.sessionEnded',
+  passwordOutcomeUnknown: 'profile.password.outcomeUnknown',
+};
 
 export default function LoginScreen() {
   const theme = useTheme();
@@ -51,10 +57,16 @@ export default function LoginScreen() {
   const inFlight = useRef(false);
   // The sign-in error is shown on the password field: focus goes there so that it is read out.
   const passwordRef = useRef<TextInput>(null);
-  // Shown once: a session the server ended while the app was open (expired, revoked elsewhere).
-  const [sessionEnded] = useState(() => useAuthStore.getState().sessionEndReason !== null);
+  // Shown once: a session the server ended while the app was open (expired, revoked elsewhere). A
+  // password change that gives up after that still says here what may have happened.
+  const [endReason, setEndReason] = useState(() => useAuthStore.getState().sessionEndReason);
   useEffect(() => {
     useAuthStore.getState().consumeSessionEndReason();
+    return useAuthStore.subscribe((state) => {
+      if (state.sessionEndReason === null) return;
+      setEndReason(state.sessionEndReason);
+      state.consumeSessionEndReason();
+    });
   }, []);
 
   const submit = async () => {
@@ -126,7 +138,7 @@ export default function LoginScreen() {
   return (
     <AuthScreen
       title={t('auth.login.title')}
-      subtitle={sessionEnded ? t('auth.login.sessionEnded') : undefined}
+      subtitle={endReason ? t(END_REASON_COPY[endReason]) : undefined}
     >
       <TextField
         label={t('auth.email')}

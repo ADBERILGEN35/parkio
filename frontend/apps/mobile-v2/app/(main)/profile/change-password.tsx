@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation } from '@tanstack/react-query';
-import { isParkioApiError } from '@parkio/api-client';
+import { NetworkError, TimeoutError, isParkioApiError } from '@parkio/api-client';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
@@ -43,6 +43,11 @@ function errorField(error: unknown): PasswordField | null {
   return isParkioApiError(error) ? (FIELD_BY_CODE[error.code] ?? null) : null;
 }
 
+/** No answer arrived, so the server may have changed the password (CT-3). */
+function answerLost(error: unknown): boolean {
+  return error instanceof TimeoutError || error instanceof NetworkError;
+}
+
 export default function ChangePasswordScreen() {
   const theme = useTheme();
   const t = useT();
@@ -71,13 +76,17 @@ export default function ChangePasswordScreen() {
   // the user's own sign-out: a request refused in between must not add "your session ended".
   const change = useMutation({
     mutationFn: async () => {
-      const release = useAuthStore.getState().beginUserSignOut();
+      const { beginUserSignOut, sessionGeneration } = useAuthStore.getState();
+      const release = beginUserSignOut();
       try {
         const released = hasPushRegistration();
         await unregisterPushToken();
         try {
           await authApi.changePassword({ currentPassword, newPassword });
         } catch (error) {
+          if (answerLost(error)) {
+            useAuthStore.getState().notePasswordOutcomeUnknown(sessionGeneration);
+          }
           if (released) {
             void registerForPushNotifications();
           }
@@ -93,6 +102,11 @@ export default function ChangePasswordScreen() {
       router.replace('/(auth)/login');
     },
     onError: (raw) => {
+      if (answerLost(raw)) {
+        // "Try again" alone could lock the driver out: every session is closed after a change.
+        setError({ message: t('profile.password.outcomeUnknown'), traceId: null, field: null });
+        return;
+      }
       const field = errorField(raw);
       const described = describeApiError(raw, t);
       // The catalogue text names e-mail and password (sign-in); this screen has no e-mail field.

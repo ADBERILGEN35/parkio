@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react-native';
+import { act, screen } from '@testing-library/react-native';
 import { tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
@@ -92,6 +92,66 @@ describe('a session that ends without the user signing out', () => {
     renderWithProviders(<LoginScreen />);
     await screen.findByText(tr['auth.login.title']);
     expect(screen.queryByText(tr['auth.login.sessionEnded'])).toBeNull();
+  });
+
+  // CT-3: the lost answer may have been "changed", which ends every session, this one included.
+  it.each([
+    ['an ordinary request is refused', false],
+    ['the change is sent again, inside its own sign-out window', true],
+  ])('names the new password after an unanswered password change when %s', async (_label, again) => {
+    const { notePasswordOutcomeUnknown, sessionGeneration } = useAuthStore.getState();
+    notePasswordOutcomeUnknown(sessionGeneration);
+    const release = again ? useAuthStore.getState().beginUserSignOut() : () => undefined;
+    useAuthStore.getState().clearSession('expired');
+    release();
+
+    renderWithProviders(<MainLayout />);
+    expect(screen.getByTestId('redirect')).toHaveTextContent('/(auth)/login');
+    screen.unmount();
+
+    renderWithProviders(<LoginScreen />);
+    expect(await screen.findByText(/şifreniz değişmiş olabilir/)).toBeOnTheScreen();
+    expect(screen.queryByText(tr['auth.login.sessionEnded'])).toBeNull();
+  });
+
+  it.each([
+    ['a refresh that still works', () => useAuthStore.getState().setRefreshedSession(user)],
+    ['a new sign-in', () => useAuthStore.getState().setSession(user)],
+  ])('forgets the unanswered password change after %s', async (_label, proof) => {
+    const { notePasswordOutcomeUnknown, sessionGeneration } = useAuthStore.getState();
+    notePasswordOutcomeUnknown(sessionGeneration);
+    proof();
+    useAuthStore.getState().clearSession('expired');
+
+    renderWithProviders(<LoginScreen />);
+    expect(await screen.findByText(tr['auth.login.sessionEnded'])).toBeOnTheScreen();
+  });
+
+  it('names it on the open sign-in page too, when another request ended the session first', async () => {
+    const { notePasswordOutcomeUnknown, sessionGeneration, beginUserSignOut } = useAuthStore.getState();
+    const release = beginUserSignOut();
+    useAuthStore.getState().clearSession('expired');
+    renderWithProviders(<LoginScreen />);
+    expect(screen.queryByText(/şifreniz değişmiş olabilir/)).toBeNull();
+
+    act(() => {
+      notePasswordOutcomeUnknown(sessionGeneration);
+      release();
+    });
+
+    expect(await screen.findByText(/şifreniz değişmiş olabilir/)).toBeOnTheScreen();
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+  });
+
+  it('does not tell it to another account that signed in meanwhile', () => {
+    const { notePasswordOutcomeUnknown, sessionGeneration, clearSession, setSession } = useAuthStore.getState();
+    clearSession();
+    setSession({ ...(user as object), id: 'user-b' } as never);
+
+    notePasswordOutcomeUnknown(sessionGeneration);
+    clearSession('expired');
+
+    expect(useAuthStore.getState().sessionEndReason).toBe('expired');
   });
 
   it('says nothing when a cold start finds its stored session refused', () => {
