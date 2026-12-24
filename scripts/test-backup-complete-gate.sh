@@ -1568,8 +1568,8 @@ for line in "DEST=${case_gcs}/pulled-elsewhere" "STAMP=2026-01-01T00-00-00Z" "RO
     bad "an env file ${name}= line must stop backup-offsite-pull.sh before it pulls (rc=${rc})"
   fi
 done
-# The first command after a lost host. A wrong env file name was skipped without a word, and the folder of the
-# failed try stopped the next one.
+# The first command after a lost host. A wrong env file name was only a warning, and the folder of the failed
+# try stopped the next one.
 rc=0
 BACKUP_OFFSITE_KIND=gcs BACKUP_GCS_DEST="${GCS_DEST}" FAKE_GCS_ROOT="${case_gcs}/gcs" GCLOUD_LOG="${case_gcs}/gcloud-pull-noenv.log" \
   bash "${ROOT}/scripts/backup-offsite-pull.sh" --env-file "${case_gcs}-no-such.env" --stamp "${name_gcs}" \

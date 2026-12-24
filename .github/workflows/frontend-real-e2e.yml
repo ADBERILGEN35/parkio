@@ -95,7 +95,7 @@ jobs:
           fi
 
       # --- local mode: bring up infra + apps and seed the test accounts ---------- #
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: inputs.mode == 'local'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

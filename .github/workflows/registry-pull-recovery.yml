@@ -1,6 +1,7 @@
-# Registry pull recovery (U14, CL-N03). A fresh runner pulls every private digest that the
-# production file set pins, using only the recovery credential kept outside the host, and a
-# token without read:packages is refused. Never publishes, deploys or restores.
+# Registry pull recovery (U14, CL-N03). A fresh runner pulls every digest of Parkio's own images that
+# the production file set pins, using only the recovery credential kept outside the host. A token
+# without read:packages is refused for all of them but the public MinIO pair. Never publishes,
+# deploys or restores.
 name: Registry pull recovery
 
 on:
@@ -46,7 +47,7 @@ jobs:
           set -euo pipefail
           bash scripts/registry-recovery-images.sh list | tee inventory.txt
           {
-            echo "## Private images a fresh host must pull"
+            echo "## Images a fresh host must pull"
             echo
             sed 's/^/- `/; s/$/`/' inventory.txt
           } >> "$GITHUB_STEP_SUMMARY"
@@ -68,17 +69,17 @@ jobs:
         run: |
           set -euo pipefail
           if printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin >/dev/null 2>&1; then
-            echo "login accepted with a packages-less token; every pull below must still be denied"
+            echo "login accepted with a packages-less token; the private images below must still be denied"
           else
-            echo "login refused for a packages-less token; the pulls below run anonymously and must be denied"
+            echo "login refused for a packages-less token; the pulls below run anonymously, the private images must be denied"
           fi
 
       - name: Registry reachable (public control image)
         # A denial is only meaningful when the registry answers. This public image is a reachability
-        # probe, not an artifact; the private pulls below are judged by the registry's denial text.
+        # probe, not an artifact; the pulls below are judged by the registry's denial text.
         run: docker pull --quiet ghcr.io/aquasecurity/trivy:latest >/dev/null
 
-      - name: Every pinned private digest pull must be denied by the registry
+      - name: The registry denies every pinned digest but the public ones
         run: bash scripts/registry-recovery-images.sh pull --expect-denied
 
       - name: Log out
@@ -108,7 +109,7 @@ jobs:
           fi
           bash scripts/ci/ghcr-minio-login.sh
 
-      - name: Pull and verify every pinned private digest
+      - name: Pull and verify every pinned digest
         run: bash scripts/registry-recovery-images.sh pull
 
       - name: Log out
