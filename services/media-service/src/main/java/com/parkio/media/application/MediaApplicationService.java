@@ -233,7 +233,7 @@ public class MediaApplicationService {
                         Duration.between(now, fillsLimit.get().plus(MediaUploadConstraints.UPLOAD_LIMIT_WINDOW)));
             }
         }
-        String objectKey = generateObjectKey(ownerUserId, normalizedContentType);
+        String objectKey = generateObjectKey(normalizedContentType);
         String smallObjectKey = normalized.small() == null ? null : smallObjectKey(objectKey);
         // Recorded and committed before the PUT is sent: if its outcome stays unknown (timeout,
         // broken connection, 5xx, crash), the store may still apply it at any later time, and an
@@ -277,11 +277,10 @@ public class MediaApplicationService {
             recordPassed(media.id(), MediaValidationType.MALWARE_SCAN, now);
 
             outbox.append(MediaUploadedEvent.of(media, now));
-            // From the commit on, the media row accounts for the objects.
+            // From the commit on, the media row accounts for the photo. The write of the small copy
+            // stays recorded: a version before random keys, as after a step back, erases the photo a
+            // row names and the owner's namespace, and would leave the copy behind.
             objectWrites.forgetWithCaller(writeId);
-            if (smallWriteId != null) {
-                objectWrites.forgetWithCaller(smallWriteId);
-            }
             return MediaUploadResult.created(media);
         } catch (RuntimeException ex) {
             if (!cleanupManagedByTransaction) {
@@ -446,8 +445,8 @@ public class MediaApplicationService {
      * released, which is safe because every storage delete removes versions by id, so it can only
      * remove data, never add a delete marker. Best effort: the bytes are owned solely by this
      * service and a soft-deleted record is never served again, so a storage failure must not fail
-     * the committed delete; an object left behind stays under the owner's key namespace, which an
-     * account erasure sweeps.
+     * the committed delete. An object left behind is still named by the deleted row, which stays
+     * until an account erasure has removed every object it names.
      */
     private void removeStoredObjectAfterCommit(MediaFile media) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -645,13 +644,18 @@ public class MediaApplicationService {
         }
     }
 
-    private static String generateObjectKey(UUID ownerUserId, String contentType) {
+    /**
+     * A folder and a name of their own for every photo, both random. The key is part of the address
+     * that everyone who sees the photo gets, so it carries neither the owner nor anything their
+     * photos share, which would tell strangers which spots belong together. The folder has no
+     * dashes: it is never the folder of a user id ({@link #objectKeyPrefix}).
+     */
+    private static String generateObjectKey(String contentType) {
         String extension = EXTENSION_BY_CONTENT_TYPE.getOrDefault(contentType, "");
-        // Owner id (a UUID) namespaces the key; the filename is never user-derived.
-        return objectKeyPrefix(ownerUserId) + UUID.randomUUID() + extension;
+        return "media/" + UUID.randomUUID().toString().replace("-", "") + "/" + UUID.randomUUID() + extension;
     }
 
-    /** The small copy sits beside the photo, under the owner's key namespace like it. */
+    /** The small copy sits beside the photo, in the same folder. */
     static String smallObjectKey(String objectKey) {
         int extension = objectKey.lastIndexOf('.');
         return extension > objectKey.lastIndexOf('/')
@@ -659,7 +663,7 @@ public class MediaApplicationService {
                 : objectKey + "-small";
     }
 
-    /** The key namespace of every object stored for the owner (account erasure sweeps it). */
+    /** The key namespace earlier versions stored every object of the owner under (account erasure sweeps it). */
     static String objectKeyPrefix(UUID ownerUserId) {
         return "media/" + ownerUserId + "/";
     }

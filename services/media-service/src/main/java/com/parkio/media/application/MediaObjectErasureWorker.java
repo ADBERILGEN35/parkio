@@ -36,11 +36,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Phase 2 of media account erasure (docs/architecture/erasure-ack-outbox-contract.md).
  *
  * <p>Each attempt claims the job (token + lease) and works outside any database transaction: for
- * each media row of the user it lists the stored versions and delete markers of exactly that key
- * one page at a time, removes each by version id, and requires a fresh listing to be empty before
- * a short transaction deletes that row and its validation results; with every row gone it empties
- * the owner key namespace the same way. A delete call that returns normally is not taken as
- * proof: a version listed again after its delete fails the attempt.
+ * each media row of the user, soft-deleted ones included, it lists the stored versions and delete
+ * markers of exactly the keys that row names (the photo and its small copy) one page at a time,
+ * removes each by version id, and requires a fresh listing to be empty before a short transaction
+ * deletes that row and its validation results; with every row gone it empties the owner key
+ * namespace, where earlier versions stored every object, the same way. A delete call that returns
+ * normally is not taken as proof: a version listed again after its delete fails the attempt.
+ *
+ * <p>The key of a newer object does not tell whose it is. Only its row, or its recorded write
+ * (below), leads to it, so neither may go before the object is confirmed gone.
  *
  * <p>The attempt checks its deadline ({@code attempt-budget-ms}) before every storage call: one
  * delete, or one listing request (an exact-key lookup adds a HEAD when it lists nothing), each
@@ -239,8 +243,7 @@ public class MediaObjectErasureWorker {
                 break;
             }
             try {
-                if (eraseVersions(() -> storage.versionsOf(media.bucket(), media.objectKey()), deadline)
-                        == Progress.BUDGET_SPENT) {
+                if (eraseObjects(media, deadline) == Progress.BUDGET_SPENT) {
                     budgetSpent = true;
                     break;
                 }
@@ -254,10 +257,10 @@ public class MediaObjectErasureWorker {
             }
         }
         if (failures == 0 && !budgetSpent) {
-            // Uploads whose row never committed (a failed upload whose cleanup also failed) left
-            // their objects under the same owner-namespaced keys. An object found here proves that
-            // every recorded write of its key was applied; that is committed before the object is
-            // removed, whichever of the user's writes it is.
+            // Earlier versions stored every object of the user here, also those of uploads whose row
+            // never committed (a failed upload whose cleanup also failed). An object found here
+            // proves that every recorded write of its key was applied; that is committed before the
+            // object is removed, whichever of the user's writes it is.
             String prefix = MediaApplicationService.objectKeyPrefix(job.authUserId());
             try {
                 budgetSpent = eraseVersions(() -> storage.versionsUnder(prefix), deadline,
@@ -363,6 +366,17 @@ public class MediaObjectErasureWorker {
                 job.authUserId(), AccountErasureHandler.SERVICE_NAME, "SUCCESS", clock.instant()));
     }
 
+    /** Erases every object the row names. */
+    private Progress eraseObjects(StoredMedia media, Instant deadline) {
+        for (String objectKey : media.objectKeys()) {
+            if (eraseVersions(() -> storage.versionsOf(media.bucket(), objectKey), deadline)
+                    == Progress.BUDGET_SPENT) {
+                return Progress.BUDGET_SPENT;
+            }
+        }
+        return Progress.CONFIRMED_ABSENT;
+    }
+
     /**
      * Removes listed versions and delete markers one page at a time until a fresh listing is
      * empty, checking the deadline before every storage call. A version listed again after its
@@ -445,9 +459,9 @@ public class MediaObjectErasureWorker {
     /**
      * Counts the failed attempt on the job and schedules the next one, if this attempt still holds
      * the claim. If even that fails, the claim's lease still expires (so the job is retried) and
-     * the recording failure is attached to the original. Object keys embed the user id, so the log
-     * line carries ids and exception types only; the detail is on the job row, which is deleted
-     * when the erasure completes.
+     * the recording failure is attached to the original. The keys of older objects embed the user
+     * id, so the log line carries ids and exception types only; the detail is on the job row, which
+     * is deleted when the erasure completes.
      */
     private void recordAttemptFailure(UUID jobId, UUID token, Integer attempts, RuntimeException failure) {
         try {

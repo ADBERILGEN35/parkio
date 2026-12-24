@@ -215,6 +215,9 @@ confirmed gone and every write of unknown outcome has been observed
     WHERE owner_user_id = '<auth user id>' GROUP BY bucket_name;
    ```
 
+   `APPLIED` writes are normal: every photo with a small copy keeps one until its row goes. Only a
+   `PENDING` write is one of unknown outcome.
+
 3. Act on the cause:
 
    | Cause | How it shows | Action |
@@ -230,7 +233,8 @@ confirmed gone and every write of unknown outcome has been observed
    - acknowledge an erasure message;
    - delete objects outside media-service.
 
-   Each of these can report an erasure that did not happen, or lose the record of one that did.
+   Each of these can report an erasure that did not happen, or lose the record of one that did. An
+   object's key does not tell whose it is: without its row or its recorded write, nothing leads to it.
 5. **Record** in the incident: the request id, the auth user id, the job's attempts and
    `last_error`, the cause, and who decided what.
 

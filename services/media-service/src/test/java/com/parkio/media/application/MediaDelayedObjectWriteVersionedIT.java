@@ -55,7 +55,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
     @Test
     void aDelayedUploadPutLeavesNoVersionNextToMediaSuccess() throws Exception {
         UUID owner = UUID.randomUUID();
-        relay().holdNext("PUT", namespaceFragment(owner));
+        relay().holdNext("PUT", photoFragment());
 
         Throwable uploadFailure = upload(owner);
         boolean putInFlight = relay().awaitMatched(10);
@@ -65,7 +65,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
         long acksWhileInFlight = ackRows(event);
 
         String lateReply = relay().release();
-        List<String> afterLateWrite = storedVersions(owner);
+        List<String> afterLateWrite = stored.added();
         retry(event, 5);
 
         SoftAssertions softly = new SoftAssertions();
@@ -76,7 +76,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
         softly.assertThat(afterLateWrite).as("the late version exists once the PUT completed").hasSize(1);
         softly.assertThat(ackRows(event)).as("media SUCCESS after the late version was erased" + diagnostics(event))
                 .isEqualTo(1);
-        softly.assertThat(storedVersions(owner)).as("versions and delete markers of the erased user after SUCCESS")
+        softly.assertThat(stored.added()).as("versions and delete markers of the erased user after SUCCESS")
                 .isEmpty();
         softly.assertAll();
     }
@@ -90,7 +90,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
         UUID owner = UUID.randomUUID();
         doThrow(new IllegalStateException("review regression: the database step fails after the PUT"))
                 .when(mediaFiles).save(argThat(media -> media != null && media.isOwnedBy(owner)));
-        relay().holdNext("DELETE", namespaceFragment(owner));
+        relay().holdNext("DELETE", photoFragment());
 
         Throwable uploadFailure = upload(owner);
         boolean cleanupInFlight = relay().awaitMatched(10);
@@ -100,7 +100,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
         long acks = ackRows(event);
 
         String lateReply = relay().release();
-        List<String> afterLateDelete = storedVersions(owner);
+        List<String> afterLateDelete = stored.added();
 
         SoftAssertions softly = new SoftAssertions();
         softly.assertThat(uploadFailure).as("upload failed in its database step").isNotNull();
@@ -154,7 +154,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
     void aDelayedOwnerDeleteLeavesNoDeleteMarkerAfterSuccess() throws Exception {
         UUID owner = UUID.randomUUID();
         MediaUploadResult uploaded = uploadOk(owner);
-        relay().holdNext("DELETE", namespaceFragment(owner));
+        relay().holdNext("DELETE", photoFragment());
 
         uploads.delete(uploaded.mediaId(), owner);
         boolean deleteInFlight = relay().awaitMatched(10);
@@ -164,7 +164,7 @@ class MediaDelayedObjectWriteVersionedIT extends DelayedObjectWriteITSupport {
         long acks = ackRows(event);
 
         String lateReply = relay().release();
-        List<String> afterLateDelete = storedVersions(owner);
+        List<String> afterLateDelete = stored.added();
 
         SoftAssertions softly = new SoftAssertions();
         softly.assertThat(deleteInFlight).as("the owner's DELETE was delayed in the network").isTrue();
