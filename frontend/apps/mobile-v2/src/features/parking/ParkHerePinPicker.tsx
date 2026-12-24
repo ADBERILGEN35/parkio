@@ -27,6 +27,9 @@ const MAX_PLACES = 5;
 /** What the driver has on the map behind: the picker opens there. */
 export type MapView = LatLng & { zoom?: number | null };
 
+/** `name` is there for a place chosen from the search, until the pin is moved. */
+export type MarkedPlace = LatLng & { name?: string };
+
 export interface ParkHerePinPickerProps {
   visible: boolean;
   /** The position that was too rough to save by itself: marked from the start. */
@@ -35,7 +38,7 @@ export interface ParkHerePinPickerProps {
   saving: boolean;
   /** Why the last save did not work. */
   error: string | null;
-  onSave: (place: LatLng) => void;
+  onSave: (place: MarkedPlace) => void;
   onClose: () => void;
 }
 
@@ -81,7 +84,7 @@ function Picker({
       zoom: Math.max(mapView.zoom ?? 0, DEFAULT_PICKER_ZOOM),
     };
   });
-  const [place, setPlace] = useState<LatLng | null>(question.start);
+  const [place, setPlace] = useState<MarkedPlace | null>(question.start);
   const [query, setQuery] = useState('');
   const places = usePlaceSearch(query, place ?? question.center);
 
@@ -102,7 +105,7 @@ function Picker({
   const pick = (result: GeocodeResult) => {
     const chosen = { lat: result.lat, lng: result.lng };
     setQuery('');
-    setPlace(chosen);
+    setPlace({ ...chosen, name: result.primary });
     Keyboard.dismiss();
     mapRef.current?.flyTo({ ...chosen, zoom: LOCATED_ZOOM, silent: true });
   };
@@ -173,7 +176,7 @@ function Picker({
           <MapSurface
             ref={mapRef}
             // Read again by a map that has to restart (dark mode, a renderer the system ended).
-            initialCenter={place ?? question.center}
+            initialCenter={place ? { lat: place.lat, lng: place.lng } : question.center}
             initialZoom={place ? LOCATED_ZOOM : question.zoom}
             interactiveSpots={false}
             onMoveEnd={(event) => {

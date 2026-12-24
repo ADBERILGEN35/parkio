@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { DEFAULT_MAP_CENTER, type LatLng } from '@parkio/geo';
+import { DEFAULT_MAP_CENTER } from '@parkio/geo';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
@@ -10,7 +10,8 @@ import type { LocationState } from '@/features/map/hooks';
 import { useT, type Translator } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
-import { ParkHerePinPicker, type MapView } from './ParkHerePinPicker';
+import { ParkHerePinPicker, type MapView, type MarkedPlace } from './ParkHerePinPicker';
+import { useLastKnownParkedCar } from './parkedCarCopy';
 import { useActiveParkingSession } from './useActiveParkingSession';
 import { useParkHereAtTarget } from './useParkHereAtTarget';
 import {
@@ -43,6 +44,7 @@ export function ParkHereStartControl({
   const t = useT();
   const toast = useToast();
   const active = useActiveParkingSession();
+  const lastKnown = useLastKnownParkedCar(active);
   const startControls = useStartParkingSession(location);
   const marked = useParkHereAtTarget();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -53,11 +55,12 @@ export function ParkHereStartControl({
     await startControls.retry();
   };
 
-  const saveMarkedPlace = async ({ lat, lng }: LatLng) => {
+  const saveMarkedPlace = async ({ lat, lng, name }: MarkedPlace) => {
     setMarkError(null);
     const { status } = await marked.start({
       latitude: lat,
       longitude: lng,
+      placeName: name,
       originSurface: 'map_location',
     });
     if (status === 'busy') return;
@@ -76,8 +79,11 @@ export function ParkHereStartControl({
 
   // Do not compete with a restored/created ACTIVE session. Wait for active restore before offering
   // start (avoids flash + false dual CTA). A restore paused offline would hide the control, and its
-  // offline message, until the connection returns.
-  const hidden = Boolean(active.data) || (active.isPending && active.fetchStatus !== 'paused');
+  // offline message, until the connection returns; not when the phone knows of a running record.
+  const hidden =
+    Boolean(active.data) ||
+    lastKnown !== null ||
+    (active.isPending && active.fetchStatus !== 'paused');
 
   return (
     <>

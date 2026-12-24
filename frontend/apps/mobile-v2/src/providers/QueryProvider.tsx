@@ -5,11 +5,12 @@ import { AppState, Platform } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { SessionQueryCacheSync } from '@/data/SessionQueryCacheSync';
 import { registerSessionQueryClient } from '@/data/sessionQueryCleanup';
+import { ParkedCarCopySync } from '@/features/parking/ParkedCarCopySync';
 import { createMobileQueryClient } from './query-client';
 
 /**
  * Single Mobile QueryClient owner (WP-07): cancel-safe retries, AppState focus,
- * NetInfo online, and session cache sync on identity change.
+ * NetInfo online, session cache sync on identity change, and the copy of the running parking record.
  */
 export function QueryProvider({ children }: { children: ReactNode }) {
   const [client] = useState(createMobileQueryClient);
@@ -36,6 +37,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <SessionQueryCacheSync />
+      <ParkedCarCopySync />
       {children}
     </QueryClientProvider>
   );

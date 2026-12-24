@@ -5,6 +5,7 @@ import { PressableScale } from '@/components/ui/PressableScale';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 import { formatElapsedFromStartedAt } from './elapsedDuration';
+import { useLastKnownParkedCar } from './parkedCarCopy';
 import { useActiveParkingSession } from './useActiveParkingSession';
 import { useNowTicker } from './useNowTicker';
 
@@ -23,13 +24,20 @@ export function ParkedCarBar({ hidden, onShowOnMap }: ParkedCarBarProps) {
   const t = useT();
   const { colors } = theme;
   // Mounted with the tabs, not with each of them: changing the tab asks the server nothing.
-  const { data } = useActiveParkingSession();
-  const session = !hidden && data?.status === 'ACTIVE' ? data : null;
-  const now = useNowTicker(session !== null);
-  if (!session) {
+  const active = useActiveParkingSession();
+  const lastKnown = useLastKnownParkedCar(active);
+  const session = active.data?.status === 'ACTIVE' ? active.data : null;
+  const now = useNowTicker(!hidden && session !== null);
+  if (hidden || (!session && !lastKnown)) {
     return null;
   }
-  const elapsed = formatElapsedFromStartedAt(session.startedAt, now);
+  const elapsed = session ? formatElapsedFromStartedAt(session.startedAt, now) : null;
+  // Without an answer of the server nobody knows whether the time still runs.
+  const state = elapsed ?? t('parkingSession.lastKnown.offline');
+  const name =
+    elapsed === null
+      ? `${t('parkingSession.active.title')}, ${state}`
+      : t('parkingSession.active.a11y', { time: elapsed });
 
   return (
     <View
@@ -40,14 +48,14 @@ export function ParkedCarBar({ hidden, onShowOnMap }: ParkedCarBarProps) {
     >
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`${t('parkingSession.active.a11y', { time: elapsed })}, ${t('parkingSession.active.showOnMap')}`}
+        accessibilityLabel={`${name}, ${t('parkingSession.active.showOnMap')}`}
         onPress={onShowOnMap}
         style={[styles.bar, { backgroundColor: colors.primaryFixed }]}
         testID="parked-car-bar"
       >
         <MaterialCommunityIcons name="car-outline" size={20} color={colors.primaryInk} />
         <AppText variant="bodySm" tabular style={styles.label}>
-          {`${t('parkingSession.active.title')} · ${elapsed}`}
+          {`${t('parkingSession.active.title')} · ${state}`}
         </AppText>
         <AppText variant="bodySm" color={colors.primaryInk} style={styles.link}>
           {t('parkingSession.active.showOnMap')}

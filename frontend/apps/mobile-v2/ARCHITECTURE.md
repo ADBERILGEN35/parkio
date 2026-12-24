@@ -76,7 +76,10 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   `@parkio/api-client`'s `notification-pages.ts`). A refresh fetches every loaded page
   again. Against a server without paging the button is not offered.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
-  (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
+  (expo-file-system Files under `parkio-store/`); secrets only in SecureStore. The read-only copy of
+  the running parking record is there too (`src/features/parking/parkedCarCopy.ts`): it is shown when
+  the server cannot be reached, and goes at the end of the record and with the session (addition of
+  2026-12-24 to PARKIO-ADR-PARKING-SESSION-OFFLINE-001).
 - **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
   tells loading, offline, error and data apart for the query behind a screen. A query
   that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
