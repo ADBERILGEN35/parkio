@@ -253,6 +253,7 @@ export const tr = {
   'auth.register.inviteBody':
     'Davet e-postanızdaki bağlantıyı açarak kaydolun. Kaydınız tamamlandıktan sonra bu uygulamada giriş yapın.',
   'auth.register.exploreLive': "Canlı Parkio'yu keşfet",
+  'auth.register.joinWaitlist': 'Bekleme listesine katıl',
   'auth.passwordRule.length': 'En az 12 karakter',
   'auth.passwordRule.upper': 'Bir büyük harf',
   'auth.passwordRule.lower': 'Bir küçük harf',
@@ -1572,6 +1573,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.inviteBody':
     'Open the link in your invitation email to sign up. Once you have signed up, sign in in this app.',
   'auth.register.exploreLive': 'Explore live Parkio',
+  'auth.register.joinWaitlist': 'Join the waitlist',
   'auth.passwordRule.length': 'At least 12 characters',
   'auth.passwordRule.upper': 'One uppercase letter',
   'auth.passwordRule.lower': 'One lowercase letter',
