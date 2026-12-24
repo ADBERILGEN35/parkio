@@ -2,9 +2,9 @@ import { http, HttpResponse } from 'msw';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 import { ForgotPasswordPage } from './ForgotPasswordPage';
 
 function renderPage() {
@@ -15,6 +15,10 @@ function renderPage() {
     { initialEntries: ['/forgot-password'] },
   );
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('ForgotPasswordPage', () => {
   it('submits email and shows the generic success message', async () => {
@@ -51,10 +55,70 @@ describe('ForgotPasswordPage', () => {
     await user.click(screen.getByRole('button', { name: /Send instructions/ }));
     expect(await screen.findByText(/If an account exists/)).toBeInTheDocument();
 
+    // Another address: the same one has to wait for five minutes (PG-6).
+    await user.type(screen.getByLabelText('Email'), '.tr');
     await user.click(screen.getByRole('button', { name: /Send instructions/ }));
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByText(/If an account exists/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'tr',
+      'E-posta',
+      /Talimatları gönder/,
+      'Bağlantı 1 saat geçerlidir. Birkaç dakika içinde gelmezse spam klasörüne bakın.',
+    ],
+    [
+      'en',
+      'Email',
+      /Send instructions/,
+      'The link is valid for 1 hour. If it does not arrive in a few minutes, look in your spam folder.',
+    ],
+  ] as const)('says how long the link lives and where it may have landed (%s, PG-6)', async (locale, label, submit, hint) => {
+    server.use(http.post(`${API_BASE}/auth/forgot-password`, () => new HttpResponse(null, { status: 200 })));
+    await withLocale(locale);
+    renderPage();
+    const user = userEvent.setup();
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    await user.type(await screen.findByLabelText(label), 'tester@parkio.dev');
+    await user.click(screen.getByRole('button', { name: submit }));
+
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+  });
+
+  // The server answers a request inside the pause like a sent one, so only the page can say it.
+  it('says how long to wait when the same address is sent again too soon (PG-6)', async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${API_BASE}/auth/forgot-password`, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 200 });
+      }),
+    );
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = new Date('2026-12-24T09:00:00Z').getTime();
+    vi.setSystemTime(start);
+    renderPage();
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: /Send instructions/ });
+    await user.type(screen.getByLabelText('Email'), 'tester@parkio.dev');
+    await user.click(button);
+    expect(await screen.findByText(/If an account exists/)).toBeInTheDocument();
+
+    vi.setSystemTime(start + 2 * 60_000);
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You just asked for an email to this address. Wait 3 minutes before trying again.',
+    );
+    expect(screen.queryByText(/If an account exists/)).not.toBeInTheDocument();
+    expect(calls).toBe(1);
+
+    vi.setSystemTime(start + 5 * 60_000);
+    await user.click(button);
+    expect(await screen.findByText(/If an account exists/)).toBeInTheDocument();
+    expect(calls).toBe(2);
   });
 
   it('takes the success away when the next address is malformed', async () => {

@@ -1,4 +1,4 @@
-import type { CaseAboutMe, Spot } from '@parkio/types';
+import type { CaseAboutMe, Spot, SpotRejection } from '@parkio/types';
 import { getSpotStatusVisual } from '@parkio/ui';
 import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -296,25 +296,81 @@ describe('MySpotsPage', () => {
   });
 });
 
-describe('MySpotsPage with a rejection that came after the listing ended (D-B6)', () => {
-  const decision: CaseAboutMe = {
-    id: '0b8f6c3a-0000-0000-0000-0000000000c1',
-    reason: 'FAKE_PHOTO',
-    resolutionAction: 'REJECT',
-    resolvedAt: '2026-06-13T13:00:00Z',
-    appealable: true,
-    appealStatus: null,
-    targetType: 'PARKING_SPOT',
-    spotId: spot.id,
-    appealDeadline: '2026-07-13T13:00:00Z',
+const decision: CaseAboutMe = {
+  id: '0b8f6c3a-0000-0000-0000-0000000000c1',
+  reason: 'FAKE_PHOTO',
+  resolutionAction: 'REJECT',
+  resolvedAt: '2026-06-13T13:00:00Z',
+  appealable: true,
+  appealStatus: null,
+  targetType: 'PARKING_SPOT',
+  spotId: spot.id,
+  appealDeadline: '2026-07-13T13:00:00Z',
+};
+
+const decisionPage = `/reports?caseId=${decision.id}`;
+
+function renderPage() {
+  return renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
+}
+
+describe('MySpotsPage with a refused spot (PG-3, PG-11)', () => {
+  const byModerator: SpotRejection = {
+    code: 'MANUAL_MODERATOR_REJECTION',
+    message: 'Kayıt bir moderatör tarafından reddedildi.',
+    source: 'MODERATOR',
+    rejectedAt: '2026-06-13T11:00:00Z',
+    rejectedBy: null,
+    policyVersion: null,
+    moderatorNote: null,
+  };
+  const refusedByModerator: Spot = { ...spot, status: 'REJECTED', rejection: byModerator };
+  const refusedByCheck: Spot = {
+    ...spot,
+    status: 'REJECTED',
+    expiresAt: null,
+    rejection: { ...byModerator, code: 'IMAGE_TOO_DARK', source: 'AI_POLICY' },
   };
 
-  const decisionPage = `/reports?caseId=${decision.id}`;
+  it('says after an automatic refusal that the place can be shared again with a new photo', async () => {
+    const reads = useMySpotsHandlers([refusedByCheck], [decision]);
+    const { queryClient } = renderPage();
 
-  function renderPage() {
-    return renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
-  }
+    const item = await screen.findByRole('listitem');
+    expect(item).toHaveTextContent(
+      'The photo is too dark to evaluate.You can share the same place again with a new photo.',
+    );
+    expect(within(item).getByRole('link', { name: 'Share a spot' })).toHaveAttribute('href', '/upload');
+    // Nobody decided anything about the owner.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(reads.decisions).toBe(0);
+  });
 
+  it('says why a moderator took a live spot down, and where to appeal', async () => {
+    useMySpotsHandlers([refusedByModerator], [decision]);
+    renderPage();
+
+    expect(await screen.findByText('Reason: Fake photo.')).toBeInTheDocument();
+    const item = screen.getByRole('listitem');
+    expect(item).toHaveTextContent('The submission was rejected by a moderator.');
+    expect(item).not.toHaveTextContent(/after its listing ended|with a new photo/);
+    expect(within(item).getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute('href', decisionPage);
+  });
+
+  it('adds nothing to a refusal in the review queue, which is no decision about the owner', async () => {
+    const reads = useMySpotsHandlers([refusedByModerator], [{ ...decision, spotId: `${spot.id.slice(0, -1)}9` }]);
+    const { queryClient } = renderPage();
+
+    await waitFor(() => expect(reads.decisions).toBe(1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const item = await screen.findByRole('listitem');
+    expect(item).toHaveTextContent('The submission was rejected by a moderator.');
+    expect(item).not.toHaveTextContent(/Reason:|new photo/);
+    expect(within(item).getAllByRole('link')).toHaveLength(1);
+  });
+});
+
+describe('MySpotsPage with a rejection that came after the listing ended (D-B6)', () => {
   it.each(['EXPIRED', 'FILLED'] as const)('says why on the %s spot, and where to appeal', async (status) => {
     const other = { ...spot, id: `${spot.id.slice(0, -1)}6`, addressText: '6 Dock Lane' };
     useMySpotsHandlers([{ ...spot, status }, { ...other, status }], [decision]);

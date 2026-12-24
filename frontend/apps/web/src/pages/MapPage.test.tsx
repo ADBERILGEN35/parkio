@@ -3,8 +3,10 @@ import { fireEvent, screen, waitFor, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { createPortal } from 'react-dom';
+import { toast as sonner } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import { AppToaster } from '@/components/AppToaster';
 import { meKeys, parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
@@ -937,6 +939,7 @@ describe('MapPage', () => {
     });
 
     it('does not say that a selected spot is gone when only the smaller distance leaves it out', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
       await openSmartReturnMap(storedDistance(2500));
       server.use(
         http.get(`${API_BASE}/parking/spots/nearby`, ({ request }) =>
@@ -950,7 +953,7 @@ describe('MapPage', () => {
       await user.click(screen.getByRole('button', { name: 'Dismiss Smart Return notice' }));
 
       await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
-      expect(screen.getByTestId('map-selection-gone')).toBeEmptyDOMElement();
+      expect(said).not.toHaveBeenCalled();
     });
 
     it('takes 1,000 m where the stored distance cannot be read', async () => {
@@ -4282,6 +4285,29 @@ describe('MapPage keeps discovery results current (#669)', () => {
   describe('a selected spot that leaves the results', () => {
     const goneMessage = 'The spot you selected is no longer listed. It may have expired or been taken.';
 
+    afterEach(() => {
+      act(() => {
+        sonner.dismiss();
+      });
+    });
+
+    function renderWithToaster() {
+      return renderWithProviders(
+        <>
+          <MapPage />
+          <AppToaster />
+        </>,
+      );
+    }
+
+    /** On the screen, and in the toaster's live region only: seen by everybody and heard once (PG-24). */
+    async function expectSaidOnce() {
+      const message = await screen.findByText(goneMessage);
+      expect(message.closest('[data-sonner-toast]')).not.toBeNull();
+      expect(message.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+      expect(screen.getAllByText(goneMessage)).toHaveLength(1);
+    }
+
     it('is announced when it expires', async () => {
       const expiring: PublicSpot = {
         ...spot,
@@ -4297,16 +4323,15 @@ describe('MapPage keeps discovery results current (#669)', () => {
             : HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'Unavailable'), { status: 503 });
         }),
       );
-      renderWithProviders(<MapPage />);
+      renderWithToaster();
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await searchAt(user);
       await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
-      expect(screen.getByTestId('map-selection-gone')).toHaveTextContent('');
+      expect(screen.queryByText(goneMessage)).not.toBeInTheDocument();
 
-      await advance(3 * 60_000);
+      await advance(2 * 60_000);
 
-      await waitFor(() => expect(screen.getByTestId('map-selection-gone')).toHaveTextContent(goneMessage));
-      expect(screen.getByTestId('map-selection-gone')).toHaveAttribute('role', 'status');
+      await expectSaidOnce();
     });
 
     it('is announced when a refresh no longer returns it', async () => {
@@ -4317,14 +4342,66 @@ describe('MapPage keeps discovery results current (#669)', () => {
           return HttpResponse.json(spotRequests === 1 ? [spot] : []);
         }),
       );
-      renderWithProviders(<MapPage />);
+      renderWithToaster();
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await searchAt(user);
       await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
 
       await advance(30_000);
 
-      await waitFor(() => expect(screen.getByTestId('map-selection-gone')).toHaveTextContent(goneMessage));
+      await expectSaidOnce();
+      expect(screen.queryByText(/Nearest other spot/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Show' })).not.toBeInTheDocument();
+    });
+
+    /** The chosen spot leaves the results, and three others stay: a far one, an own one and the nearest. */
+    async function loseTheChosenSpot() {
+      const at = (id: number, metresNorth: number, addressText: string, own = false): PublicSpot => ({
+        ...spot,
+        id: `0b8f6c3a-0000-0000-0000-0000000001${id}`,
+        // One degree of latitude is 111.2 km.
+        latitude: 41.5 + metresNorth / 111_195,
+        longitude: 29.5,
+        addressText,
+        viewerOwnsSpot: own,
+      });
+      const chosen = at(10, 50, 'Chosen Street');
+      const others = [at(13, 900, 'Far Street'), at(11, 100, 'Own Street', true), at(12, 240, 'Next Street')];
+      let spotRequests = 0;
+      server.use(
+        http.get(`${API_BASE}/parking/spots/nearby`, () => {
+          spotRequests += 1;
+          return HttpResponse.json(spotRequests === 1 ? [chosen, ...others] : others);
+        }),
+      );
+      renderWithToaster();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await searchAt(user);
+      await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+      expect(screen.getByTestId('selected-spot-preview')).toHaveTextContent('Chosen Street');
+
+      await advance(30_000);
+
+      await expectSaidOnce();
+      return user;
+    }
+
+    it('names the nearest other spot, never the driver\'s own, and opens it (PG-24)', async () => {
+      const user = await loseTheChosenSpot();
+      expect(screen.getByText('Nearest other spot: 240 m')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Show' }));
+      const preview = await screen.findByTestId('selected-spot-preview');
+      expect(preview).toHaveTextContent('Next Street');
+      expect(preview).not.toHaveFocus();
+    });
+
+    it('leads the keyboard from its button into the card of that spot (PG-24)', async () => {
+      const user = await loseTheChosenSpot();
+      screen.getByRole('button', { name: 'Show' }).focus();
+      await user.keyboard('{Enter}');
+      const preview = await screen.findByTestId('selected-spot-preview');
+      expect(preview).toHaveTextContent('Next Street');
+      expect(preview).toHaveFocus();
     });
 
     it('is not announced when the user searches somewhere that does not hold it', async () => {
@@ -4333,7 +4410,7 @@ describe('MapPage keeps discovery results current (#669)', () => {
           HttpResponse.json(new URL(request.url).searchParams.get('lat') === '41.5' ? [spot] : []),
         ),
       );
-      renderWithProviders(<MapPage />);
+      renderWithToaster();
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await searchAt(user);
       await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
@@ -4345,7 +4422,7 @@ describe('MapPage keeps discovery results current (#669)', () => {
       await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
       await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('0'));
-      expect(screen.getByTestId('map-selection-gone')).toHaveTextContent('');
+      expect(screen.queryByText(goneMessage)).not.toBeInTheDocument();
     });
   });
 

@@ -40,9 +40,7 @@
     "phoneHint": "Başta isteğe bağlı + ve 8–15 rakam. Boşluk, -, ., ( ve ) yok sayılır.",
     "phoneInvalid": "Geçerli bir telefon numarası girin: başta isteğe bağlı + ve 8–15 rakam.",
     "city": "Şehir",
-    "basics": "Profil temelleri: {{done}}/{{total}} tamam",
-    "missing": "Eksik: {{items}}",
-    "basicsComplete": "Profil temellerinin hepsi dolu.",
+    "optional": "{{label}} (isteğe bağlı)",
     "displayNameRequired": "Görünen adınızı değiştirebilirsiniz ama silemezsiniz.",
     "save": "Profili kaydet",
     "saving": "Kaydediliyor…",
@@ -105,7 +103,7 @@
     "trustScore": "Güven puanı",
     "trustBand": "Güven bandı",
     "viewHistory": "Seviye ilerlemesini ve puan geçmişini gör",
-    "note": "Seriler, başarılar ve aktivite haritaları henüz yok — bugün yalnızca yaşam boyu puan, seviye ve güven izleniyor."
+    "note": "Güven puanı 100 ile başlar. Moderatör kararları düşürebilir; doğrulanan ya da başka sürücülerin aldığı paylaşımlarınız yeniden yükseltir. Şu anda hiçbir özelliği etkilemez."
   },
   "impact": {
     "loading": "Katkılarınız yükleniyor…",
@@ -120,7 +118,7 @@
     "distanceTitle": "Akıllı Dönüş arama mesafesi",
     "distanceHelp": "Dönüş saatinize yakın, evinizin çevresinde bu mesafe içindeki boş park yerlerini ararız.",
     "setupHeadline": "Bir daha blok çevresinde tur atmayın",
-    "setupDescription": "Akıllı Dönüş, eve yakın park yerlerini kontrol eder; böylece döndüğünüzde yer sizi bekler.",
+    "setupDescription": "Dönüş saatinizden kısa süre önce evinizin çevresine bir kez bakar. O anda boş yer yoksa bildirim gelmez.",
     "benefits": {
       "check": "Eve gitmeden önce otomatik bir park kontrolü.",
       "headsUp": "Yalnızca evinize yakın bir yer açıldığında uyarı.",
@@ -153,7 +151,9 @@
     "wellCheckAround": "Kontrol saati",
     "checkedHeadline": "Ev çevresindeki park yerleri kontrol edildi",
     "checkedAt": "Kontrol edildi",
+    "notCheckedHeadline": "Bugünkü kontrol zamanında yapılamadı.",
     "notificationSentAt": "Bulduklarımızla ilgili bildirim gönderildi: {{time}}.",
+    "noSpotFound": "O sırada evinizin çevresinde boş yer yoktu.",
     "edit": "Düzenle",
     "noScheduled": "Bugün için Akıllı Dönüş planlanmadı.",
     "drivingAfterAll": "Sonuçta araç kullanacağım",
@@ -161,6 +161,7 @@
       "active": "Aktif",
       "checking": "Kontrol ediliyor",
       "checked": "Kontrol edildi",
+      "notChecked": "Kontrol edilemedi",
       "notToday": "Bugün yok",
       "cancelled": "İptal edildi",
       "notSet": "Ayarlanmadı"

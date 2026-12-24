@@ -26,7 +26,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
-import { useRegistrationModeState } from '@/auth/useRegistrationMode';
+import { WAITLIST_URL, useRegistrationModeState } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 function registrationLocale(linkLocale: ParkioLocale | null, language: string): ParkioLocale {
@@ -62,6 +62,11 @@ function mapSignupFailureReason(error: unknown): 'validation' | 'network' | 'unk
   if (isConnectionFailure(error) || error instanceof TypeError) return 'network';
   return 'unknown';
 }
+
+const LINK_BUTTON_CLASSES =
+  'inline-flex min-h-11 items-center justify-center rounded-full px-lg py-sm text-center text-label-md font-semibold';
+const PRIMARY_LINK_CLASSES = `${LINK_BUTTON_CLASSES} bg-primary text-on-primary`;
+const OUTLINE_LINK_CLASSES = `${LINK_BUTTON_CLASSES} border border-outline text-on-surface`;
 
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
@@ -187,7 +192,9 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_api_succeeded');
       showSuccess(t('auth:register.success'));
       // The address travels in navigation state, never in the URL (CL-F39.1).
-      navigate('/check-email', { state: { email: values.email.trim() } satisfies CheckEmailState });
+      navigate('/check-email', {
+        state: { email: values.email.trim(), fromRegister: true } satisfies CheckEmailState,
+      });
     } catch (error) {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
@@ -246,10 +253,7 @@ export function RegisterPage() {
             <Icon name="refresh" className="text-[1.125rem] leading-none" />
             {t('auth:register.retryMode')}
           </Button>
-          <Link
-            to="/login"
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-outline px-lg py-sm text-label-md font-semibold text-on-surface"
-          >
+          <Link to="/login" className={OUTLINE_LINK_CLASSES}>
             {t('auth:register.signInLink')}
           </Link>
         </div>
@@ -266,26 +270,27 @@ export function RegisterPage() {
         subtitle={t(inviteMissing ? 'auth:register.inviteOnlyMessage' : 'auth:register.closedMessage')}
       >
         <div className="flex flex-col gap-sm">
-          <Link
-            to="/explore"
-            className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-lg py-sm text-label-md font-semibold text-on-primary"
-          >
+          {inviteMissing ? null : (
+            <a href={WAITLIST_URL} target="_blank" rel="noopener noreferrer" className={PRIMARY_LINK_CLASSES}>
+              {t('auth:register.joinWaitlist')}
+            </a>
+          )}
+          <Link to="/explore" className={inviteMissing ? PRIMARY_LINK_CLASSES : OUTLINE_LINK_CLASSES}>
             {t('auth:register.exploreLive')}
           </Link>
-          <Link
-            to="/login"
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-outline px-lg py-sm text-label-md font-semibold text-on-surface"
-          >
+          <Link to="/login" className={OUTLINE_LINK_CLASSES}>
             {t('auth:register.signInLink')}
           </Link>
-          <a
-            href="https://parkio.dev/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-xs self-center text-center text-label-sm font-medium text-on-surface-variant underline-offset-2 hover:text-on-surface hover:underline focus:outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            {t('auth:register.learnMoreAboutParkio')}
-          </a>
+          {inviteMissing ? (
+            <a
+              href="https://parkio.dev/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-xs self-center text-center text-label-sm font-medium text-on-surface-variant underline-offset-2 hover:text-on-surface hover:underline focus:outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {t('auth:register.learnMoreAboutParkio')}
+            </a>
+          ) : null}
         </div>
       </AuthSplitLayout>
     );
@@ -296,7 +301,8 @@ export function RegisterPage() {
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <Input
           label={t('auth:register.displayName')}
-          autoComplete="name"
+          placeholder={t('auth:register.displayNameExample')}
+          autoComplete="nickname"
           error={errors.displayName?.message}
           {...register('displayName')}
         />

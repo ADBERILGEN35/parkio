@@ -21,7 +21,8 @@
     "USER": "Kullanıcı",
     "MODERATOR": "Moderatör",
     "ADMIN": "Yönetici",
-    "SUPER_ADMIN": "Süper Yönetici"
+    "SUPER_ADMIN": "Süper Yönetici",
+    "HOST_COMMAND": "Sunucu komutu"
   },
   "status": {
     "ACTIVE": "Aktif",
@@ -210,6 +211,7 @@
       "ADMIN_USER_ROLE_REVOKED": "Rol kaldırıldı",
       "ADMIN_VERIFICATION_RESENT": "Doğrulama e-postası yeniden gönderildi",
       "ADMIN_SESSION_REVOKED": "Oturum iptal edildi",
+      "ADMIN_USER_DELETION_REQUESTED": "Hesabın silinmesi istendi",
       "ADMIN_BOOTSTRAP_SUPER_ADMIN": "İlk süper yönetici oluşturuldu"
     },
     "targets": {

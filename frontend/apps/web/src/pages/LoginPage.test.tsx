@@ -670,6 +670,19 @@ describe('LoginPage', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Create account' })).not.toBeInTheDocument());
   });
 
+  it('leads a visitor without an account to the waitlist while registration is closed (PG-4)', async () => {
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+    );
+    renderLogin();
+
+    const waitlist = await screen.findByRole('link', { name: 'Join the waitlist' });
+    expect(waitlist).toHaveAttribute('href', 'https://parkio.dev/#waitlist');
+    expect(waitlist).toHaveAttribute('target', '_blank');
+    expect(waitlist).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(waitlist.closest('p')).toHaveTextContent('No account? Join the waitlist');
+  });
+
   it('keeps the registration link when the registration mode check fails', async () => {
     let calls = 0;
     server.use(
