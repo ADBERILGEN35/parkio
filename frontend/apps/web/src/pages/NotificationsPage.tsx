@@ -16,6 +16,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { MarkReadButton, NotificationItemCard } from '@/components/product/NotificationItemCard';
 import { moveLostFocus } from '@/components/routeFocus';
+import { useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { notificationsKeys } from '@/data/keys';
 import {
   myNotificationsQueryOptions,
@@ -348,7 +349,7 @@ function NotificationItem({
   const unread = isUnreadNotification(notification);
 
   // `quiet`: marked while following the row to its page, where a toast would only distract.
-  const markRead = useMutation<AppNotification, unknown, boolean>({
+  const markRead = useAccountMutation<AppNotification, boolean>(notificationsKeys.all, {
     mutationFn: () => notificationsApi.markRead(notification.id),
     onSuccess: (updated, quiet) => {
       onMarkedRead?.();
