@@ -1383,6 +1383,9 @@ function CaseDetailCard({
 
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.noteOptional')}
+                  <span className="text-label-sm font-normal text-on-surface-variant">
+                    {t('detail.noteHint')}
+                  </span>
                   <textarea
                     rows={3}
                     maxLength={DECISION_NOTE_MAX_LENGTH}
@@ -1764,8 +1767,9 @@ function ResolveAppealForm({
           </p>
         ) : null}
 
-        <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
+        <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
           {t('appeals.resolutionNoteOptional')}
+          <span className="text-label-sm font-normal text-on-surface-variant">{t('appeals.noteHint')}</span>
           <textarea
             rows={2}
             maxLength={DECISION_NOTE_MAX_LENGTH}

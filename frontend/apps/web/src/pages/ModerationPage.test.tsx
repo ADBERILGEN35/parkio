@@ -49,6 +49,10 @@ const MINUTE_MS = 60_000;
 /** Requests to the owner-only `GET /parking/my-spots/{id}`; reset by `useModerationHandlers`. */
 let ownerSpotReads = 0;
 
+/** The note of a case and the one of an appeal, told apart by the person who does not read them. */
+const CASE_NOTE = /^Internal note.*the person concerned/;
+const APPEAL_NOTE = /^Internal note.*the person who appealed/;
+
 function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
   ownerSpotReads = 0;
   server.use(
@@ -254,6 +258,33 @@ describe('ModerationPage resolve actions', () => {
     expect(await offeredActions(['MODERATOR'], /Abuse or harassment/)).toEqual(['Approve']);
   });
 
+  // PG-11: a moderator could take the note for a message to the person it is about.
+  it.each([
+    [
+      'en',
+      /Fake photo/,
+      'Internal note (optional)',
+      'Kept with the decision. Only staff can read it; the person concerned sees the decision and its reason, not this note.',
+      'Kept with the appeal. Only staff can read it; the person who appealed sees the result.',
+    ],
+    [
+      'tr',
+      /Sahte fotoğraf/,
+      'İç not (isteğe bağlı)',
+      'Kararla birlikte saklanır. Yalnızca ekip okur; ilgili kişi bu notu değil, kararı ve gerekçesini görür.',
+      'İtirazla birlikte saklanır. Yalnızca ekip okur; itiraz eden kişi sonucu görür.',
+    ],
+  ] as const)('says at the note of a case and of an appeal who reads it (%s)', async (locale, reason, label, onCase, onAppeal) => {
+    await withLocale(locale);
+    useModerationHandlers();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await userEvent.click(await screen.findByRole('button', { name: reason }));
+
+    expect(await screen.findByLabelText(`${label}${onCase}`)).toBeEnabled();
+    expect(await screen.findByLabelText(`${label}${onAppeal}`)).toBeEnabled();
+  });
+
   it('starts the form of another case empty', async () => {
     const otherCase: ModerationCase = {
       ...openCase,
@@ -270,12 +301,12 @@ describe('ModerationPage resolve actions', () => {
 
     await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
     await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'REJECT');
-    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Meant for the first case');
+    await user.type(screen.getByLabelText(CASE_NOTE), 'Meant for the first case');
     await user.click(screen.getByRole('button', { name: /Wrong location/ }));
 
     expect(await screen.findByRole('heading', { name: 'Wrong location' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Resolve with action/)).toHaveValue('');
-    expect(screen.getByLabelText(/Note \(optional\)/)).toHaveValue('');
+    expect(screen.getByLabelText(CASE_NOTE)).toHaveValue('');
   });
 
   it('moves focus to the case detail when a case is selected', async () => {
@@ -294,7 +325,7 @@ describe('ModerationPage resolve actions', () => {
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
     await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
-    const note = await screen.findByLabelText(/Note \(optional\)/);
+    const note = await screen.findByLabelText(CASE_NOTE);
     expect(note).toHaveAttribute('maxLength', '1000');
     await user.type(note, 'Seen');
     expect(screen.getByText('4/1000 characters')).toBeInTheDocument();
@@ -534,7 +565,7 @@ describe('ModerationPage resolve actions', () => {
     const action = screen.getByLabelText(/Eylemle çöz/);
     expect(action).toBeDisabled();
     expect(action).toHaveAccessibleDescription(reason);
-    expect(screen.getByLabelText(/Not \(isteğe bağlı\)/)).toBeDisabled();
+    expect(screen.getByLabelText(/^İç not.*ilgili kişi/)).toBeDisabled();
     // Taking the case would only hold it away from the moderators who may decide it.
     expect(screen.getByRole('button', { name: 'Bana ata' })).toBeDisabled();
 
@@ -1733,7 +1764,7 @@ describe('ModerationPage confirming account decisions', () => {
 
     await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
     await user.selectOptions(await screen.findByLabelText(/Resolve with action/), action);
-    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Seen in three reports');
+    await user.type(screen.getByLabelText(CASE_NOTE), 'Seen in three reports');
     await user.click(screen.getByRole('button', { name: 'Resolve case' }));
     const dialog = await screen.findByRole('dialog', { name: title });
     expect(resolutions).toEqual([]);
@@ -1841,7 +1872,7 @@ describe('ModerationPage appeal decisions', () => {
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
 
     await user.click(await screen.findByLabelText('Reject'));
-    await user.type(screen.getByLabelText(/Resolution note/), 'Checked twice');
+    await user.type(screen.getByLabelText(APPEAL_NOTE), 'Checked twice');
     await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
     const dialog = await screen.findByRole('dialog', { name: 'Reject this appeal?' });
     expect(dialog).toHaveTextContent('The decision stands and nothing is given back.');
@@ -2666,12 +2697,12 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
     const detail = screen.getByRole('region', { name: 'Case detail' });
     await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'REJECT');
-    await user.type(within(detail).getByLabelText(/Note \(optional\)/), 'Seen it before');
+    await user.type(within(detail).getByLabelText(CASE_NOTE), 'Seen it before');
     await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
 
     expect(await within(detail).findByText(/Too many attempts/)).toBeInTheDocument();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(within(detail).getByLabelText(/Note \(optional\)/)).toHaveValue('Seen it before');
+    expect(within(detail).getByLabelText(CASE_NOTE)).toHaveValue('Seen it before');
     expect(readsAfter).toBe(0);
   });
 
@@ -2850,7 +2881,7 @@ describe('ModerationPage case about an erased account (RVP-10)', () => {
     await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
     const detail = screen.getByRole('region', { name: 'Case detail' });
     await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'SUSPEND_USER');
-    await user.type(within(detail).getByLabelText(/Note \(optional\)/), 'Third report');
+    await user.type(within(detail).getByLabelText(CASE_NOTE), 'Third report');
     await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend user' }));
     await within(detail).findByText('deleted account');
@@ -2860,7 +2891,7 @@ describe('ModerationPage case about an erased account (RVP-10)', () => {
     expect(await within(detail).findByText('Choose an action to resolve the case.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(detail).getByLabelText(/Resolve with action/)).toHaveDisplayValue(/Select an action/);
-    expect(within(detail).getByLabelText(/Note \(optional\)/)).toHaveValue('Third report');
+    expect(within(detail).getByLabelText(CASE_NOTE)).toHaveValue('Third report');
   });
 
   it('does not call a case closed that is still open after the refusal', async () => {
