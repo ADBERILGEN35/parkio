@@ -14,10 +14,11 @@
    regard to case, as GitHub's expressions do, and in dot or index syntax (`inputs['x']`,
    `github['head_ref']`, `toJSON(github.event)`). Values laundered through `env.*`,
    `steps.*.outputs` or `needs.*.outputs` are not traced.
-3. A job that runs the Gradle wrapper in a step's `run:` has an `actions/setup-java` step before
-   it. Without one Gradle runs on the runner image's default JDK; ubuntu-26.04 ships 25, which
-   Gradle 8.11.1 cannot run on (G-04, #486). Making the wrapper executable (`chmod +x gradlew`)
-   and comment lines do not count as running it; scripts called from a step are not traced.
+3. A job that runs the Gradle wrapper in a step's `run:`, itself or through gradle/image-build.sh,
+   has an `actions/setup-java` step before it. Without one Gradle runs on the runner image's default
+   JDK; ubuntu-26.04 ships 25, which Gradle 8.11.1 cannot run on (G-04, #486). Making the wrapper
+   executable (`chmod +x gradlew`) and comment lines do not count as running it; other scripts called
+   from a step are not traced.
 4. In a workflow that a pull request triggers, no step saves a Gradle cache on a pull request
    (#653): `actions/setup-java` with `cache: gradle`, or `actions/cache` or `actions/cache/save`
    with a path in a `.gradle` directory. setup-java and actions/cache save in their post step
@@ -64,9 +65,9 @@ UNTRUSTED = re.compile(
     r"|(?<![.\w])github\s*\.\s*\*"
     r"|(?<![.\w])github\s*(?:\.|\[)\s*['\"]?\s*(?:event|head_ref)\b",
     re.I)
-# The wrapper as a command word: `./gradlew`, `../gradlew`, `gradlew.bat`. A chmod and its operands
-# are removed first, so `chmod +x gradlew && ./gradlew build` still counts.
-GRADLE_WRAPPER = re.compile(r"(?<![\w-])(?:[\w.$/{}-]*/)?gradlew(?:\.bat)?(?![\w.-])")
+# The wrapper as a command word: `./gradlew`, `../gradlew`, `gradlew.bat`, or gradle/image-build.sh, which runs it.
+# A chmod and its operands are removed first, so `chmod +x gradlew && ./gradlew build` still counts.
+GRADLE_WRAPPER = re.compile(r"(?<![\w-])(?:[\w.$/{}-]*/)?(?:gradlew(?:\.bat)?|image-build\.sh)(?![\w.-])")
 CHMOD = re.compile(r"\bchmod\b[^;&|\n]*")
 GRADLE_PATH = re.compile(r"(?:^|[/\\])\.gradle(?:[/\\]|$)")
 COSIGN_INSTALLER = "sigstore/cosign-installer"
