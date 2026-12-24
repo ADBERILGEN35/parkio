@@ -425,6 +425,60 @@ describe('decision notices in the app language', () => {
     });
   });
 
+  it.each<[AppNotification['type'], Record<string, string>, [string, string], [string, string]]>([
+    [
+      'SYSTEM',
+      { messageKey: 'moderationCaseResolved' },
+      ['Hesabınızla ilgili inceleme bitti', 'Kararı Raporlarım sayfasında görebilirsiniz.'],
+      ['The review of your account is over', 'You can see the decision in My reports.'],
+    ],
+    [
+      'WARNING',
+      { messageKey: 'accountSuspended', caseId: '0b8f6c3a-0000-4000-8000-000000000009' },
+      ['Hesabınız askıya alındı', 'Kararı Raporlarım sayfasında görebilirsiniz.'],
+      ['Your account was suspended', 'You can see the decision in My reports.'],
+    ],
+    [
+      'SYSTEM',
+      { messageKey: 'accountRestored' },
+      ['Hesabınız yeniden açık', 'Hesabınız yeniden etkinleştirildi.'],
+      ['Your account is open again', 'Your account has been restored.'],
+    ],
+    [
+      'WARNING',
+      { messageKey: 'pointsDeducted', points: '20' },
+      ['Puanınız düştü', '20 puan düşüldü. Nedenini Katkılarım sayfasında görebilirsiniz.'],
+      ['You lost points', '20 points were deducted. You can see why on the Impact page.'],
+    ],
+    [
+      'WARNING',
+      { messageKey: 'trustChanged', direction: 'decreased', previousScore: '60', newScore: '50' },
+      ['Güven puanınız düştü', 'Güven puanınız 60 değerinden 50 değerine düştü.'],
+      ['Trust score down', 'Your trust score went down from 60 to 50.'],
+    ],
+    [
+      'WARNING',
+      { messageKey: 'trustChanged', direction: 'increased', previousScore: '50', newScore: '52' },
+      ['Güven puanınız yükseldi', 'Güven puanınız 50 değerinden 52 değerine yükseldi.'],
+      ['Trust score up', 'Your trust score increased from 50 to 52.'],
+    ],
+    [
+      'SMART_RETURN_PROMPT',
+      { messageKey: 'smartReturnPrompt' },
+      [
+        'Bugün araç kullanacak mısınız?',
+        'Araçla çıkıyorsanız dönüş saatinizi seçin; o saatten kısa süre önce evinizin çevresine bakalım.',
+      ],
+      [
+        'Are you driving today?',
+        "If you are, choose when you will be back; we'll look around your home shortly before that.",
+      ],
+    ],
+  ])('says in a %s notice with %o what happened and where to look', (type, metadata, inTurkish, inEnglish) => {
+    expect(copy(type, metadata, tr)).toEqual({ title: inTurkish[0], body: inTurkish[1] });
+    expect(copy(type, metadata, en)).toEqual({ title: inEnglish[0], body: inEnglish[1] });
+  });
+
   it("says that a claim of the user's spot was taken back, and what it had earned", () => {
     const metadata = { messageKey: 'spotClaimUndone', parkingSpotId: SPOT_ID, points: '5' };
     expect(copy('SYSTEM', metadata, tr)).toEqual({
@@ -466,6 +520,11 @@ describe('decision notices in the app language', () => {
     ['WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'SOMETHING_NEW', points: '5' }],
     ['SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', newScore: '60' }],
     ['SYSTEM', { messageKey: 'spotClaimUndone', points: '-5' }],
+    ['WARNING', { messageKey: 'accountSuspended' }],
+    ['WARNING', { messageKey: 'pointsDeducted' }],
+    ['WARNING', { messageKey: 'pointsDeducted', points: 'many' }],
+    ['WARNING', { messageKey: 'trustChanged', previousScore: '60', newScore: '50' }],
+    ['WARNING', { messageKey: 'trustChanged', direction: 'decreased', previousScore: '60' }],
   ])('keeps the server text of a %s notice whose facts it cannot read (%o)', (type, metadata) => {
     expect(copy(type, metadata, en)).toEqual({ title: 'Stored title', body: 'Stored body.' });
   });
@@ -536,6 +595,7 @@ describe('decision notice links', () => {
     ['a rejection that cost points', 'WARNING', { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'OTHER', deeplink: '/my-spots' }, 'Paylaşımınız reddedildi', '/(main)/(tabs)/my-spots'],
     ['a penalty that names its case', 'WARNING', { messageKey: 'moderationPenalty', caseId: CASE_ID, deeplink: '/reports' }, 'Moderasyon kararı', `/(main)/reports?caseId=${CASE_ID}`],
     ['a penalty without a case', 'WARNING', { messageKey: 'moderationPenalty', deeplink: '/reports' }, 'Moderasyon kararı', '/(main)/reports'],
+    ['a loss of points', 'WARNING', { messageKey: 'pointsDeducted', points: '20', deeplink: '/reports' }, 'Puanınız düştü', '/(main)/impact'],
     ['an accepted appeal', 'SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', deeplink: '/reports' }, 'İtiraz güncellemesi', '/(main)/reports'],
     ['a claim taken back', 'SYSTEM', { messageKey: 'spotClaimUndone', parkingSpotId: SPOT_ID, deeplink: `/spots/${SPOT_ID}` }, 'Park yeriniz yeniden listelendi', `/(main)/spots/${SPOT_ID}`],
     ['a claim taken back without its spot', 'SYSTEM', { messageKey: 'spotClaimUndone', deeplink: '/my-spots' }, 'Park yeriniz yeniden listelendi', '/(main)/(tabs)/my-spots'],

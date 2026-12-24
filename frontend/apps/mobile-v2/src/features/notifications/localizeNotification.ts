@@ -138,6 +138,54 @@ export function localizeNotification(notification: AppNotification, t: Translato
         body: sentences(points, trust, t('notifications.message.seeDecision')),
       };
     }
+    case 'moderationCaseResolved':
+      return {
+        title: t('notifications.message.caseResolved.title'),
+        body: t('notifications.message.seeDecision'),
+      };
+    case 'accountSuspended':
+      // Without its case the notice does not say that My reports has the decision.
+      if (!meta.caseId) return stored;
+      return {
+        title: t('notifications.message.accountSuspended.title'),
+        body: t('notifications.message.seeDecision'),
+      };
+    case 'accountRestored':
+      return {
+        title: t('notifications.message.accountRestored.title'),
+        body: t('notifications.message.appealAccepted.restored'),
+      };
+    case 'pointsDeducted': {
+      const points = pointsSentence(
+        meta,
+        { one: 'notifications.message.moderationPenalty.pointsOne', other: 'notifications.message.moderationPenalty.points' },
+        t,
+      );
+      if (!points) return stored;
+      return {
+        title: t('notifications.message.pointsDeducted.title'),
+        body: sentences(points, t('notifications.message.pointsDeducted.seeWhy')),
+      };
+    }
+    case 'trustChanged': {
+      if (meta.direction !== 'decreased' && meta.direction !== 'increased') return stored;
+      const lowered = meta.direction === 'decreased';
+      const trust = trustSentence(
+        meta,
+        lowered ? 'notifications.message.trustLowered' : 'notifications.message.trustIncreased.body',
+        t,
+      );
+      if (!trust) return stored;
+      return {
+        title: t(lowered ? 'notifications.message.trustLowered.title' : 'notifications.message.trustIncreased.title'),
+        body: trust,
+      };
+    }
+    case 'smartReturnPrompt':
+      return {
+        title: t('notifications.message.smartReturnPrompt.title'),
+        body: t('notifications.message.smartReturnPrompt.body'),
+      };
     case 'appealAccepted': {
       const points = pointsSentence(
         meta,

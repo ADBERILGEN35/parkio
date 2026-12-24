@@ -198,7 +198,7 @@ describe('#667 decisions about the user and their appeals', () => {
       markRead.mockResolvedValue({ ...decision, status: 'READ' });
       renderScreen(<NotificationsScreen />);
 
-      fireEvent.press(await screen.findByLabelText(/^Güncelleme\. Hesabınızla ilgili/));
+      fireEvent.press(await screen.findByLabelText(/^Hesabınızla ilgili inceleme bitti\. /));
 
       expect(mockPush).toHaveBeenCalledWith(`/(main)/reports?caseId=${DECISION_CASE_ID}`);
     });

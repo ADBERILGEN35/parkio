@@ -63,6 +63,8 @@ function routeFor(notification: AppNotification): string {
   if (deeplink.includes('parkingSession=active') || deeplink.startsWith('/map')) {
     return '/(main)/(tabs)/map';
   }
+  // The server links every loss of points to the reports; the reason is on the page of the points.
+  if (notification.metadata?.messageKey === 'pointsDeducted') return '/(main)/impact';
   if (deeplink === '/reports') return '/(main)/reports';
   const owned = ownedDeeplinkRoute(deeplink);
   if (owned) return owned;
