@@ -11,8 +11,8 @@ seeded with the old value on a hosted stack, and it does not erase the repositor
 
 ## 1. Verification (read-only, operator, on the host)
 
-    cd /opt/parkio   # the compose project directory
-    PARKIO_ENV_FILE=docker/.env scripts/ops/verify-real-e2e-accounts.sh -f docker/docker-compose.yml [-f <the host's overlay files>]
+    cd /opt/parkio   # as root, who may read the env file
+    PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/ops/verify-real-e2e-accounts.sh
 
 The script only `SELECT`s from the auth database through the `postgres-auth` container and prints,
 per account on the `real-e2e.parkio.local` domain: e-mail, status, created/updated time, roles and
@@ -41,14 +41,14 @@ account's `auth_users.id`: `GET /api/v1/admin/users?email=<email>` (ADMIN bearer
 2. **Remove or rotate the account.** Preferred for `admin@` and `moderator@` (a test account has no
    business being an ADMIN on a hosted stack), acceptable for `user@`: remove the seeded accounts with
    the existing scoped cleanup, on the host, with the seeded `PARKIO_REAL_*_EMAIL` variables exported:
-   `PARKIO_ENV_FILE=docker/.env ./scripts/cleanup-real-e2e.sh --accounts --target hosted-beta`. It
+   `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/cleanup-real-e2e.sh --accounts --target hosted-beta`. It
    deletes the seeded accounts, looked up by their test e-mails, with their profiles, their spots, the
    database rows of their photos, their reports and their notifications (run it with `--dry-run` first; there is no
    admin delete endpoint, and the self-service `DELETE /api/v1/account` needs the account's own
    password). Otherwise rotate: generate a new password from the secret store
    (`openssl rand -base64 24`), export it as `PARKIO_REAL_USER_PASSWORD` (and the moderator/admin
    variables for those accounts) and run
-   `PARKIO_ENV_FILE=docker/.env ./scripts/seed-real-e2e.sh --target hosted-beta --update-passwords`
+   `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/seed-real-e2e.sh --target hosted-beta --update-passwords`
    on the host. The seed script neither bumps the epoch nor revokes tokens, which is why step 1 comes
    first. Store the new value only in the secret store (and, for the deploy workflow's smoke, in the
    repository secret `HOSTED_BETA_REAL_USER_PASSWORD`); never reuse the old value and never write the

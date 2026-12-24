@@ -729,8 +729,13 @@ parkio:
       # a second driver's report hides it.
       single-report-hides: ${PARKIO_PARKING_VERIFICATION_SINGLE_REPORT_HIDES:false}
     claim:
-      # Cancelling the parking record of a claim within this window re-opens the spot; PT0S switches it off.
+      # Ending the parking record of a claim within this window, by cancel or by complete, re-opens the
+      # spot; PT0S switches it off.
       undo-window: ${PARKIO_PARKING_CLAIM_UNDO_WINDOW:PT5M}
+      # How many spots one account may claim in any 60 minutes and in any 24 hours (owner decision
+      # 2026-12-24). One more is answered 429 CLAIM_LIMIT_REACHED with Retry-After. At least 1.
+      max-per-hour: ${PARKIO_PARKING_CLAIM_MAX_PER_HOUR:6}
+      max-per-day: ${PARKIO_PARKING_CLAIM_MAX_PER_DAY:20}
     suspension:
       # A suspension (UserSuspended) ends the owner's open spots: published EXPIRED, pending REVIEW_FAILED.
       end-open-spots: ${PARKIO_PARKING_SUSPENSION_END_OPEN_SPOTS:true}

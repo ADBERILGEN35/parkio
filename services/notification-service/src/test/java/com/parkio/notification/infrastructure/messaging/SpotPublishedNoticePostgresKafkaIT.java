@@ -11,6 +11,7 @@ import com.parkio.notification.application.event.UserErasureRequestedEvent;
 import com.parkio.notification.domain.DevicePlatform;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -99,6 +100,9 @@ class SpotPublishedNoticePostgresKafkaIT {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AccountErasureHandler erasure;
     @Autowired private NotificationApplicationService notifications;
+
+    /** A moment ago: an event older than the push worker's maximum age is told without a push. */
+    private final Instant published = Instant.now().minusSeconds(5).truncatedTo(ChronoUnit.MICROS);
 
     /** The order the services produce: the spot is published, then gamification-service pays the upload reward. */
     @Test
@@ -304,7 +308,7 @@ class SpotPublishedNoticePostgresKafkaIT {
         payload.put("ownerUserId", owner.toString());
         payload.put("mediaId", UUID.randomUUID().toString());
         payload.put("status", "ACTIVE");
-        payload.put("occurredAt", "2026-12-10T09:15:41.123456Z");
+        payload.put("occurredAt", published.toString());
         return payload;
     }
 
@@ -332,7 +336,7 @@ class SpotPublishedNoticePostgresKafkaIT {
         payload.put("sourceType", sourceType);
         payload.put("totalPoints", totalPoints);
         payload.put("relatedEventId", relatedEventId.toString());
-        payload.put("occurredAt", "2026-12-10T09:15:42.5Z");
+        payload.put("occurredAt", published.plusSeconds(1).toString());
         payload.put("aggregateVersion", 3);
         return payload;
     }
@@ -343,7 +347,7 @@ class SpotPublishedNoticePostgresKafkaIT {
         payload.put("eventId", eventId.toString());
         payload.put("parkingSpotId", spotId.toString());
         payload.put("ownerUserId", owner.toString());
-        payload.put("occurredAt", "2026-12-10T09:00:00Z");
+        payload.put("occurredAt", published.minusSeconds(900).toString());
         producer.send(record(SPOT_TOPIC, "ParkingSpotCreated", eventId, spotId, payload)).get();
         return eventId;
     }
@@ -355,7 +359,7 @@ class SpotPublishedNoticePostgresKafkaIT {
         envelope.put("eventType", eventType);
         envelope.put("aggregateType", SPOT_TOPIC.equals(topic) ? "ParkingSpot" : "GamificationUser");
         envelope.put("aggregateId", aggregateId.toString());
-        envelope.put("occurredAt", "2026-12-10T09:15:41Z");
+        envelope.put("occurredAt", published.toString());
         envelope.put("version", 1);
         envelope.set("payload", payload);
         return new ProducerRecord<>(topic, aggregateId.toString(), objectMapper.writeValueAsString(envelope));

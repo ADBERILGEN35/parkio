@@ -38,11 +38,31 @@ now atomically creates an ACTIVE `COMMUNITY` parking session for the authenticat
 spot transition to `FILLED`, parking session, status history, unchanged `ParkingSpotClaimed`
 outbox event, and idempotency record commit or roll back together in one local transaction.
 
+Leaving within the undo window (`claimUndoableUntil`, 5 minutes) gives the spot back, whether the
+driver cancels the record or completes it: the record is `CANCELLED`, the spot is listed again and
+`ParkingSpotClaimUndone` reverses both rewards. The same driver cannot claim that spot again
+(`409 SPOT_ALREADY_GIVEN_BACK`). An account claims at most 6 spots in any 60 minutes and 20 in any
+24 hours, whatever became of them; one more is refused with `429 CLAIM_LIMIT_REACHED` and
+`Retry-After`. `parking_spot_claims` holds one row per claim for that, because people may delete
+their parking records; a row goes two days after the claim (`RetentionCleanupJob`) and with the
+account.
+
 The repository has no general-purpose rollout toggle suitable for this invariant-changing flow.
 Production deployment must therefore be coordinated so every client allowed to invoke community
 claim can restore an active session before this backend behavior is exposed. Rollback must also
 disable or drain community claims before reverting the backend, so successful claims never run on
 a version that omits session creation.
+
+### Withdrawing an own spot
+
+`POST /api/v1/parking/spots/{spotId}/withdraw` ends a spot of the caller's own while it waits for
+its review or is published and nobody has taken it. The spot becomes `EXPIRED` with
+`parking_spots.end_reason` `WITHDRAWN_BY_OWNER`, which the answers carry as `endReason`; there is no
+new status, because installed apps cannot show one they do not know. `expires_at` of a published spot
+becomes the time of the withdrawal. Its owner and moderators still open it and its photo; for everyone
+else both answer `404 SPOT_NOT_FOUND`. Points already given stay and the photo stays used. A withdrawal
+and a claim both lock the spot's row before they read it, so of the two exactly one succeeds. A repeat
+gets the same answer, so no `Idempotency-Key` is needed.
 
 ## Domain events (outbox)
 
@@ -58,7 +78,7 @@ Every payload carries `eventId`, `parkingSpotId`, `ownerUserId`, `status` and
 | `ParkingSpotVerifiedEvent` | A user confirms availability or reports an unconfirmed illegal/risky signal | `parkingSpotId`, `ownerUserId`, `actorUserId`, `result` (`AVAILABLE` or `ILLEGAL_OR_RISKY`), `verificationCount`, `status` (`VERIFIED` or `SUSPICIOUS`) |
 | `ParkingSpotMarkedFilledEvent` | Filled-reports cross the threshold | `parkingSpotId`, `ownerUserId`, `status` (`FILLED`) |
 | `ParkingSpotClaimedEvent` | A user **successfully claimed/parked in** the spot | `parkingSpotId`, `ownerUserId`, `actorUserId` (claimer), `status` (`FILLED`) |
-| `ParkingSpotExpiredEvent` | The validity window elapsed | `parkingSpotId`, `ownerUserId`, `status` (`EXPIRED`) |
+| `ParkingSpotExpiredEvent` | The validity window elapsed, or the spot was ended before its time: its owner withdrew it (also while it waited for its review) or was suspended | `parkingSpotId`, `ownerUserId`, `status` (`EXPIRED`), `previousStatus`, `reason` (`WITHDRAWN_BY_OWNER`, `OWNER_SUSPENDED`; null for an ordinary expiry) |
 | `ParkingSpotRejectedEvent` | Legacy confirmed-rejection contract; no longer emitted for community verification | `parkingSpotId`, `ownerUserId`, `actorUserId`, `result`, `status` (`REJECTED`) |
 | `ParkingSpotReviewFailedEvent` | A pending spot moves to the terminal `REVIEW_FAILED`; also re-emitted once, by the opt-in `ReviewFailureReemissionRunner` (#814), for spots that failed before moderation-service consumed it (spot moderation runbook); with reason `OWNER_ERASED`, once, in the same runner's `ERASED_OWNER_SPOTS` mode (#841), for every spot the erasure sentinel owns (owner field the sentinel, `occurredAt` and `previousStatus` from the spot's status history, no `mediaId`) | `parkingSpotId`, `ownerUserId`, `mediaId`, `previousStatus`, `reason`, `attempts` |
 
@@ -122,6 +142,9 @@ Configuration:
 | `parkio.parking.session.notification-enabled` | `PARKIO_PARKING_SESSION_NOTIFICATION_ENABLED` | `true` |
 | `parkio.parking.session.retention-enabled` | `PARKIO_PARKING_SESSION_RETENTION_ENABLED` | `false` |
 | `parkio.parking.session.retention-after` | `PARKIO_PARKING_SESSION_RETENTION_AFTER` | `P365D` |
+| `parkio.parking.claim.undo-window` | `PARKIO_PARKING_CLAIM_UNDO_WINDOW` | `PT5M` |
+| `parkio.parking.claim.max-per-hour` | `PARKIO_PARKING_CLAIM_MAX_PER_HOUR` | `6` |
+| `parkio.parking.claim.max-per-day` | `PARKIO_PARKING_CLAIM_MAX_PER_DAY` | `20` |
 | `parkio.parking.retention.ended-spots-enabled` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_ENABLED` | `true` |
 | `parkio.parking.retention.ended-spots-dry-run` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS_DRY_RUN` | `true` |
 | `parkio.parking.retention.ended-spots` | `PARKIO_PARKING_RETENTION_ENDED_SPOTS` | `P365D` |
@@ -133,7 +156,8 @@ Forgotten ACTIVE sessions are never `EXPIRED`. After `confirm-after` the UI asks
 confirmation (`POST .../confirm-active`). Reminder stages FIRST/SECOND publish
 `ParkingSessionReminderRequested` to `parkio.parking.session` for notification-service.
 After `auto-complete-after` the scheduler completes with public `completionType=AUTO`
-and internal `completionReason=AUTO_TIMEOUT`. See
+and internal `completionReason=AUTO_TIMEOUT`; while reminders are on, not before SECOND is
+`auto-complete-after - reminder-2-after` old. When both reminders are due only SECOND goes out. See
 [`docs/operations/parking-session-stale-runbook.md`](../../docs/operations/parking-session-stale-runbook.md).
 
 Durations must satisfy `confirm-after < reminder-2-after < auto-complete-after` or the

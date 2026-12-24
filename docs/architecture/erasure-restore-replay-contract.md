@@ -135,6 +135,13 @@ exactly one binding per job), and the worker queues `UserErasureRestoreAcknowled
 job id as event id, in the transaction that deletes the job once every stored object of the user
 is confirmed gone. A redelivery reopens the same job; another attempt opens its own.
 
+The worker finds the user's objects through the restored media rows and ledger entries, and under
+`media/<userId>/` for photos of earlier versions. The backup dumps the databases before it copies the
+bucket, so an object uploaded in between is in the copy with neither, and its key does not tell whose
+it is. The full isolated restore therefore leaves out every stored object that the restored media
+database does not name (`scripts/restore-hosted-beta.sh`): nobody could open it, and no replay would
+remove it.
+
 **Media in an isolated recovery: the restored source bucket (recovery only).** The isolated
 restore brings the backup's objects back into the #121 ticket's own bucket (`<project>-media`;
 the ticket refuses any other name). The restored `media_files` and write-ledger rows still name

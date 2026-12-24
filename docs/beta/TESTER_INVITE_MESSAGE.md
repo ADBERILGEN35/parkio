@@ -1,5 +1,8 @@
 # Parkio Beta — Davet Mesajı (Tester Invite)
 
+> **History, June 2026. Do not send it as it is:** it asks people to run the stack on their own computer and to register,
+> and registration is closed (`REGISTRATION_CLOSED`). Parkio runs at https://app.parkio.dev today.
+
 Aşağıdaki Türkçe mesajı testçilere doğrudan iletebilirsiniz (Slack / WhatsApp / e-posta).
 Kurulum ve hata bildirimi için bağlantıları kendi paylaşım ortamınıza göre düzenleyin.
 

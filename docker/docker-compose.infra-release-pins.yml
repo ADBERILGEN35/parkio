@@ -1,6 +1,9 @@
 # Parkio infrastructure release pins (N-17 / #378).
 # Digests resolved 2026-10-15 via `docker buildx imagetools inspect` for the previously
-# mutable tags in docker/docker-compose.yml and the hosted-beta Caddy default.
+# mutable tags in docker/docker-compose.yml and the hosted-beta Caddy default. A pin that changed since
+# then names the digest before it in its "# previous:" line: the way back, and the only change that
+# scripts/slack_biz/deploy/civo/validate-compose-integration.sh accepts. The host pulls a new digest first:
+# scripts/lib/deploy-image-provenance.sh refuses to start any service while a pinned image is missing there.
 # Third-party images are digest-only (no Parkio signer attestation). Parkio MinIO/mc
 # pins in the base compose file are already immutable; pull_policy is set here so a
 # tag move cannot substitute after the provenance gate accepts them.
@@ -79,7 +82,8 @@ services:
     image: grafana/grafana@sha256:408afb9726de5122b00a2576763a8a57a3c86d5b0eff5305bc994ceb3eb96c3f
   caddy:
     <<: *infra-pin
-    image: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    # previous: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17 (2.8.4, now 2.11.9)
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
   minio:
     <<: *infra-pin
   minio-setup:

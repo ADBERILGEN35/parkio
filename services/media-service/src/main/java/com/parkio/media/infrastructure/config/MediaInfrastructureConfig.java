@@ -2,6 +2,7 @@ package com.parkio.media.infrastructure.config;
 
 import com.parkio.media.application.MediaAccessUrlPolicy;
 import com.parkio.media.application.MediaUploadConstraints;
+import com.parkio.media.application.UploadGate;
 import com.parkio.media.application.UploadSlots;
 import com.parkio.media.application.port.MediaScanner;
 import com.parkio.media.infrastructure.image.ImageIoImageNormalizer;
@@ -171,6 +172,12 @@ public class MediaInfrastructureConfig {
                 properties.getMaxFileSize().toBytes(), memoryLimit(), connectionPoolSize);
         registerUploadSlotGauges(meterRegistry, decision);
         return new UploadSlots(decision.slots(), upload.getMaxWait());
+    }
+
+    /** What stands between the slots and a single account that would take them all. */
+    @Bean
+    public UploadGate uploadGate(UploadSlots uploadSlots, MediaProperties properties, Clock clock) {
+        return new UploadGate(uploadSlots, properties.getUpload().getHourlyAttempts(), clock);
     }
 
     /**

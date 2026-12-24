@@ -26,9 +26,13 @@ public class ParkingSpotStatusCounts {
 
     static final String COUNT_BY_STATUS_SQL = "SELECT status, count(*) FROM parking_spots GROUP BY status";
 
-    /** Served by the partial index of V53, which stays empty while the invariant holds. */
+    /**
+     * A spot its owner withdrew before it was published is no such case. Served by the partial index of V53,
+     * which holds only those while the invariant holds.
+     */
     static final String EXPIRED_NEVER_ACTIVATED_SQL =
-            "SELECT count(*) FROM parking_spots WHERE status = 'EXPIRED' AND activated_at IS NULL";
+            "SELECT count(*) FROM parking_spots WHERE status = 'EXPIRED' AND activated_at IS NULL"
+                    + " AND end_reason IS DISTINCT FROM 'WITHDRAWN_BY_OWNER'";
 
     /** The spots the expiry job looks for, served by {@code idx_parking_spots_status_expires}. */
     static final String EXPIRY_OVERDUE_SQL = "SELECT count(*) FROM parking_spots "

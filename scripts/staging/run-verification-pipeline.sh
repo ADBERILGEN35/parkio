@@ -40,7 +40,7 @@ fi
 if [ "${RUN_RESTORE}" = yes ]; then
   export PARKIO_STAGING_ALLOW_DESTRUCTIVE=yes
   PARKIO_BACKUP_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  if PARKIO_ENV_FILE="${ROOT_DIR}/docker/.env" "${ROOT_DIR}/scripts/restore-drill.sh" \
+  if PARKIO_DRILL_CONFIRM=local-or-ci PARKIO_ENV_FILE="${ROOT_DIR}/docker/.env" "${ROOT_DIR}/scripts/restore-drill.sh" \
     > "${EVIDENCE_DIR}/logs/restore-drill.log" 2>&1; then
     PARKIO_BACKUP_COMPLETED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     write_json_stage restore_drill RESTORE_SUCCEEDED

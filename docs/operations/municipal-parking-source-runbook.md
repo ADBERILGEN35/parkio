@@ -345,7 +345,8 @@ From any other machine, `curl -m 10 -x http://<VPS_IP>:3128 https://api.ibb.gov.
 
 **4. Enable.** This needs a release that contains the setting. In the production env file set
 `PARKIO_MUNICIPAL_ISPARK_PROXY_HOST=<VPS_IP>` (no scheme), then run
-`./scripts/parkio-prod-compose.sh up -d --no-build --no-deps parking-service`. The next İSPARK run
+`./scripts/parkio-prod-compose.sh up -d --no-build --no-deps parking-service` in the shell of
+[Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). The next İSPARK run
 must succeed and appear in `/var/log/squid/access.log` on the VPS.
 
 **5. Check one evening and one night window.** İSPARK runs keep ending with `status=SUCCESS` every 2
@@ -683,7 +684,7 @@ Read-only ADMIN report for registry coverage and source health. **Default off** 
 3. When the flag is false, the path returns **404** (controller not registered).
 4. Use `integrity.*` and OSM `staleNameMismatchCount` alongside WP-06 SLA alerts; the report
    carries no aggregate quality score or readiness verdict.
-5. Rollback: set flag false and restart. Spec:
+5. Rollback: set flag false and recreate parking-service. Spec:
    [`wp-data-15-engineering-specification.md`](../architecture/wp-data-15-engineering-specification.md).
 
 ### District coverage (DATA-WP-18)
