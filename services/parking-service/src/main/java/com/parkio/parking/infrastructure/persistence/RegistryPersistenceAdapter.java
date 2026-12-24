@@ -7,9 +7,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Repository;
@@ -241,13 +243,29 @@ public class RegistryPersistenceAdapter implements RegistryPersistencePort {
                 """)
                 .param("facility", facilityId)
                 .param("field", fieldName)
-                .query((rs, rowNum) -> new ProvenanceRow(
-                        rs.getObject("facility_id", UUID.class),
-                        rs.getString("field_name"),
-                        rs.getString("source_key"),
-                        rs.getString("source_record_id"),
-                        rs.getLong("version")))
+                .query(RegistryPersistenceAdapter::provenanceRow)
                 .optional();
+    }
+
+    @Override
+    public List<ProvenanceRow> findProvenance(Collection<UUID> facilityIds) {
+        return jdbc.sql("""
+                SELECT facility_id, field_name, source_key, source_record_id, version
+                FROM municipal_facility_field_provenance
+                WHERE facility_id = ANY (CAST(:facilities AS uuid[]))
+                """)
+                .param("facilities", facilityIds.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}")))
+                .query(RegistryPersistenceAdapter::provenanceRow)
+                .list();
+    }
+
+    private static ProvenanceRow provenanceRow(ResultSet rs, int rowNum) throws SQLException {
+        return new ProvenanceRow(
+                rs.getObject("facility_id", UUID.class),
+                rs.getString("field_name"),
+                rs.getString("source_key"),
+                rs.getString("source_record_id"),
+                rs.getLong("version"));
     }
 
     @Override

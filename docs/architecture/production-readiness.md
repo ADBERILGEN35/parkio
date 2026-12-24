@@ -155,8 +155,8 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
     weekly + on PRs touching the backup scripts / compose / parking migrations + on demand): it
     seeds a canary row into every service DB, runs the real backup, restores each dump into a
     disposable `*_drill_*` DB, and **asserts the canary survives** — and for `parking` asserts the
-    real PostGIS objects restore (the `postgis` extension, the `idx_parking_spots_location` GiST
-    index, the `trg_parking_spots_sync_location` trigger) and that a live spatial query still works
+    real PostGIS objects restore (the `postgis` extension, the `idx_parking_spots_location_live`
+    GiST index, the `trg_parking_spots_sync_location` trigger) and that a live spatial query still works
     (applying the real `V*.sql` migrations first when the schema is absent). This proves
     restorability on real postgres/postgis images on every run. **Still recommended before relying
     on it in production:** run the drill once **on the actual VPS host** against the live data path,

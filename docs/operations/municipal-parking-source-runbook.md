@@ -206,6 +206,25 @@ counts `parkio.municipal.occupancy.retention.batch_timeouts` and `…failures`, 
 run starts again. If it repeats, look for locks on `municipal_occupancy_snapshots` and for the plan of
 the batch query before raising the timeout.
 
+**How long a clean-up may take.** A run goes on batch after batch until nothing older than the retention
+is left, for at most `parkio.lifecycle.municipal-occupancy-retention.max-run`
+(`PARKIO_MUNICIPAL_OCCUPANCY_RETENTION_MAX_RUN`, default `PT30M`, checked after each batch). In December
+2026 a night's run in production deleted about 100,000 rows in 4 seconds. A run that the limit ends is
+neither a success nor a failure:
+
+- it logs one WARN line, `municipal occupancy retention stopped with rows left trigger=… cutoff=… deleted=…
+  batches=… durationMs=… maxRun=… stoppedInSource=…` (the source's id in `municipal_data_sources`);
+- `parkio_municipal_occupancy_retention_stopped_with_rows_left` goes to 1 until a run finishes, and
+  `parkio_municipal_occupancy_retention_last_success_unixtime` stays where it was;
+- the next run starts behind the source this one stopped in and comes back to the sources in front of it
+  last, so a source with a large backlog does not keep the others from being cleaned. After a restart it
+  starts at the first source again.
+
+One stopped run after a long pause of the job is normal. If it stops night after night, the table keeps more
+than the retention: compare `deleted` with the rows a day adds, look for what slows the batches down, then
+raise the limit. With `run-on-startup` the run after a start uses the same thread and limit; the service does
+not wait for it.
+
 Source key: `izmir-izum-otoparklar`.  
 Admin: `POST /api/v1/parking/municipal/sources/{sourceKey}/sync` (requires `municipal.enabled` + `manual-sync-enabled`; İZUM also requires `izum.enabled`).  
 Freshness thresholds live on the seeded source row (aging 300s, stale 900s), not Compose.
@@ -549,7 +568,9 @@ is published changes:
     `parkio_municipal_izum_rejected_records_total{source_key,reason}`, where `reason` is a validator
     code or `ufid_repeated`. A record the database refused is logged as
     `municipal_sync_record_refused sourceKey=… runId=… externalId="…" reason=…` (also capped at 10,
-    then `municipal_sync_records_refused_not_logged`). The same record rejected on every run keeps
+    then `municipal_sync_records_refused_not_logged`). `municipal_sync_unchanged_refused` before it says that
+    the record was among those a run writes together: that run wrote every record on its own instead, which
+    costs a dozen statements a car park. The same record rejected on every run keeps
     the runs at PARTIAL_SUCCESS; once it is the same small set for three runs, removals resume (see
     MunicipalIncompleteSnapshotsRepeated below), while a smaller İZUM list still removes nothing.
   - **Known İZUM absences:** the city's feed can leave a car park out for months (#523). Such a gap is
@@ -629,8 +650,8 @@ is published changes:
     and `backup_complete_stale`: no finished backup, or none that is recent enough.
   - **Do not** switch the gate off to clear the alert. It resolves 26 hours after the last refusal.
 - **MunicipalOccupancyRetentionStale / MunicipalOccupancyRetentionFailures** — warning. No success for 36
-  hours although one succeeded since the start, or a run ended with an error (also a batch cut off by the
-  statement timeout). The log has the reason.
+  hours although one succeeded since the start (a run that its time limit ended with rows left is no success),
+  or a run ended with an error (also a batch cut off by the statement timeout). The log has the reason.
 - **İSPARK known access windows** (#523, owner option c) — `api.ibb.gov.tr` refuses the production
   host 15:00-17:00 and 22:00-06:00 UTC (18:00-20:00 and 01:00-09:00 Turkish time), so İSPARK runs
   fail with `connect_timeout` and stale occupancy is shown as stale.

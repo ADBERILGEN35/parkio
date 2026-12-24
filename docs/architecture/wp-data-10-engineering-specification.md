@@ -49,6 +49,10 @@ Same as public publication allow-list:
 
 - IZUM: per-facility `@Transactional` unit via `MunicipalFacilityIngestWriter`
   (facility + link + occupancy + provenance). Sync orchestration itself is not one big TX.
+  The records of a live feed whose car park shows their values already are one unit together
+  (`persistUnchangedFacilities`): the car parks are not written, so `updated_at` and `version` of
+  `municipal_parking_facilities` move only when a value changed. When a feed last listed a car park is
+  `last_seen_at` of its link.
 - OSM: per-facility `REQUIRES_NEW` unit via the same writer (facility + link + provenance),
   so a swallowed mid-import failure cannot commit a facility without its provenance.
 - Soft-deactivation still runs only after a complete successful import (unchanged).

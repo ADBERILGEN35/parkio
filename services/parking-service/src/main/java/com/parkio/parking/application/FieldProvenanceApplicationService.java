@@ -1,6 +1,7 @@
 package com.parkio.parking.application;
 
 import com.parkio.parking.application.port.RegistryPersistencePort;
+import com.parkio.parking.application.port.RegistryPersistencePort.ProvenanceRow;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.registry.FieldProvenanceSelection;
@@ -11,11 +12,15 @@ import com.parkio.parking.infrastructure.config.RegistryProperties;
 import com.parkio.parking.infrastructure.metrics.RegistryMetrics;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,6 +83,19 @@ public class FieldProvenanceApplicationService {
             Instant fetchTimestamp,
             String selectionReason,
             List<SuppliedField> suppliedFields) {
+        applyIngestSelections(facilityId, sourceKey, sourceRecordId, fetchTimestamp, selectionReason, suppliedFields,
+                persistence::findProvenance);
+    }
+
+    /** @param stored the stored selection of a car park's field */
+    private void applyIngestSelections(
+            UUID facilityId,
+            String sourceKey,
+            String sourceRecordId,
+            Instant fetchTimestamp,
+            String selectionReason,
+            List<SuppliedField> suppliedFields,
+            BiFunction<UUID, String, Optional<ProvenanceRow>> stored) {
         Objects.requireNonNull(facilityId, "facilityId");
         Objects.requireNonNull(sourceKey, "sourceKey");
         Objects.requireNonNull(sourceRecordId, "sourceRecordId");
@@ -112,14 +130,15 @@ public class FieldProvenanceApplicationService {
                     selectionReason,
                     selectedAt,
                     sourceFamily,
-                    policyVersion);
+                    policyVersion,
+                    stored);
         }
 
         for (RegistryField field : reconcilableFields()) {
             if (supplied.contains(field)) {
                 continue;
             }
-            reconcileAbsent(facilityId, field, sourceKey, sourceFamily, policyVersion);
+            reconcileAbsent(facilityId, field, sourceKey, sourceFamily, policyVersion, stored);
         }
     }
 
@@ -128,8 +147,32 @@ public class FieldProvenanceApplicationService {
             String sourceKey,
             NormalizedMunicipalFacility facility,
             Instant fetchTimestamp) {
+        applyLiveAdapterIngest(facilityId, sourceKey, facility, fetchTimestamp, persistence::findProvenance);
+    }
+
+    /** The same for many car parks of a source: their stored selections are read in one statement. */
+    public void applyLiveAdapterIngest(
+            String sourceKey, Map<UUID, NormalizedMunicipalFacility> facilities, Instant fetchTimestamp) {
+        Map<UUID, Map<String, ProvenanceRow>> stored = new HashMap<>();
+        if (properties.isProvenanceIngestWriteEnabled()) {
+            for (ProvenanceRow row : persistence.findProvenance(facilities.keySet())) {
+                stored.computeIfAbsent(row.facilityId(), id -> new HashMap<>()).put(row.fieldName(), row);
+            }
+        }
+        // In id order: two sources that share car parks and run at the same time must not wait for each other.
+        new TreeMap<>(facilities).forEach((facilityId, facility) -> applyLiveAdapterIngest(
+                facilityId, sourceKey, facility, fetchTimestamp,
+                (id, field) -> Optional.ofNullable(stored.getOrDefault(id, Map.of()).get(field))));
+    }
+
+    private void applyLiveAdapterIngest(
+            UUID facilityId,
+            String sourceKey,
+            NormalizedMunicipalFacility facility,
+            Instant fetchTimestamp,
+            BiFunction<UUID, String, Optional<ProvenanceRow>> stored) {
         if (MunicipalSourceIdentity.isIzum(sourceKey)) {
-            applyIzumIngest(facilityId, facility, fetchTimestamp);
+            applyIzumIngest(facilityId, facility, fetchTimestamp, stored);
             return;
         }
         String reason = MunicipalSourceIdentity.isFakeTest(sourceKey)
@@ -141,18 +184,23 @@ public class FieldProvenanceApplicationService {
                 facility.externalId(),
                 fetchTimestamp,
                 reason,
-                IngestFieldProvenancePolicy.forLiveInventoryFacility(facility));
+                IngestFieldProvenancePolicy.forLiveInventoryFacility(facility),
+                stored);
     }
 
-    public void applyIzumIngest(
-            UUID facilityId, NormalizedMunicipalFacility facility, Instant fetchTimestamp) {
+    private void applyIzumIngest(
+            UUID facilityId,
+            NormalizedMunicipalFacility facility,
+            Instant fetchTimestamp,
+            BiFunction<UUID, String, Optional<ProvenanceRow>> stored) {
         applyIngestSelections(
                 facilityId,
                 MunicipalSourceIdentity.IZUM,
                 facility.externalId(),
                 fetchTimestamp,
                 IngestFieldProvenancePolicy.REASON_IZUM_SYNC,
-                IngestFieldProvenancePolicy.forIzumFacility(facility));
+                IngestFieldProvenancePolicy.forIzumFacility(facility),
+                stored);
     }
 
     public void applyOsmIngest(
@@ -189,11 +237,11 @@ public class FieldProvenanceApplicationService {
             String selectionReason,
             Instant selectedAt,
             String sourceFamily,
-            String policyVersion) {
-        Optional<RegistryPersistencePort.ProvenanceRow> existing =
-                persistence.findProvenance(facilityId, field.name());
+            String policyVersion,
+            BiFunction<UUID, String, Optional<ProvenanceRow>> stored) {
+        Optional<ProvenanceRow> existing = stored.apply(facilityId, field.name());
         if (existing.isPresent()) {
-            RegistryPersistencePort.ProvenanceRow row = existing.get();
+            ProvenanceRow row = existing.get();
             if (row.sourceKey() == null || row.sourceKey().isBlank()) {
                 metrics.provenance(
                         field, "skipped_ambiguous", sourceFamily, policyVersion, OPERATION_SELECT);
@@ -243,13 +291,13 @@ public class FieldProvenanceApplicationService {
             RegistryField field,
             String sourceKey,
             String sourceFamily,
-            String policyVersion) {
-        Optional<RegistryPersistencePort.ProvenanceRow> existing =
-                persistence.findProvenance(facilityId, field.name());
+            String policyVersion,
+            BiFunction<UUID, String, Optional<ProvenanceRow>> stored) {
+        Optional<ProvenanceRow> existing = stored.apply(facilityId, field.name());
         if (existing.isEmpty()) {
             return IngestOutcome.UNCHANGED;
         }
-        RegistryPersistencePort.ProvenanceRow row = existing.get();
+        ProvenanceRow row = existing.get();
         if (row.sourceKey() == null || row.sourceKey().isBlank()) {
             metrics.provenance(
                     field, "skipped_ambiguous", sourceFamily, policyVersion, OPERATION_RECONCILE);
