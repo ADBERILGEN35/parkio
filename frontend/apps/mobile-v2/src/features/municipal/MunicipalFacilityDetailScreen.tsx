@@ -25,6 +25,7 @@ import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/disc
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -168,6 +169,7 @@ export function MunicipalFacilityDetailScreen() {
 
   const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
+  const sourceLine = municipalSourceText(fields?.sourceLine ?? null, t);
   const listMonth = formatMonth(fields?.sourceListDate ?? '', locale);
   const terms = fields ? municipalTermsText(fields.terms, t) : { hours: null, price: null };
   const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
@@ -191,7 +193,7 @@ export function MunicipalFacilityDetailScreen() {
           : sentenceKey
             ? t(sentenceKey)
             : '',
-        fields.sourceLine ?? '',
+        sourceLine ?? '',
       ]
         .filter((part) => part.length > 0)
         .join('. ')
@@ -269,9 +271,9 @@ export function MunicipalFacilityDetailScreen() {
                 />
               ) : null}
             </View>
-            {fields.sourceLine ? (
+            {sourceLine ? (
               <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                {fields.sourceLine}
+                {sourceLine}
               </AppText>
             ) : null}
             {listMonth ? (
@@ -403,13 +405,13 @@ export function MunicipalFacilityDetailScreen() {
             </Card>
           ) : null}
 
-          {fields.sourceLine ? (
+          {sourceLine ? (
             <Card style={styles.card}>
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
                 {t('map.municipal.detail.sourceSection')}
               </AppText>
               <AppText variant="bodyMd" color={colors.onSurface}>
-                {fields.sourceLine}
+                {sourceLine}
               </AppText>
             </Card>
           ) : null}

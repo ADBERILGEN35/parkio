@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
@@ -166,6 +167,7 @@ export function MunicipalFacilitySheet({
       presented.occupancyKind === 'stale_live')
       ? formatMunicipalUpdatedAgo(ageMs, locale, t)
       : '';
+  const sourceLine = municipalSourceText(presented.sourceLine, t);
   const listMonth = formatMonth(presented.sourceListDate ?? '', locale);
   const terms = municipalTermsText(presented.terms, t);
   const showType =
@@ -185,7 +187,7 @@ export function MunicipalFacilitySheet({
   const a11ySummary = [
     presented.displayName?.trim() || t('map.municipal.unnamed'),
     occupancyLabel,
-    presented.sourceLine ?? '',
+    sourceLine ?? '',
   ]
     .filter(Boolean)
     .join('. ');
@@ -224,14 +226,9 @@ export function MunicipalFacilitySheet({
               {presented.displayName?.trim() || t('map.municipal.unnamed')}
             </AppText>
             <View style={styles.metaRow}>
-              {presented.sourceLine ? (
-                <AppText
-                  variant="bodySm"
-                  color={colors.onSurfaceVariant}
-                  numberOfLines={1}
-                  style={styles.metaText}
-                >
-                  {presented.sourceLine}
+              {sourceLine ? (
+                <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
+                  {sourceLine}
                   {typeof distanceMeters === 'number'
                     ? ` · ${formatDistance(distanceMeters, locale)}`
                     : ''}

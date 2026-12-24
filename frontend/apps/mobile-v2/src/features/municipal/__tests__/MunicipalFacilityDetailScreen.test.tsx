@@ -393,6 +393,19 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
   });
 
+  // DQ-11
+  it('names the source of a street in Turkish', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ facilityType: 'ON_STREET', contributingSourceKeys: ['izelman-roadside-parking'] }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getAllByText('İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)')).toHaveLength(2);
+  });
+
   // Product question (a). Without a type and an operator the section has nothing else in it.
   it('says when a car park is open and what the city says about paying', () => {
     mockUseQuery.mockReturnValue({

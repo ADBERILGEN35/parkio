@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
 import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
 import { tr } from '@/i18n/translations';
+import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockUseQuery = jest.fn();
@@ -171,6 +172,8 @@ describe('PublicExploreScreen map behaviour', () => {
     mockUseQuery.mockReturnValue(answer([facility]));
   });
 
+  afterEach(() => writeJson('locale', 'tr'));
+
   it('sends markers, the user dot and the destination again after the map document reloads', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -190,6 +193,20 @@ describe('PublicExploreScreen map behaviour', () => {
       expect.objectContaining({ lat: 38.47, lng: 27.13 }),
     );
     expect(mockMap.fitBounds).toHaveBeenCalledTimes(1);
+  });
+
+  // DQ-11
+  it("names the source of a street on its pin, in the reader's language", async () => {
+    await writeJson('locale', 'en');
+    const street = { ...facility, facilityType: 'ON_STREET', sourceLabel: 'İZELMAN roadside' } as const;
+    mockUseQuery.mockReturnValue(answer([street]));
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    await waitFor(() =>
+      expect(mockMap.setMunicipalFacilities).toHaveBeenLastCalledWith([
+        expect.objectContaining({ accessibilityLabel: expect.stringContaining('İZELMAN (street parking)') }),
+      ]),
+    );
   });
 
   it('moves the camera to a picked place that has no facilities nearby', () => {

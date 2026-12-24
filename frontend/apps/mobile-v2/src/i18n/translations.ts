@@ -388,6 +388,7 @@ export const tr = {
   'map.municipal.spacesAvailable': '{available} boş · {capacity} kapasite',
   'map.municipal.availableOnly': '{available} boş yer',
   'map.municipal.capacityOnly': '{capacity} kapasite',
+  'map.municipal.roadsideSource': 'yol kenarı',
   'map.municipal.listDate': 'Belediye listesi, {month}',
   // As the city gives them; no amount of money anywhere.
   'map.municipal.hours.daily': 'Her gün {opens}–{closes}',
@@ -1727,6 +1728,7 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.spacesAvailable': '{available} open · {capacity} capacity',
   'map.municipal.availableOnly': '{available} open spaces',
   'map.municipal.capacityOnly': 'Capacity: {capacity}',
+  'map.municipal.roadsideSource': 'street parking',
   'map.municipal.listDate': 'City list, {month}',
   // As the city gives them; no amount of money anywhere.
   'map.municipal.hours.daily': 'Every day {opens}–{closes}',

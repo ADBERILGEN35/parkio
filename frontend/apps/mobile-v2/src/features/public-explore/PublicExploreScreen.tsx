@@ -42,6 +42,7 @@ import {
   type MunicipalMarkerBuildOptions,
 } from '@/features/municipal/municipalMapMarker';
 import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import {
   PUBLIC_EXPLORE_LIMIT,
   PUBLIC_EXPLORE_RADIUS_METERS,
@@ -192,6 +193,7 @@ export function PublicExploreScreen() {
       unnamedLabel: t('map.municipal.unnamed'),
       occupancyLabels: municipalOccupancyLabels(t),
       accessLabels: municipalAccessLabels(t),
+      sourceText: (line) => municipalSourceText(line, t),
       clock: freshnessClock,
     }),
     [freshnessClock, t],

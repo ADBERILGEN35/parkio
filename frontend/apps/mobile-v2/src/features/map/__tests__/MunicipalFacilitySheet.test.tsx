@@ -2,6 +2,7 @@ import type { MunicipalFacility } from '@parkio/types';
 import React from 'react';
 import { BackHandler } from 'react-native';
 import { fireEvent } from '@testing-library/react-native';
+import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { MunicipalFacilitySheet } from '../MunicipalFacilitySheet';
 
@@ -384,6 +385,31 @@ describe('MunicipalFacilitySheet of a car park that is closed now', () => {
     expect(queryByText(/kapalı/)).toBeNull();
     expect(getByText('Statik bilgi')).toBeTruthy();
     expect(getByText('Herkese açık')).toBeTruthy();
+  });
+});
+
+/** DQ-11: Explore sends no source key, only the label with the Turkish İ. */
+describe('MunicipalFacilitySheet of a street', () => {
+  afterEach(() => writeJson('locale', 'tr'));
+
+  it.each([
+    ['tr', 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı) · 240 m'],
+    ['en', 'İzmir Büyükşehir Belediyesi / İZELMAN (street parking) · 240 m'],
+  ] as const)("names its source in the reader's language, with the distance after it (%s)", async (locale, line) => {
+    await writeJson('locale', locale);
+    const { findByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({
+          facilityType: 'ON_STREET',
+          sourceLabel: 'İZELMAN roadside',
+          contributingSourceKeys: [],
+        })}
+        distanceMeters={240}
+        onClose={jest.fn()}
+      />,
+    );
+    // Cut to one line, the longer name would hide the distance.
+    expect((await findByText(line)).props.numberOfLines).toBeUndefined();
   });
 });
 

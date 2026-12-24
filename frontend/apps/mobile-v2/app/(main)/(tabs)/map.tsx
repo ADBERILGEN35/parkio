@@ -76,6 +76,7 @@ import {
   toMapMunicipalMarkers,
 } from '@/features/municipal/municipalMapMarker';
 import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
@@ -483,6 +484,7 @@ export default function MapScreen() {
       unnamedLabel: t('map.municipal.unnamed'),
       occupancyLabels: municipalOccupancyLabels(t),
       accessLabels: municipalAccessLabels(t),
+      sourceText: (line) => municipalSourceText(line, t),
       clock: municipalFreshnessClock,
     });
     mapRef.current?.setMunicipalFacilities(markers);
