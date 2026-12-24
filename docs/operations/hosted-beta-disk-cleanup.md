@@ -1,43 +1,59 @@
-# Hosted-beta disk cleanup
+# Disk cleanup on the production host
 
-Azure hosted-beta deploys build application images on the VM. Free disk below
-**12 GiB** blocks deploy via `scripts/deploy-hosted-beta.sh` (see
-`scripts/lib/disk-space.sh`). Preferred headroom is **15 GiB** (~80% root usage
-or better on the current 61 GiB disk).
+For the alerts `HostDiskSpaceLow`, `HostDiskSpaceCritical`, `HostDiskWillFillSoon`, `HostInodesLow` and `HostInodesCritical`.
+Nothing is built on this host: each release pulls eleven images (about 2 GB) and leaves those of the releases before it. They
+are what usually fills the disk.
 
-## What deploy does *not* do
+## Never, however full it is
 
-- Deploy never auto-prunes images, volumes, or build cache.
-- `PARKIO_DEPLOY_ALLOW_LOW_DISK=1` is an explicit operator override only; it
-  does not lower the configured threshold.
+- `docker image prune -a` and `docker system prune`. The first removes every image without a container: the release before,
+  which is the way back, a release that was fetched a minute ago, and the storage client that the nightly backup starts. The
+  second also removes every stopped container.
+- `docker volume prune`, `docker compose down -v`, or any other way to remove a volume (databases, photos, certificates).
+- A restart of Docker. `live-restore` is off, so it stops every container.
+- Environment files, SSH keys, official OSM and İZELMAN inputs, evidence of releases.
 
-## Configuration
+## What takes the room
+
+```bash
+sudo -i
+df -h /; df -ih /          # bytes and inodes
+docker system df
+du -xh --max-depth=1 /var/lib/containerd /var/lib/docker /var/backups/parkio /opt /var/log | sort -h | tail -15
+```
+
+The images are in `/var/lib/containerd`, the volumes in `/var/lib/docker/volumes`.
+
+## Make room, in this order
+
+1. **Images of older releases.** This lists those that no container uses, oldest first, with the commit of the release:
+
+   ```bash
+   used="$(docker ps -aq | xargs docker inspect --format '{{.Image}}')"
+   docker image ls -q --no-trunc | sort -u | grep -vxF "$used" | xargs docker image inspect --format \
+     '{{.Created}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{join .RepoDigests " "}}' \
+     | grep adberilgen35/parkio/ | grep -v parkio/minio- | sort
+   ```
+
+   Keep the two newest commits of the list: the release before the running one, and one that was perhaps just fetched. Remove
+   the others one by one by their digest, never with `-f`: `docker image rm <repository>@sha256:<digest>`. Look first whether
+   the registry still has the image: `docker manifest inspect <repository>@sha256:<digest>` (needs the registry sign-in).
+2. **Old copies of the checkout.** Each release makes one: `ls -d /opt/parkio.pre-*`. Keep the newest, remove the others by name.
+3. **Build cache.** `docker builder prune -f`. There is none unless somebody built on the host.
+4. **Backups.** The nightly run removes local copies older than 14 days, but only after a complete run with its upload. If they
+   pile up, one of the two is broken: [backup-runbook.md](backup-runbook.md#failed-backups). Never remove a copy that has no
+   `<stamp>.offsite-receipt.json` beside it: it may be the only one.
+5. **Logs.** Compose limits each container to five files of 10 MB (`docker/docker-compose.yml`, `x-logging`), so a large file is
+   outside Docker, usually in `/var/log`.
+6. **Still too little:** enlarge the disk.
+
+## The limit of the deploy script
+
+`scripts/deploy-hosted-beta.sh`, for a host of your own, builds the images there and refuses to start below **12 GiB** of free
+disk (`scripts/lib/disk-space.sh`). It never cleans up by itself.
 
 | Variable | Meaning |
 |----------|---------|
 | `PARKIO_DEPLOY_MIN_FREE_GIB` | Minimum free GiB (default `12`) |
 | `PARKIO_DEPLOY_MIN_FREE_BYTES` | Exact byte threshold (wins over GiB) |
 | `PARKIO_DEPLOY_ALLOW_LOW_DISK=1` | Warn and continue despite low disk |
-
-## Safe cleanup order
-
-1. Record `df -h /`, `docker system df`, `docker builder du`, and build a
-   **protected image allowlist** from running containers plus current and
-   selected rollback manifests.
-2. Bounded builder cache: `docker builder prune -f --keep-storage 2GB`
-   (or the engine’s `reserved-space` equivalent).
-3. Dangling images only: `docker image prune` (not `-a`).
-4. Reviewed old `parkio/*:sha-*` tags whose image IDs are **not** in the
-   allowlist. Delete by image ID after review — never by wildcard, never
-   `docker system prune -a --volumes`, never `docker volume prune`.
-
-## Must protect
-
-- Current deploy image set (e.g. `sha-fde5588…` / `beta-latest`)
-- Selected rollback image set (e.g. `sha-7ada83b…`)
-- Every image ID used by a running container (Postgres, Kafka, MinIO, etc.)
-
-## Must not delete
-
-- Named data volumes (Postgres / Redis / Kafka / MinIO)
-- Environment files, SSH keys, official OSM/İZELMAN inputs, deploy evidence
