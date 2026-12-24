@@ -143,7 +143,7 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
 
     await waitFor(() => expect(startParkingSession).toHaveBeenCalledTimes(1));
     expect(sent()[0]).toEqual({ latitude: CAR.lat, longitude: CAR.lng });
-    await waitFor(() => expect(screen.queryByText('Arabanız nerede?')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Arabanız nerede?')).not.toBeOnTheScreen());
     expect(mockToast).toHaveBeenCalledWith('Park konumunuz kaydedildi.', 'success');
     expect(view.queryClient.getQueryData(parkingKeys.activeSession())).toMatchObject({ status: 'ACTIVE' });
   });
@@ -327,7 +327,7 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
     const view = await parkWithoutPosition();
     swipeTo(CAR);
     save();
-    await waitFor(() => expect(screen.queryByText('Arabanız nerede?')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Arabanız nerede?')).not.toBeOnTheScreen());
     getActiveParkingSession.mockResolvedValue(null);
     act(() => view.queryClient.setQueryData(parkingKeys.activeSession(), null));
 

@@ -180,7 +180,7 @@ describe('the parked car when the server cannot be reached', () => {
       expect(await screen.findByText(LAST_KNOWN)).toBeOnTheScreen();
 
       act(() => onlineManager.setOnline(true));
-      await waitFor(() => expect(screen.queryByText(LAST_KNOWN)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(LAST_KNOWN)).not.toBeOnTheScreen());
       await waitFor(async () => expect(await SecureStore.getItemAsync(KEY)).toBeNull());
     });
 

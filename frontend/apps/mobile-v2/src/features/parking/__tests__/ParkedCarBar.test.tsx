@@ -95,6 +95,6 @@ describe('the running record on the other tabs (D-P18)', () => {
     act(() => view.queryClient.setQueryData(parkingKeys.activeSession(), running(65)));
     expect(await bar()).toBeOnTheScreen();
     act(() => view.queryClient.setQueryData(parkingKeys.activeSession(), null));
-    await waitFor(() => expect(screen.queryByTestId('parked-car-bar')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('parked-car-bar')).not.toBeOnTheScreen());
   });
 });
