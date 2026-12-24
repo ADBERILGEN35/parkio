@@ -65,7 +65,7 @@ export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
 ./scripts/validate-hosted-beta-compose.sh
 ./scripts/deploy-hosted-beta.sh --dry-run
 ./scripts/deploy-hosted-beta.sh --operator <OPERATOR>
-PARKIO_REAL_USER_PASSWORD='<from the secret store>' ./scripts/smoke-hosted-beta.sh
+./scripts/smoke-hosted-beta.sh --no-account
 ./scripts/backup-hosted-beta.sh --dry-run
 ./scripts/backup-hosted-beta.sh
 ./scripts/restore-hosted-beta.sh --manifest backup-artifacts/backup-current.json --dry-run

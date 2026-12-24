@@ -183,8 +183,8 @@ docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build
 ```
 
 Read [docker/README.md](docker/README.md) before running the full stack. It
-documents required secrets, service ports, health checks, backup/restore, hosted
-beta overlays, and common troubleshooting.
+documents required secrets, service ports, health checks, the hosted beta overlay and
+its proxy, and common troubleshooting.
 
 ## Development
 
