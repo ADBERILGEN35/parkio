@@ -13,8 +13,9 @@ function focusCard(box: HTMLElement) {
  * The way of the keyboard into the card of a chosen place and back, the same on every page with a map.
  * A place chosen with the keyboard or by a screen reader moves the focus to its card; Escape, or such a
  * press of the card's close button, takes it back to the marker or the row the place was chosen with.
- * So does a card that goes by itself, such as when its spot was taken, with the focus in it. A card that
- * has to wait for an answer takes the focus when it comes, unless the user has gone on by then.
+ * So does a card that goes by itself, such as when its spot was taken, with the focus in it, but not into a
+ * text field: a phone would open its keyboard over the page, which nobody asked for. A card that has to
+ * wait for an answer takes the focus when it comes, unless the user has gone on by then.
  */
 export function usePreviewFocus({
   cardKey,
@@ -44,7 +45,8 @@ export function usePreviewFocus({
   }, []);
   /**
    * A place chosen with the keyboard: its preview is next, not every marker or result after it. `wayBack`: where the
-   * focus returns to, when it is not the pressed control. `always`: not only after a press of the keyboard.
+   * focus returns to, when it is not the pressed control; null for the fallback. `always`: not only after a press of
+   * the keyboard.
    */
   const moveFocusToPreview = useCallback((wayBack = keyboardPressRef.current, always = false) => {
     previewTriggerRef.current = wayBack;
@@ -57,9 +59,9 @@ export function usePreviewFocus({
     else awaitingCardRef.current = { control, text: control.value };
   }, [previewFocusRequest]);
   /** Back to where the place was chosen, or to the fallback. */
-  const leavePreview = useCallback(() => {
+  const leavePreview = useCallback((byItself = false) => {
     const trigger = previewTriggerRef.current;
-    const reachable = trigger?.isConnected && !trigger.closest('[inert]');
+    const reachable = trigger?.isConnected && !trigger.closest('[inert]') && !(byItself && trigger.matches('input'));
     const target = reachable ? trigger : pageRef.current && fallback(pageRef.current);
     target?.focus({ preventScroll: true });
   }, [fallback]);
@@ -84,7 +86,7 @@ export function usePreviewFocus({
         previewRef.current = null;
         const goesAlong = !pressedAwayRef.current && box.contains(document.activeElement);
         // Once the card is gone, and unless something else has taken the focus by then.
-        if (goesAlong) queueMicrotask(() => focusIsLost() && leavePreview());
+        if (goesAlong) queueMicrotask(() => focusIsLost() && leavePreview(true));
       };
     },
     [leavePreview],

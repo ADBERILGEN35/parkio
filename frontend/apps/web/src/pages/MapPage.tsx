@@ -1486,15 +1486,16 @@ function MapView({
   );
 
   /** A car park that was found by its name opens, too. */
-  const selectPlace = (result: GeocodeResult) => {
+  const selectPlace = (result: GeocodeResult, byKey: boolean) => {
     const { facilityId, lat, lng } = result;
     const searched = searchAroundPlace({ latitude: lat, longitude: lng, label: result.primary || result.secondary });
     if (!searched || !facilityId || !municipalDiscoveryEnabled) return;
     if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
     setNamedFacilityId(facilityId);
     selectMunicipalFacility(facilityId, 'list');
-    // The card is what was asked for, and on a phone the keyboard of the field would cover it.
-    moveFocusToPreview(document.activeElement as HTMLElement | null, true);
+    // The card is what was asked for, and on a phone the keyboard of the field would cover it. After a press on the
+    // suggestion the field is not the way back either: that keyboard would open again.
+    moveFocusToPreview(byKey ? (document.activeElement as HTMLElement | null) : null, true);
   };
 
   const handleQuickFavouriteParking = useCallback(

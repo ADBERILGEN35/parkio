@@ -593,7 +593,7 @@ describe('PublicExplorePage', () => {
     const field = () => screen.getByRole('combobox', { name: 'Search destination' });
 
     /** Chooses it in the search field. `release` lets the car parks around it come. */
-    async function choose(around: unknown[]) {
+    async function choose(around: unknown[], byKey = false) {
       let release!: () => void;
       const released = new Promise<void>((resolve) => (release = resolve));
       server.use(
@@ -625,14 +625,19 @@ describe('PublicExplorePage', () => {
       const user = userEvent.setup();
       expect(await screen.findByRole('button', { name: facility.displayName })).toBeInTheDocument();
       await user.type(field(), 'Alsancak');
-      await user.click(await screen.findByRole('option', { name: /Alsancak Liman/ }));
+      const option = await screen.findByRole('option', { name: /Alsancak Liman/ });
+      await (byKey ? user.keyboard('{ArrowDown}{Enter}') : user.click(option));
       // Until the car parks around it are there, the flag says where it is.
       expect(screen.getByTestId('destination-marker')).toHaveTextContent(farFacility.displayName);
       return { user, release };
     }
 
-    it('opens its card and takes the focus there and back, without the flag that would cover its pin', async () => {
-      const { user, release } = await choose([farFacility]);
+    // The field opens the keyboard of a phone.
+    it.each([
+      ['the field after a key in it', true, field],
+      ['the number of car parks after a press', false, () => screen.getByTestId('public-explore-discovery-summary')],
+    ])('opens its card without the flag that would cover its pin, and Escape leads to %s', async (_, byKey, place) => {
+      const { user, release } = await choose([farFacility], byKey);
       release();
 
       await waitFor(() => expect(card()).toHaveFocus());
@@ -641,7 +646,7 @@ describe('PublicExplorePage', () => {
 
       await user.keyboard('{Escape}');
       expect(card()).not.toBeInTheDocument();
-      expect(field()).toHaveFocus();
+      expect(place()).toHaveFocus();
     });
 
     it('keeps the flag, and opens nothing, when the answer does not hold it', async () => {

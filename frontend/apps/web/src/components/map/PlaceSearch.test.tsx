@@ -223,7 +223,7 @@ describe('PlaceSearch', () => {
       const option = await screen.findByRole('option', { name: /Konak Mahallesi/ });
       await user.click(within(option).getByText('Konak Mahallesi'));
 
-      expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+      expect(onSelect).toHaveBeenCalledWith(konakMatches[1], false);
       expect(input).toHaveValue('Konak Mahallesi');
     });
 
@@ -235,7 +235,7 @@ describe('PlaceSearch', () => {
       expect(input).toHaveFocus();
       await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
-      expect(onSelect).toHaveBeenCalledWith(konakMatches[1]);
+      expect(onSelect).toHaveBeenCalledWith(konakMatches[1], true);
     });
   });
 
@@ -308,7 +308,7 @@ describe('PlaceSearch', () => {
       expect(option).toBeInTheDocument();
 
       await user.keyboard('{ArrowDown}{Enter}');
-      expect(onSelect).toHaveBeenCalledWith(answer);
+      expect(onSelect).toHaveBeenCalledWith(answer, true);
     });
 
     it.each([
@@ -318,7 +318,7 @@ describe('PlaceSearch', () => {
     ])('is chosen when it %s', async (_, text, answer) => {
       const { onSelect } = await submit(text, answer);
 
-      expect(onSelect).toHaveBeenCalledWith(answer);
+      expect(onSelect).toHaveBeenCalledWith(answer, true);
     });
   });
 

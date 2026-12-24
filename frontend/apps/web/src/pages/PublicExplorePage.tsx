@@ -383,7 +383,7 @@ export function PublicExplorePage() {
     }
   }, [selectedDestination, userLocation, userLocationZoom]);
 
-  const selectDestination = useCallback((result: GeocodeResult) => {
+  const selectDestination = useCallback((result: GeocodeResult, byKey: boolean) => {
     const { facilityId } = result;
     const next: SelectedDestination = {
       id: result.id,
@@ -399,8 +399,9 @@ export function PublicExplorePage() {
     setMapCenter({ lat: next.lat, lng: next.lng });
     setMapZoom(DESTINATION_ZOOM);
     setSelectedId(facilityId ?? null);
-    // The card is what was asked for, and on a phone the keyboard of the field would cover it.
-    if (facilityId) moveFocusToPreview(document.activeElement as HTMLElement | null, true);
+    // The card is what was asked for, and on a phone the keyboard of the field would cover it. After a press on the
+    // suggestion the field is not the way back either: that keyboard would open again.
+    if (facilityId) moveFocusToPreview(byKey ? (document.activeElement as HTMLElement | null) : null, true);
     setLocationFeedback(null);
   }, [moveFocusToPreview]);
 

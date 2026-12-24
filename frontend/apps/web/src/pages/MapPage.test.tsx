@@ -6089,7 +6089,13 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     });
 
     /** Chooses `found` by its name. `release` lets the answers about that place come. */
-    async function choose({ found = carPark, listed = true, held = false, address = '/map?lat=38.42&lng=27.14' } = {}) {
+    async function choose({
+      found = carPark,
+      listed = true,
+      held = false,
+      byKey = false,
+      address = '/map?lat=38.42&lng=27.14',
+    } = {}) {
       let release: () => void = () => undefined;
       const released = held ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve();
       server.use(
@@ -6110,25 +6116,40 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.42,27.14'));
       const user = userEvent.setup();
       await user.type(field(), 'Favou');
-      await user.click(await screen.findByRole('option', { name: /Favourite Lot|Konak Pier/ }));
+      const option = await screen.findByRole('option', { name: /Favourite Lot|Konak Pier/ });
+      await (byKey ? user.keyboard('{ArrowDown}{Enter}') : user.click(option));
       return { router, user, release };
     }
 
     it.each([
       ['which the list holds', true],
       ['which the list leaves out', false],
-    ])('opens its card and takes the focus there, and back to the field, %s', async (_case, listed) => {
-      const { router, user } = await choose({ listed });
+    ])('opens its card and takes the focus there, %s', async (_case, listed) => {
+      const { router } = await choose({ listed });
 
       await waitFor(() => expect(card()).toHaveFocus());
       expect(card()).toHaveTextContent('Favourite Lot');
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.2');
       expect(stubMapProps.last).toMatchObject({ chosenCarPark: favourite.id });
       await waitFor(() => expect(router.state.location.search).toContain(`facility=${favourite.id}`));
+    });
+
+    // The field opens the keyboard of a phone.
+    it.each([
+      ['the field when a key in it chose the car park', true, field],
+      [
+        'the results when a press on the suggestion did',
+        false,
+        () => within(screen.getByRole('region', { name: 'Search results' })).getAllByRole('button')[0],
+      ],
+    ])('goes back with Escape to %s', async (_case, byKey, place) => {
+      const { user } = await choose({ byKey });
+      await waitFor(() => expect(card()).toHaveFocus());
 
       await user.keyboard('{Escape}');
+
       expect(card()).not.toBeInTheDocument();
-      expect(field()).toHaveFocus();
+      expect(place()).toHaveFocus();
     });
 
     it('shows the car parks again that were switched off', async () => {
