@@ -290,17 +290,17 @@ public class AuthApplicationService {
             throw new RateLimitedException("Too many registrations.", wait);
         });
         String passwordHash = passwordHasher.hash(command.rawPassword());
-        String samePasswordHash = comparedPasswordHash(email, command.rawPassword());
+        Compared compared = comparePassword(email, command.rawPassword());
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant verificationExpiresAt = now.plus(emailVerificationTtl);
         PendingLink link = new PendingLink(
                 refreshTokenHasher.hash(rawVerificationToken), verificationExpiresAt, now);
-        MailSlot slot = new MailSlot(email);
+        MailSlot slot = new MailSlot(email, compared.mail());
         Registration registration;
         try {
-            registration = transactions.execute(
-                    status -> registerInTransaction(email, command, passwordHash, samePasswordHash, link, slot));
+            registration = transactions.execute(status -> registerInTransaction(
+                    email, command, passwordHash, compared.samePasswordHash(), link, slot));
         } catch (DataIntegrityViolationException ex) {
             // Two first registrations of one new address passed the check together; the unique index refused this
             // one. #994 review N1: it runs once more, now against the account the other created, under that row's
@@ -309,7 +309,7 @@ public class AuthApplicationService {
             if (!Boolean.TRUE.equals(transactions.execute(status -> authUsers.existsByEmail(email)))) {
                 throw ex;
             }
-            String againSamePasswordHash = comparedPasswordHash(email, command.rawPassword());
+            String againSamePasswordHash = comparePassword(email, command.rawPassword()).samePasswordHash();
             registration = transactions.execute(
                     status -> registerInTransaction(email, command, passwordHash, againSamePasswordHash, link, slot));
         } catch (PessimisticLockingFailureException ex) {
@@ -318,7 +318,7 @@ public class AuthApplicationService {
             // new transaction, with the password compared again and the mail slot it already took; a second
             // failure reaches the caller.
             log.info("Registration retried after a lock failure; cause={}", ex.getClass().getSimpleName());
-            String againSamePasswordHash = comparedPasswordHash(email, command.rawPassword());
+            String againSamePasswordHash = comparePassword(email, command.rawPassword()).samePasswordHash();
             registration = transactions.execute(
                     status -> registerInTransaction(email, command, passwordHash, againSamePasswordHash, link, slot));
         }
@@ -340,16 +340,29 @@ public class AuthApplicationService {
      * D-D3 amendment (d): the one BCrypt comparison of a registration, made before the write transaction so no
      * connection waits on it. An unverified account with a password is compared with the typed password; every
      * other path (a new address, a verified account, an account without a password) compares with the fixed
-     * dummy hash, so each path costs the same. Returns the hash that matched, or null. The write transaction
-     * treats the registration as "the same password" only while the account still has that very hash.
+     * dummy hash, so each path costs the same. The write transaction treats the registration as "the same password"
+     * only while the account still has that very hash.
      */
-    private String comparedPasswordHash(String email, String rawPassword) {
+    private Compared comparePassword(String email, String rawPassword) {
         AuthUser existing = transactions.execute(status -> authUsers.findByEmail(email).orElse(null));
         if (existing != null && awaitsFirstVerification(existing) && existing.hasUsablePassword()) {
-            return passwordHasher.matches(rawPassword, existing.passwordHash()) ? existing.passwordHash() : null;
+            return passwordHasher.matches(rawPassword, existing.passwordHash())
+                    ? new Compared(existing.passwordHash(), MailBudget.Mail.LINK)
+                    // Another password ends every link that the address has.
+                    : new Compared(null, MailBudget.Mail.ONLY_LINK);
         }
         passwordHasher.compareWithoutAccount(rawPassword);
-        return null;
+        return new Compared(null, existing == null || awaitsFirstVerification(existing)
+                ? MailBudget.Mail.LINK : MailBudget.Mail.NOTICE);
+    }
+
+    /**
+     * @param samePasswordHash the hash that matched, or null
+     * @param mail             what will be mailed, as the account is now. The limits are asked before its row is locked,
+     *                         so that no lock waits for their store; a registration in between can only make this mail
+     *                         count as another kind
+     */
+    private record Compared(String samePasswordHash, MailBudget.Mail mail) {
     }
 
     private static boolean awaitsFirstVerification(AuthUser user) {
@@ -368,16 +381,18 @@ public class AuthApplicationService {
      */
     private final class MailSlot {
         private final String email;
+        private final MailBudget.Mail mail;
         private Boolean taken;
         private MailBudget.Place place = MailBudget.Place.WITHOUT_LIMITS;
 
-        private MailSlot(String email) {
+        private MailSlot(String email, MailBudget.Mail mail) {
             this.email = email;
+            this.mail = mail;
         }
 
-        private boolean take(MailBudget.Mail mail) {
+        private boolean take() {
             if (taken == null) {
-                taken = ask(mail);
+                taken = ask();
             }
             return taken;
         }
@@ -386,7 +401,7 @@ public class AuthApplicationService {
          * Best effort: a store failure lets the mail go, as a registration without its link is worse than a repeat.
          * The mail limits are kept in the same store and are not asked then.
          */
-        private boolean ask(MailBudget.Mail mail) {
+        private boolean ask() {
             boolean cooledDown;
             try {
                 cooledDown = registrationMailLimiter.tryAcquire(email);
@@ -395,10 +410,10 @@ public class AuthApplicationService {
                         emailRef(email), ex.getClass().getSimpleName());
                 return true;
             }
-            return cooledDown && limitsAllow(mail);
+            return cooledDown && limitsAllow();
         }
 
-        private boolean limitsAllow(MailBudget.Mail mail) {
+        private boolean limitsAllow() {
             try {
                 releasingWhenNothingWentOut(() -> registrationMailLimiter.release(email),
                         () -> place = mailBudget.take(email, mail));
@@ -423,6 +438,8 @@ public class AuthApplicationService {
         if (invite.isPresent() && heldByVerifiedAccount(invite.get(), now)) {
             return new Registration(RegistrationPath.INVITE_USED, null, null, false);
         }
+        // Taken on every path once the request is admitted, so a refused invite does not use up the address's mail.
+        boolean mayMail = slot.take();
         Role userRole = roles.findByName(RoleName.USER)
                 .orElseThrow(() -> new IllegalStateException("USER role is not seeded"));
         // B1 (#994): the row lock serialises concurrent registrations of one address, so the second sees the
@@ -433,16 +450,6 @@ public class AuthApplicationService {
         Instant appliedAt = clock.instant();
         UUID target = existing == null ? null : existing.id();
         invite.ifPresent(held -> takeFromEarlierHolder(held, target));
-        boolean pending = existing != null && awaitsFirstVerification(existing);
-        // D-D3 amendment (a): the same person again, only while the account still has the hash that matched.
-        boolean samePassword = pending && samePasswordHash != null && samePasswordHash.equals(existing.passwordHash());
-        boolean clears = pending && !samePassword
-                && (enumerationSafeRegistration || existing.emailVerificationTokenExpired(now));
-        // Taken on every path once the request is admitted, so a refused invite does not use up the address's mail.
-        // The first clearing ends every link that the address has.
-        boolean mayMail = slot.take(existing != null && !pending ? MailBudget.Mail.NOTICE
-                : clears && existing.hasUsablePassword() ? MailBudget.Mail.ONLY_LINK
-                : MailBudget.Mail.LINK);
 
         if (existing == null) {
             AuthUser user = AuthUser.register(email, passwordHash, link.tokenHash(), link.expiresAt(), now,
@@ -454,8 +461,11 @@ public class AuthApplicationService {
                     saved.id(), saved.email(), saved.preferredLocale(), now, command.displayName()));
             return new Registration(RegistrationPath.CREATED, saved, userRole, mayMail);
         }
+        boolean pending = awaitsFirstVerification(existing);
+        // D-D3 amendment (a): the same person again, only while the account still has the hash that matched.
+        boolean samePassword = pending && samePasswordHash != null && samePasswordHash.equals(existing.passwordHash());
         UUID inviteId = invite.map(RegistrationInviteRepository.HeldInvite::id).orElse(null);
-        if (clears) {
+        if (pending && !samePassword && (enumerationSafeRegistration || existing.emailVerificationTokenExpired(now))) {
             return clearUnprovenRegistration(existing, command, inviteId, link, appliedAt, userRole, slot);
         }
         if (pending && existing.emailVerificationTokenExpired(now)) {
