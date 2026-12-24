@@ -1,5 +1,6 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.application.geocoding.GeocodeCaller;
 import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import com.parkio.parking.application.geocoding.GeocodeSearchOutcome;
@@ -68,7 +69,8 @@ public class PublicGeocodingController {
         ParsedQuery parsed = parseQuery(request);
         GeocodeSearchOutcome outcome;
         try {
-            outcome = geocodingService.search(parsed.query(), parsed.limit(), parsed.near());
+            outcome = geocodingService.search(
+                    parsed.query(), parsed.limit(), parsed.near(), GeocodeCaller.ANONYMOUS);
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(BAD_REQUEST, ex.getMessage());
         }

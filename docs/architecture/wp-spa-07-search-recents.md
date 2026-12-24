@@ -123,6 +123,12 @@ parameter is 400), returns `{ results: GeocodeResult[] }`,
 no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
 1/s burst 5). Provider remains server-side (ADR-014).
 
+Nominatim allows one request a second for all of Parkio. Anonymous searches get a share of it, at most one
+request every two seconds and only while no other search waits, so an authenticated search always finds room.
+A search beyond the share is answered like one that the provider refused: 200 with empty `results` and
+`degraded: true`. Answers from the cache cost nothing; both routes read the same entries, and an anonymous
+answer stays there for 1 hour instead of 24.
+
 Near point (#811, both endpoints, optional): `lat` + `lng` name the point to prefer,
 usually the visible map's centre. Both or neither, each a plain decimal (no `+`,
 exponent, hex, type suffix, `NaN` or `Infinity`), lat −90…90, lng −180…180, else

@@ -80,11 +80,16 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.geocoding.provider.user-agent` | `PARKIO_GEOCODING_USER_AGENT` | Parkio/1.0 (+https://parkio.dev) |
 | `resilience4j.ratelimiter.instances.geocoding.limit-for-period` | `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` | 1 |
 | `resilience4j.ratelimiter.instances.geocoding.limit-refresh-period` | `PARKIO_GEOCODING_RL_REFRESH_PERIOD` | 1s |
-| `resilience4j.ratelimiter.instances.geocoding.timeout-duration` | `PARKIO_GEOCODING_RL_TIMEOUT` | 500ms |
+| `resilience4j.ratelimiter.instances.geocoding.timeout-duration` | `PARKIO_GEOCODING_RL_TIMEOUT` | 1s |
+| `resilience4j.ratelimiter.instances.geocoding-anonymous.limit-refresh-period` | `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` | 2s |
+| `parkio.geocoding.cache.anonymous-ttl` | `PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL` | 1h |
 | `resilience4j.bulkhead.instances.geocoding.max-concurrent-calls` | `PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT` | 4 |
 
 The `parkio.geocoding` and `resilience4j` rows belong to the address search, not to a feed: the public
-OpenStreetMap server asks for a contact in the User-Agent and at most one request a second. Every row
+OpenStreetMap server asks for a contact in the User-Agent and at most one request a second. Searches
+without an account share that second: at most one request per anonymous period, and never one for which a
+signed-in search is waiting. Keep the timeout at least as long as the refresh period and the anonymous
+period at least twice as long, or a signed-in search can be turned away. Every row
 of this table is mapped by the overlay with the same default as application.yml
 (`ParkingComposeOverlayRunbookTableTest`), so a value set in the env file reaches the container.
 

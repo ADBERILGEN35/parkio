@@ -1,5 +1,6 @@
 package com.parkio.parking.application.geocoding;
 
+import com.parkio.parking.application.port.AnonymousSearchShare;
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.application.port.GeocodingProvider;
 import com.parkio.parking.infrastructure.config.GeocodingProperties;
@@ -12,7 +13,9 @@ import org.springframework.stereotype.Service;
  * Forward-geocoding application service: the single place that validates input,
  * serves from cache, calls the provider on a miss, and degrades gracefully.
  *
- * <p>Flow: validate → cache lookup → (miss) provider call → cache store → return.
+ * <p>Flow: validate → cache lookup → (miss) provider call → cache store → return. The provider allows one request
+ * a second for all of Parkio, so on a miss a caller without an account needs a place in the {@link
+ * AnonymousSearchShare} first; an answer from the cache costs nothing.
  * A {@link GeocodingUnavailableException} from the provider degrades to an empty
  * result set marked as degraded and is deliberately <em>not</em> cached (so an outage never poisons
  * the negative cache). The parking nearby-search path is unaffected: it takes
@@ -43,11 +46,14 @@ public class GeocodingService {
 
     private final GeocodingProvider provider;
     private final GeocodingCache cache;
+    private final AnonymousSearchShare anonymousShare;
     private final String cacheKeyPrefix;
 
-    public GeocodingService(GeocodingProvider provider, GeocodingCache cache, GeocodingProperties properties) {
+    public GeocodingService(GeocodingProvider provider, GeocodingCache cache, AnonymousSearchShare anonymousShare,
+                            GeocodingProperties properties) {
         this.provider = provider;
         this.cache = cache;
+        this.anonymousShare = anonymousShare;
         this.cacheKeyPrefix = CACHE_KEY_VERSION
                 + ":" + keyPart(properties.getProvider().getCountryCodes())
                 + ":" + keyPart(properties.getProvider().getLanguage());
@@ -65,12 +71,13 @@ public class GeocodingService {
      * @param rawLimit optional cap; defaults to {@value #DEFAULT_LIMIT}, bounded 1–10
      * @param near     optional point to prefer (the visible map's centre); {@code null} searches
      *                 with no area preference
+     * @param caller   whether the caller has an account
      * @return ordered candidates (possibly empty), marked degraded when the provider was not asked
      *         or did not answer
      * @throws IllegalArgumentException when the query length or limit is out of range
      *         (mapped to HTTP 400 by the presentation layer)
      */
-    public GeocodeSearchOutcome search(String rawQuery, Integer rawLimit, GeocodeNear near) {
+    public GeocodeSearchOutcome search(String rawQuery, Integer rawLimit, GeocodeNear near, GeocodeCaller caller) {
         String query = rawQuery == null ? "" : rawQuery.trim();
         if (query.length() < MIN_QUERY_LENGTH || query.length() > MAX_QUERY_LENGTH) {
             throw new IllegalArgumentException(
@@ -90,6 +97,9 @@ public class GeocodingService {
             return GeocodeSearchOutcome.answered(cached.get());
         }
 
+        if (caller == GeocodeCaller.ANONYMOUS && !anonymousShare.take()) {
+            return GeocodeSearchOutcome.unanswered();
+        }
         List<GeocodeResult> results;
         try {
             results = provider.search(query, limit, point);
@@ -98,7 +108,7 @@ public class GeocodingService {
             return GeocodeSearchOutcome.unanswered();
         }
 
-        cache.put(key, results);
+        cache.put(key, results, caller);
         return GeocodeSearchOutcome.answered(results);
     }
 

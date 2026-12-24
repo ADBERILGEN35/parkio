@@ -484,11 +484,11 @@ docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'geocoding provider 
 ```
 
 - `Forbidden`: the provider blocks Parkio's User-Agent or the host address. Check `PARKIO_GEOCODING_USER_AGENT` names a contact the provider can reach; a block on the public server needs a request to its operators or another provider (an account with a geocoding provider, then `PARKIO_GEOCODING_BASE_URL`).
-- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server.
+- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server. Searches without an account get at most one of them per `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` (2 seconds).
 - A timeout or a 5xx: a provider outage. The breaker tries again every 30s and closes once searches succeed.
 - `CallNotPermittedException` only: the open breaker turns searches away; the cause is in the lines from before it opened.
 
-Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`), so searches made before still answer.
+Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`; 1h for searches without an account, `PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL`), so searches made before still answer.
 
 ## ParkioSpotReviewOverdue
 

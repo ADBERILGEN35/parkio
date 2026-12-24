@@ -88,7 +88,7 @@ Everything else requires a valid Bearer token.
 | Admin | `/admin/**` | 20 | 40 |
 | Places (saved, favourite, recent) | `/places/**` | 30 | 40 |
 | Default (users, gamification, notifications, moderation, AI validations, analytics) | rest | 30 | 60 |
-| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` | 1 | 5 |
+| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` (all callers without an account together also share one request to the place provider every two seconds; beyond it `degraded: true` with no results, not a `429`) | 1 | 5 |
 | Waitlist (extra) | `POST /waitlist`, `POST /waitlist/resend` (one count) | 60/hour per IP, 3/hour per email | — |
 | Waitlist links | `POST /waitlist/confirm`, `POST /waitlist/withdraw` (one count) | 120/hour per IP | — |
 

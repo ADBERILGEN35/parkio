@@ -557,6 +557,8 @@ parkio:
     cache:
       positive-ttl: ${PARKIO_GEOCODING_CACHE_POSITIVE_TTL:24h}
       negative-ttl: ${PARKIO_GEOCODING_CACHE_NEGATIVE_TTL:5m}
+      # Answers to searches without an account; anybody can fill the cache with texts of their own.
+      anonymous-ttl: ${PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL:1h}
   spa:
     recommendations:
       # WP-SPA-05 destination parking recommendations. Default off; schema-free kill switch.
@@ -787,7 +789,16 @@ resilience4j:
       geocoding:
         # Outbound cap honoring Nominatim's ≤1 request/second policy. A short wait
         # smooths bursts; beyond it the call degrades rather than queueing threads.
+        # The wait is as long as the period, so a search right after somebody else's gets the next second.
         register-health-indicator: false
         limit-for-period: ${PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD:1}
         limit-refresh-period: ${PARKIO_GEOCODING_RL_REFRESH_PERIOD:1s}
-        timeout-duration: ${PARKIO_GEOCODING_RL_TIMEOUT:500ms}
+        timeout-duration: ${PARKIO_GEOCODING_RL_TIMEOUT:1s}
+      geocoding-anonymous:
+        # The part of that cap that searches without an account may use: at most every second request, so a
+        # signed-in search always finds room. Clients ask once more 1.5 s after "busy"; with this wait a lone
+        # visitor's second try always finds the next period open.
+        register-health-indicator: false
+        limit-for-period: 1
+        limit-refresh-period: ${PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD:2s}
+        timeout-duration: 500ms

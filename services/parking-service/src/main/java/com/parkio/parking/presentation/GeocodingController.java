@@ -1,5 +1,6 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.application.geocoding.GeocodeCaller;
 import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeSearchOutcome;
 import com.parkio.parking.application.geocoding.GeocodingService;
@@ -65,7 +66,7 @@ public class GeocodingController {
         requireUserId(userId);
         // Parsed here rather than by Spring, so only plain decimals pass, as on the public search.
         GeocodeNear near = GeocodeNear.parse(lat, lng);
-        GeocodeSearchOutcome outcome = geocodingService.search(query, limit, near);
+        GeocodeSearchOutcome outcome = geocodingService.search(query, limit, near, GeocodeCaller.SIGNED_IN);
         return new GeocodeSearchResponse(
                 outcome.results().stream().map(GeocodeResultResponse::from).toList(), outcome.degraded());
     }
