@@ -237,6 +237,28 @@ describe('ParkHereStartControl', () => {
     openSettings.mockRestore();
   });
 
+  it('after a refusal, asks the system again while it still can', async () => {
+    const request = jest.fn(async () => null);
+    renderControl(
+      createLocation({
+        status: 'denied',
+        canAskAgain: true,
+        getCanAskAgain: () => true,
+        position: null,
+        request,
+      }),
+    );
+
+    await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'Park ettim' }));
+    const again = await screen.findByRole('button', { name: 'Devam' });
+    const asked = request.mock.calls.length;
+    fireEvent.press(again);
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(asked + 1));
+    expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
+  });
+
   it('denied-cannot-ask-again offers open settings', async () => {
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
     const location = createLocation({

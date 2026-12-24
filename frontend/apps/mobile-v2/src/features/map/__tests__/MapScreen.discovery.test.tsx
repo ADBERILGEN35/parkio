@@ -393,7 +393,7 @@ describe('MapScreen discovery (#683)', () => {
           request: jest.fn(async () => null),
         }),
       );
-      // #683 review: after "İzin ver" → deny, no need to dismiss the permission card first.
+      // #683 review: after "Devam" → deny, no need to dismiss the permission card first.
       const { getByText, getByLabelText } = renderWithProviders(<MapScreen />);
       await waitFor(() =>
         expect(

@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/ui/AppText';
+import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
-import { PressableScale } from '@/components/ui/PressableScale';
 import { countLabel } from '@/i18n/countLabel';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -65,15 +65,13 @@ export function MunicipalSummaryBanner({
           {t(discoveryFailureCopyKey(state, 'map.municipal.summary.error'))}
         </AppText>
         {onRetry ? (
-          <PressableScale
-            onPress={onRetry}
-            accessibilityRole="button"
+          <Button
+            label={t('map.state.retry')}
+            size="sm"
+            variant="tonal"
             accessibilityLabel={t('map.municipal.summary.retryA11y')}
-          >
-            <AppText variant="labelSm" color={colors.primaryInk}>
-              {t('map.state.retry')}
-            </AppText>
-          </PressableScale>
+            onPress={onRetry}
+          />
         ) : null}
       </Glass>
     );
@@ -91,15 +89,12 @@ export function MunicipalSummaryBanner({
           {t('map.municipal.summary.filteredEmpty')}
         </AppText>
         {showReset && onResetFilters ? (
-          <PressableScale
+          <Button
+            label={t('map.municipal.filters.reset')}
+            size="sm"
+            variant="tonal"
             onPress={onResetFilters}
-            accessibilityRole="button"
-            accessibilityLabel={t('map.municipal.filters.reset')}
-          >
-            <AppText variant="labelSm" color={colors.primaryInk}>
-              {t('map.municipal.filters.reset')}
-            </AppText>
-          </PressableScale>
+          />
         ) : null}
       </Glass>
     );

@@ -60,7 +60,7 @@ export default function SmartReturnScreen() {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
         <ScreenHeader title={t('smartReturn.title')} />
-        <EmptyState title={t('smartReturn.beta')} body={t('smartReturn.masterHint')} />
+        <EmptyState title={t('smartReturn.unavailable')} body={t('smartReturn.masterHint')} />
       </SafeAreaView>
     );
   }
@@ -131,7 +131,8 @@ export default function SmartReturnScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader
         title={t('smartReturn.title')}
-        trailing={<Chip label={t('smartReturn.beta')} size="sm" />}
+        // The stores refuse an app that calls itself a beta.
+        trailing={appConfig.appEnv !== 'production' ? <Chip label={t('smartReturn.beta')} size="sm" /> : undefined}
       />
       {settingsState === 'offline' || settingsState === 'error' ? (
         <QueryFailureState

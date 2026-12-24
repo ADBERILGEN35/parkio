@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
@@ -45,7 +45,10 @@ const CARDS: PrimingCard[] = [
   },
 ];
 
-/** Permission priming BEFORE system dialogs (brief §12.1.5–7). */
+/**
+ * Permission priming BEFORE system dialogs (brief §12.1.5–7). One button that leads to the
+ * system's question: the App Store refuses a way around it here, and a button named "Allow".
+ */
 export default function PermissionsScreen() {
   const theme = useTheme();
   const t = useT();
@@ -79,7 +82,7 @@ export default function PermissionsScreen() {
     }, [index]),
   );
 
-  const allow = async () => {
+  const ask = async () => {
     setRequesting(true);
     try {
       if (card.kind === 'location') {
@@ -97,7 +100,7 @@ export default function PermissionsScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <View style={styles.center}>
+      <ScrollView contentContainerStyle={styles.center}>
         <Animated.View
           key={card.kind}
           entering={FadeInRight.duration(250)}
@@ -118,12 +121,11 @@ export default function PermissionsScreen() {
               {t(card.bodyKey)}
             </AppText>
             <View style={styles.actions}>
-              <Button label={t('common.allow')} onPress={allow} loading={requesting} />
-              <Button label={t('common.notNow')} variant="ghost" onPress={advance} disabled={requesting} />
+              <Button label={t('common.next')} onPress={ask} loading={requesting} />
             </View>
           </Card>
         </Animated.View>
-      </View>
+      </ScrollView>
       <View style={styles.dots}>
         {CARDS.map((item, dotIndex) => (
           <View
@@ -141,7 +143,7 @@ export default function PermissionsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, padding: 24 },
-  center: { flex: 1, justifyContent: 'center' },
+  center: { flexGrow: 1, justifyContent: 'center' },
   cardWrap: {},
   card: { gap: 10 },
   iconWrap: { alignItems: 'center', justifyContent: 'center', height: 130, marginBottom: 4 },
@@ -153,7 +155,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actions: { marginTop: 14, gap: 4 },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingBottom: 12 },
+  actions: { marginTop: 14 },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, paddingVertical: 12 },
   dot: { width: 8, height: 8, borderRadius: 4 },
 });

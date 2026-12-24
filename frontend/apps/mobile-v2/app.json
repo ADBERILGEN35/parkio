@@ -7,6 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "parkio-v2",
     "locales": {
+      "en": "./locales/en.json",
       "tr": "./locales/tr.json"
     },
     "userInterfaceStyle": "automatic",
@@ -14,6 +15,9 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "dev.parkio.mobilev2",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "UIBackgroundModes": []
       }
@@ -22,7 +26,8 @@
       "package": "dev.parkio.mobilev2",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#0050CB"
+        "monochromeImage": "./assets/images/monochrome-icon.png",
+        "backgroundColor": "#0A2540"
       },
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
@@ -39,7 +44,12 @@
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Parkio does not use Face ID."
+        }
+      ],
       "./plugins/withAndroidAllowBackupFalse.js",
       "./plugins/withAndroidCompatibility.js",
       "./plugins/withVerifiedAppLinks.js",
@@ -47,13 +57,15 @@
         "expo-camera",
         {
           "cameraPermission": "Parkio uses the camera to photograph the parking spot you are sharing.",
-          "recordAudioAndroid": false
+          "microphonePermission": "Parkio takes photos only and never records sound.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": false,
+          "photosPermission": "Parkio needs your photos so that you can choose one for the parking spot you are sharing.",
           "cameraPermission": "Parkio uses the camera to photograph the parking spot you are sharing.",
           "microphonePermission": false
         }
@@ -62,6 +74,9 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Parkio shows parking spots near you. Location is used only while you use the app.",
+          "locationAlwaysAndWhenInUsePermission": "Parkio shows parking spots near you. Location is used only while you use the app.",
+          "locationAlwaysPermission": "Parkio shows parking spots near you. Location is used only while you use the app.",
+          "motionUsagePermission": "Parkio does not read your motion or fitness data.",
           "isAndroidBackgroundLocationEnabled": false
         }
       ],
