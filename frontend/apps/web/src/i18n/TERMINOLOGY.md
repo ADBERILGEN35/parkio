@@ -77,6 +77,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Register (link) | Kayıt ol | Create account | The form's button is "Hesap oluştur". |
 | Waitlist | Bekleme listesi | Waitlist | The landing page's list, while registration is closed. The link is "Bekleme listesine katıl" / "Join the waitlist", as there. |
 | Sign out | Çıkış yap | Sign out | |
+| Display name | Görünen ad | Display name | The name other users can read. Not "Ad soyad" / "Full name", which only the landing page's waitlist asks for. |
 | Email | E-posta | Email | |
 | Password | Şifre | Password | |
 | Change password | Şifreyi değiştir | Change password | |

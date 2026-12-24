@@ -299,7 +299,8 @@ export function RegisterPage() {
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-md">
         <Input
           label={t('auth:register.displayName')}
-          autoComplete="name"
+          placeholder={t('auth:register.displayNameExample')}
+          autoComplete="nickname"
           error={errors.displayName?.message}
           {...register('displayName')}
         />

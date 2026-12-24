@@ -659,7 +659,7 @@ first verified login after local registration hands off to a short-lived
 ### Extended registration profile capture (beta)
 
 `POST /auth/register` accepts **only** `email` + `password`, so that is all `RegisterPage`
-sends. To improve onboarding, the register form additionally collects **Full name**,
+sends. To improve onboarding, the register form additionally collects a **Display name**,
 **Phone number (optional)**, **Confirm password** and a **Terms** checkbox
 (`registerProfileSchema`: displayName 2–50, phone ≤32, passwords must match, terms required).
 

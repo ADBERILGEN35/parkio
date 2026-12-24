@@ -243,7 +243,7 @@ test.beforeEach(async ({ page }) => {
 
 test('auth: register, verify email, then login', async ({ page }) => {
   await page.goto('/register');
-  await page.getByLabel('Full name').fill('E2E Tester');
+  await page.getByLabel('Display name').fill('E2E Tester');
   await page.getByLabel('Email').fill('tester@parkio.dev');
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);

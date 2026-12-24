@@ -108,6 +108,8 @@ describe('Turkish voice and glossary (#680)', () => {
     ['auth:authGate.register', 'Kayıt ol'],
     ['analytics:metricType.PARKING_CLAIMED', 'Park yeri alındı'],
     ['map:preview.directions', 'Yol tarifi'],
+    ['auth:register.displayName', 'Görünen ad'],
+    ['settings:profile.displayName', 'Görünen ad'],
     ['auth:register.joinWaitlist', 'Bekleme listesine katıl'],
   ])('names %s "%s"', (id, expected) => {
     expect(term(id)).toBe(expected);
@@ -123,6 +125,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
     ['admin:roles.SUPER_ADMIN', 'Super admin'],
     ['map:preview.directions', 'Directions'],
+    ['auth:register.displayName', 'Display name'],
     ['auth:register.joinWaitlist', 'Join the waitlist'],
   ])('names %s "%s" in English', (id, expected) => {
     expect(term(id, 'en')).toBe(expected);
