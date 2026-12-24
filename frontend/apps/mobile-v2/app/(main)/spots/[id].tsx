@@ -6,12 +6,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DETAIL_ZOOM } from '@parkio/geo';
 import { isWithdrawnByOwner, type PublicSpot } from '@parkio/types';
+import { onePagePer } from '@/components/navigation/onePagePer';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
-import { PageInFront } from '@/components/ui/announce';
+import { PageInFront, useTitleFocus } from '@/components/ui/announce';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Glass } from '@/components/ui/Glass';
@@ -62,8 +63,10 @@ import { serverTimeAt } from '@/services/serverClock';
 import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
+export default onePagePer('id', SpotDetailScreen);
+
 /** The report is held here: its form stays when the spot ends while a note is being written. */
-export default function SpotDetailScreen() {
+function SpotDetailScreen() {
   const t = useT();
   const params = useLocalSearchParams<{ id: string }>();
   const spotId = typeof params.id === 'string' ? params.id : '';
@@ -165,6 +168,7 @@ function SpotDetail({
   const answer = spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : load.state;
   const loadState = waitsForOwner ? 'loading' : answer;
   useLoadedNews(spot || claimedByMe ? 'ready' : loadState, spotId);
+  const titleFocus = useTitleFocus();
 
   if (claimedByMe) {
     return (
@@ -452,7 +456,9 @@ function SpotDetail({
           )}
           {isOwner && <RejectionFollowUp spot={{ id: spot.id, status: spot.status, rejection }} />}
 
-          <AppText variant="headlineMd">{spotTitle(spot, t)}</AppText>
+          <AppText {...titleFocus} variant="headlineMd">
+            {spotTitle(spot, t)}
+          </AppText>
 
           {live && (
             <View style={styles.countdownBlock}>

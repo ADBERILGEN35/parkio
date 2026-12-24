@@ -13,6 +13,7 @@ import {
   type ModerationAction,
 } from '@parkio/types';
 import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
+import { onePagePer } from '@/components/navigation/onePagePer';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -70,8 +71,10 @@ function isSpotEndReason(value: string | null | undefined): value is SpotEndReas
 /** High enough for an upright photo, the usual one from a phone. */
 const EVIDENCE_HEIGHT = 360;
 
+export default onePagePer('id', ModerationCaseScreen);
+
 /** Case detail: evidence, snapshot, role-gated resolution (brief §12.10). */
-export default function ModerationCaseScreen() {
+function ModerationCaseScreen() {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();

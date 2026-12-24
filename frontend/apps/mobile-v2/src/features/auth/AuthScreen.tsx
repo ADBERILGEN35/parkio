@@ -12,6 +12,7 @@ import { AppText } from '@/components/ui/AppText';
 import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SpokenText } from '@/components/ui/Spoken';
+import { useTitleFocus } from '@/components/ui/announce';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface AuthScreenProps {
@@ -24,6 +25,7 @@ export interface AuthScreenProps {
 /** Single-column auth scaffold: logo, headline, keyboard-aware form column. */
 export function AuthScreen({ title, subtitle, children, showBack = true }: AuthScreenProps) {
   const theme = useTheme();
+  const titleFocus = useTitleFocus();
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
       <ScreenHeader title="" showBack={showBack} />
@@ -41,7 +43,7 @@ export function AuthScreen({ title, subtitle, children, showBack = true }: AuthS
                 accessibilityLabel="Parkio"
               />
               {/* A page that becomes another one in its place, as after the link of a mail, says so. */}
-              <SpokenText variant="headlineLg" accessibilityRole="header" onlyChanges>
+              <SpokenText {...titleFocus} variant="headlineLg" accessibilityRole="header" onlyChanges>
                 {title}
               </SpokenText>
               {subtitle ? (
