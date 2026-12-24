@@ -38,6 +38,9 @@ and edge authorization before forwarding requests to internal services.
 The gateway also owns the narrow public waitlist intake path because it is an
 edge-facing beta collection workflow, not a parking-domain service.
 
+The apps look for a place by its name through the gateway too, never at the provider:
+[ADR-014](adr/ADR-014-place-search-through-the-gateway.md).
+
 ## Services
 
 Each service owns its own application logic and persistence. Service boundaries

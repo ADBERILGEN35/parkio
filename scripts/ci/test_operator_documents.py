@@ -204,6 +204,14 @@ class OperatorDocumentsTest(unittest.TestCase):
                     if anchor and path.suffix == ".md":
                         self.assertIn(anchor, anchors(read(path)))
 
+    def test_a_decision_that_the_code_names_by_its_number_is_written_down(self):
+        named = subprocess.run(["git", "grep", "-ohIE", r"\bADR-[0-9]{3}\b", "--", ".", ":!agent-tools"],
+                               cwd=ROOT, capture_output=True, check=True).stdout.decode().split()
+        self.assertIn("ADR-014", named)
+        for number in sorted(set(named)):
+            with self.subTest(decision=number):
+                self.assertEqual(1, len(list((ROOT / "docs/architecture/adr").glob(f"{number}-*.md"))))
+
     def test_no_heading_uses_an_anchor_syntax_github_does_not_know(self):
         for path in sorted(OPERATIONS.rglob("*.md")):
             with self.subTest(document=path.name):

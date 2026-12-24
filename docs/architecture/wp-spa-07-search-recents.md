@@ -121,7 +121,8 @@ gated by `PARKIO_PUBLIC_EXPLORE_ENABLED`, reuses the same `GeocodingService` →
 Nominatim path, accepts only `q`, `limit`, `lat` + `lng` (any other or repeated
 parameter is 400), returns `{ results: GeocodeResult[] }`,
 no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
-1/s burst 5). Provider remains server-side (ADR-014).
+1/s burst 5). Provider remains server-side
+([ADR-014](adr/ADR-014-place-search-through-the-gateway.md)).
 
 Near point (#811, both endpoints, optional): `lat` + `lng` name the point to prefer,
 usually the visible map's centre. Both or neither, each a plain decimal (no `+`,
