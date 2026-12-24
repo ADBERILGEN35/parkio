@@ -31,7 +31,9 @@ jest.mock('expo-router', () => {
     mockGiven(props);
     return null;
   }
-  Navigator.Screen = () => null;
+  Navigator.Screen = function Screen() {
+    return null;
+  };
   return {
     Stack: Navigator,
     Tabs: Navigator,
