@@ -115,7 +115,7 @@
     "photoUnavailable": "Fotoğraf kullanılamıyor",
     "photoUnavailableDesc": "Fotoğraf geçici olarak kullanılamıyor.",
     "retrying": "Yeniden deneniyor…",
-    "retry": "Yeniden dene",
+    "retry": "Tekrar dene",
     "photoAlt": "Park yeri",
     "refreshing": "Yenileniyor…",
     "refreshPhoto": "Fotoğraf bağlantısını yenile",
@@ -133,7 +133,7 @@
     "locationDesc": "Haritada park yeri koordinatları — yakındakilere bakmak için ana haritadaki işaretlere dokunun.",
     "mapAria": "{{address}} konumunun haritası",
     "actionsHint": "Bu park yerinin doğru kalmasına yardımcı olun.",
-    "terminalStatus": "Durum: {{status}}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.",
+    "terminalStatus": "Durum: {{status}}. Bu park yeri artık doğrulanamaz veya “Buraya park ettim” ile alınamaz.",
     "ownSpotTitle": "Bu park yerini siz paylaştınız",
     "ownSpotBody": "Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız. Bunu diğer sürücüler yapar.",
     "verifyObserve": "Doğrula — ne gördünüz?",
@@ -370,7 +370,7 @@
       },
       "smartReturnAvailable": {
         "title": "Park yeri müsait olabilir",
-        "body": "Kayıtlı ev alanınız yakınında park yeri şu an müsait olabilir."
+        "body": "Kayıtlı ev alanınızın yakınında park yeri şu an müsait olabilir."
       },
       "warnings": {
         "pointsDeducted": {

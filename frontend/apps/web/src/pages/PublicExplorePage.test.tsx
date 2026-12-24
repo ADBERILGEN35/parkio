@@ -1757,7 +1757,7 @@ describe('PublicExplorePage', () => {
         renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
         const alert = await screen.findByRole('alert', undefined, { timeout: 4000 });
         expect(alert).toHaveTextContent('Otopark verileri yüklenemedi.');
-        expect(screen.getByRole('button', { name: 'Yeniden dene' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
       } finally {
         await withLocale('en');
       }

@@ -307,7 +307,7 @@
       "confirmBusy": "Confirming…",
       "confirmSuccess": "Thanks — your parking session stays active.",
       "leaveTitle": "Leave parking?",
-      "leaveBody": "You won't be able to navigate back to this parking location after leaving.",
+      "leaveBody": "The session will be completed. This cannot be undone.",
       "leaveConfirmCta": "Leave Parking",
       "leaveCancel": "Cancel"
     },

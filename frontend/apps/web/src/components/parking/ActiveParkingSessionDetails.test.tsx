@@ -488,6 +488,20 @@ describe('ActiveParkingSessionDetails', () => {
     expect(onFocusCar).toHaveBeenCalledOnce();
   });
 
+  // The parking history keeps the place of an ended session, with "Open in maps" and "Share" (AY-11).
+  it.each([
+    ['en', 'Leave parking?', 'The session will be completed. This cannot be undone.'],
+    ['tr', 'Park yerinden ayrılıyor musunuz?', 'Oturum tamamlanacak. Bu işlem geri alınamaz.'],
+  ] as const)('warns only of what ending a forgotten session really does (%s)', async (locale, title, warning) => {
+    await withLocale(locale);
+    const confirmedAt = '2026-07-20T10:00:00.000Z';
+    renderCard({ ...session, startedAt: confirmedAt, lastConfirmedAt: confirmedAt });
+
+    await userEvent.setup().click(await screen.findByTestId('active-parking-already-left'));
+
+    expect(await screen.findByRole('dialog', { name: title })).toHaveAccessibleDescription(warning);
+  });
+
   it('asks for a second confirmation before completing after I already left', async () => {
     const stale = {
       ...session,

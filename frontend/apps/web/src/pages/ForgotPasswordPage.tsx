@@ -11,6 +11,7 @@ import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { createForgotPasswordSchema } from '@/lib/validation/localized-schemas';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 
 export function ForgotPasswordPage() {
   const { authApi } = useParkioSdk();
@@ -27,6 +28,7 @@ export function ForgotPasswordPage() {
     formState: { errors, isSubmitting },
   } = useForm<ForgotPasswordFormValues>({ resolver: zodResolver(schema) });
 
+  const onPage = useOnPage();
   const clearOutcome = () => {
     setMessage(null);
     setApiError(null);
@@ -49,7 +51,7 @@ export function ForgotPasswordPage() {
       });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
-      showError(friendly.message);
+      if (!onPage.current) showError(friendly.message);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email') {
           setError('email', { message: fe.message });

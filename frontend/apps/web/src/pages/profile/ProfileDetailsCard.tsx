@@ -19,6 +19,7 @@ import { useMyProfileQuery } from '@/data/hooks/useMeQueries';
 import { meKeys } from '@/data/keys';
 import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { useFollowServerValues } from './useFollowServerValues';
 
 export function ProfileDetailsCard() {
@@ -91,13 +92,16 @@ function ProfileForm({ profile }: { profile: Profile }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation(['settings', 'common']);
   const queryClient = useQueryClient();
+  const onPage = useOnPage();
   const mutation = useAccountMutation(meKeys.profile(), {
     mutationFn: usersApi.updateMyProfile,
     onSuccess: (profile) => {
       queryClient.setQueryData(meKeys.profile(), profile);
       showSuccess(t('profile.savedToast'));
     },
-    onError: () => showError(t('profile.saveError')),
+    onError: () => {
+      if (!onPage.current) showError(t('profile.saveError'));
+    },
   });
 
   const serverValues = useMemo<ProfileUpdateFormValues>(
@@ -210,7 +214,9 @@ function ProfileForm({ profile }: { profile: Profile }) {
           </p>
         </div>
         <Input id="profile-city" label={t('profile.city')} error={cityError} {...register('city')} />
-        {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+        {mutation.isError ? (
+          <FriendlyApiErrorMessage error={mutation.error} fallback={t('profile.saveError')} />
+        ) : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[0.875rem] leading-none" />
