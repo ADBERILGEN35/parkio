@@ -1,5 +1,6 @@
 package com.parkio.media.infrastructure.metrics;
 
+import com.parkio.media.application.UploadGate;
 import com.parkio.media.domain.MediaStatus;
 import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
 import io.micrometer.core.instrument.Counter;
@@ -17,6 +18,9 @@ import org.springframework.stereotype.Component;
  *       send photos the apps would have re-encoded.</li>
  *   <li>{@code parkio.media.busy.count} — uploads answered 503 because every upload slot
  *       stayed taken; a sustained rate means the service needs more capacity.</li>
+ *   <li>{@code parkio.media.limited.count} — uploads held back because of the account's own other
+ *       uploads, by {@code limit}: {@code parallel} (503, another one is in progress) or
+ *       {@code hourly} (429, no attempt left within the hour).</li>
  *   <li>{@code media_scan_clean_total} / {@code media_scan_rejected_total} /
  *       {@code media_scan_failed_total} — scan verdicts: clean, infected (rejected),
  *       and scans that could not be completed (fail-closed 503).</li>
@@ -35,6 +39,8 @@ public class MediaMetrics {
     private final Counter rejections;
     private final Counter progressiveRejections;
     private final Counter busy;
+    private final Counter parallelLimited;
+    private final Counter hourlyLimited;
     private final Counter scanClean;
     private final Counter scanRejected;
     private final Counter scanFailed;
@@ -52,6 +58,8 @@ public class MediaMetrics {
         this.busy = Counter.builder("parkio.media.busy.count")
                 .description("Media uploads answered 503 because every upload slot stayed taken")
                 .register(registry);
+        this.parallelLimited = limited(registry, "parallel");
+        this.hourlyLimited = limited(registry, "hourly");
         this.scanClean = Counter.builder("media_scan_clean_total")
                 .description("Media uploads that passed the malware scan")
                 .register(registry);
@@ -63,6 +71,13 @@ public class MediaMetrics {
                 .register(registry);
         registry.gauge("media_pending_scan_count", mediaFiles,
                 repo -> repo.countByStatus(MediaStatus.PENDING_SCAN));
+    }
+
+    private static Counter limited(MeterRegistry registry, String limit) {
+        return Counter.builder("parkio.media.limited.count")
+                .description("Media uploads held back because of the account's own other uploads")
+                .tag("limit", limit)
+                .register(registry);
     }
 
     public void uploadAccepted() {
@@ -77,8 +92,12 @@ public class MediaMetrics {
         progressiveRejections.increment();
     }
 
-    public void uploadBusy() {
-        busy.increment();
+    public void uploadNotAdmitted(UploadGate.Refusal refusal) {
+        switch (refusal) {
+            case NO_SLOT -> busy.increment();
+            case ALREADY_UPLOADING -> parallelLimited.increment();
+            case HOURLY_LIMIT -> hourlyLimited.increment();
+        }
     }
 
     public void scanClean() {

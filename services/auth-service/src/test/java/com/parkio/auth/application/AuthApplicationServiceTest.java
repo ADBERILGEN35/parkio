@@ -1692,6 +1692,53 @@ class AuthApplicationServiceTest {
         assertThat(authUsers.findByEmail("lost@example.com").orElseThrow().emailVerified()).isTrue();
     }
 
+    /** Nobody has the link of a mail that failed, so it must not count as the one that works and hold back the next. */
+    @Test
+    void aClearingWhoseMailFailedHoldsBackNoReset() {
+        for (RuntimeException failure : List.of(EmailDeliveryException.refused("provider 429 (rate_limited)"),
+                new EmailDeliveryException("Resend transactional email delivery failed",
+                        new SocketTimeoutException("Read timed out")))) {
+            String email = "lost" + mailBudget.asked.size() + "@example.com";
+            service.register(new RegisterCommand(email, VALID_PASSWORD));
+            passwordResetEmailSender.failure = failure;
+            service.register(new RegisterCommand(email, NEW_PASSWORD));
+            passwordResetEmailSender.failure = null;
+            mailBudget.spentForTheAddress = true;
+
+            service.forgotPassword(new ForgotPasswordCommand(email), Runnable::run);
+
+            service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor(email), THIRD_PASSWORD));
+            assertThat(authUsers.findByEmail(email).orElseThrow().emailVerified()).isTrue();
+            mailBudget.spentForTheAddress = false;
+        }
+    }
+
+    /** Only the link of the failed mail ends; the one that arrived before keeps working. */
+    @Test
+    void aFailedMailOfARepeatedRegistrationKeepsTheEarlierLink() {
+        service.register(new RegisterCommand("twice@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("twice@example.com", NEW_PASSWORD));
+        String delivered = passwordResetEmailSender.finishTokenFor("twice@example.com");
+        passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
+        service.register(new RegisterCommand("twice@example.com", THIRD_PASSWORD));
+
+        service.resetPassword(new ResetPasswordCommand(delivered, NEW_PASSWORD));
+
+        assertThat(authUsers.findByEmail("twice@example.com").orElseThrow().emailVerified()).isTrue();
+    }
+
+    /** The registration is stored by then, and with a full mail queue its own request ends the link. */
+    @Test
+    void aLinkThatCannotBeEndedDoesNotFailTheRegistration() {
+        service.register(new RegisterCommand("stored@example.com", VALID_PASSWORD));
+        passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
+        passwordResetTokens.failure = new IllegalStateException("database away");
+
+        RegisterResult result = service.register(new RegisterCommand("stored@example.com", NEW_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+    }
+
     /** No further mail can bring another link until then: whoever knows the address may have used them up. */
     @Test
     void theLinkOfTheLastMailForNowWorksUntilTheNextOneCanGoOut() {
@@ -3521,6 +3568,7 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetRepository implements PasswordResetRepository {
         private final Map<String, PasswordResetToken> byHash = new HashMap<>();
+        private RuntimeException failure;
 
         @Override
         public PasswordResetToken save(PasswordResetToken token) {
@@ -3530,6 +3578,9 @@ class AuthApplicationServiceTest {
 
         @Override
         public Optional<PasswordResetToken> findByTokenHash(String tokenHash) {
+            if (failure != null) {
+                throw failure;
+            }
             return Optional.ofNullable(byHash.get(tokenHash));
         }
 

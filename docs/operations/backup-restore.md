@@ -79,7 +79,7 @@ apply (see "Production restore safety" above and
 1. PostgreSQL instances (auth → user → parking → … per service dependency)
 2. Run Flyway on each service startup
 3. Replay `erasure-tombstones.json` from the stamp into auth (`scripts/lib/erasure-tombstones.sh`) **before** returning the environment to service. This applies after **logical restore and after managed PITR restore** (PITR to a pre-erasure timestamp can resurrect ACTIVE users). Production-intended restore (`restore-hosted-beta.sh`, `BACKUP_PRODUCTION_MODE=1`, or `PARKIO_RESTORE_REQUIRE_ERASURE_LEDGER=1`) **fail-closes** if the ledger file is missing. This only locks the accounts that were `ACTIVE` in the backup; step 6 locks the others (`PENDING_VERIFICATION`, `SUSPENDED`, `BANNED`) and erases the data of all of them in the other services.
-4. MinIO restore before media-dependent flows
+4. MinIO restore before media-dependent flows. `restore-hosted-beta.sh` without `--only` leaves out the objects that the restored media database does not name ([restore-safe-preflight.md](restore-safe-preflight.md)).
 5. Kafka topics auto-provision (`KafkaTopicsConfig`)
 6. Call auth `POST /internal/erasure/replay`, with every participant and the event relays running (the relays also publish every other event that was waiting in the backup), and wait until each erasure request it created is `COMPLETE`.
    - It creates one erasure request and event for each account in the replayed list that has no request in the restored database, whatever its status was in the backup. Calling it again adds none.

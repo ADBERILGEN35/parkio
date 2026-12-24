@@ -175,7 +175,7 @@ real load, raise the limit (step 3) before looking further.
 
 Means: the gateway answered more than 60 requests a minute with 429 for 10 minutes.
 
-1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too.
+1. How many, and since when: `increase(parkio_gateway_rate_limit_rejected_count_total[15m])`. A 429 that a service answers itself, such as the photo quota of media-service, counts too; `increase(parkio_media_limited_count_total{limit="hourly"}[15m])` shows how many are its limit of upload attempts per account and hour.
 2. One client in a loop, or an attack on the sign-in ([AuthLoginFailuresHigh](../architecture/observability-metrics.md#runbook--authloginfailureshigh) fires with it): the limits do their work; block the address at the firewall if it goes on.
 3. Many ordinary people (an office, a campus or a mobile carrier shares one address): the limit is too tight. A changed `PARKIO_RL_*` value needs a recreated gateway-service.
 

@@ -94,7 +94,7 @@ Everything else requires a valid Bearer token.
 
 Path prefixes are counted apart, also where they share a tier (`/users/**` and `/gamification/**`, for example).
 
-Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limits' `429` carries it too: the time until that hour's count starts afresh.
+Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limits' `429` carries it too: the time until that hour's count starts afresh. So do the `429`s of the photo upload's own limits per account (see Media): the time until the next upload is taken.
 
 ## 5. Error envelope & headers
 
@@ -149,8 +149,8 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|
-| Upload photo 🔑 | `POST /media/upload` | `multipart/form-data`, field name **`file`** → `{mediaId, status, contentType, fileSize}` (201; 200 with the owner's existing media when the same photo is uploaded again). The gateway waits up to 120 s for the answer; an upload waits up to 20 s for a free upload slot inside that. 400 `MALFORMED_REQUEST` (no `file` part, not multipart), 400 `EMPTY_FILE`, 413 `FILE_TOO_LARGE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 409 `DUPLICATE_MEDIA` (the same photo matches one of the owner's rejected files), 422 `INVALID_IMAGE` (cannot be decoded, or above 8000 px a side or 40 MP), 422 `IMAGE_TOO_SMALL` (the shorter side is below 480 px), 422 `MEDIA_INFECTED`, 422 `PROGRESSIVE_IMAGE_TOO_LARGE` (a JPEG stored in several scans that is too large to decode; a smaller or re-exported photo is accepted), 429 `MEDIA_QUOTA_EXCEEDED` (daily upload limit per account; `Retry-After` in seconds until a place comes free), 403 `ACCOUNT_ERASED` (the account was deleted while its token was still valid), 503 `MEDIA_SCAN_UNAVAILABLE`, 503 `SERVICE_UNAVAILABLE` (every upload slot busy or storage unreachable; `Retry-After`). Every media route answers an unknown path with 404 `NOT_FOUND` and a wrong method with 405 `METHOD_NOT_ALLOWED`. |
-| Photo URL (owner, moderator) | `GET /media/{mediaId}/access-url?variant=small` | → `{mediaId, accessUrl, expiresAt, variant}`. `variant` is `original` (default) or `small` (longest edge at most 512 px, for lists and previews); the answer names the copy served, and photos without a small copy answer `original`. An empty `variant=` means `original`. URLs handed out within the same minute are identical and stay valid at least 4 minutes; the object store serves the photo with `Cache-Control: private, max-age=<URL lifetime>`. Any other `variant` → 400 `MALFORMED_REQUEST`; someone else's photo → 404 `MEDIA_NOT_FOUND`. Spot photos reach clients through parking-service (`GET /parking/spots/{spotId}/media-access-url`), which forwards `variant` (its answers are in the Parking table); a missing `variant` in an answer means `original` |
+| Upload photo 🔑 | `POST /media/upload` | `multipart/form-data`, field name **`file`** → `{mediaId, status, contentType, fileSize}` (201; 200 with the owner's existing media when the same photo is uploaded again). The gateway waits up to 120 s for the answer; an upload waits up to 20 s for a free upload slot inside that. An account has one upload at a time: another one sent meanwhile is answered 503 `SERVICE_UNAVAILABLE` at once. 400 `MALFORMED_REQUEST` (no `file` part, not multipart), 400 `EMPTY_FILE`, 413 `FILE_TOO_LARGE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 409 `DUPLICATE_MEDIA` (the same photo matches one of the owner's rejected files), 422 `INVALID_IMAGE` (cannot be decoded, or above 8000 px a side or 40 MP), 422 `IMAGE_TOO_SMALL` (the shorter side is below 480 px), 422 `MEDIA_INFECTED`, 422 `PROGRESSIVE_IMAGE_TOO_LARGE` (a JPEG stored in several scans that is too large to decode; a smaller or re-exported photo is accepted), 429 `MEDIA_QUOTA_EXCEEDED` (daily upload limit per account; `Retry-After` in seconds until a place comes free), 429 `RATE_LIMITED` (30 attempts per account in any hour, refused and repeated photos included; `Retry-After` in seconds until the next one, up to an hour), 403 `ACCOUNT_ERASED` (the account was deleted while its token was still valid), 503 `MEDIA_SCAN_UNAVAILABLE`, 503 `SERVICE_UNAVAILABLE` (every upload slot busy, the account's previous upload still in progress, or storage unreachable; `Retry-After`). Every media route answers an unknown path with 404 `NOT_FOUND` and a wrong method with 405 `METHOD_NOT_ALLOWED`. |
+| Photo URL (owner, moderator) | `GET /media/{mediaId}/access-url?variant=small` | → `{mediaId, accessUrl, expiresAt, variant}`. `variant` is `original` (default) or `small` (longest edge at most 512 px, for lists and previews); the answer names the copy served, and photos without a small copy answer `original`. An empty `variant=` means `original`. URLs handed out within the same minute are identical and stay valid at least 4 minutes; the object store serves the photo with `Cache-Control: private, max-age=<URL lifetime>`. The path in the URL is random for every photo and names neither its owner nor their other photos; a photo stored by an earlier version keeps its path, which contains the owner's id. Any other `variant` → 400 `MALFORMED_REQUEST`; someone else's photo → 404 `MEDIA_NOT_FOUND`. Spot photos reach clients through parking-service (`GET /parking/spots/{spotId}/media-access-url`), which forwards `variant` (its answers are in the Parking table); a missing `variant` in an answer means `original` |
 
 ### Users & Smart Return
 | Call | Endpoint |
@@ -166,7 +166,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Notifications
 | Call | Endpoint |
 |---|---|
-| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
+| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first by `createdAt`: when what it tells happened, so one that comes late stands at its own time, not on top. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
 | Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, whichever inbox pages are loaded. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
 | Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones on inbox pages not loaded included, so the unread count reaches 0. Idempotent: a second call marks `0` |
@@ -269,6 +269,7 @@ interface SmartReturnSettings {
   lastPromptDate: string | null;
   todayStatus: 'UNKNOWN'|'LEFT_BY_CAR'|'RETURN_CHECK_IN_PROGRESS'|'NOT_BY_CAR'|'CANCELLED';
   todayExpectedReturnAt: string | null;
+  // completed more than 60 min after the expected return, without a notification: too late to look for spots
   todayReturnCheckCompletedAt: string | null; todayNotificationSentAt: string | null;
   todayDate: string | null; // local day (YYYY-MM-DD) of today's answer or plan; null when not answered today
 }
@@ -279,7 +280,8 @@ interface AppNotification {
   channel: 'PUSH'|'EMAIL'|'IN_APP';
   title: string; body: string; metadata?: Record<string,string>;
   status: 'PENDING'|'SENT'|'FAILED'|'READ';
-  createdAt: string; readAt: string | null;
+  createdAt: string; // when what it tells happened; the list's order and cursor
+  readAt: string | null;
 }
 
 interface UnreadNotificationCountResponse {

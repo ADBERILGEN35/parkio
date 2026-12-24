@@ -58,10 +58,11 @@ class MediaObjectWriteRetryIT extends DelayedObjectWriteITSupport {
     @Test
     void aPutAnswered503IsNotResentAndItsWriteBlocksSuccessUntilItsTransmissionLands() throws Exception {
         UUID owner = UUID.randomUUID();
-        relay().answerNext("PUT", namespaceFragment(owner), slowDown(), accessDenied());
+        long putsBefore = relay().count("PUT", photoFragment());
+        relay().answerNext("PUT", photoFragment(), slowDown(), accessDenied());
 
         Throwable uploadFailure = upload(owner);
-        long puts = relay().count("PUT", namespaceFragment(owner));
+        long puts = relay().count("PUT", photoFragment()) - putsBefore;
         long recorded = recordedWrites(owner);
         UserErasureRequestedEvent event = request(owner);
         handler.handle(event);
@@ -69,7 +70,7 @@ class MediaObjectWriteRetryIT extends DelayedObjectWriteITSupport {
         long acksWhileHeld = ackRows(event);
 
         String lateReply = relay().release();
-        List<String> afterLateWrite = storedVersions(owner);
+        List<String> afterLateWrite = stored.added();
         retry(event, 5);
 
         SoftAssertions softly = new SoftAssertions();
@@ -82,7 +83,7 @@ class MediaObjectWriteRetryIT extends DelayedObjectWriteITSupport {
         softly.assertThat(afterLateWrite).as("its object exists once it was applied").hasSize(1);
         softly.assertThat(ackRows(event)).as("media SUCCESS once that object was erased" + diagnostics(event))
                 .isEqualTo(1);
-        softly.assertThat(storedVersions(owner)).as("stored versions of the erased user after SUCCESS").isEmpty();
+        softly.assertThat(stored.added()).as("stored versions of the erased user after SUCCESS").isEmpty();
         softly.assertThat(recordedWrites(owner)).as("recorded writes of the erased user after SUCCESS").isZero();
         softly.assertAll();
     }

@@ -144,7 +144,8 @@ Privilege boundaries / enforcement notes:
   address, all kinds together, and `parkio.auth.mail.hourly-limit` (60) an hour to all. Above either the
   answer stays the same and nothing is sent. Who knows an address must not be able to keep its owner out,
   so its last mail has a link that works until the next mail can go out. Every new kind of mail to an
-  address that anybody can type in goes through `MailBudget`.
+  address that anybody can type in goes through `MailBudget`, and a reset link whose mail failed does not
+  stay valid: it would count as the one that works and hold the next one back.
 - Invites (D-D4): an invite is checked before anything about the address, reserved
   at registration for the account created or taken over, and spent when that account
   verifies its address; one invite admits at most one verified account. Registering

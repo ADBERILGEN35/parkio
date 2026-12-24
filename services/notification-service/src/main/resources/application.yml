@@ -212,6 +212,9 @@ parkio:
         # An attempt not sent within max-age of its creation is skipped (EXPIRED) instead of sent late.
         # While delivery is disabled no attempt is queued at all (SKIPPED, PUSH_DELIVERY_DISABLED).
         max-age: ${PARKIO_PUSH_DELIVERY_MAX_AGE:60m}
+        # A tick goes on with the next batch while batches come back full, and begins none after this time.
+        # Mapped in docker/docker-compose.apps.yml with the same default.
+        max-run: ${PARKIO_PUSH_DELIVERY_MAX_RUN:5m}
         expo:
           # Expo Push API (mobile ExponentPushToken[...]). Requires provider=expo.
           access-token: ${PARKIO_EXPO_ACCESS_TOKEN:}
@@ -229,7 +232,8 @@ parkio:
           # the Expo host is outside connect-timeout: the JDK resolves the name before the connect timer starts,
           # while the read timer already runs. A send whose lookup and connect together outlast read-timeout
           # ends as PROVIDER_OUTCOME_UNKNOWN although no connection was opened (#641). Limits: 0 < connect
-          # <= 30s, 0 < read <= 60s. A tick lasts at most about batch-size x read-timeout (100 x 5s).
+          # <= 30s, 0 < read <= 60s. While Expo stalls, a tick ends after one batch: about batch-size x
+          # read-timeout (100 x 5s).
           connect-timeout: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:2s}
           read-timeout: ${PARKIO_EXPO_PUSH_READ_TIMEOUT:5s}
           # NOTIF-05: Expo's push receipts (ExpoPushReceiptJob), read `delay` after a send, once per ticket, up to
@@ -267,6 +271,9 @@ parkio:
       morning-prompt-max-batches: ${PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES:10}
       morning-prompt-run-budget: ${PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET:60s}
       return-check-fixed-delay-ms: ${PARKIO_SMART_RETURN_RETURN_CHECK_FIXED_DELAY_MS:60000}
+      # A check that has its turn later than this after the planned return ends without a notice: after an outage
+      # it can come hours after the user is home. Mapped in docker/docker-compose.apps.yml with the same default.
+      return-check-max-late: ${PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE:60m}
     # Bounds of each call to user-service and parking-service. Both Smart Return jobs run on their own
     # one-thread scheduler (smart-return-), so a slow peer delays neither the outbox relay nor retention.
     # Limits: 0 < connect <= 10s, 0 < read <= 30s.

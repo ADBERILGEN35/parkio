@@ -324,7 +324,7 @@ class SavedPlaceApplicationServiceTest {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, int limit) {
+        public List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, UUID afterProfileId, int limit) {
             return List.of();
         }
 
