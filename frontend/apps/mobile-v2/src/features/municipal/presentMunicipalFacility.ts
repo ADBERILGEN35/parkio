@@ -45,6 +45,8 @@ export interface MunicipalFacilityPresentation {
   occupiedSpaces: number | null;
   capacityTotal: number | null;
   lastUpdatedAt: string | null;
+  /** Day (`YYYY-MM-DD`) of the city's list that all of this comes from; null when it is read live. */
+  sourceListDate: string | null;
   /** The city calls it closed, on a reading that still holds (DQ-1). */
   closedNow: boolean;
   /**
@@ -127,6 +129,7 @@ export function presentMunicipalFacility(
     occupiedSpaces: facility.occupiedSpaces,
     capacityTotal: facility.capacityTotal,
     lastUpdatedAt: facility.lastUpdatedAt,
+    sourceListDate: facility.sourceListDate ?? null,
     closedNow,
     accessClassification: closedNow ? null : (facility.accessClassification ?? null),
   };

@@ -374,6 +374,25 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByText('Özel')).toBeTruthy();
   });
 
+  // DQ-4
+  it('says how old the list of the city is', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({
+        contributingSourceKeys: ['izelman-open-parking-facilities'],
+        sourceListDate: '2022-11-28',
+        availableSpaces: null,
+        freshness: 'UNAVAILABLE',
+        availabilityFreshness: 'UNAVAILABLE',
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
+  });
+
   // DQ-1
   it.each([59, null])('says that a car park is closed in place of its access and occupancy (%s places)', (capacityTotal) => {
     mockUseQuery.mockReturnValue({

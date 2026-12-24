@@ -63,6 +63,7 @@ export interface MunicipalFacilityDetailFields {
   addressText: string | null;
   operatorName: string | null;
   lastUpdatedAt: string | null;
+  sourceListDate: string | null;
   canOpenInMaps: boolean;
   latitude: number;
   longitude: number;
@@ -124,6 +125,7 @@ export function buildMunicipalFacilityDetailFields(
     addressText,
     operatorName,
     lastUpdatedAt: meaningfulText(presented.lastUpdatedAt),
+    sourceListDate: presented.sourceListDate,
     canOpenInMaps,
     latitude: facility.latitude,
     longitude: facility.longitude,

@@ -35,8 +35,12 @@ describe('toMunicipalFacilityFromPublicExplore', () => {
     });
   });
 
-  it('keeps the word of the city about now (DQ-1)', () => {
-    expect(toMunicipalFacilityFromPublicExplore({ ...publicFacility, openState: 'CLOSED' }).openState).toBe('CLOSED');
-    expect(toMunicipalFacilityFromPublicExplore(publicFacility).openState ?? null).toBeNull();
+  it('keeps the word of the city about now (DQ-1) and the day of its list (DQ-4)', () => {
+    const fromTheCity = { openState: 'CLOSED', sourceListDate: '2022-11-28' } as const;
+    expect(toMunicipalFacilityFromPublicExplore({ ...publicFacility, ...fromTheCity })).toMatchObject(fromTheCity);
+
+    const fromAnOlderServer = toMunicipalFacilityFromPublicExplore(publicFacility);
+    expect(fromAnOlderServer.openState ?? null).toBeNull();
+    expect(fromAnOlderServer.sourceListDate ?? null).toBeNull();
   });
 });

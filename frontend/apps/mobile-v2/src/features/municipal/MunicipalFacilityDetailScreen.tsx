@@ -28,7 +28,7 @@ import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirecti
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatDistance } from '@/lib/time';
+import { formatDistance, formatMonth } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { useAuthStore } from '@/state/authStore';
@@ -167,6 +167,7 @@ export function MunicipalFacilityDetailScreen() {
 
   const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
+  const listMonth = formatMonth(fields?.sourceListDate ?? '', locale);
   const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
   const showNumbers = fields != null && (fields.showLiveMetrics || fields.capacityTotal != null);
 
@@ -269,6 +270,11 @@ export function MunicipalFacilityDetailScreen() {
             {fields.sourceLine ? (
               <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                 {fields.sourceLine}
+              </AppText>
+            ) : null}
+            {listMonth ? (
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('map.municipal.listDate', { month: listMonth })}
               </AppText>
             ) : null}
             {fields.distanceMeters != null ? (

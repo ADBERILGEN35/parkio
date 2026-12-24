@@ -32,5 +32,6 @@ export function toMunicipalFacilityFromPublicExplore(
     accessClassification:
       (facility.accessClassification as MunicipalFacility['accessClassification']) ?? 'UNKNOWN',
     openState: facility.openState,
+    sourceListDate: facility.sourceListDate,
   };
 }

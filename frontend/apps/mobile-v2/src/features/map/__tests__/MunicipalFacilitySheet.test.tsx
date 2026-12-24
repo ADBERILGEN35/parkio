@@ -387,6 +387,29 @@ describe('MunicipalFacilitySheet of a car park that is closed now', () => {
   });
 });
 
+/** DQ-4: a list of 2022 read like one of today. */
+describe('MunicipalFacilitySheet of a car park from a list of the city', () => {
+  const renderDated = (sourceListDate: string | null | undefined) =>
+    renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({
+          contributingSourceKeys: ['izelman-open-parking-facilities'],
+          sourceListDate,
+        })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+  it('says how old the list is', () => {
+    expect(renderDated('2022-11-28').getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
+  });
+
+  it.each([null, undefined, 'soon'])('says nothing for a day that nobody can read (%s)', (sourceListDate) => {
+    expect(renderDated(sourceListDate).queryByText(/Belediye listesi/)).toBeNull();
+  });
+});
+
 describe('MunicipalFacilitySheet and the Android Back button', () => {
   afterEach(() => jest.restoreAllMocks());
 

@@ -16,7 +16,7 @@ import { municipalParkTarget } from '@parkio/validation';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
 import { trackNavigationStarted } from '@/services/spaTelemetry';
-import { formatDistance } from '@/lib/time';
+import { formatDistance, formatMonth } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
@@ -165,6 +165,7 @@ export function MunicipalFacilitySheet({
       presented.occupancyKind === 'stale_live')
       ? formatMunicipalUpdatedAgo(ageMs, locale, t)
       : '';
+  const listMonth = formatMonth(presented.sourceListDate ?? '', locale);
   const showType =
     presented.facilityType === 'ON_STREET' || presented.facilityType === 'OFF_STREET';
   const isLiveMetrics =
@@ -300,6 +301,12 @@ export function MunicipalFacilitySheet({
         {updatedAgo ? (
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {updatedAgo}
+          </AppText>
+        ) : null}
+
+        {listMonth ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {t('map.municipal.listDate', { month: listMonth })}
           </AppText>
         ) : null}
 
