@@ -175,6 +175,7 @@ class OneMigration(unittest.TestCase):
                       (ALTER, "INSERT INTO spots VALUES (1) ON CONFLICT (id) DO UPDATE SET b = 1;"),
                       (ALTER, "CREATE TRIGGER t BEFORE UPDATE OR DELETE ON spots FOR EACH ROW EXECUTE FUNCTION f();"),
                       (ALTER, "SELECT 1 FROM users FOR UPDATE OF users;"),
+                      (ALTER, "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ", update, "END $$;"),
                       ("CREATE TABLE spots (a int);", ALTER, update)):
             with self.subTest(texts):
                 self.assertEqual(findings(*texts), [])
@@ -227,6 +228,7 @@ class TheSize(unittest.TestCase):
                         "-- spots has a row per user.",
                         "-- Every row of spots is read once; lock_timeout (5 s) bounds the wait.",
                         "-- The build on spots takes milliseconds.",
+                        "-- spots: measured 120 ms.",
                         "-- spots: 40 MB.",
                         "-- spots holds 112,000 records.",
                         "-- spots is tiny.",
@@ -242,7 +244,8 @@ class TheSize(unittest.TestCase):
         for comment in ("-- spots has about 3,000 rows, so lock_timeout 5s is plenty.",
                         "-- lock_timeout = '5s' is enough, spots has 3,000 rows",
                         "-- With 3,000 rows in spots the build is short and lock_timeout bounds the wait.",
-                        "-- The build on spots takes 2 s, lock_timeout 5s."):
+                        "-- The build on spots takes 2 s, lock_timeout 5s.",
+                        "-- The wait for spots is bounded by lock_timeout; 2 s for the build on a copy."):
             with self.subTest(comment):
                 self.assertEqual(findings(comment, "\n", LIMIT, INDEX), [])
         for comment in ("-- lock_timeout (5 s) bounds the wait for the lock on spots.",
