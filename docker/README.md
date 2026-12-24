@@ -56,7 +56,8 @@ docker/
 
 ## Prerequisites
 
-- Docker Engine 24+ and the Docker Compose v2 plugin (`docker compose ...`).
+- Docker Engine 25+ and the Docker Compose v2 plugin (`docker compose ...`). Compose refuses Kafka's
+  health check (`start_interval`) on an older engine.
 
 ## Quick start (infrastructure only)
 

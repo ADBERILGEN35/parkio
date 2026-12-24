@@ -4,17 +4,17 @@
 The runtime, chaos and performance workflows build their service images and then start the stack.
 No layer cache is shared between jobs or workflows: they run concurrently, and every service
 Dockerfile copies the whole repository before its Gradle build, so a shared layer cache would gain
-almost nothing. (The Gradle step reads its dependencies from a read-only cache that is not part of any
-layer, scripts/ci/gradle_ro_dep_cache.py, #638.) What this script adds is a bounded build and identity:
+almost nothing. (Each job builds the jars of its images in one Gradle run and hands them to the image
+builds, scripts/ci/gradle_ro_dep_cache.py.) What this script adds is a bounded build and identity:
 
   build MODEL.json --revision SHA [--batch-size N] [--diag-out FILE] -- COMPOSE_ARGS...
       COMPOSE_ARGS are the arguments that rendered MODEL.json, optionally followed by -f files that
-      change only how the images build, such as gradle_ro_dep_cache.py's build-context override. It
+      change only how the images build, such as the one that gradle_ro_dep_cache.py writes. It
       builds every service that the model builds, N at a time (default 2), with
       `docker compose COMPOSE_ARGS --progress=plain build --build-arg IMAGE_REVISION=SHA SERVICE...`,
-      and stops at the first failed batch. A single `docker compose build` starts all ten Gradle image
-      builds at once; on a 4 vCPU / 16 GiB hosted runner they need more memory than the runner has,
-      and the runner loses the job (#510; runtime validation bounds its builds for the same reason).
+      and stops at the first failed batch. A single `docker compose build` starts every image build at
+      once. Ten of them, each with its own Gradle, needed more memory than a 4 vCPU / 16 GiB hosted
+      runner has, and it lost the job (#510; runtime validation bounds its builds for the same reason).
       It logs the runner's load, available memory and free disk before the first batch, every 30
       seconds while a batch builds and after each batch, to the job log and to --diag-out. Keep FILE
       outside the build context: every service Dockerfile copies the whole repository, so a file that
