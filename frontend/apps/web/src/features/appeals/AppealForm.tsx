@@ -57,7 +57,8 @@ export function AppealForm({
     defaultValues: { caseId, note: initialNote },
   });
 
-  // Set before the request goes: two presses in one moment, before the disabled form shows, send one.
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // Set before the request goes: two presses in one moment, before the busy button shows, send one.
   const inFlight = useRef(false);
   const appealMutation = useMutation({
     mutationFn: (values: CreateAppealFormValues) =>
@@ -98,7 +99,11 @@ export function AppealForm({
     appealMutation.mutate(values);
   };
   const onSubmit = handleSubmit((values) => send(values, false));
-  const onSendWithoutNote = handleSubmit((values) => send(values, true));
+  const onSendWithoutNote = handleSubmit((values) => {
+    // This button goes away with its question: the keyboard goes on from the one that says "sending".
+    submitRef.current?.focus();
+    send(values, true);
+  });
 
   const appealClosed = appealMutation.isError && isFinalAppealError(appealMutation.error);
   const noteLength = watch('note')?.length ?? 0;
@@ -112,10 +117,7 @@ export function AppealForm({
   return (
     <>
       <form onSubmit={onSubmit}>
-        <fieldset
-          disabled={appealMutation.isPending || appealClosed}
-          className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0"
-        >
+        <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <Input
             label={t('parking:reports.caseId')}
             readOnly
@@ -129,6 +131,8 @@ export function AppealForm({
             <textarea
               rows={3}
               maxLength={APPEAL_NOTE_MAX_LENGTH}
+              // Not `disabled`: the keyboard may be here, and the note stays readable.
+              readOnly={appealMutation.isPending || appealClosed}
               aria-describedby={errors.note ? `${noteCounterId} ${noteErrorId}` : noteCounterId}
               aria-invalid={errors.note ? true : undefined}
               className={TEXTAREA_CLASS}
@@ -153,7 +157,7 @@ export function AppealForm({
           ) : null}
 
           <div className="flex flex-wrap gap-sm">
-            <Button type="submit" disabled={appealMutation.isPending}>
+            <Button ref={submitRef} type="submit" busy={appealMutation.isPending} aria-disabled={appealClosed}>
               {appealMutation.isPending ? t('parking:reports.submitting') : t('parking:reports.submitAppeal')}
             </Button>
             {askedAboutEmptyNote ? (

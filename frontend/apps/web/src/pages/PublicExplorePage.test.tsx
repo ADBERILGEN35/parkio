@@ -162,7 +162,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         type="button"
         data-testid="map-floating-locate"
         aria-label="Use my location"
-        disabled={locating}
+        aria-disabled={locating || undefined}
         onClick={() => onLocate?.()}
       >
         Locate
@@ -1086,7 +1086,8 @@ describe('PublicExplorePage', () => {
       renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
       await screen.findByTestId('public-explore-map');
       await userEvent.click(screen.getByTestId('map-floating-locate'));
-      expect(screen.getByTestId('map-floating-locate')).toBeDisabled();
+      // The real button swallows a second press (MapFloatingControls.test.tsx).
+      expect(screen.getByTestId('map-floating-locate')).toHaveAttribute('aria-disabled', 'true');
       return answer;
     }
 
@@ -1098,7 +1099,7 @@ describe('PublicExplorePage', () => {
 
       await answer.fix();
 
-      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.getByTestId('map-floating-locate')).not.toHaveAttribute('aria-disabled');
       expect(screen.getByTestId('destination-marker')).toHaveTextContent('Forum Bornova');
       expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('Forum Bornova');
       expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
@@ -1230,7 +1231,7 @@ describe('PublicExplorePage', () => {
 
       await answer.fail();
 
-      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.getByTestId('map-floating-locate')).not.toHaveAttribute('aria-disabled');
       expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
       expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
     });
@@ -1247,7 +1248,7 @@ describe('PublicExplorePage', () => {
     await screen.findByTestId('public-explore-map');
     await userEvent.click(screen.getByTestId('map-floating-locate'));
     await waitFor(() => expect(mapRenders.at(-1)?.frameRevision).toContain('38.450000,27.200000'));
-    await waitFor(() => expect(screen.getByTestId('map-floating-locate')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('map-floating-locate')).not.toHaveAttribute('aria-disabled'));
     const first = mapRenders.at(-1)!;
 
     // The user has panned away; the fix is the same, so the centre the map is given does not change.

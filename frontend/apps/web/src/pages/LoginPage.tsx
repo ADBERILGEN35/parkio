@@ -236,7 +236,7 @@ export function LoginPage() {
         ) : null}
 
         <div>
-          <Button type="submit" disabled={isSubmitting} className="w-full">
+          <Button type="submit" busy={isSubmitting} className="w-full">
             {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
             {isSubmitting ? null : <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />}
           </Button>

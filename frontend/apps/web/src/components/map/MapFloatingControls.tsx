@@ -19,7 +19,7 @@ export interface MapFloatingControlsProps {
 }
 
 const railButtonClass =
-  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-inset motion-safe:active:scale-95 disabled:opacity-60';
+  'flex h-touch w-touch items-center justify-center text-on-surface transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary focus-visible:ring-inset motion-safe:active:scale-95 aria-disabled:opacity-60';
 
 /**
  * Locate + zoom stack — DESIGN_SYSTEM §2.5 map controls.
@@ -74,9 +74,12 @@ export function MapFloatingControls({
           aria-label={t('locateAria')}
           title={t('locateAria')}
           data-testid="map-floating-locate"
-          disabled={locating}
+          // Not `disabled`: the pressed button would drop the keyboard to the page.
+          aria-disabled={locating || undefined}
           aria-busy={locating || undefined}
-          onClick={onLocate}
+          onClick={() => {
+            if (!locating) onLocate();
+          }}
           className={railButtonClass}
         >
           <Icon

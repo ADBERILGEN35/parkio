@@ -264,7 +264,7 @@ describe('product card components', () => {
     );
 
     expect(screen.getByText('You earned points').closest('li')).toHaveClass('border-l-4');
-    expect(screen.getByRole('button', { name: 'Mark as read' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mark as read' })).not.toHaveAttribute('aria-disabled');
     const readRow = screen.getByText('Welcome to Parkio').closest('li');
     expect(readRow).not.toHaveClass('border-l-4');
     // formatInstant shows local time; assert via the same helper so the

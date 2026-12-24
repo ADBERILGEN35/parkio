@@ -3016,7 +3016,7 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
     vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
     server.use(
       http.post(SPOT_DECISION_URL, async () => {
-        // The disabled button loses the focus a moment after the press, before a real answer comes.
+        // The pressed button is busy first, and disabled for good with the answer.
         await delay(50);
         return HttpResponse.json(apiErrorBody('INVALID_CASE_STATE', 'Decided.'), { status: 409 });
       }),
@@ -3031,6 +3031,34 @@ describe('ModerationPage keyboard after a decision (RVP-19)', () => {
 
     await user.click(remove);
     await waitFor(() => expect(newer).toHaveFocus());
+  });
+
+  it('stays on the pressed decision while it is on its way, sends it once, and can send it again', async () => {
+    useModerationHandlers([waitingSpot(OLDER_SPOT_ID, 'Older Street 1', 25, 5)]);
+    vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    let sent = 0;
+    server.use(
+      http.post(SPOT_DECISION_URL, async () => {
+        sent += 1;
+        await delay(50);
+        return HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'boom'), { status: 500 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
+
+    const [item] = await reviewQueueItems();
+    const reject = within(item!).getByRole('button', { name: 'Reject' });
+    await user.click(reject);
+    expect(reject).toHaveAttribute('aria-busy', 'true');
+    expect(reject).not.toBeDisabled();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(reject).not.toHaveAttribute('aria-busy'));
+    expect(reject).toHaveFocus();
+    expect(sent).toBe(1);
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(sent).toBe(2));
   });
 
   const closedCase: ModerationCase = {

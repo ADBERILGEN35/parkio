@@ -571,7 +571,10 @@ describe('SavedPlacesCard after a failed list read', () => {
     server.use(http.get(`${API_BASE}/places/recents/destinations`, failed));
     renderWithProviders(<SavedPlacesCard />);
 
-    expect(await screen.findByRole('button', { name: 'Clear recent parking (1)' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Clear recent parking (1)' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(await screen.findByText("Couldn't load your saved places.")).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Clear recent destinations/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

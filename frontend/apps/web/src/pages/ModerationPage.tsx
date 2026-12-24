@@ -463,7 +463,7 @@ function SpotReviewItem({
   });
 
   const reviewOver = decideMutation.isError && isReviewOver(decideMutation.error);
-  // The pressed button is disabled now, and a browser takes the focus from it.
+  // The pressed button is disabled from now on, and a browser takes the focus from it.
   const dismissRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (reviewOver && isFocusLost()) dismissRef.current?.focus();
@@ -478,8 +478,8 @@ function SpotReviewItem({
     decideMutation.mutate(decision);
   };
 
-  const disabled = decideMutation.isPending || !windowOpen || ownSpot || reviewOver;
-  const publishBlockedByPhoto = !disabled && (mediaQuery.isError || imageFailed);
+  const closed = !windowOpen || ownSpot || reviewOver;
+  const publishBlockedByPhoto = !closed && (mediaQuery.isError || imageFailed);
   const describedBy = ownSpot ? ownSpotId : undefined;
 
   return (
@@ -586,8 +586,8 @@ function SpotReviewItem({
           value={note}
           onChange={(event) => setNote(event.target.value)}
           // Refused because the review is over: the note stays readable, to copy elsewhere.
-          readOnly={reviewOver}
-          disabled={disabled && !reviewOver}
+          readOnly={reviewOver || decideMutation.isPending}
+          disabled={closed && !reviewOver}
           aria-describedby={describedBy}
           className={TEXTAREA_CLASS}
         />
@@ -599,7 +599,8 @@ function SpotReviewItem({
         <div className="flex flex-wrap gap-sm">
           <Button
             onClick={() => decide('APPROVE')}
-            disabled={disabled || !photoShown}
+            disabled={closed || !photoShown}
+            busy={decideMutation.isPending}
             aria-describedby={publishBlockedByPhoto ? photoRequiredId : describedBy}
           >
             <Icon name="check_circle" className="text-[1rem] leading-none" />
@@ -608,7 +609,8 @@ function SpotReviewItem({
           <Button
             variant="destructive-soft"
             onClick={() => decide('REJECT')}
-            disabled={disabled}
+            disabled={closed}
+            busy={decideMutation.isPending}
             aria-describedby={describedBy}
           >
             <Icon name="cancel" className="text-[1rem] leading-none" />
@@ -761,7 +763,7 @@ function SpotReviewPhoto({
             {failed ? t('spotReviews.photoUnavailable') : t('spotReviews.photoLoading')}
           </p>
           {failed ? (
-            <Button variant="ghost" onClick={onRetry} disabled={query.isFetching}>
+            <Button variant="ghost" onClick={onRetry} busy={query.isFetching}>
               <Icon name="refresh" className="text-[1rem] leading-none" />
               {t('spotReviews.photoRetry')}
             </Button>
@@ -1262,7 +1264,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                     if (otherHolder !== null) void askToTakeOver(otherHolder);
                     else assignMutation.mutate(false);
                   }}
-                  disabled={pending || ownSpot}
+                  disabled={resolveMutation.isPending || ownSpot}
+                  busy={assignMutation.isPending}
                   aria-describedby={resolveDescribedBy}
                 >
                   <Icon name="assignment_ind" className="text-[1rem] leading-none" />
@@ -1297,7 +1300,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   <span>{ownCase === 'account' ? t('detail.ownAccount') : t('detail.ownSpot')}</span>
                 </p>
               ) : null}
-              <fieldset disabled={pending || ownSpot} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+              <fieldset disabled={ownSpot} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.resolveWithAction')}
                   <span className="text-label-sm font-normal text-on-surface-variant">
@@ -1340,6 +1343,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                     maxLength={DECISION_NOTE_MAX_LENGTH}
                     className={TEXTAREA_CLASS}
                     aria-describedby={resolveDescribedBy}
+                    readOnly={resolveMutation.isPending}
                     {...register('note')}
                   />
                 </label>
@@ -1355,7 +1359,8 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
                 <Button
                   type="submit"
-                  disabled={pending || ownSpot}
+                  disabled={ownSpot}
+                  busy={pending}
                   aria-describedby={resolveDescribedBy}
                   className="self-start"
                 >
@@ -1690,7 +1695,7 @@ function ResolveAppealForm({
       <p className="m-0 mb-sm text-label-md text-on-surface-variant">
         <span className="font-semibold text-on-surface">{t('appeals.ifAccepted')}</span> {givesBack}
       </p>
-      <fieldset disabled={resolveMutation.isPending} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
         <div
           role="radiogroup"
           aria-label={t('appeals.decisionFieldLabel')}
@@ -1735,7 +1740,7 @@ function ResolveAppealForm({
           </p>
         ) : null}
 
-        <Button type="submit" disabled={resolveMutation.isPending} className="self-start">
+        <Button type="submit" busy={resolveMutation.isPending} className="self-start">
           {resolveMutation.isPending ? t('appeals.resolving') : t('appeals.resolveAppeal')}
         </Button>
       </fieldset>

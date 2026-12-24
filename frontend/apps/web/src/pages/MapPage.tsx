@@ -1708,7 +1708,11 @@ function MapView({
     if (focusIsLost()) smartReturnNoticeRef.current.focus({ preventScroll: true });
   });
 
-  const locate = () => runGeolocation({ initial: false });
+  const locating = geoStatus === 'locating';
+  // Its buttons are `aria-disabled` meanwhile, not `disabled`: the pressed one would drop the keyboard to the page.
+  const locate = () => {
+    if (!locating) runGeolocation({ initial: false });
+  };
 
   const mapCommunitySpots = communityLayerVisible ? visibleSpots : [];
   const mapMunicipalFacilities =
@@ -1983,10 +1987,7 @@ function MapView({
   };
   const advancedForm = (
     <form onSubmit={onSubmit}>
-      <fieldset
-        disabled={searchLoading}
-        className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0"
-      >
+      <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
         <div className="grid grid-cols-2 gap-sm tight:grid-cols-1">
           <Input
             label={t('latitude')}
@@ -2034,7 +2035,7 @@ function MapView({
             {...register('limit')}
           />
         </div>
-        <Button type="submit" disabled={searchLoading} className="w-full">
+        <Button type="submit" busy={searchLoading} className="w-full">
           <Icon name="travel_explore" className="text-[1rem] leading-none" />
           {searchLoading ? t('searching') : t('searchNearby')}
         </Button>
@@ -2172,8 +2173,9 @@ function MapView({
             <button
               type="button"
               onClick={locate}
-              disabled={geoStatus === 'locating'}
-              className="mt-sm inline-flex items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
+              aria-disabled={locating}
+              aria-busy={locating}
+              className="mt-sm inline-flex items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high aria-disabled:opacity-60"
             >
               <Icon name="my_location" className="text-[1rem] leading-none" />
               {geoStatus === 'locating' ? t('locating') : t('useMyLocation')}
@@ -2243,8 +2245,9 @@ function MapView({
                   type="button"
                   aria-label={t('locateAria')}
                   onClick={locate}
-                  disabled={geoStatus === 'locating'}
-                  className="flex h-touch w-touch shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                  aria-disabled={locating}
+                  aria-busy={locating}
+                  className="flex h-touch w-touch shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary aria-disabled:opacity-60"
                 >
                   <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[min(1.25rem,28px)] leading-none" />
                 </button>

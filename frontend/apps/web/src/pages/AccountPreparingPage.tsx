@@ -263,7 +263,7 @@ export function AccountPreparingPage() {
               <Icon name="refresh" className="text-[1rem] leading-none" />
               {t('auth:preparing.tryAgain')}
             </Button>
-            <Button variant="ghost" onClick={onSignOut} disabled={signingOut}>
+            <Button variant="ghost" onClick={onSignOut} busy={signingOut}>
               <Icon name="logout" className="text-[1rem] leading-none" />
               {signingOut ? t('auth:preparing.signingOut') : t('auth:preparing.signOut')}
             </Button>

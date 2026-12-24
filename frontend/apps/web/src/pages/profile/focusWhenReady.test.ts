@@ -72,6 +72,24 @@ describe('focusWhenReady', () => {
     expect(waiting).toHaveLength(0);
   });
 
+  // A busy button keeps the focus until the view it is in goes away.
+  it.each(['pressed', 'target'])('waits for the pressed control to go, with id %s', (id) => {
+    const pressed = addButton(id);
+    pressed.focus();
+    focusWhenReady(target, { onlyIfLost: true });
+    if (id !== 'target') addButton('target');
+    frame();
+    frame();
+    expect(pressed).toHaveFocus();
+
+    pressed.remove();
+    if (id === 'target') addButton('target');
+    frame();
+    expect(target()).toHaveFocus();
+    frame();
+    expect(waiting).toHaveLength(0);
+  });
+
   it('takes the focus from another element once at most', () => {
     const elsewhere = addButton('elsewhere');
     const button = addButton('target');

@@ -1482,7 +1482,10 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
 
     expect(await screen.findByText(/did not finish uploading.*slow connection/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Upload & create spot' })).toBeEnabled();
+    // It was busy, not `disabled`: the keyboard is still on it.
+    const again = screen.getByRole('button', { name: 'Upload & create spot' });
+    expect(again).not.toHaveAttribute('aria-disabled');
+    expect(again).toHaveFocus();
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -2036,7 +2039,7 @@ describe('UploadPage', () => {
       await screen.findByTestId('upload-submit-error');
       await user.click(submit());
       await waitFor(() => expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(submit()).toBeEnabled());
+      await waitFor(() => expect(submit()).not.toHaveAttribute('aria-busy'));
       await clickBack(user);
       await clickBack(user);
       await clickBack(user);

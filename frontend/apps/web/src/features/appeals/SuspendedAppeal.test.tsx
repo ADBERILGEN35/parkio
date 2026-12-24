@@ -265,7 +265,7 @@ describe('SuspendedAppeal', () => {
     expect(screen.queryByText('Invalid email or password.')).not.toBeInTheDocument();
     // Not the user's to fix: the code and the trace id stay, for support.
     expect(screen.getByText(/MISSING_TOKEN/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show the decision' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Show the decision' })).not.toHaveAttribute('aria-disabled');
     expect(runtime.authStore.getState().lifecycle).toBe('account-restricted');
   });
 

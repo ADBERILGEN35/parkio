@@ -60,7 +60,7 @@ function LoadFailed({ onRetry, retrying }: { onRetry: () => void; retrying: bool
   return (
     <div className="flex flex-wrap items-center gap-sm">
       <p className="m-0 text-label-sm text-error">{t('savedPlaces.loadFailed')}</p>
-      <Button type="button" variant="outline" disabled={retrying} onClick={onRetry}>
+      <Button type="button" variant="outline" busy={retrying} onClick={onRetry}>
         {t('savedPlaces.retry')}
       </Button>
     </div>
@@ -154,7 +154,7 @@ export function SavedPlacesCard({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={actions.removeSavedPlace.isPending}
+                busy={actions.removeSavedPlace.isPending}
                 aria-label={t(kind === 'HOME' ? 'savedPlaces.removeHome' : 'savedPlaces.removeWork')}
                 onClick={() => setConfirm({ kind: kind === 'HOME' ? 'removeHome' : 'removeWork', place })}
               >
@@ -254,7 +254,7 @@ export function SavedPlacesCard({
                 type="button"
                 variant="ghost"
                 aria-label={t('savedPlaces.removeFavourite', { label: favourite.label })}
-                disabled={actions.removeFavouriteDestination.isPending}
+                busy={actions.removeFavouriteDestination.isPending}
                 onClick={() => run(actions.removeFavouriteDestination, favourite.id, 'savedPlaces.favouriteRemoved')}
               >
                 {t('savedPlaces.remove')}
@@ -290,7 +290,7 @@ export function SavedPlacesCard({
                   type="button"
                   variant="ghost"
                   aria-label={t('savedPlaces.removeFavourite', { label: name })}
-                  disabled={actions.removeFavouriteParking.isPending}
+                  busy={actions.removeFavouriteParking.isPending}
                   onClick={() => run(actions.removeFavouriteParking, favourite.targetId, 'savedPlaces.favouriteRemoved')}
                 >
                   {t('savedPlaces.remove')}
@@ -306,13 +306,15 @@ export function SavedPlacesCard({
       <p className="m-0 text-label-sm text-on-surface-variant">{t('savedPlaces.favouriteParkingHint')}</p>
 
       <Heading>{t('savedPlaces.recents')}</Heading>
-      {/* A count is printed only once its list has loaded. */}
+      {/* A count is printed only once its list has loaded. An empty list does not make its button `disabled`:
+          the one that has just cleared it has the focus. */}
       <div className="mt-xs flex flex-wrap gap-xs">
         {recentDestinations.isSuccess ? (
           <Button
             type="button"
             variant="outline"
-            disabled={recentDestinations.data.length === 0 || actions.clearRecentDestinations.isPending}
+            aria-disabled={recentDestinations.data.length === 0}
+            busy={actions.clearRecentDestinations.isPending}
             onClick={() => setConfirm({ kind: 'clearRecentDestinations' })}
           >
             {t('savedPlaces.clearRecentDestinations', { count: recentDestinations.data.length })}
@@ -322,7 +324,8 @@ export function SavedPlacesCard({
           <Button
             type="button"
             variant="outline"
-            disabled={recentParking.data.length === 0 || actions.clearRecentParking.isPending}
+            aria-disabled={recentParking.data.length === 0}
+            busy={actions.clearRecentParking.isPending}
             onClick={() => setConfirm({ kind: 'clearRecentParking' })}
           >
             {t('savedPlaces.clearRecentParking', { count: recentParking.data.length })}

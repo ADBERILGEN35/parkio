@@ -125,7 +125,12 @@ function ProfileForm({ profile }: { profile: Profile }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeProfileValue);
+  useFollowServerValues(
+    { getValues, reset, setValue },
+    serverValues,
+    normalizeProfileValue,
+    mutation.isError ? undefined : mutation.variables,
+  );
 
   // The PATCH carries only the fields that differ from the stored profile: absent means "leave
   // unchanged", and an empty string clears the phone number or the city.
@@ -177,7 +182,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
         <div className="rounded-2xl bg-surface-container p-md">
           <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-on-surface">
             <Icon name="task_alt" className="text-[1rem] leading-none text-primary" />
@@ -212,7 +217,8 @@ function ProfileForm({ profile }: { profile: Profile }) {
             {t('actions.saved', { ns: 'common' })}
           </p>
         ) : null}
-        <Button type="submit" disabled={mutation.isPending || !isDirty} className="self-start">
+        {/* Not `disabled` without a change: that is also the state after a save, and the button has the focus. */}
+        <Button type="submit" aria-disabled={!isDirty} busy={mutation.isPending} className="self-start">
           {mutation.isPending ? t('profile.saving') : t('profile.save')}
         </Button>
       </fieldset>

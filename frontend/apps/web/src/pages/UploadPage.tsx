@@ -57,7 +57,7 @@ import { ErrorMessage } from '@/components/ErrorMessage';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LazyMapPicker as MapPicker } from '@/components/map/lazyMaps';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
-import { moveLostFocus } from '@/components/routeFocus';
+import { isFocusLost, moveLostFocus } from '@/components/routeFocus';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { enumLabel, formatFileSize, vehicleFitCaption } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
@@ -806,10 +806,12 @@ export function UploadPage() {
     }
   });
 
-  // After the user's own cancel the Cancel button, which had the focus, is gone: the focus goes to
-  // the button that starts the upload again.
+  // The Cancel button goes away with the upload, and the focus it may have had goes to the button that
+  // starts it again. After a failure the page scrolls to the reason, and stays there.
   useEffect(() => {
-    if (uploadCancelled && phase === 'idle') submitButtonRef.current?.focus();
+    if (phase !== 'idle') return;
+    if (uploadCancelled) submitButtonRef.current?.focus();
+    else if (isFocusLost()) submitButtonRef.current?.focus({ preventScroll: true });
   }, [uploadCancelled, phase]);
 
   /**
@@ -867,7 +869,7 @@ export function UploadPage() {
       {/* Not a <form>: steps submit via explicit buttons, and the Location step
           embeds PlaceSearch's own <form> (nested forms are invalid HTML). */}
       <div>
-        <fieldset disabled={pending} className="m-0 min-w-0 border-0 p-0">
+        <fieldset className="m-0 min-w-0 border-0 p-0">
           {/* Step 1 — Photo */}
           <StepPanel active={step === STEP_PHOTO} title={t(STEP_PANEL_TITLE_KEYS[0])} description={t(STEP_DESC_KEYS[0])}>
             <div className="flex flex-col gap-sm">
@@ -1281,7 +1283,7 @@ export function UploadPage() {
                   if (event.detail > 1) return;
                   void submitCreate();
                 }}
-                disabled={pending}
+                busy={pending}
               >
                 {pending ? (
                   <Icon
@@ -1299,7 +1301,6 @@ export function UploadPage() {
           </div>
         </fieldset>
 
-        {/* Outside the fieldset, which disables every control while a request runs. */}
         {phase === 'uploading' && uploadPercent !== null ? (
           <UploadProgress percent={uploadPercent} onCancel={cancelUpload} />
         ) : null}

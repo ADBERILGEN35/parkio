@@ -349,7 +349,7 @@ function DrivingPrompt({
           <Icon name="directions_car" className="text-[1.125rem] leading-none" />
           {t('smartReturn.yesDriving')}
         </Button>
-        <Button variant="secondary" type="button" disabled={busy} className="min-h-11 w-full" onClick={onNo}>
+        <Button variant="secondary" type="button" busy={busy} className="min-h-11 w-full" onClick={onNo}>
           {t('smartReturn.notByCar')}
         </Button>
       </div>
@@ -387,7 +387,7 @@ function TimePicker({
       <Input
         label={t('smartReturn.expectedReturnTime')}
         type="time"
-        disabled={pending}
+        readOnly={pending}
         error={errors.returnTime?.message}
         className="min-h-11 text-title-md"
         {...register('returnTime')}
@@ -399,7 +399,7 @@ function TimePicker({
         </p>
       ) : null}
       <div className="flex flex-col gap-sm sm:flex-row">
-        <Button type="submit" disabled={pending} className="min-h-11 w-full sm:w-auto">
+        <Button type="submit" busy={pending} className="min-h-11 w-full sm:w-auto">
           {pending ? t('smartReturn.saving') : t('smartReturn.saveTodayPlan')}
         </Button>
         {onCancel ? (
@@ -463,7 +463,7 @@ function ActivePlan({
           <Icon name="edit" className="text-[1rem] leading-none" />
           {t('smartReturn.edit')}
         </Button>
-        <Button type="button" variant="ghost" disabled={busy} className="min-h-11 w-full sm:w-auto" onClick={onCancel}>
+        <Button type="button" variant="ghost" busy={busy} className="min-h-11 w-full sm:w-auto" onClick={onCancel}>
           {t('smartReturn.cancel')}
         </Button>
       </div>
@@ -634,7 +634,7 @@ function SmartReturnSettingsForm({
 
   return (
     // A fieldset is as wide as its longest line unless it is told otherwise.
-    <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
+    <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
       <HomeLocationField
         hasHome={hasHome}
         stored={homeStored}
@@ -676,11 +676,11 @@ function SmartReturnSettingsForm({
       {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
 
       <div className="flex flex-col gap-sm sm:flex-row">
-        <Button type="button" onClick={onSubmit} disabled={mutation.isPending} className="min-h-11 w-full sm:w-auto">
+        <Button type="button" onClick={onSubmit} busy={mutation.isPending} className="min-h-11 w-full sm:w-auto">
           {mutation.isPending ? t('smartReturn.saving') : submitLabel}
         </Button>
         {allowTurnOff ? (
-          <Button type="button" variant="ghost" onClick={turnOff} disabled={mutation.isPending} className="min-h-11 w-full sm:w-auto">
+          <Button type="button" variant="ghost" onClick={turnOff} busy={mutation.isPending} className="min-h-11 w-full sm:w-auto">
             {t('smartReturn.turnOff')}
           </Button>
         ) : null}
@@ -887,7 +887,7 @@ function SettingsLoadError({ onRetry, retrying }: { onRetry: () => void; retryin
         <h3 className="m-0 text-title-md text-on-surface">{t('smartReturn.loadErrorTitle')}</h3>
         <p className="m-0 mt-xs text-body-sm text-on-surface-variant">{t('smartReturn.loadErrorBody')}</p>
       </div>
-      <Button type="button" onClick={onRetry} disabled={retrying} className="min-h-11 w-full sm:w-auto">
+      <Button type="button" onClick={onRetry} busy={retrying} className="min-h-11 w-full sm:w-auto">
         <Icon name="refresh" className="text-[1.125rem] leading-none" />
         {retrying ? t('smartReturn.retrying') : t('smartReturn.tryAgain')}
       </Button>

@@ -138,7 +138,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
           type="button"
           data-testid="stub-rail-locate"
           aria-label="Use my location"
-          disabled={locating}
+          aria-disabled={locating}
           onClick={onLocate}
         />
       ) : null}
@@ -703,7 +703,7 @@ describe('MapPage', () => {
       act(() => fix());
 
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
     });
 
     it('goes home, and drops the single hit of a search typed before that', async () => {
@@ -799,7 +799,7 @@ describe('MapPage', () => {
 
       expect(stubMapProps.last.zoom).toBe(12);
       expect(screen.getByText(approximate)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
 
       await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
       expect(screen.queryByText(approximate)).not.toBeInTheDocument();
@@ -1039,7 +1039,7 @@ describe('MapPage', () => {
       act(() => fix());
 
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.4237,27.1428');
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
       expect(searched).toHaveLength(2);
     });
 
@@ -1301,7 +1301,7 @@ describe('MapPage', () => {
 
       act(() => refuse());
 
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
       expect(screen.queryByText(/Location permission was not granted/)).not.toBeInTheDocument();
       expect(screen.getByText('Near your saved home area')).toBeInTheDocument();
     });
@@ -1531,7 +1531,7 @@ describe('MapPage', () => {
     act(() => fail());
 
     // The position is no longer what the page waits for: no notice about it, and the button is back.
-    expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
     expect(searched).toEqual(['41.5']);
     expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
@@ -2074,7 +2074,7 @@ describe('MapPage', () => {
 
     expect(radius).toBeEnabled();
     expect(radius).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Search nearby' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Search nearby' })).not.toHaveAttribute('aria-disabled');
     await act(async () => {
       answerRefresh();
     });
@@ -4858,11 +4858,11 @@ describe('MapPage searches where the user points the map', () => {
     /** The page with a refused first position, then a pressed "Use my location" the test answers. */
     async function pressLocateAndWait() {
       const answer: { fix: () => void; fail: () => void } = { fix: () => undefined, fail: () => undefined };
-      let refuse = true;
+      let asked = 0;
       stubGeolocation({
         getCurrentPosition: (success, error) => {
-          if (refuse) {
-            refuse = false;
+          asked += 1;
+          if (asked === 1) {
             error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
             return;
           }
@@ -4874,8 +4874,13 @@ describe('MapPage searches where the user points the map', () => {
       renderWithProviders(<MapPage />);
       const user = userEvent.setup();
       await screen.findByText(/Location permission was not granted/);
-      await user.click(screen.getByRole('button', { name: 'Use my location' }));
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeDisabled();
+      const locate = screen.getByRole('button', { name: 'Use my location' });
+      await user.click(locate);
+      // Not `disabled`: it keeps the keyboard, and a second press asks for nothing.
+      expect(locate).toHaveAttribute('aria-disabled', 'true');
+      expect(locate).toHaveFocus();
+      await user.keyboard('{Enter}');
+      expect(asked).toBe(2);
       return { answer, user };
     }
 
@@ -4885,7 +4890,7 @@ describe('MapPage searches where the user points the map', () => {
 
       act(() => answer.fix());
 
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.1');
       expect(screen.getByText('Near Vali Nevzat Ayaz Lisesi')).toBeInTheDocument();
       await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
@@ -4902,7 +4907,7 @@ describe('MapPage searches where the user points the map', () => {
 
       act(() => answer.fail());
 
-      expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Use my location' })).not.toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId('map-center')).toHaveTextContent('41.5,29.5');
       expect(screen.queryByText(/We could not determine your location/)).not.toBeInTheDocument();
     });
@@ -5748,9 +5753,14 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
     await waitFor(() => expect(searched).toEqual(['38.4237,27.1428']));
 
     // The page's own request is still running: locating again cannot start a second one, or move the map.
+    const ask = vi.spyOn(navigator.geolocation, 'getCurrentPosition');
     const locateControls = screen.getAllByRole('button', { name: /Use my location|Locating/ });
     expect(locateControls.length).toBeGreaterThan(0);
-    for (const control of locateControls) expect(control).toBeDisabled();
+    for (const control of locateControls) {
+      expect(control).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(control);
+    }
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -5787,7 +5797,7 @@ describe('MapPage without a position on mount (E2E-WB-36)', () => {
     await waitFor(() => expect(screen.queryByText(pendingNotice)).not.toBeInTheDocument());
     // The page's own request is still on its way.
     for (const control of screen.getAllByRole('button', { name: /Use my location|Locating/ })) {
-      expect(control).toBeDisabled();
+      expect(control).toHaveAttribute('aria-disabled', 'true');
     }
   });
 

@@ -223,7 +223,8 @@ export function AdminWaitlistPage() {
           <Button
             type="button"
             onClick={() => void onExportConfirmed()}
-            disabled={exporting || confirmedRangeInvalid}
+            disabled={confirmedRangeInvalid}
+            busy={exporting}
           >
             {exporting ? t('waitlist.exporting') : t('waitlist.exportConfirmed')}
           </Button>
