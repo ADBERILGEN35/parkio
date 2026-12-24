@@ -191,6 +191,28 @@ describe('ResetPasswordPage', () => {
     expect(screen.queryByText(/no longer valid/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['a proxy that lost the server', () => new HttpResponse('<html>Bad gateway</html>', { status: 502 })],
+    [
+      'the gateway that lost the service',
+      () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'down'), { status: 503 }),
+    ],
+    [
+      'the gateway that gave up waiting',
+      () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'down'), { status: 504 }),
+    ],
+  ])('says that the password may have changed after an answer of %s', async (_case, answer) => {
+    server.use(http.post(`${API_BASE}/auth/reset-password`, answer));
+    renderPage();
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('New password'), 'FreshStrong123');
+    await user.type(screen.getByLabelText('Confirm password'), 'FreshStrong123');
+
+    await user.click(screen.getByRole('button', { name: /Reset password/ }));
+
+    expect(await screen.findByText(/Your password may have changed: try signing in with the new password first/)).toBeInTheDocument();
+  });
+
   // The visitor can leave the page while the server is still at it.
   describe('answered late', () => {
     const nextUser = {

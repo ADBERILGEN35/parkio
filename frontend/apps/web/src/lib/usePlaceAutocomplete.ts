@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RateLimitError, ValidationError } from '@parkio/api-client';
 import type { LatLng } from '@parkio/geo';
+import type { GeocodeSearchResponse } from '@parkio/types';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import {
   GEOCODING_RESULT_LIMIT,
   PlaceSearchBusyError,
+  answeredSearch,
   geocodePlaces,
   type GeocodeResult,
 } from './geocoding';
@@ -50,7 +52,7 @@ export type PlaceSearchFn = (
   query: string,
   signal: AbortSignal,
   near?: LatLng | null,
-) => Promise<GeocodeResult[]>;
+) => Promise<GeocodeSearchResponse>;
 
 export interface PlaceAutocompleteOptions {
   /**
@@ -78,11 +80,15 @@ export interface PlaceAutocompleteOptions {
 export interface PlaceAutocomplete {
   status: AutocompleteStatus;
   results: GeocodeResult[];
+  /** The provider had no part in `results`: they are car parks, and the place itself was not searched. */
+  carParksOnly: boolean;
   /** Debounced typeahead lookup; clears when below {@link AUTOCOMPLETE_MIN_CHARS}. */
   suggest: (query: string) => void;
   /**
    * Immediate (non-debounced) lookup for explicit submit; resolves with results. A query that is
    * already answered or on its way is not sent again, and one that is too short is not sent at all.
+   * An answer of {@link carParksOnly} resolves with none, since one of those may not be what was meant,
+   * and the same query asks again.
    */
   flush: (query: string) => Promise<GeocodeResult[]>;
   /** Clear results and cancel any pending/in-flight request (selection, Escape). */
@@ -98,7 +104,8 @@ export interface PlaceAutocomplete {
  *   a suggestion is selected, Escape closes the menu, or the component unmounts.
  * - Ignore stale responses so a slow earlier request never overwrites a newer one.
  * - Retry one transient failure by default; never retry 429 or a refused query; aborts are cancellation.
- * - Report a provider that did not answer as `busy`, and ask it once more after a short wait.
+ * - Report a provider that did not answer as `busy`, and ask it once more after a short wait. Where
+ *   car parks matched all the same, show them and say so.
  * - Send {@link PlaceAutocompleteOptions.near} with each request so the server prefers that area.
  * - Drop repeated suggestions and list the ones near {@link PlaceAutocompleteOptions.near} first,
  *   up to {@link GEOCODING_RESULT_LIMIT} (#811).
@@ -110,6 +117,7 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
   const retryEnabled = options.retry !== false;
   const [status, setStatus] = useState<AutocompleteStatus>('idle');
   const [results, setResults] = useState<GeocodeResult[]>([]);
+  const [degraded, setDegraded] = useState(false);
   // Read when a request starts and when its response arrives, so a map that moves does not restart
   // the lookup.
   const nearRef = useRef(options.near);
@@ -176,13 +184,18 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
         retryEnabled,
         showBusy,
       )
-        .then((places) => {
+        .then((response) => {
           if (requestId !== requestIdRef.current) return [];
           abortRef.current = null;
-          const ranked = rankPlaceSuggestions(places, nearRef.current, GEOCODING_RESULT_LIMIT);
+          const ranked = rankPlaceSuggestions(response.results, nearRef.current, GEOCODING_RESULT_LIMIT);
           setResults(ranked);
           setStatus('success');
-          return ranked;
+          const partial = response.degraded === true;
+          setDegraded(partial);
+          if (!partial) return ranked;
+          // Half an answer: the next submit asks again.
+          currentRef.current = null;
+          return [];
         })
         .catch((error: unknown) => {
           if (requestId !== requestIdRef.current) return [];
@@ -244,7 +257,7 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
     };
   }, [cancelPending]);
 
-  return { status, results, suggest, flush, clear };
+  return { status, results, carParksOnly: degraded && status === 'success', suggest, flush, clear };
 }
 
 /**
@@ -258,7 +271,7 @@ async function runGeocodeWithBusyRetry(
   signal: AbortSignal,
   retryEnabled: boolean,
   onBusy: () => void,
-): Promise<GeocodeResult[]> {
+): Promise<GeocodeSearchResponse> {
   try {
     return await runGeocodeWithOptionalRetry(searchFn, query, near, signal, retryEnabled);
   } catch (error) {
@@ -275,13 +288,13 @@ async function runGeocodeWithOptionalRetry(
   near: LatLng | null | undefined,
   signal: AbortSignal,
   retryEnabled: boolean,
-): Promise<GeocodeResult[]> {
+): Promise<GeocodeSearchResponse> {
   const attempts = retryEnabled ? AUTOCOMPLETE_RETRY_ATTEMPTS : 0;
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= attempts; attempt += 1) {
     try {
-      return await searchFn(query, signal, near);
+      return answeredSearch(await searchFn(query, signal, near));
     } catch (error) {
       if (isAbortError(error) || signal.aborted) throw error;
       // Never retry rate limits — wait for the next user-driven search — nor a query the server

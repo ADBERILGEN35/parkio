@@ -417,6 +417,63 @@ test.describe('WEB-MUNI-09 accessibility hardening', () => {
     ).toBeVisible();
   });
 
+  for (const chosen of ['a finger', 'the Enter key']) {
+    test(`no text field gets the focus of a card that the sheet takes away, chosen with ${chosen}`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 800 });
+      await installMocks(page);
+      await page.route('**/api/v1/geocoding/search**', (route) =>
+        route.fulfill({
+          json: {
+            degraded: false,
+            results: [
+              {
+                id: `car-park:${FACILITY_ID}`,
+                displayName: 'Konak Municipal Lot, Konak',
+                primary: 'Konak Municipal Lot',
+                secondary: 'Konak',
+                kind: 'CAR_PARK',
+                facilityId: FACILITY_ID,
+                lat: 38.42,
+                lng: 27.14,
+              },
+            ],
+          },
+        }),
+      );
+      await page.goto('/map');
+      await login(page);
+      await page.getByRole('combobox', { name: 'Search location' }).fill('Konak');
+      const suggestion = page.getByRole('option', { name: /Konak Municipal Lot/ });
+      await expect(suggestion).toBeVisible();
+      if (chosen === 'a finger') {
+        await suggestion.click();
+      } else {
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+      }
+      const card = page.getByTestId('selected-municipal-facility-preview');
+      await expect(card).toBeFocused();
+
+      const grip = page.getByRole('button', { name: /Search results, collapsed/ });
+      // Waits until the sheet is down and at rest.
+      await grip.click({ trial: true });
+      const { x, y, width } = (await grip.boundingBox())!;
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', up?: number) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: up === undefined ? [] : [{ x: x + width / 2, y: y + 10 - up }],
+        });
+      await touch('touchStart', 0);
+      for (const up of [40, 80, 120, 160]) await touch('touchMove', up);
+      await touch('touchEnd');
+
+      await expect(card).toHaveCount(0);
+      // The search field would open the phone's keyboard over the list.
+      await expect(page.getByRole('button', { name: /Search results, half/ })).toBeFocused();
+    });
+  }
+
   test('every control in the results is at least 24 px high', async ({ page }) => {
     await installMocks(page);
     await page.goto('/map');

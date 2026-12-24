@@ -284,6 +284,71 @@ describe('AdminWaitlistPage dead ends', () => {
     await waitFor(() => expect(adminList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })));
   });
 
+  it('keeps the keyboard on the button that leads to the last or the first page, and the rows until that one is there', async () => {
+    const row = (email: string) => ({
+      id: email,
+      email,
+      fullName: null,
+      status: 'CONFIRMED',
+      locale: 'en',
+      source: null,
+      createdAt: '2026-12-01T10:00:00Z',
+      confirmedAt: '2026-12-01T11:00:00Z',
+      withdrawnAt: null,
+    });
+    let answer!: (page: unknown) => void;
+    adminList.mockImplementation(({ page }: { page: number }) =>
+      page === 0
+        ? Promise.resolve({ content: [row('first@example.test')], page, size: 20, totalElements: 21, totalPages: 2 })
+        : new Promise((resolve) => (answer = resolve)),
+    );
+    renderPage();
+    expect(await screen.findByText('first@example.test')).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'Next' });
+    const previous = screen.getByRole('button', { name: 'Previous' });
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    next.focus();
+
+    fireEvent.click(next);
+    await waitFor(() => expect(adminList).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 })));
+    expect(screen.getByText('first@example.test')).toBeInTheDocument();
+    expect(screen.getByText(/^Page 1 of 2/)).toBeInTheDocument();
+    await act(async () => answer({ content: [row('last@example.test')], page: 1, size: 20, totalElements: 21, totalPages: 2 }));
+
+    expect(await screen.findByText('last@example.test')).toBeInTheDocument();
+    expect(screen.getByText(/^Page 2 of 2/)).toBeInTheDocument();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(next).toHaveFocus();
+    const asked = adminList.mock.calls.length;
+    fireEvent.click(next);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(adminList).toHaveBeenCalledTimes(asked);
+
+    previous.focus();
+    fireEvent.click(previous);
+    expect(await screen.findByText('first@example.test')).toBeInTheDocument();
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    expect(previous).toHaveFocus();
+  });
+
+  it('does not say that nothing matches before the next search has been answered', async () => {
+    let answer!: () => void;
+    adminList.mockImplementation(({ status }: { status?: string }) =>
+      status === 'CONFIRMED'
+        ? new Promise((resolve) => (answer = () => resolve({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })))
+        : Promise.resolve({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 }),
+    );
+    renderPage();
+    expect(await screen.findByText('No subscriptions match')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'CONFIRMED' } });
+    expect(await screen.findByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    expect(screen.queryByText('No subscriptions match')).not.toBeInTheDocument();
+
+    await act(async () => answer());
+    expect(await screen.findByText('No subscriptions match')).toBeInTheDocument();
+  });
+
   it('asks again from a failed list', async () => {
     adminList.mockRejectedValueOnce(new Error('offline'));
     await withLocale('en');
@@ -458,7 +523,7 @@ describe('AdminWaitlistPage taking someone off the list', () => {
 
     fireEvent.click(confirm);
     // Like a request, it fails after the page has shown that it waits.
-    await waitFor(() => expect(confirm).toBeDisabled());
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-busy', 'true'));
     fail(refusal(503, 'SERVICE_UNAVAILABLE'));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('trace-removal');
@@ -480,17 +545,24 @@ describe('AdminWaitlistPage taking someone off the list', () => {
     expect(within(screen.getByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('waits for the answer with both buttons locked', async () => {
+  it('waits for the answer with both buttons locked, and with the keyboard on the pressed one', async () => {
     let answer: (result: unknown) => void = () => undefined;
     adminWithdraw.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     renderPage();
     const dialog = await openConfirmation();
     const confirm = within(dialog).getByRole('button', { name: 'Take off the list' });
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
 
+    confirm.focus();
     fireEvent.click(confirm);
 
-    await waitFor(() => expect(confirm).toBeDisabled());
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'));
+    expect(confirm).toHaveAttribute('aria-busy', 'true');
+    expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    expect(confirm).toHaveFocus();
+    fireEvent.click(cancel);
+    fireEvent.click(confirm);
+    expect(dialog).toBeInTheDocument();
     answer({ status: 'withdrawn' });
     expect(await screen.findByText(/^Taken off the list\./)).toBeInTheDocument();
     expect(adminWithdraw).toHaveBeenCalledTimes(1);

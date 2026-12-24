@@ -37,7 +37,7 @@ describe('usePlaceAutocomplete: a busy provider', () => {
   function searchBusyFor(busyQuery: string) {
     return vi.fn<PlaceSearchFn>(async (query) => {
       if (query === busyQuery) throw new PlaceSearchBusyError();
-      return [konak];
+      return { results: [konak] };
     });
   }
 
@@ -106,6 +106,44 @@ describe('usePlaceAutocomplete: a busy provider', () => {
     expect(submitted).toHaveLength(1);
     expect(result.current.status).toBe('success');
   });
+
+  it('keeps car parks that matched without it, says so, and asks again on the next submit', async () => {
+    const carPark = { ...konak, id: 'car-park:1', kind: 'CAR_PARK' };
+    const searchFn = vi
+      .fn<PlaceSearchFn>()
+      .mockResolvedValueOnce({ results: [carPark], degraded: true })
+      .mockResolvedValue({ results: [konak] });
+    const { result } = renderHook(() => usePlaceAutocomplete({ searchFn }));
+
+    act(() => result.current.suggest('konak'));
+    await wait(AUTOCOMPLETE_DEBOUNCE_MS);
+    expect(result.current).toMatchObject({ status: 'success', results: [carPark], carParksOnly: true });
+    // Not by itself: there is something to choose from.
+    await wait(5_000);
+    expect(searchFn).toHaveBeenCalledTimes(1);
+
+    let submitted: Promise<GeocodeResult[]>;
+    act(() => {
+      submitted = result.current.flush('konak');
+    });
+    expect(result.current).toMatchObject({ status: 'loading', carParksOnly: false });
+    await act(async () => expect(await submitted).toEqual([konak]));
+    expect(searchFn).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ results: [konak], carParksOnly: false });
+  });
+
+  it('gives a submit no car park to choose when the places were not searched', async () => {
+    const searchFn = vi.fn<PlaceSearchFn>(async () => ({ results: [konak], degraded: true }));
+    const { result } = renderHook(() => usePlaceAutocomplete({ searchFn }));
+
+    let submitted: GeocodeResult[] | undefined;
+    await act(async () => {
+      submitted = await result.current.flush('konak');
+    });
+
+    expect(submitted).toEqual([]);
+    expect(result.current.results).toEqual([konak]);
+  });
 });
 
 describe('usePlaceAutocomplete: a query the server refuses (CT-4)', () => {
@@ -118,7 +156,7 @@ describe('usePlaceAutocomplete: a query the server refuses (CT-4)', () => {
   });
 
   it('does not send a submitted text of fewer than three characters, and says that it is too short', async () => {
-    const searchFn = vi.fn<PlaceSearchFn>(async () => [konak]);
+    const searchFn = vi.fn<PlaceSearchFn>(async () => ({ results: [konak] }));
     const { result } = renderHook(() => usePlaceAutocomplete({ searchFn }));
 
     let submitted: GeocodeResult[] | undefined;

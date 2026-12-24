@@ -476,7 +476,7 @@ const ENGLISH_FORM = {
   options: 'Search options',
   lat: 'Latitude',
   lng: 'Longitude',
-  radius: 'Radius (m, default 1000)',
+  radius: 'Search radius (metres)',
   search: 'Search nearby',
 };
 const TURKISH_FORM = {
@@ -1924,7 +1924,7 @@ describe('MapPage', () => {
     await openSearchOptions(userEvent.setup());
 
     expect(screen.getByLabelText(ENGLISH_FORM.radius)).toHaveAttribute('placeholder', '1000');
-    expect(screen.getByLabelText('Limit (default 10)')).toHaveAttribute('placeholder', '10');
+    expect(screen.getByLabelText('Maximum number of results')).toHaveAttribute('placeholder', '10');
   });
 
   it('explains refused advanced coordinates in the interface language', async () => {
@@ -1980,7 +1980,7 @@ describe('MapPage', () => {
     await openSearchOptions(user);
     await user.type(screen.getByLabelText('Latitude'), '38,4192');
     await user.type(screen.getByLabelText('Longitude'), '27,1287');
-    await user.type(screen.getByLabelText('Radius (m, default 1000)'), '0,5');
+    await user.type(screen.getByLabelText('Search radius (metres)'), '0,5');
     await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
     await waitFor(() => expect(nearbyUrl?.searchParams.get('radius')).toBe('0.5'));
@@ -1989,9 +1989,9 @@ describe('MapPage', () => {
   });
 
   it.each([
-    ['0,5,1', 'Radius (m, default 1000): enter a number.'],
-    ['abc', 'Radius (m, default 1000): enter a number.'],
-    ['0,0', 'Radius (m, default 1000): more than 0 and at most 50000.'],
+    ['0,5,1', 'Search radius (metres): enter a number.'],
+    ['abc', 'Search radius (metres): enter a number.'],
+    ['0,0', 'Search radius (metres): more than 0 and at most 50000.'],
   ])('refuses the radius %s', async (typed, sentence) => {
     renderWithProviders(<MapPage />);
     const user = userEvent.setup();
@@ -1999,7 +1999,7 @@ describe('MapPage', () => {
     await openSearchOptions(user);
     await user.type(screen.getByLabelText('Latitude'), '41.0');
     await user.type(screen.getByLabelText('Longitude'), '29.0');
-    await user.type(screen.getByLabelText('Radius (m, default 1000)'), typed);
+    await user.type(screen.getByLabelText('Search radius (metres)'), typed);
     await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
     expect(await screen.findByText(sentence)).toBeInTheDocument();
@@ -2033,7 +2033,7 @@ describe('MapPage', () => {
 
         expect(
           await screen.findByText(
-            'Radius (m, default 1000): type the radius in metres without separators, for example 50000.',
+            'Search radius (metres): type the radius in metres without separators, for example 50000.',
           ),
         ).toBeInTheDocument();
         expect(radii).toEqual([]);
@@ -2085,7 +2085,7 @@ describe('MapPage', () => {
     const user = userEvent.setup();
 
     await openSearchOptions(user);
-    const radius = screen.getByLabelText('Radius (m, default 1000)');
+    const radius = screen.getByLabelText('Search radius (metres)');
     expect(radius).toHaveAttribute('inputmode', 'decimal');
     await user.type(screen.getByLabelText('Latitude'), '41.0');
     await user.type(screen.getByLabelText('Longitude'), '29.0');
@@ -2096,7 +2096,7 @@ describe('MapPage', () => {
       await waitFor(() => expect(radii).toContain(sent));
     } else {
       expect(
-        await screen.findByText('Radius (m, default 1000): more than 0 and at most 50000.'),
+        await screen.findByText('Search radius (metres): more than 0 and at most 50000.'),
       ).toBeInTheDocument();
       expect(radii.filter((value) => value === typed)).toEqual([]);
     }
@@ -2123,7 +2123,7 @@ describe('MapPage', () => {
     // The search closes the options; the user opens them again to change the radius.
     await openSearchOptions(user);
 
-    const radius = screen.getByLabelText('Radius (m, default 1000)');
+    const radius = screen.getByLabelText('Search radius (metres)');
     await user.click(radius);
     // What the 30 s poll does.
     void runtime.queryClient.refetchQueries({ queryKey: parkingKeys.nearbyRoot() });
@@ -4754,7 +4754,7 @@ describe('MapPage searches where the user points the map', () => {
 
   describe('with a radius typed that cannot be read', () => {
     const separatorsMessage =
-      'Radius (m, default 1000): type the radius in metres without separators, for example 50000.';
+      'Search radius (metres): type the radius in metres without separators, for example 50000.';
 
     /** Counts the searches the page sends, with the radius each one asked for. */
     function countSearches() {
@@ -4770,7 +4770,7 @@ describe('MapPage searches where the user points the map', () => {
 
     async function typeRadius(user: ReturnType<typeof userEvent.setup>, typed: string) {
       await openSearchOptions(user);
-      await user.type(screen.getByLabelText('Radius (m, default 1000)'), typed);
+      await user.type(screen.getByLabelText('Search radius (metres)'), typed);
       await user.click(screen.getByRole('button', { name: 'Close' }));
     }
 
@@ -4788,7 +4788,7 @@ describe('MapPage searches where the user points the map', () => {
       expect(radii).toEqual([]);
 
       // The field's name now holds its message too.
-      const radius = screen.getByLabelText(/^Radius \(m, default 1000\)/);
+      const radius = screen.getByLabelText(/^Search radius \(metres\)/);
       await user.clear(radius);
       await user.type(radius, '50000');
       await user.click(screen.getByRole('button', { name: 'Close' }));
@@ -4843,7 +4843,7 @@ describe('MapPage searches where the user points the map', () => {
       await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
 
       expect(
-        await screen.findByText('Radius (m, default 1000): more than 0 and at most 50000.'),
+        await screen.findByText('Search radius (metres): more than 0 and at most 50000.'),
       ).toBeInTheDocument();
       expect(radii).toEqual([]);
     });
@@ -5199,7 +5199,7 @@ describe('MapPage searches where the user points the map', () => {
     await waitFor(() => expect(screen.getByTestId('stub-spot-count')).toHaveTextContent('1'));
 
     await openSearchOptions(user);
-    await user.type(screen.getByLabelText('Radius (m, default 1000)'), '2000');
+    await user.type(screen.getByLabelText('Search radius (metres)'), '2000');
     await user.click(screen.getByRole('button', { name: 'Search nearby' }));
 
     await waitFor(() => expect(router.state.location.search).toBe('?radius=2000'));
@@ -5985,6 +5985,19 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       expect(said).toHaveBeenCalledOnce();
     });
 
+    it('leaves the address with the next search, so that no reload speaks of it again', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
+      details = () => refused(503);
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(UNREAD));
+      expect(router.state.location.search).toContain(`facility=${favourite.id}`);
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      await waitFor(() => expect(router.state.location.search).toContain('lat=41.5'));
+      expect(router.state.location.search).not.toContain('facility=');
+    });
+
     it('leaves the address when the next request learns that there is no such place', async () => {
       const said = vi.spyOn(toast, 'showInfo');
       details = () => refused(503);
@@ -6059,6 +6072,134 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       await waitFor(() => expect(router.state.location.search).not.toContain('facility='));
       expect(card()).not.toBeInTheDocument();
       expect(said).not.toHaveBeenCalledWith(ABOUT_IT);
+    });
+  });
+
+  describe('found by its name in the search field', () => {
+    const card = () => screen.queryByTestId('selected-municipal-facility-preview');
+    const field = () => screen.getByLabelText('Search location');
+    const carPark = geocodeResult({
+      id: `car-park:${favourite.id}`,
+      primary: 'Favourite Lot',
+      displayName: 'Favourite Lot, Karşıyaka, İzmir',
+      kind: 'CAR_PARK',
+      facilityId: favourite.id,
+      lat: favourite.latitude,
+      lng: favourite.longitude,
+    });
+
+    /** Chooses `found` by its name. `release` lets the answers about that place come. */
+    async function choose({
+      found = carPark,
+      listed = true,
+      held = false,
+      byKey = false,
+      radius = '',
+      address = '/map?lat=38.42&lng=27.14',
+    } = {}) {
+      let release: () => void = () => undefined;
+      const released = held ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve();
+      server.use(
+        http.get(GEOCODING_URL, () => HttpResponse.json({ results: [found] })),
+        http.get(`${API_BASE}/parking/facilities/nearby`, async ({ request }) => {
+          const there = Number(new URL(request.url).searchParams.get('lat')) > 38.45;
+          if (there) await released;
+          return HttpResponse.json(there ? (listed ? [favourite] : []) : [nearbyLot], {
+            headers: { 'X-Parkio-Roadside-Published': 'false' },
+          });
+        }),
+        http.get(`${API_BASE}/parking/facilities/${favourite.id}`, async () => {
+          await released;
+          return HttpResponse.json(favourite);
+        }),
+      );
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [address] });
+      await waitFor(() => expect(screen.getByTestId('map-center')).toHaveTextContent('38.42,27.14'));
+      const user = userEvent.setup();
+      if (radius) {
+        await openSearchOptions(user);
+        await user.type(screen.getByLabelText('Search radius (metres)'), radius);
+        await user.click(screen.getByRole('button', { name: 'Close' }));
+      }
+      await user.type(field(), 'Favou');
+      const option = await screen.findByRole('option', { name: /Favourite Lot|Konak Pier/ });
+      await (byKey ? user.keyboard('{ArrowDown}{Enter}') : user.click(option));
+      return { router, user, release };
+    }
+
+    it.each([
+      ['which the list holds', true],
+      ['which the list leaves out', false],
+    ])('opens its card and takes the focus there, %s', async (_case, listed) => {
+      const { router } = await choose({ listed });
+
+      await waitFor(() => expect(card()).toHaveFocus());
+      expect(card()).toHaveTextContent('Favourite Lot');
+      expect(screen.getByTestId('map-center')).toHaveTextContent('38.46,27.2');
+      expect(stubMapProps.last).toMatchObject({ chosenCarPark: favourite.id });
+      await waitFor(() => expect(router.state.location.search).toContain(`facility=${favourite.id}`));
+    });
+
+    // The field opens the keyboard of a phone.
+    it.each([
+      ['the field when a key in it chose the car park', true, field],
+      [
+        'the results when a press on the suggestion did',
+        false,
+        () => within(screen.getByRole('region', { name: 'Search results' })).getAllByRole('button')[0],
+      ],
+    ])('goes back with Escape to %s', async (_case, byKey, place) => {
+      const { user } = await choose({ byKey });
+      await waitFor(() => expect(card()).toHaveFocus());
+
+      await user.keyboard('{Escape}');
+
+      expect(card()).not.toBeInTheDocument();
+      expect(place()).toHaveFocus();
+    });
+
+    it('shows the car parks again that were switched off', async () => {
+      const { router } = await choose({ address: '/map?lat=38.42&lng=27.14&municipalLayer=0' });
+
+      expect(await screen.findByTestId('selected-municipal-facility-preview')).toHaveTextContent('Favourite Lot');
+      expect(router.state.location.search).not.toContain('municipalLayer=0');
+    });
+
+    it.each([
+      ['types on', (user: ReturnType<typeof userEvent.setup>) => user.type(field(), ' 2')],
+      ['goes on to the next control', (user: ReturnType<typeof userEvent.setup>) => user.tab()],
+    ])('leaves the focus to somebody who %s before the card is there', async (_case, goOn) => {
+      const { user, release } = await choose({ held: true });
+      expect(card()).not.toBeInTheDocument();
+      await goOn(user);
+      const at = document.activeElement;
+
+      release();
+
+      expect(await screen.findByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
+      expect(at).not.toBe(document.body);
+      expect(at).toHaveFocus();
+    });
+
+    it('opens nothing while the search around it waits for a radius that can be read', async () => {
+      // The present list holds this one, so its card needs no search to come. One further away would not show it.
+      const inList = { ...carPark, facilityId: nearbyLot.id, lat: nearbyLot.latitude, lng: nearbyLot.longitude };
+      const { router } = await choose({ found: inList, radius: '50.000' });
+
+      expect(await screen.findByText(/type the radius in metres without separators/)).toBeInTheDocument();
+      // Long enough for a card to come.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      expect(card()).not.toBeInTheDocument();
+      expect(router.state.location.search).not.toContain('facility=');
+    });
+
+    it('opens nothing for a place that is no car park', async () => {
+      const { router } = await choose({ found: geocodeResult({ lat: 38.46, lng: 27.2 }) });
+
+      await waitFor(() => expect(router.state.location.search).toContain('lat=38.46'));
+      await waitFor(() => expect(screen.getAllByText('Favourite Lot').length).toBeGreaterThan(0));
+      expect(card()).not.toBeInTheDocument();
+      expect(field()).toHaveFocus();
     });
   });
 });
@@ -6398,7 +6539,7 @@ describe('MapPage panels, order and keyboard', () => {
 
   it.each([
     ['a phone, on the grip of the sheet', 390, 844, ['Community spots: 1 · Municipal facilities: 1']],
-    ['a desktop, in each list', 1280, 800, ['1 spot', '1 municipal facility shown after filters']],
+    ['a desktop, in each list', 1280, 800, ['1 spot', '1 municipal facility shown']],
   ])('tells the numbers of an answer once on %s (AY-5)', async (_, width, height, said) => {
     renderAt(width, height);
     await screen.findByText('Municipal Lot');

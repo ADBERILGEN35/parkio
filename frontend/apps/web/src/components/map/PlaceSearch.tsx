@@ -28,8 +28,9 @@ export interface PlaceSearchProps {
   /**
    * Called when the user commits a place — via a suggestion (click/keyboard) or a
    * single-match submit. The resolved `GeocodeResult` carries lat/lng + labels.
+   * `byKey`: with a key in the field, not by a press on a suggestion.
    */
-  onSelect: (result: GeocodeResult) => void;
+  onSelect: (result: GeocodeResult, byKey: boolean) => void;
   /**
    * Optional geocoding lookup override. Defaults to authenticated geocoding.
    * Public Explore injects the certified public destination search endpoint.
@@ -133,11 +134,11 @@ export function PlaceSearch({
     setHighlightedIndex(-1);
   };
 
-  const choose = (result: GeocodeResult) => {
+  const choose = (result: GeocodeResult, byKey = true) => {
     setQuery(result.primary);
     autocomplete.clear();
     closeDropdown();
-    onSelect(result);
+    onSelect(result, byKey);
   };
 
   const clearQuery = () => {
@@ -273,9 +274,10 @@ export function PlaceSearch({
               optionId={optionId}
               status={autocomplete.status}
               results={suggestions}
+              carParksOnly={autocomplete.carParksOnly}
               highlightedIndex={highlightedIndex}
               onHover={setHighlightedIndex}
-              onSelect={choose}
+              onSelect={(result) => choose(result, false)}
             />
           ) : null}
         </div>
@@ -299,6 +301,7 @@ function SuggestionsDropdown({
   optionId,
   status,
   results,
+  carParksOnly,
   highlightedIndex,
   onHover,
   onSelect,
@@ -308,6 +311,7 @@ function SuggestionsDropdown({
   optionId: (index: number) => string;
   status: AutocompleteStatus;
   results: GeocodeResult[];
+  carParksOnly: boolean;
   highlightedIndex: number;
   onHover: (index: number) => void;
   onSelect: (result: GeocodeResult) => void;
@@ -343,9 +347,15 @@ function SuggestionsDropdown({
         {status === 'error' ? (
           <p className="m-0 px-md py-sm text-label-sm text-error">{t('placeSearchError')}</p>
         ) : null}
-        {status === 'rateLimited' || status === 'busy' ? (
+        {status === 'rateLimited' || status === 'busy' || carParksOnly ? (
           <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
-            {t(status === 'busy' ? 'placeSearchBusy' : 'placeSearchRateLimited')}
+            {t(
+              carParksOnly
+                ? 'placeSearchCarParksOnly'
+                : status === 'busy'
+                  ? 'placeSearchBusy'
+                  : 'placeSearchRateLimited',
+            )}
           </p>
         ) : null}
         {showEmpty ? (

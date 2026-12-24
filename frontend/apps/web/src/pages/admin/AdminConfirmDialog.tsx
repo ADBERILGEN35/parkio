@@ -71,7 +71,7 @@ function OpenAdminConfirmDialog({
   useEffect(() => {
     if (!busy) {
       sending.current = false;
-      // The request failed and the dialog stays: the disabled button lost focus to the page.
+      // The request failed and the dialog stays.
       if (wasBusy.current) focusStart(panelRef.current, cancelRef.current);
     }
     wasBusy.current = busy;
@@ -83,14 +83,14 @@ function OpenAdminConfirmDialog({
     return () => previouslyFocused?.focus?.();
   }, []);
 
-  const canSubmit = !busy && !incomplete && (!reasonRequired || reason.trim().length >= 3);
+  const complete = !incomplete && (!reasonRequired || reason.trim().length >= 3);
 
   const cancel = () => {
     if (!busy) onCancel();
   };
 
   const confirm = () => {
-    if (!canSubmit || sending.current) return;
+    if (busy || !complete || sending.current) return;
     sending.current = true;
     onConfirm(reason.trim());
   };
@@ -164,16 +164,17 @@ function OpenAdminConfirmDialog({
               maxLength={ADMIN_REASON_MAX_LENGTH}
               required
               aria-required="true"
-              disabled={busy}
+              // Not disabled while the request runs, nor are the buttons: the keyboard stays in the dialog.
+              readOnly={busy}
             />
           </div>
         ) : null}
         {error ? <div className="mt-md">{error}</div> : null}
         <div className="mt-lg flex flex-col-reverse gap-sm sm:flex-row sm:justify-end">
-          <Button ref={cancelRef} type="button" variant="ghost" disabled={busy} onClick={cancel}>
+          <Button ref={cancelRef} type="button" variant="ghost" aria-disabled={busy} onClick={cancel}>
             {t('common.cancel')}
           </Button>
-          <Button type="button" variant="primary" disabled={!canSubmit} onClick={confirm}>
+          <Button type="button" variant="primary" disabled={!complete} busy={busy} onClick={confirm}>
             {confirmLabel}
           </Button>
         </div>

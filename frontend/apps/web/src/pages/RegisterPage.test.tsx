@@ -450,6 +450,8 @@ describe('RegisterPage', () => {
     ['the gateway that gave up waiting', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 504 }), false, MAY_HAVE_GONE_THROUGH],
     // It says the same when it did not reach auth-service and when the connection ended before the answer.
     ['the gateway that lost the service', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 503 }), false, MAY_HAVE_GONE_THROUGH],
+    // One with a code of its own is a refusal.
+    ['auth-service with a 503', () => HttpResponse.json(apiErrorBody('EMAIL_DELIVERY_UNAVAILABLE', 'No.'), { status: 503 }), false, 'Registration failed. Please try again.'],
     ['a lost connection', () => HttpResponse.error(), false, MAY_HAVE_GONE_THROUGH],
     ['an answer that names no account', () => HttpResponse.json({}), false, /^We could not confirm that your registration went through\. Check your inbox/],
     ['one that nobody waits for any more', () => new HttpResponse(null, { status: 502 }), true, undefined],
@@ -642,6 +644,7 @@ describe('RegisterPage', () => {
     ['the gateway that lost the service', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 503 }), MAY_HAVE_GONE_THROUGH],
     ['the gateway that gave up waiting', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 504 }), MAY_HAVE_GONE_THROUGH],
     ['the server itself', () => new HttpResponse(null, { status: 500 }), 'Service is temporarily unavailable. Please try again.'],
+    ['auth-service with a 503 that says why', () => HttpResponse.json(apiErrorBody('EMAIL_DELIVERY_UNAVAILABLE', 'No.'), { status: 503 }), 'Email cannot be sent right now. Please try again later.'],
   ])('says in the form what may have become of the sign-up: an answer of %s', async (_case, refuse, told) => {
     server.use(http.post(`${API_BASE}/auth/register`, refuse));
 

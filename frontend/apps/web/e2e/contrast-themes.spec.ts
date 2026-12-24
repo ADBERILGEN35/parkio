@@ -26,18 +26,23 @@ async function edgeOf(page: Page, control: Locator): Promise<string> {
 
 const blur = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-test('a field has an edge', async ({ page }) => {
-  await page.route('**/api/v1/auth/**', (route) =>
-    route.fulfill({ status: 401, contentType: 'application/json', body: '{"code":"UNAUTHORIZED","message":"No session"}' }),
-  );
-  await page.goto('/login');
-  const field = page.getByLabel('E-posta');
-  await expect(field).toBeVisible();
+for (const [name, find] of [
+  ['a field', (page: Page) => page.getByLabel('E-posta')],
+  ['a filled button', (page: Page) => page.getByRole('button', { name: 'Giriş yap', exact: true })],
+] as const) {
+  test(`${name} has an edge`, async ({ page }) => {
+    await page.route('**/api/v1/auth/**', (route) =>
+      route.fulfill({ status: 401, contentType: 'application/json', body: '{"code":"UNAUTHORIZED","message":"No session"}' }),
+    );
+    await page.goto('/login');
+    const control = find(page);
+    await expect(control).toBeVisible();
 
-  const shown = await edgeOf(page, field);
-  await field.evaluate((element) => (element.style.visibility = 'hidden'));
-  expect(shown).not.toBe(await edgeOf(page, field));
-});
+    const shown = await edgeOf(page, control);
+    await control.evaluate((element) => (element.style.visibility = 'hidden'));
+    expect(shown).not.toBe(await edgeOf(page, control));
+  });
+}
 
 test('the share wizard shows what is chosen and where the keyboard is', async ({ page }) => {
   await mockSignedInSession(page);

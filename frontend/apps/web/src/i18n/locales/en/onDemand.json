@@ -40,5 +40,8 @@
   },
   "notifications": {
     "openPointHistory": "Open point history"
+  },
+  "leftPage": {
+    "unanswered": "We did not hear back, so it may have gone through all the same. Check before you try again."
   }
 }

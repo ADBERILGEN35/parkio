@@ -148,6 +148,7 @@
   "placeSearchError": "Öneriler yüklenemedi",
   "placeSearchRateLimited": "Biraz bekleyip tekrar deneyin.",
   "placeSearchBusy": "Arama şu an yoğun. Birazdan yeniden deneyin.",
+  "placeSearchCarParksOnly": "Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.",
   "placeSearchTooShort": "En az {{min}} karakter yazın",
   "placeSearchEmpty": "Yer bulunamadı",
   "placeSearchEmptyHint": "Yazımı kontrol edin.",
@@ -194,8 +195,8 @@
     "roadsideRadius": "Cadde üzeri park alanları yalnızca {{radius}} içinde gösterilir.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}, {{occupancy}}",
     "filterResultsAria": "Belediye tesislerini filtrele",
-    "filterStateAria_one": "Filtrelerden sonra {{count}} belediye tesisi gösteriliyor",
-    "filterStateAria_other": "Filtrelerden sonra {{count}} belediye tesisi gösteriliyor",
+    "filterStateAria_one": "{{count}} belediye tesisi gösteriliyor",
+    "filterStateAria_other": "{{count}} belediye tesisi gösteriliyor",
     "clearFilters": "Temizle",
     "roadsideSource": "yol kenarı",
     "credits": {

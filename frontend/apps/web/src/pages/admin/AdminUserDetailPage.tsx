@@ -14,8 +14,8 @@ import { adminKeys } from '@/data/keys';
 import { withRetryWait } from '@/i18n/map-api-error';
 import { formatInstant, formatInstantWithSeconds } from '@/lib/format';
 import { isValidRouteParameter } from '@/routing/route-manifest';
-import { showError, showSuccess } from '@/lib/toast';
-import { useOnPage } from '@/lib/useOnPage';
+import { showSuccess } from '@/lib/toast';
+import { useLateFailure } from '@/lib/useLateFailure';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { AuditEventDetails } from './AuditEventDetails';
 import { RefreshFailed } from './RefreshFailed';
@@ -47,7 +47,6 @@ function AdminUserDetail({ id }: { id: string }) {
   const signedInUserId = useAuthStore((s) => s.user?.id);
   const isSuper = hasSuperAdminRole(roles);
   const qc = useQueryClient();
-  const onPage = useOnPage();
   const [pending, setPending] = useState<PendingAction | null>(null);
   // A refusal that means the account changed meanwhile; shown above the refreshed account.
   const [refusal, setRefusal] = useState<unknown>(null);
@@ -64,6 +63,9 @@ function AdminUserDetail({ id }: { id: string }) {
     enabled: idValid,
   });
 
+  // A message names the account: by the time it comes, another one may be on the screen.
+  const about = detail.data?.user.email ?? id;
+  const tellLate = useLateFailure();
   const mutate = useAccountMutation(adminKeys.all, {
     mutationFn: async (reason: string) => {
       if (!pending) return;
@@ -90,15 +92,14 @@ function AdminUserDetail({ id }: { id: string }) {
       }
     },
     onSuccess: async () => {
-      showSuccess(t('users.toast.actionCompleted'));
+      showSuccess(`${about}: ${t('users.toast.actionCompleted')}`);
       setPending(null);
       // The account's row in the users list, the counts and the audit trail changed too.
       await qc.invalidateQueries({ queryKey: adminKeys.all });
     },
     onError: async (error) => {
-      // Shown, and announced, by the alert in the dialog or above the account: no second toast. Once this account
-      // is no longer on the page, only a toast can still say it.
-      if (!onPage.current) showError(t('users.toast.actionFailed'));
+      // Shown, and announced, by the alert in the dialog or above the account while that is on the page.
+      tellLate(error, { about, failed: t('users.toast.actionNotDone'), check: [adminKeys.all] });
       // The account (or the admin's rights) changed meanwhile, e.g. in another tab: auth-service
       // says so with 400 INVALID_ADMIN_ACTION ("already suspended", "being deleted", ...) or with
       // 403 / 404 / 409. Close the dialog and show the account as it is now, with the refusal

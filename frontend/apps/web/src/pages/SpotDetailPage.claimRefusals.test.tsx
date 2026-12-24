@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveParkingSessionDetails } from '@/components/parking/ActiveParkingSessionDetails';
+import { parkingKeys } from '@/data/keys';
 import { clearUserSessionQueries } from '@/data/sessionQueryCache';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -159,6 +160,63 @@ describe('a claim that the server refuses (SA-1)', () => {
     expect(await screen.findByText('You gave this spot back, so you cannot claim it again.')).toBeInTheDocument();
     expect(claimButton()).not.toBeInTheDocument();
     expect(claims).toBe(1);
+  });
+
+  describe('that is answered after the page was left', () => {
+    async function claimAndLeave(refusal: () => Response) {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      serve(refusal);
+      server.use(
+        http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, async () => {
+          await released;
+          return refusal();
+        }),
+      );
+      const app = renderApp();
+      await pressClaim();
+      await act(() => app.router.navigate('/elsewhere'));
+      return { ...app, release };
+    }
+
+    it('does not offer it again on the next visit once it was given back', async () => {
+      const { router, release } = await claimAndLeave(givenBack);
+      release();
+      await waitFor(() =>
+        expect(toast.showError).toHaveBeenCalledExactlyOnceWith(
+          'Test Street 1: Could not save that you parked here. You gave this spot back, so you cannot claim it again.',
+        ),
+      );
+
+      await act(() => router.navigate(`/spots/${SPOT_ID}`));
+
+      expect(await screen.findByText('You gave this spot back, so you cannot claim it again.')).toBeInTheDocument();
+      expect(claimButton()).not.toBeInTheDocument();
+    });
+
+    // Pressed again after a lost answer, while the server is still at the first press.
+    it('is not called a failure while the first press is still being worked on', async () => {
+      const { release } = await claimAndLeave(() =>
+        HttpResponse.json(apiErrorBody('IDEMPOTENCY_REQUEST_IN_PROGRESS', 'Internal text'), { status: 409 }),
+      );
+      release();
+
+      await waitFor(() =>
+        expect(toast.showError).toHaveBeenCalledExactlyOnceWith(
+          'Test Street 1: We did not hear back, so it may have gone through all the same. Check before you try again.',
+        ),
+      );
+    });
+
+    it('reads the record that stands in its way', async () => {
+      const { queryClient, release } = await claimAndLeave(() =>
+        HttpResponse.json(apiErrorBody('ACTIVE_PARKING_SESSION_EXISTS', 'Internal text'), { status: 409 }),
+      );
+      server.use(http.get(`${API_BASE}/parking/sessions/active`, () => HttpResponse.json(claim)));
+      release();
+
+      await waitFor(() => expect(queryClient.getQueryData(parkingKeys.activeSession())).toEqual(claim));
+    });
   });
 
   it('offers it again to the next account in this tab', async () => {

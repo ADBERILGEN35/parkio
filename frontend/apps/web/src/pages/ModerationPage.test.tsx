@@ -1017,7 +1017,7 @@ describe('ModerationPage spot review queue', () => {
 
     await waitFor(() =>
       expect(showError).toHaveBeenCalledExactlyOnceWith(
-        'Someone else already decided this spot; your decision and note were not saved.',
+        'Older Street 1: Someone else already decided this spot; your decision and note were not saved.',
       ),
     );
   });
@@ -2787,7 +2787,11 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     await waitFor(() => expect(requests).toHaveLength(2));
     unmount();
     requests[1]!();
-    await waitFor(() => expect(showError).toHaveBeenCalledExactlyOnceWith(says));
+    await waitFor(() =>
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        `Case ${CASE_ID.slice(0, 8)}… (Fake photo): We did not hear back, so it may have gone through all the same. Check before you try again.`,
+      ),
+    );
   });
 
   async function answerAppeal(user: ReturnType<typeof userEvent.setup>) {

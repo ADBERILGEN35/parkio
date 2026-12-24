@@ -1,7 +1,7 @@
 import type { ReportSpotFormValues, VerifySpotFormValues } from '@parkio/validation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
-import { parkingKeys } from '@/data/keys';
+import { parkingKeys, reportsKeys } from '@/data/keys';
 import {
   createClaimSpotMutationOptions,
   createCreateSpotMutationOptions,
@@ -11,20 +11,27 @@ import {
 } from '@/data/mutation-options/parking';
 import { useAccountMutation, useSignedInAccount } from './useAccountMutation';
 
-export function useVerifySpotMutation(spotId: string) {
+/** Runs after the page was left too, unlike the callbacks given to `mutate`. */
+type OnFailure = (error: Error) => void;
+
+export function useVerifySpotMutation(spotId: string, onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
   const options = createVerifySpotMutationOptions(sdk, queryClient, spotId);
   return useAccountMutation(parkingKeys.spot(spotId), {
     mutationFn: (values: VerifySpotFormValues) => options.mutationFn({ result: values.result }),
     onSuccess: options.onSuccess,
+    onError,
   });
 }
 
-export function useClaimSpotMutation(spotId: string) {
+export function useClaimSpotMutation(spotId: string, onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
-  return useAccountMutation(parkingKeys.spot(spotId), createClaimSpotMutationOptions(sdk, queryClient, spotId));
+  return useAccountMutation(parkingKeys.spot(spotId), {
+    ...createClaimSpotMutationOptions(sdk, queryClient, spotId),
+    onError,
+  });
 }
 
 export function useWithdrawSpotMutation(spotId: string) {
@@ -43,16 +50,17 @@ export function useCreateSpotMutation() {
   return useMutation(createCreateSpotMutationOptions(sdk, queryClient));
 }
 
-export function useReportSpotMutation(spotId: string) {
+export function useReportSpotMutation(spotId: string, onError?: OnFailure) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
   const options = createReportSpotMutationOptions(sdk, queryClient, spotId);
-  return useMutation({
+  return useAccountMutation(reportsKeys.all, {
     mutationFn: (values: ReportSpotFormValues) =>
       options.mutationFn({
         reason: values.reason,
         description: values.description === '' ? null : values.description,
       }),
     onSuccess: options.onSuccess,
+    onError,
   });
 }

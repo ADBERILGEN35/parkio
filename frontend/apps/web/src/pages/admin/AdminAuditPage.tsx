@@ -1,6 +1,6 @@
 import type { AdminAuditResult } from '@parkio/types';
 import { Button, Card, EmptyState, Input, LoadingState, PageShell, SoftBadge, cn } from '@parkio/ui';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -87,6 +87,8 @@ export function AdminAuditPage() {
 
   const query = useQuery({
     queryKey: adminKeys.audit(page, result, correlationId),
+    // The list and its buttons stay while the next page or search loads, and the keyboard with them.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       adminApi.listAuditEvents({
         page,
@@ -135,7 +137,7 @@ export function AdminAuditPage() {
 
       <Card title={t('audit.events')} className="mt-lg">
         <RefreshFailed query={query} className="mb-md" />
-        {query.isPending ? (
+        {query.isPending || (query.isPlaceholderData && query.data.content.length === 0) ? (
           <LoadingState label={t('common:actions.loading')} />
         ) : query.data === undefined || isReadRefused(query.error) ? (
           <RetryableErrorAlert error={query.error} onRetry={query.refetch} retrying={query.isFetching} />
@@ -212,7 +214,8 @@ export function AdminAuditPage() {
               <Button
                 type="button"
                 variant="ghost"
-                disabled={page <= 0}
+                // Not `disabled`: the press that leads to the first or last page would lose the keyboard.
+                aria-disabled={page <= 0}
                 onClick={() => {
                   const next = new URLSearchParams(params);
                   next.set('page', String(page - 1));
@@ -224,7 +227,7 @@ export function AdminAuditPage() {
               <Button
                 type="button"
                 variant="ghost"
-                disabled={page + 1 >= query.data.totalPages}
+                aria-disabled={page + 1 >= query.data.totalPages}
                 onClick={() => {
                   const next = new URLSearchParams(params);
                   next.set('page', String(page + 1));

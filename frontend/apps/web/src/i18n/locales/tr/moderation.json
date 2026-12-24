@@ -28,11 +28,13 @@
     "approvedTooLate": "Onay, yayınlanma süresi dolduktan sonra kaydedildi: yer yayınlanmayacak.",
     "rejected": "Ret kaydedildi.",
     "decidedByOther": "Bu yer için başka bir yetkili zaten karar verdi; sizin kararınız ve notunuz kaydedilmedi.",
+    "notRecorded": "Kararınız kaydedilmedi.",
     "dismissDecided": "Listeden kaldır"
   },
   "cases": {
     "title": "Vakalar",
     "filterByStatus": "Duruma göre filtrele",
+    "name": "Vaka {{id}}",
     "allOpenFirst": "Tümü (önce bekleyenler)",
     "emptyTitle": "Vaka yok",
     "emptyClear": "Moderasyon kuyruğu boş.",
@@ -231,6 +233,7 @@
     "confirm": "Vakayı aç",
     "opened": "Kişi hakkındaki vaka açıldı.",
     "alreadyOpen": "Bu kişi hakkında zaten açık bir vaka vardı. Bu yer artık ona bağlı.",
+    "notOpened": "Kişi hakkında vaka açılamadı.",
     "openedBy": "açan",
     "showPersonCase": "Kişi hakkındaki vakayı göster",
     "originTitle": "Bir yer nedeniyle açıldı",

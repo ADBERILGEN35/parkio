@@ -197,16 +197,21 @@ describe('SmartReturnCard today', () => {
 describe('SmartReturnCard after a failure', () => {
   const planned: SmartReturnSettings = { ...configured, todayStatus: 'LEFT_BY_CAR', todayExpectedReturnAt: '2026-11-30T09:00:00Z' };
 
-  it.each([
+  const actions = [
     { action: 'not by car', settings: configured, press: ['Not by car'], says: "We could not update today's plan. Please try again." },
     { action: 'a plan', settings: configured, press: ['Yes, driving', "Save today's plan"], says: 'We could not save your plan. Please try again.' },
     { action: 'no plan any more', settings: planned, press: ['Cancel'], says: "We could not cancel today's reminder. Please try again." },
     { action: 'the settings', settings: configured, press: ['Smart Return settings', 'Save changes'], says: 'We could not save your settings. Please try again.' },
-  ])('tells it once, in the card: $action', async ({ settings, press, says }) => {
+  ];
+
+  beforeEach(() => {
     // The proposed time of a plan must be later today. Only Date is faked.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 10, 30, 7, 0, 0));
     vi.mocked(showError).mockClear();
+  });
+
+  it.each(actions)('tells it once, in the card: $action', async ({ settings, press, says }) => {
     useSmartReturnServer(settings);
     const lost = () => HttpResponse.error();
     server.use(
@@ -220,6 +225,33 @@ describe('SmartReturnCard after a failure', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(says);
     expect(showError).not.toHaveBeenCalled();
+  });
+
+  it.each(actions)('tells it in a message once the card was left: $action', async ({ settings, press, says }) => {
+    useSmartReturnServer(settings);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const refused = async () => {
+      await released;
+      return HttpResponse.json(apiErrorBody('RATE_LIMITED', 'No.'), { status: 429, headers: { 'Retry-After': '30' } });
+    };
+    server.use(
+      http.post(`${API_BASE}/users/me/smart-return/today/:answer`, refused),
+      http.put(`${API_BASE}/users/me/smart-return/settings`, refused),
+    );
+    const { unmount } = renderCard();
+    const user = userEvent.setup();
+    for (const name of press) await user.click(await screen.findByRole('button', { name }));
+    await waitFor(() => expect(runtime.queryClient.isMutating()).toBe(1));
+
+    unmount();
+    release();
+
+    await waitFor(() =>
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        `Smart Return: ${says.replace(' Please try again.', '')} Too many attempts. Wait 30 seconds before trying again.`,
+      ),
+    );
   });
 });
 

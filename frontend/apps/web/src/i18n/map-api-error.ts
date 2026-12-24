@@ -42,6 +42,8 @@ export function describeRetryWait(
  */
 const RETRY_SENTENCE = /\s*\b(?:Please|Lütfen) (?![^.]*(?:check|kontrol))[^.]*(?:try again|wait|deneyin|bekleyin)[^.]*\.$/;
 
+export const withoutRetrySentence = (message: string) => message.replace(RETRY_SENTENCE, '');
+
 /**
  * The message with the wait the server asked for, if any. The wait replaces the message's own
  * closing instruction ("Please try again in a few seconds.", "Lütfen biraz bekleyin.") instead of
@@ -54,7 +56,7 @@ export function withRetryWait(
 ): string {
   const wait = describeRetryWait(error, t);
   if (!wait) return message;
-  const lead = message.replace(RETRY_SENTENCE, '');
+  const lead = withoutRetrySentence(message);
   return lead ? `${lead} ${wait}` : wait;
 }
 

@@ -46,6 +46,31 @@ describe('DestinationSearchPanel', () => {
     expect(screen.queryByText(/Address search is unavailable/)).not.toBeInTheDocument();
   });
 
+  it('says that only car parks were searched, beside the ones that matched', async () => {
+    const found = {
+      id: 'car-park:1',
+      kind: 'CAR_PARK',
+      facilityId: '5b0c2f0e-0000-4000-8000-000000000001',
+      displayName: 'Konak Otoparkı, İzmir',
+      primary: 'Konak Otoparkı',
+      secondary: 'Konak, İzmir',
+      lat: 38.42,
+      lng: 27.13,
+    };
+    server.use(
+      http.get(`${API_BASE}/geocoding/search`, () => HttpResponse.json({ results: [found], degraded: true })),
+    );
+    renderWithProviders(<DestinationSearchPanel open onClose={() => undefined} onSelect={() => undefined} />);
+
+    await userEvent.setup().type(screen.getByRole('combobox'), 'Konak');
+
+    expect(await screen.findByRole('option', { name: /Konak Otoparkı/ })).toBeInTheDocument();
+    expect(
+      screen.getByText("Address search isn't responding right now. Only known car parks are shown."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Address search is unavailable/)).not.toBeInTheDocument();
+  });
+
   it('offers a home without a label of its own in the language of the page', async () => {
     saved.places = [{ ...home, label: 'Home', labelIsDefault: true }];
     await withLocale('tr');

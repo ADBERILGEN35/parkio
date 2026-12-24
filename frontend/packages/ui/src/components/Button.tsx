@@ -47,6 +47,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       className={cn(
         'inline-flex min-h-11 items-center justify-center gap-sm rounded-full px-lg py-sm text-label-md',
+        // A contrast theme takes the fill away: without an edge the button would read as text.
+        'forced-colors:border',
         'transition-all duration-std motion-safe:active:scale-95',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
         'disabled:cursor-not-allowed disabled:opacity-60 motion-safe:disabled:active:scale-100',

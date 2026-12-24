@@ -27,10 +27,29 @@ export function isConnectionFailure(error: unknown): boolean {
   return error instanceof NetworkError || error instanceof TimeoutError;
 }
 
+/** The code of every 5xx that the gateway writes itself, and of an answer without a code, such as a proxy's page. */
+const CODES_WITHOUT_REASON: readonly string[] = ['SERVICE_UNAVAILABLE', 'UNKNOWN_ERROR'];
+
+/**
+ * A proxy or the gateway answered because the service did not: the work may have been done. The gateway's 503 belongs
+ * here too: it says the same when the service was not reached and when the connection ended before its answer. One
+ * with a code of its own is a refusal and says why.
+ */
+export function isAnswerMissing(error: unknown): boolean {
+  return (
+    isParkioApiError(error) && [502, 503, 504].includes(error.status) && CODES_WITHOUT_REASON.includes(error.code)
+  );
+}
+
+/** Nobody can say whether the request was carried out. */
+export function isAnswerLost(error: unknown): boolean {
+  return isConnectionFailure(error) || isAnswerMissing(error);
+}
+
 export interface DescribeAuthErrorOptions {
   /**
-   * For a timeout, where the server may have done the work: what the user should check before
-   * repeating it. Defaults to a plain "try again", for requests that change nothing.
+   * For a timeout or a missing answer, where the server may have done the work: what the user should
+   * check before repeating it. Defaults to a plain "try again", for requests that change nothing.
    */
   readonly timeoutMessage?: string;
 }
@@ -52,6 +71,7 @@ export function describeAuthError(
     return { message: fallback };
   }
   const traceId = error.traceId || undefined;
+  if (options.timeoutMessage && isAnswerMissing(error)) return { message: options.timeoutMessage, traceId };
   // A catalogued code first, whatever the status, as in describeLocalizedApiError and mobile
   // describeApiError: the catalogue's 5xx messages say what failed ("E-posta şu anda gönderilemiyor").
   if (isCataloguedErrorCode(error.code)) {

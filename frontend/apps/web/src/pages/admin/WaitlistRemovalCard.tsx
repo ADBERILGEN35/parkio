@@ -6,8 +6,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { adminKeys } from '@/data/keys';
 import { formatInstant } from '@/lib/format';
+import { useLateFailure } from '@/lib/useLateFailure';
 import { createForgotPasswordSchema } from '@/lib/validation/localized-schemas';
 import { AdminConfirmDialog } from './AdminConfirmDialog';
 
@@ -45,10 +47,16 @@ export function WaitlistRemovalCard() {
     setOutcome({ refusal });
     void queryClient.invalidateQueries({ queryKey: adminKeys.waitlistRoot() });
   };
-  const removal = useMutation({
+  const tellLate = useLateFailure();
+  const removal = useAccountMutation(adminKeys.waitlistRoot(), {
     mutationFn: (entry: WaitlistAdminEntry) => waitlistApi.adminWithdraw(entry.id),
     onSuccess: () => finish(),
-    onError: (error) => {
+    onError: (error, entry) => {
+      tellLate(error, {
+        about: entry.email,
+        failed: hadLeft(error) ? '' : t('waitlist.removal.notRemoved'),
+        check: [adminKeys.waitlistRoot()],
+      });
       if (hadLeft(error)) finish(error);
     },
   });

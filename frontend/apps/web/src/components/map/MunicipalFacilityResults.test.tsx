@@ -159,7 +159,7 @@ describe('MunicipalFacilityResults', () => {
     waiting.unmount();
 
     const found = renderResults();
-    expect(speaking(found.container)).toEqual(['1 municipal facility shown after filters']);
+    expect(speaking(found.container)).toEqual(['1 municipal facility shown']);
     found.unmount();
 
     const none = renderResults({
@@ -261,7 +261,7 @@ describe('MunicipalFacilityResults', () => {
     expect(screen.getByTestId('municipal-filter-source')).toHaveTextContent('OpenStreetMap');
     expect(screen.getByTestId('municipal-filter-type-OFF_STREET')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-filter-provenance')).toBeInTheDocument();
-    expect(screen.getByText(/^1 municipal facility shown after filters$/)).toBeInTheDocument();
+    expect(screen.getByText('1 municipal facility shown')).toBeInTheDocument();
   });
 
   it('shows canonical source on list cards without raw backend strings', () => {

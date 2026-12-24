@@ -588,6 +588,87 @@ describe('PublicExplorePage', () => {
     });
   });
 
+  describe('a car park searched by its name', () => {
+    const card = () => screen.queryByTestId('selected-municipal-facility-preview');
+    const field = () => screen.getByRole('combobox', { name: 'Search destination' });
+
+    /** Chooses it in the search field. `release` lets the car parks around it come. */
+    async function choose(around: unknown[], byKey = false) {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async ({ request }) => {
+          if (new URL(request.url).searchParams.get('lat') !== String(farFacility.latitude)) {
+            return HttpResponse.json(discoveryResponse());
+          }
+          await released;
+          return HttpResponse.json(discoveryResponse({ facilities: around, municipalTotalInScope: around.length }));
+        }),
+        http.get(`${API_BASE}/public/geocoding/search`, () =>
+          HttpResponse.json({
+            results: [
+              {
+                id: `car-park:${farFacility.id}`,
+                displayName: `${farFacility.displayName}, Konak, İzmir`,
+                primary: farFacility.displayName,
+                secondary: 'Konak, İzmir',
+                kind: 'CAR_PARK',
+                facilityId: farFacility.id,
+                lat: farFacility.latitude,
+                lng: farFacility.longitude,
+              },
+            ],
+          }),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const user = userEvent.setup();
+      expect(await screen.findByRole('button', { name: facility.displayName })).toBeInTheDocument();
+      await user.type(field(), 'Alsancak');
+      const option = await screen.findByRole('option', { name: /Alsancak Liman/ });
+      await (byKey ? user.keyboard('{ArrowDown}{Enter}') : user.click(option));
+      // Until the car parks around it are there, the flag says where it is.
+      expect(screen.getByTestId('destination-marker')).toHaveTextContent(farFacility.displayName);
+      return { user, release };
+    }
+
+    // The field opens the keyboard of a phone.
+    it.each([
+      ['the field after a key in it', true, field],
+      ['the number of car parks after a press', false, () => screen.getByTestId('public-explore-discovery-summary')],
+    ])('opens its card without the flag that would cover its pin, and Escape leads to %s', async (_, byKey, place) => {
+      const { user, release } = await choose([farFacility], byKey);
+      release();
+
+      await waitFor(() => expect(card()).toHaveFocus());
+      expect(card()).toHaveAccessibleName('Selected municipal facility: Alsancak Liman Otoparki');
+      expect(screen.queryByTestId('destination-marker')).not.toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+      expect(card()).not.toBeInTheDocument();
+      expect(place()).toHaveFocus();
+    });
+
+    it('keeps the flag, and opens nothing, when the answer does not hold it', async () => {
+      const { release } = await choose([facility]);
+      release();
+
+      expect(await screen.findByRole('button', { name: facility.displayName })).toBeInTheDocument();
+      expect(screen.getByTestId('destination-marker')).toHaveTextContent(farFacility.displayName);
+      expect(card()).not.toBeInTheDocument();
+      expect(field()).toHaveFocus();
+    });
+
+    it('leaves the focus to a visitor who types on before the card is there', async () => {
+      const { user, release } = await choose([farFacility]);
+      await user.type(field(), ' 2');
+      release();
+
+      await waitFor(() => expect(card()).toBeInTheDocument());
+      expect(field()).toHaveFocus();
+    });
+  });
+
   it('says that a car park is closed, on its card and in the list without a map (DQ-1)', async () => {
     const closed = {
       ...facility,

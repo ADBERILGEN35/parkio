@@ -101,6 +101,9 @@ export function AppToaster() {
         // For a message that names no time of its own: the language loader's error (i18n/index.ts).
         duration: ERROR_TIME,
         className: 'font-sans',
+        // Beside its button the text of a message would have a few letters per line on a phone with large text.
+        // Sonner lets the text shrink to nothing, with a stronger selector.
+        classNames: { toast: 'tight:flex-wrap', content: 'tight:!basis-[calc(100%-1.5rem)]' },
         // Sonner's own 13 px, in rem: a toast grows with the reader's text size too.
         style: { fontSize: '0.8125rem' },
         // The same for its button: 12 px in a box of 24 px.

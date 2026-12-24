@@ -171,7 +171,8 @@
     },
     "toast": {
       "actionCompleted": "Yönetim işlemi tamamlandı",
-      "actionFailed": "İşlem başarısız"
+      "actionFailed": "İşlem başarısız",
+      "actionNotDone": "İşlem yapılmadı."
     }
   },
   "security": {
@@ -272,7 +273,8 @@
       "remove": "Listeden çıkar",
       "confirmTitle": "Bu kişi listeden çıkarılsın mı?",
       "confirmDescription": "{{email}} listeden çıkarılır. Adresi ve adı hemen silinir, geri getirilemez; kayıt sayımlarda çekilmiş olarak kalır. Kişiye bu konuda ileti gönderilmez.",
-      "done": "Listeden çıkarıldı. Adresi ve adı burada silindi; daha önce dışa aktarılan dosyalarda durabilir."
+      "done": "Listeden çıkarıldı. Adresi ve adı burada silindi; daha önce dışa aktarılan dosyalarda durabilir.",
+      "notRemoved": "Listeden çıkarılmadı."
     },
     "table": {
       "fullName": "Ad soyad",
