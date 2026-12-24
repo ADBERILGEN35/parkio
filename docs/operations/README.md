@@ -48,6 +48,7 @@ action, diagnostics, recovery, and escalation.
 | [Reliability Guide](reliability-guide.md) | Dependency matrix, failure modes, retries |
 | [Backup Runbook](backup-runbook.md) | Hosted-beta backup scripts and schedule |
 | [Restore Runbook](restore-runbook.md) | Restore procedures |
+| [Parking database upgrade](parking-database-upgrade-runbook.md) | PostgreSQL 16.16 and PostGIS 3.7 for parking: the steps on the host, the way back |
 | [Disaster Recovery Runbook](disaster-recovery-runbook.md) | DR drill procedures |
 | [Alert Response Runbook](alert-response-runbook.md) | Alertmanager routing |
 | [Security Boundaries](security-boundaries.md) | Trust boundaries |

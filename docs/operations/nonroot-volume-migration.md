@@ -100,7 +100,7 @@ subcommand cannot be identified — fail closed), every overlay volume service m
 | minio | minio-data | 10001:10001 (no user in the image) | ready | `user: "10001:10001"`; no capabilities |
 | caddy | caddy-data, caddy-config | 10001:10001 (no user in the image) | ready | `user: "10001:10001"` and **keep** `cap_add: [NET_BIND_SERVICE]` (below) |
 | postgres-* except parking | postgres-*-data | 70:70 (`postgres` in postgres:16-alpine) | ready | `user: "70:70"`; drop CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID |
-| postgres-parking | postgres-parking-data | 999:999 (`postgres` in postgis/postgis:16-3.4) | ready | as above, with 999:999 |
+| postgres-parking | postgres-parking-data | 999:999 (`postgres` in postgis/postgis:16-3.7) | ready | as above, with 999:999 |
 | clamav | clamav-data | 100:101 | blocked | its init needs root and a writable root filesystem (B8 exception) |
 | promtail | promtail-positions | 10001:10001 | blocked | reads the Docker socket as root; see `docs/architecture/docker-socket-proxy-design.md` |
 

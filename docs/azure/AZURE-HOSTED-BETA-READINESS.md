@@ -34,7 +34,7 @@ RAM values are current hard ceilings, not reservations. Recommended figures incl
 | AI validation | built Java; 8088 | own DB | 640 / 768 MiB | advisory worker | Optional only after route/event validation; internal | readiness; DB dump; advisory unavailable |
 | Analytics | built Java; 8089 | own DB | 640 / 768 MiB | write/event growth | Optional for closed beta evidence, but current UI/routes expect it | readiness; DB dump; consumer lag/disk growth |
 | PostgreSQL x9 | `postgres:16-alpine`; 5432 internal | 9 named volumes | 256-320 MiB each / current caps | connection and WAL growth | Mandatory for owning services; internal | `pg_isready`; nightly dumps; disk/corruption |
-| PostGIS x1 | `postgis/postgis:16-3.4`; 5432 | parking volume | 384 / 512 MiB | spatial indexes, I/O | Mandatory; internal | `pg_isready`; PostGIS-aware dump/restore; disk |
+| PostGIS x1 | `postgis/postgis:16-3.7`; 5432 | parking volume | 384 / 512 MiB | spatial indexes, I/O | Mandatory; internal | `pg_isready`; PostGIS-aware dump/restore; disk |
 | Redis | `redis:7-alpine`; 6379 | AOF volume | 384 / 512 MiB | low CPU, auth/rate-limit critical | Mandatory; internal | authenticated ping; preserve only if session/RPO requires; loss invalidates/cache state |
 | Kafka | `cp-kafka:7.7.1`; 9092 internal | log volume | 1280 / 1536 MiB, heap 768 MiB | startup CPU/page cache; bounded 7d/2 GiB per partition | Mandatory for current event flows; internal | broker check; normally discard if outboxes replay; RF=1 disk loss |
 | MinIO | pinned MinIO; 9000 internal | object volume | 512 / 768 MiB | unbounded media growth | Mandatory for uploads; media hostname proxies signed GET | live health; mirror objects; disk loss |

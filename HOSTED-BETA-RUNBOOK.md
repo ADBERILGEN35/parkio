@@ -404,7 +404,7 @@ limits. Defaults come from compose files.
 | `PARKIO_IMAGE_CREATED` | Script-set | UTC timestamp | No |
 | `PARKIO_IMAGE_VERSION` | Optional | git tag or `0.0.1-SNAPSHOT` | No |
 | `POSTGRES_IMAGE` | Optional | `postgres:16-alpine` | No |
-| `POSTGIS_IMAGE` | Optional | `postgis/postgis:16-3.4` | No |
+| `POSTGIS_IMAGE` | Optional | `postgis/postgis:16-3.7` | No |
 | `REDIS_IMAGE` | Optional | `redis:7-alpine` | No |
 | `KAFKA_IMAGE` | Optional | `confluentinc/cp-kafka:7.7.1` | No |
 | `KAFKA_EXPORTER_IMAGE` | Optional | `danielqsj/kafka-exporter:v1.8.0` | No |
