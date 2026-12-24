@@ -9,6 +9,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
@@ -53,8 +54,10 @@ public class WaitlistAvailabilityWebFilter implements WebFilter {
                 });
     }
 
+    /** The last of the three: the connection broke within a transaction, which then could not be ended either. */
     private static boolean isDatabaseAway(Throwable ex) {
-        return ex instanceof DataAccessResourceFailureException || ex instanceof CannotCreateTransactionException;
+        return ex instanceof DataAccessResourceFailureException || ex instanceof CannotCreateTransactionException
+                || ex instanceof TransactionSystemException;
     }
 
     private Mono<Void> unavailable(ServerWebExchange exchange) {

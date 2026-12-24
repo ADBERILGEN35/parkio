@@ -11,6 +11,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.concurrent.Callable;
@@ -42,6 +43,7 @@ class WaitlistSilentDatabaseTest {
                     JdbcTemplateAutoConfiguration.class))
             .withUserConfiguration(WaitlistAvailabilityTest.Waitlist.class)
             .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+            .withBean(Clock.class, Clock::systemUTC)
             .withPropertyValues("spring.profiles.active=test",
                     "spring.datasource.driver-class-name=org.postgresql.Driver",
                     "spring.datasource.url=jdbc:postgresql://127.0.0.1:" + silent.getLocalPort()

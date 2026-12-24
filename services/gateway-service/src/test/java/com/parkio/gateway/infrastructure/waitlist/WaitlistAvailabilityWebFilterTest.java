@@ -19,6 +19,7 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -63,7 +64,8 @@ class WaitlistAvailabilityWebFilterTest {
         for (RuntimeException away : new RuntimeException[] {
             new CannotGetJdbcConnectionException("away", new SQLException("refused")),
             new DataAccessResourceFailureException("connection reset"),
-            new CannotCreateTransactionException("away")}) {
+            new CannotCreateTransactionException("away"),
+            new TransactionSystemException("could not roll back")}) {
             assertThat(answer("/api/v1/waitlist", exchange -> Mono.error(away))).as(away.toString())
                     .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         }

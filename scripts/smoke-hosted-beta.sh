@@ -182,6 +182,20 @@ fi
 code="$(http_code "$API/parking/spots/nearby?lat=41.0&lng=29.0&radius=1000&limit=5" -H "$CLIENT_HEADER")"
 if [ "$code" = "401" ]; then ok "nearby requires auth ($code)"; else bad "nearby unauth expected 401 got $code"; fi
 
+# The waiting list has a database of its own. When a migration of it failed, the gateway is healthy all the same and
+# only the list answers 503. A made-up link makes the list look into that database and changes nothing there: no
+# sign-up, no mail.
+code="$(http_code "$API/waitlist/confirm" -H "$CLIENT_HEADER" -H "Content-Type: application/json" \
+  -d '{"token":"made-up-link-of-the-smoke-test"}')"
+error_code="$(json_get "$SMOKE_BODY" code 2>/dev/null || true)"
+if [ "$code" = "400" ] && [ "$error_code" = "WAITLIST_TOKEN_INVALID" ]; then
+  ok "waiting list is open (it refuses a made-up link)"
+elif [ "$code" = "503" ]; then
+  bad "waiting list is closed (503): its database is away or not migrated; the log of gateway-service names the cause at 'The waitlist is not available'"
+else
+  bad "waiting list expected 400 WAITLIST_TOKEN_INVALID for a made-up link, got $code ${error_code:-<no-code>}"
+fi
+
 # Login. Invite-production has no implicit synthetic principal: without an
 # explicitly configured credential pair, assert the negative authentication
 # contract instead of failing deployment because hosted-beta seed data is absent.
