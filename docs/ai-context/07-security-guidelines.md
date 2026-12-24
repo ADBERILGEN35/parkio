@@ -131,7 +131,13 @@ Privilege boundaries / enforcement notes:
   sign-in refuses it like a wrong password, at the same pace. One registration mail
   per address per `parkio.auth.registration.notice-cooldown` (default `PT1H`), keyed
   by a keyed digest and given back when the mail provider refuses the mail. `parkio.auth.registration.enumeration-safe=false` restores
-  `409 EMAIL_ALREADY_EXISTS`.
+  `409 EMAIL_ALREADY_EXISTS`. One client address may send `parkio.auth.registration.client-hourly-limit`
+  (20) registrations an hour; the next one is `429` before the e-mail address is looked up, so the refusal
+  says nothing about it.
+- Mails of auth-service are limited: `parkio.auth.mail.daily-limit-per-address` (5) in 24 hours to one
+  address, all kinds together, and `parkio.auth.mail.hourly-limit` (60) an hour to all. Above either the
+  answer stays the same, nothing is sent and the earlier link stays valid. Every new kind of mail to an
+  address that anybody can type in goes through `MailBudget`.
 - Invites (D-D4): an invite is checked before anything about the address, reserved
   at registration for the account created or taken over, and spent when that account
   verifies its address; one invite admits at most one verified account. Registering

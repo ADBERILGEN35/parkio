@@ -17,6 +17,7 @@ import com.parkio.auth.domain.EmailLocale;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.MailBudgetSpentException;
 import com.parkio.auth.domain.exception.RefreshRaceLostException;
 import com.parkio.auth.infrastructure.config.AuthRecoveryDispatchConfig;
 import com.parkio.auth.infrastructure.metrics.AuthMetrics;
@@ -111,7 +112,8 @@ public class AuthController {
                         request.password(),
                         EmailLocale.fromNullable(request.locale()),
                         request.inviteToken(),
-                        request.displayName()));
+                        request.displayName(),
+                        clientIdentity.clientKey(httpRequest)));
         return ResponseEntity.status(HttpStatus.CREATED).body(AuthResponse.pendingVerification(result));
     }
 
@@ -431,6 +433,8 @@ public class AuthController {
                 work.run();
             } catch (EmailDeliveryException ex) {
                 log.warn("Public {} delivery failed; response remains enumeration-safe", what);
+            } catch (MailBudgetSpentException ex) {
+                log.debug("Public {} withheld; the mail limits have logged it", what);
             } catch (RuntimeException ex) {
                 log.error("Public {} failed after the response was sent", what, ex);
             }

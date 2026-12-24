@@ -262,6 +262,25 @@ before the account is looked up: while Redis is away or refuses writes, every ad
 gets the same `503 EMAIL_DELIVERY_UNAVAILABLE` and no mail goes out. A new verification
 link (below) follows the same rule.
 
+### Limits of mails and registrations
+
+| Setting | Default | Above it |
+|---|---|---|
+| `parkio.auth.mail.daily-limit-per-address` | 5 mails to one address in any 24 hours, all kinds together | nothing is sent, the answer stays the same, an earlier link stays valid |
+| `parkio.auth.mail.hourly-limit` | 60 mails to all addresses in any hour | the same |
+| `parkio.auth.registration.client-hourly-limit` | 20 registrations of one client address (an IPv6 /64) in any hour | `429 RATE_LIMITED` with `Retry-After`, before the address is looked up |
+
+`0` is no limit. The counts are rolling windows in Redis, shared by all instances and kept under keyed
+digests, so no count starts afresh at midnight. A mail counts from the moment it is handed to the provider;
+it is taken back when the provider refuses it. A request whose mail was withheld starts no cooldown, and an
+account registered meanwhile gets its link by registering or asking again. An administrator who resends a
+verification mail does see the limit: `429 RATE_LIMITED` with `Retry-After`. Each withheld mail is one log line
+with a pseudonym of the address and one count in `email_withheld_total` (`limit="address"` or `"all"`);
+refused registrations count in `registration_client_limited_total`.
+
+While Redis is away, nothing is limited: a registration goes on and mails its link (as without its cooldown),
+the other two mails are refused already by their cooldown (`503`).
+
 `POST /api/v1/auth/reset-password` accepts the raw reset token and a new password.
 The token is hashed before lookup, must be unexpired and unused, and is marked
 consumed in the same credential-rotation flow. The existing `PasswordPolicy` is
@@ -343,7 +362,8 @@ With `PARKIO_EMAIL_PROVIDER=resend`, missing API key or from address fails
 startup. With the `prod` or `hosted-beta` profile active, auth-service also fails startup if the
 logging provider is selected or raw-token logging is enabled. Delivery counters
 are exported at `/actuator/prometheus` as `email_sent_total`,
-`email_failed_total`, and `email_verification_sent_total`.
+`email_failed_total`, and `email_verification_sent_total`; `email_withheld_total` counts
+the mails that a limit kept back.
 
 **Send failure / ambiguous acceptance semantics:** Auth sends transactional email
 synchronously, outside any database transaction, so no pooled connection is held during

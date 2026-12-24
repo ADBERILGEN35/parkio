@@ -215,6 +215,15 @@ parkio:
       enumeration-safe: ${PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE:true}
       # One registration mail per address (link or "you already have an account" notice) per this period.
       notice-cooldown: ${PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN:PT1H}
+      # Registrations one client address (an IPv6 /64) may send in any hour; the next one is answered 429 with
+      # Retry-After. An office or a campus shares one address: raise it before an event. 0 is no limit.
+      client-hourly-limit: ${PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT:20}
+    mail:
+      # Mails of all kinds together (verification, reset, registration): to one address in any 24 hours, and to all
+      # addresses in any hour, so that nobody uses up what the mail provider sends for us in a day. Above either the
+      # answer stays the same and nothing is sent; an earlier link stays valid. 0 is no limit.
+      daily-limit-per-address: ${PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS:5}
+      hourly-limit: ${PARKIO_AUTH_MAIL_HOURLY_LIMIT:60}
   gateway:
     # Shared secret required on every inbound request (X-Gateway-Auth) so only
     # gateway-originated traffic is accepted. No default â†’ fail closed if unset.

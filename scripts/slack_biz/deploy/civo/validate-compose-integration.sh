@@ -315,6 +315,10 @@ YAML_PINNED = {
         "PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE",
         "PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE",
         "PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN",
+        # Registrations per client address, mails per address and over all addresses.
+        "PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT",
+        "PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS",
+        "PARKIO_AUTH_MAIL_HOURLY_LIMIT",
         # C1: the appeal session's lifetime.
         "PARKIO_AUTH_APPEAL_SESSION_TTL",
         # D-P21 (AUTHAPI-14 / AUTHINF-05): reset-link and never-used invite clean-up, dry run by default.

@@ -120,7 +120,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Auth
 | Call | Endpoint | Body → Response |
 |---|---|---|
-| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` 12-100 characters, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`) |
+| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` 12-100 characters, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`). More than 20 registrations from one client address in an hour → `429 RATE_LIMITED` with `Retry-After`, for a known and a new e-mail address alike |
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
 | Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
@@ -206,7 +206,7 @@ A moderator cannot decide on a spot they submitted: a queue decision or a resolu
 ### Admin (ADMIN/SUPER_ADMIN, Spring-style pagination `page`/`size`/`sort`, responses `{content, page, size, totalElements, totalPages}`)
 `GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` (reason required) · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
 
-Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
+Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown, or above the mail limits (5 in 24 hours to one address, 60 an hour to all), answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
 
 ### Waitlist (public)
 `POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)

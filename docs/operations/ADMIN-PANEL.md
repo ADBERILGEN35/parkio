@@ -35,6 +35,8 @@ Suspending, "end all sessions", ending one session and every role change raise t
 
 One verification mail per address per cooldown. Within it the resend answers `429 RATE_LIMITED` with `Retry-After` (whole seconds); it was `400 INVALID_ADMIN_ACTION` before. The public resend still says nothing about a cooldown.
 
+The same answer comes above the mail limits of auth-service: at most 5 mails of all kinds to one address in 24 hours, and 60 an hour to all addresses. `Retry-After` is then the time until the next mail may go out, and no cooldown was started.
+
 ## Roles
 
 | Role | Access |

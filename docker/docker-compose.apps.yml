@@ -308,6 +308,11 @@ services:
       PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE: ${PARKIO_AUTH_LOGIN_THROTTLE_DISTINCT_RESPONSE:-true}
       PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE: ${PARKIO_AUTH_REGISTRATION_ENUMERATION_SAFE:-true}
       PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN: ${PARKIO_AUTH_REGISTRATION_NOTICE_COOLDOWN:-PT1H}
+      # Registrations per client address in an hour, and mails per address in a day and over all addresses in an
+      # hour. Same defaults as application.yml; 0 is no limit. An image without the limits ignores these variables.
+      PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT: ${PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT:-20}
+      PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS: ${PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS:-5}
+      PARKIO_AUTH_MAIL_HOURLY_LIMIT: ${PARKIO_AUTH_MAIL_HOURLY_LIMIT:-60}
       # C1: lifetime of a suspended account's appeal session, same default as application.yml.
       PARKIO_AUTH_APPEAL_SESSION_TTL: ${PARKIO_AUTH_APPEAL_SESSION_TTL:-PT15M}
       # D-P21 (AUTHAPI-14 / AUTHINF-05): clean-up of expired reset links and never-used invitations, dry run by

@@ -500,6 +500,15 @@ When Resend is selected, missing API key or from address fails startup. With the
 logging also fails startup. Delivery is observable through
 `email_sent_total`, `email_failed_total`, and `email_verification_sent_total`.
 
+auth-service limits its mails of all kinds together to 5 in 24 hours per address
+(`PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS`) and to 60 an hour over all addresses
+(`PARKIO_AUTH_MAIL_HOURLY_LIMIT`), and registrations to 20 an hour per client address
+(`PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT`). `email_withheld_total` (tag `limit`:
+`address` or `all`) and `registration_client_limited_total` count what they refuse. The
+hourly limit must fit the plan of the mail provider: 60 an hour is more than a plan with
+100 mails a day allows, so it slows a flood down but does not keep such a plan from
+running out.
+
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.

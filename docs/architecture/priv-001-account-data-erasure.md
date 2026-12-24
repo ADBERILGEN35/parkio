@@ -27,6 +27,9 @@ change-password and a refresh-token rotation are refused for a non-active accoun
 written (the erasure request has also revoked the account's refresh tokens), and a password reset is
 refused for an account that is being erased; a deletion request never marks a client known.
 
+The count of the mails that went to the address (`auth:mail-count:v1:{kid}:…`, a keyed digest of the address)
+is not removed: it ends by itself 24 h after the last of them.
+
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 
 Coordinator: **auth-service**. It does not write other service databases.

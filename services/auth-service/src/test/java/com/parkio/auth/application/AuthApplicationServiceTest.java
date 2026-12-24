@@ -48,6 +48,8 @@ import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.MailBudgetSpentException;
+import com.parkio.auth.domain.exception.RateLimitedException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
 import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import java.net.SocketTimeoutException;
@@ -97,6 +99,9 @@ class AuthApplicationServiceTest {
     private FakePasswordResetRepository passwordResetTokens;
     private InMemoryRegistrationInviteRepository registrationInvites;
     private FakeRegistrationMailLimiter registrationMailLimiter;
+    private FakeMailBudget mailBudget;
+    private Optional<Duration> registrationClientWait;
+    private final List<String> registrationClients = new ArrayList<>();
     private FakeAccountExistsNoticeSender noticeSender;
     private FakeOutboxEventAppender outbox;
     private FakeInboxEventRepository inbox;
@@ -125,6 +130,8 @@ class AuthApplicationServiceTest {
         passwordResetTokens = new FakePasswordResetRepository();
         registrationInvites = new InMemoryRegistrationInviteRepository();
         registrationMailLimiter = new FakeRegistrationMailLimiter();
+        mailBudget = new FakeMailBudget();
+        registrationClientWait = Optional.empty();
         noticeSender = new FakeAccountExistsNoticeSender();
         outbox = new FakeOutboxEventAppender();
         inbox = new FakeInboxEventRepository();
@@ -173,6 +180,10 @@ class AuthApplicationServiceTest {
                 registrationInvites, registrationMailLimiter, noticeSender, LoginThrottleTestKeys.CURRENT,
                 enumerationSafe);
         built.useAdminAudit(org.mockito.Mockito.mock(com.parkio.auth.application.admin.AdminAuditRecorder.class));
+        built.useLimits(mailBudget, client -> {
+            registrationClients.add(client);
+            return registrationClientWait;
+        });
         return built;
     }
 
@@ -212,6 +223,7 @@ class AuthApplicationServiceTest {
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.EMAIL_ALREADY_EXISTS);
+        assertThat(mailBudget.counted).as("only the first registration sent a mail").containsExactly("dup@example.com");
     }
 
     /**
@@ -281,6 +293,7 @@ class AuthApplicationServiceTest {
         assertThat(result.user().id()).isNotEqualTo(erasing.id());
         assertThat(noticeSender.sendCount("erasing@example.com")).isZero();
         assertThat(emailVerificationSender.sendCount("erasing@example.com")).isZero();
+        assertThat(mailBudget.counted).as("no mail went out, so none counts").isEmpty();
         assertThat(authUsers.findById(erasing.id()).orElseThrow().status())
                 .isEqualTo(AuthUserStatus.ERASURE_IN_PROGRESS);
     }
@@ -1563,6 +1576,141 @@ class AuthApplicationServiceTest {
         assertThat(afterwards).isEmpty();
         assertThat(passwordResetEmailSender.sentEmails()).isEmpty();
         assertThat(emailVerificationSender.sendCount("pending@example.com")).isEqualTo(1);
+    }
+
+    /** Nothing goes out above the mail limits: the link the person has stays valid and the next request is not dropped. */
+    @Test
+    void aWithheldLinkKeepsTheEarlierOneAndGivesTheWaitingTimeBack() {
+        registerVerified("reset@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
+        String resetLink = passwordResetEmailSender.tokenFor("reset@example.com");
+        service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        String verificationLink = emailVerificationSender.tokenFor("pending@example.com");
+        mailBudget.spent = true;
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run))
+                .isInstanceOf(MailBudgetSpentException.class);
+        assertThatThrownBy(() -> service.resendVerification(
+                new ResendVerificationCommand("pending@example.com"), Runnable::run))
+                .isInstanceOf(MailBudgetSpentException.class);
+
+        assertThat(passwordResetEmailSender.tokenFor("reset@example.com")).isEqualTo(resetLink);
+        assertThat(emailVerificationSender.sendCount("pending@example.com")).isEqualTo(1);
+        assertThat(passwordResetLimiter.released).containsExactly("reset@example.com");
+        assertThat(verificationResendLimiter.released).containsExactly("pending@example.com");
+        service.checkResetToken(resetLink);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(verificationLink)).emailVerified()).isTrue();
+    }
+
+    /** An admin may know about the account, so they hear that nothing went out and how long to wait. */
+    @Test
+    void anAdminHearsThatTheMailLimitIsReached() {
+        service.register(new RegisterCommand("support@example.com", VALID_PASSWORD));
+        mailBudget.spent = true;
+
+        assertThatThrownBy(() -> service.resendVerificationForUser(
+                authUsers.findByEmail("support@example.com").orElseThrow()))
+                .isInstanceOfSatisfying(RateLimitedException.class, refused -> {
+                    assertThat(refused.errorCode()).isEqualTo(AuthErrorCode.RATE_LIMITED);
+                    assertThat(refused.retryAfter()).isEqualTo(FakeMailBudget.WAIT);
+                });
+
+        assertThat(verificationResendLimiter.released).containsExactly("support@example.com");
+    }
+
+    @Test
+    void aRegistrationAboveTheMailLimitsIsStoredAndTheNextOneMailsItsLink() {
+        registrationMailLimiter.oneMailAnHour = true;
+        mailBudget.spent = true;
+
+        RegisterResult result = service.register(new RegisterCommand("later@example.com", VALID_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        assertThat(emailVerificationSender.sendCount("later@example.com")).isZero();
+        mailBudget.spent = false;
+        service.register(new RegisterCommand("later@example.com", VALID_PASSWORD));
+        assertThat(service.verifyEmail(new VerifyEmailCommand(
+                emailVerificationSender.tokenFor("later@example.com"))).emailVerified()).isTrue();
+    }
+
+    @Test
+    void aRepeatedRegistrationAboveTheMailLimitsKeepsTheEarlierLink() {
+        service.register(new RegisterCommand("again-spent@example.com", VALID_PASSWORD));
+        String link = emailVerificationSender.tokenFor("again-spent@example.com");
+        mailBudget.spent = true;
+
+        service.register(new RegisterCommand("again-spent@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("again-spent@example.com")).isEqualTo(1);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(link)).emailVerified()).isTrue();
+    }
+
+    /** Only the provider's own refusal proves that a mail did not go out; anything else stays counted. */
+    @Test
+    void aMailCountsUnlessTheProviderRefusedIt() {
+        registerVerified("reset@example.com");
+        service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        mailBudget.counted.clear();
+        RuntimeException refused = EmailDeliveryException.refused("provider 429 (rate_limited)");
+        RuntimeException unclear = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+
+        for (RuntimeException failure : List.of(refused, unclear)) {
+            passwordResetEmailSender.failure = failure;
+            emailVerificationSender.failure = failure;
+            assertThatThrownBy(() -> service.forgotPassword(
+                    new ForgotPasswordCommand("reset@example.com"), Runnable::run)).isSameAs(failure);
+            assertThatThrownBy(() -> service.resendVerification(
+                    new ResendVerificationCommand("pending@example.com"), Runnable::run)).isSameAs(failure);
+            service.register(new RegisterCommand("new@example.com", VALID_PASSWORD));
+
+            assertThat(mailBudget.counted).containsExactlyElementsOf(failure == refused
+                    ? List.of() : List.of("reset@example.com", "pending@example.com", "new@example.com"));
+        }
+    }
+
+    /** The cooldown and the limits share one store, so one failed call says enough and the mail goes out. */
+    @Test
+    void aRegistrationWithoutTheCooldownStoreMailsWithoutAskingTheLimits() {
+        registrationMailLimiter.failure = new IllegalStateException("store away");
+        mailBudget.spent = true;
+
+        service.register(new RegisterCommand("no-store@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("no-store@example.com")).isEqualTo(1);
+    }
+
+    @Test
+    void aClientThatRegistersTooOftenIsRefusedBeforeTheAddressIsLookedAt() {
+        service.register(new RegisterCommand("known@example.com", VALID_PASSWORD));
+        int comparisons = passwordHasher.comparisons();
+        registrationClientWait = Optional.of(Duration.ofMinutes(20));
+
+        for (String email : List.of("known@example.com", "new@example.com")) {
+            assertThatThrownBy(() -> service.register(
+                    new RegisterCommand(email, VALID_PASSWORD, EmailLocale.TR, null, null, CLIENT)))
+                    .isInstanceOfSatisfying(RateLimitedException.class,
+                            refused -> assertThat(refused.retryAfter()).isEqualTo(Duration.ofMinutes(20)));
+        }
+
+        assertThat(registrationClients).endsWith(CLIENT, CLIENT);
+        assertThat(passwordHasher.comparisons()).isEqualTo(comparisons);
+        assertThat(authUsers.findByEmail("new@example.com")).isEmpty();
+        assertThat(registrationMailLimiter.asked).containsOnlyKeys("known@example.com");
+    }
+
+    /** What is refused before any work, such as a password that is too short, is no registration of the client yet. */
+    @Test
+    void aRegistrationThatIsRefusedAtOnceDoesNotCountForTheClient() {
+        service = buildService(RegistrationMode.INVITE, false);
+
+        assertThatThrownBy(() -> service.register(
+                new RegisterCommand("typo@example.com", "short", EmailLocale.TR, "any-invite")))
+                .isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.register(new RegisterCommand("uninvited@example.com", VALID_PASSWORD)))
+                .isInstanceOf(AuthException.class);
+
+        assertThat(registrationClients).isEmpty();
     }
 
     /** The account commits before its e-mail goes out, so a failed delivery leaves it to be verified later. */
@@ -3445,16 +3593,36 @@ class AuthApplicationServiceTest {
         private final java.util.Set<String> running = new java.util.HashSet<>();
         /** The real rule: a second mail to an address waits until the first one's hour is over or given back. */
         private boolean oneMailAnHour;
+        private RuntimeException failure;
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             asked.merge(normalizedEmail, 1, Integer::sum);
+            if (failure != null) {
+                throw failure;
+            }
             return !blocked.contains(normalizedEmail) && (!oneMailAnHour || running.add(normalizedEmail));
         }
 
         @Override
         public void release(String normalizedEmail) {
             running.remove(normalizedEmail);
+        }
+    }
+
+    /** Room for every mail until {@link #spent}; {@link #counted} holds the mails that were not given back. */
+    private static final class FakeMailBudget implements MailBudget {
+        private static final Duration WAIT = Duration.ofHours(3);
+        private final List<String> counted = new ArrayList<>();
+        private boolean spent;
+
+        @Override
+        public Runnable take(String normalizedEmail) {
+            if (spent) {
+                throw new MailBudgetSpentException(WAIT);
+            }
+            counted.add(normalizedEmail);
+            return () -> counted.remove(normalizedEmail);
         }
     }
 

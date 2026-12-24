@@ -115,7 +115,8 @@ What a refused write means (checked against the services at e4bfef6a):
   down; refresh-token rotation keeps working;
 - a request for a password-reset link or for a new verification link answers 503
   (`EMAIL_DELIVERY_UNAVAILABLE`) for every address and sends nothing; a registration's own mail
-  still goes out, without its waiting time;
+  still goes out, without its waiting time and without the limits of mails, and registrations are
+  not limited per client;
 - the geocoding cache degrades to misses.
 
 Both Redis memory alerts read the `parkio_redis_*` gauges that auth-service reports; both
@@ -205,6 +206,8 @@ Means: auth-service could not hand at least three letters to the e-mail provider
 1. `docker logs parkio-auth-service-1 --since 1h 2>&1 | grep -i 'resend\|email'`: 401 or 403 means the API key, 422 or "domain is not verified" the sender domain, 429 the limit of the plan, a timeout the network.
 2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container (`scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service`); a restart keeps the old one.
 3. Nothing is sent again by itself. People ask for a new letter in the app.
+
+A letter that a limit kept back is not among them: `email_withheld_total` counts it, and the log says `Mail withheld, its limit is reached`. `limit="address"`: one address had 5 letters in 24 hours. `limit="all"`: 60 letters in an hour. On a busy day raise `PARKIO_AUTH_MAIL_HOURLY_LIMIT` as far as the provider's plan allows; with many addresses that nobody has asked for, look at the registrations (`registration_client_limited_total`, `Registration refused, its client sent too many`) first.
 
 The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.
 
