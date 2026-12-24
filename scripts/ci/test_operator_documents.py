@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """What an operator meets in an incident works: titles, links of alerts, and the way a setting is applied."""
+import json
 import re
 import subprocess
 import unittest
@@ -45,6 +46,10 @@ FINISHED = ("docs/azure/*.md", "docs/audit/*.md", "docs/certification/*.md", "do
             "frontend/apps/mobile/README.md")
 # What people read first, or send to others.
 FRONT_PAGES = ("*.md", "docs/README.md", "docs/architecture/README.md", "docs/startup/*.md", "docs/brand/*.md")
+# The lists that docs/ai-context/02-domain-rules.md gives in full, each with the service that owns it.
+DOMAIN_LISTS = {"parking": ("ParkingSpotStatus", "ParkingContext", "LegalStatus", "ViolationReason", "VerificationResult",
+                            "CommunityWarning", "VehicleType"),
+                "user": ("VehicleType",), "moderation": ("ModerationAction",)}
 
 
 def read(path):
@@ -208,6 +213,56 @@ class OperatorDocumentsTest(unittest.TestCase):
                     self.assertTrue(path.exists())
                     if anchor and path.suffix == ".md":
                         self.assertIn(anchor, anchors(read(path)))
+
+    def test_a_full_link_to_this_repository_leads_to_a_file(self):
+        found = subprocess.run(["git", "grep", "-hIoE", r"github\.com/ADBERILGEN35/parkio/(blob|tree|raw|edit)/[^]\[ )\"'<>`,]+",
+                                "--", ".", ":!agent-tools", ":!docs/evidence"], cwd=ROOT, capture_output=True, check=True)
+        links = {link.partition("#")[0].rstrip(".") for link in found.stdout.decode("utf-8").split() if "{" not in link}
+        self.assertGreater(len(links), 5)
+        for link in sorted(links):
+            branch, _, path = link.split("/", 4)[4].partition("/")
+            with self.subTest(link=link):
+                self.assertIn(branch, ("api", "master"))
+                self.assertTrue((ROOT / unquote(path)).exists())
+
+    def test_the_versions_in_the_documents_are_those_of_the_build(self):
+        package = json.loads(read(ROOT / "frontend/package.json"))
+        spring = re.search(r'(?m)^springBoot = "(\d+\.\d+)', read(ROOT / "gradle/libs.versions.toml"))[1]
+        java = re.search(r"JavaLanguageVersion\.of\((\d+)\)",
+                         read(ROOT / "buildSrc/src/main/kotlin/parkio.spring-service.gradle.kts"))[1]
+        built = {r"\b(?:Java|JDK) (\d+)\b": java, r"\bSpring Boot (\d+\.\d+)": spring,
+                 r"\bNode(?:\.js)? (\d+\.\d+)": package["engines"]["node"].lstrip(">=^~"),
+                 r"\bpnpm (\d[\d.]*\d)": package["packageManager"].partition("@")[2]}
+        named = set()
+        for name in documents():
+            text = read(ROOT / name)
+            if finished(text) or not re.match(r"[A-Z]+\.md$|frontend/README\.md$|docs/(ai-context|startup)/", name):
+                continue
+            for pattern, version in built.items():
+                for match in re.finditer(pattern, text):
+                    named.add(pattern)
+                    with self.subTest(page=name, text=match[0]):
+                        self.assertEqual(match[1], version)
+        self.assertEqual(named, set(built))
+
+    def test_the_domain_page_names_what_the_code_has(self):
+        page = read(ROOT / "docs/ai-context/02-domain-rules.md")
+        code = [read(path) for path in ROOT.glob("services/*/src/main/java/**/*.java")]
+        code += [read(path) for path in (ROOT / "frontend/packages").glob("*/src/**/*.ts")]
+        known = set(re.findall(r"\b[A-Z][A-Z0-9_]{2,}\b", "\n".join(code)))
+        for name in sorted(set(re.findall(r"`([A-Z][A-Z0-9_]{2,})`", page))):
+            if not name.startswith("PARKIO_"):
+                with self.subTest(name=name):
+                    self.assertIn(name, known, "no such name in the code")
+        for service, lists in DOMAIN_LISTS.items():
+            for title in lists:
+                path = next((ROOT / f"services/{service}-service/src/main/java").glob(f"**/domain/{title}.java"))
+                body = re.sub(r"/\*.*?\*/|//[^\n]*", "", read(path), flags=re.DOTALL).partition("{")[2]
+                values = re.findall(r"[A-Z][A-Z0-9_]+", re.sub(r"\([^()]*\)", "", re.split(r"[;}]", body)[0]))
+                self.assertGreater(len(values), 1, title)
+                for value in values:
+                    with self.subTest(list=title, value=value):
+                        self.assertIn(f"`{value}`", page)
 
     def test_a_decision_that_the_code_names_by_its_number_is_written_down(self):
         named = subprocess.run(["git", "grep", "-ohIE", r"\bADR-[0-9]{3}\b", "--", ".", ":!agent-tools"],
