@@ -662,7 +662,7 @@ Read-only ADMIN report for registry coverage and source health. **Default off** 
 3. When the flag is false, the path returns **404** (controller not registered).
 4. Use `integrity.*` and OSM `staleNameMismatchCount` alongside WP-06 SLA alerts; the report
    carries no aggregate quality score or readiness verdict.
-5. Rollback: set flag false and restart. Spec:
+5. Rollback: set flag false and recreate parking-service. Spec:
    [`wp-data-15-engineering-specification.md`](../architecture/wp-data-15-engineering-specification.md).
 
 ### District coverage (DATA-WP-18)

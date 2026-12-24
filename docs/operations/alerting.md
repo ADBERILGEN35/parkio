@@ -61,7 +61,7 @@ Approved destinations (do **not** invent credentials):
 1. Slack incoming webhook — `PARKIO_ALERT_SLACK_WEBHOOK_URL` + optional `PARKIO_ALERT_SLACK_CHANNEL`
 2. Generic HTTPS webhook — `PARKIO_ALERT_WEBHOOK_URL` + optional `PARKIO_ALERT_WEBHOOK_SECRET` (Bearer)
 
-Set them in the host env / `docker/.env` (gitignored), **or** as the GitHub Actions repository secret `PARKIO_ALERT_SLACK_WEBHOOK_URL` (Actions injects it into the operator-acceptance workflow; never commit the value). Restart Alertmanager after host-env changes so `render-config.sh` re-runs.
+Set them in the host's env file (production: `docker/.env.azure-hosted-beta`), **or** as the GitHub Actions repository secret `PARKIO_ALERT_SLACK_WEBHOOK_URL` (Actions injects it into the operator-acceptance workflow; never commit the value). After a change of the env file recreate Alertmanager, a restart keeps the old value: `PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate alertmanager`.
 
 If neither is set, Alertmanager uses receiver `"null"`. Alerts still evaluate; **nobody is paged**. That is **not** production-capable notification.
 

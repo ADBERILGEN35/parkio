@@ -291,7 +291,7 @@ These are topology limits of the single-host beta, documented in
 `docs/architecture/production-readiness.md`. P1.5 does not (and is not meant to) fix them:
 
 - **Single Kafka broker, RF=1** — `acks=all` only guarantees one replica; broker disk loss
-  loses unconsumed events. Outbox rows are the durable replay source.
+  loses unconsumed events. Published outbox rows stay for 7 days, but nothing sends them again by itself.
 - **Single-node Postgres ×9, no PITR** — backups are logical `pg_dump` (CI restore-drilled);
   RPO = time since last dump. No WAL archiving / streaming replica.
 - **Single Redis / single MinIO** — no replication; loss degrades rate-limiting/sessions /
@@ -304,22 +304,18 @@ These are topology limits of the single-host beta, documented in
 ## 9. Operational quick reference
 
 ```bash
-# Full hosted-beta stack (base + apps + beta overlay, in that order):
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.apps.yml \
-  -f docker-compose.hosted-beta.yml \
-  up -d --build
-
-# Watch health roll-up:
-docker compose ps
+# Health of all containers:
+docker ps -a --filter name=parkio
 
 # Confirm a service became healthy (readiness):
-docker inspect --format '{{.State.Health.Status}}' parkio-auth-service  # via container name/id
+docker inspect --format '{{.State.Health.Status}}' parkio-auth-service-1
 
 # Verify a JVM honoured its container limit (heap should be ~65% of mem_limit (media-service 50%)):
-docker exec <ctr> java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
+docker exec parkio-<service>-1 java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
 
-# Graceful stop (sends SIGTERM, waits stop_grace_period):
-docker compose stop auth-service
+# Recreate one service, for example after a changed limit (production):
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service
+
+# Graceful stop (sends SIGTERM, waits stop_grace_period). It stays off, also after a restart of the machine, until somebody starts it:
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh stop auth-service
 ```
