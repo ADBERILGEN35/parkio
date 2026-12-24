@@ -178,16 +178,13 @@ jobs:
           sed -i '/^PARKIO_LOGIN_THROTTLE_HMAC_KEY=/d' docker/.env
           echo "PARKIO_LOGIN_THROTTLE_HMAC_KEY=$(openssl rand -base64 48)" >> docker/.env
 
+      # The drill needs all ten databases; it can go on without Redis, Kafka and MinIO.
       - name: Start database stack
         run: |
-          docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait \
-            postgres-auth postgres-user postgres-parking postgres-media \
-            postgres-gamification postgres-notification postgres-moderation \
-            postgres-analytics postgres-ai-validation postgres-gateway redis kafka minio || \
-          docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait \
-            postgres-auth postgres-user postgres-parking postgres-media \
-            postgres-gamification postgres-notification postgres-moderation \
-            postgres-analytics postgres-ai-validation
+          # shellcheck source=scripts/lib/restore-drill-services.sh
+          source scripts/lib/restore-drill-services.sh
+          start=(docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait "${PARKIO_POSTGRES_COMPOSE_SERVICES[@]}")
+          "${start[@]}" redis kafka minio || "${start[@]}"
 
       - name: Note journey capability
         if: env.PARKIO_STAGING_RUN_JOURNEYS == 'yes'

@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 # shutil.which: on Windows a bare "bash" starts WSL's, not the one of the PATH.
 BASH = shutil.which("bash")
@@ -187,6 +189,23 @@ class OperatorScriptsTest(unittest.TestCase):
         last = log[log.rindex("exec -i parkio-postgres-gateway"):]
         self.assertIn("DROP TABLE IF EXISTS parkio_restore_drill;", last)
         self.assertIn("DELETE FROM waitlist_interest WHERE id = 'aaaaaaaa-", last)
+
+    # --- the lists of the databases ------------------------------------------------------------------------------
+
+    def test_a_list_of_the_databases_has_all_of_them(self):
+        services = yaml.safe_load((ROOT / "docker/docker-compose.yml").read_text(encoding="utf-8"))["services"]
+        databases = {name for name in services if name.startswith("postgres-")}
+        files = subprocess.run(["git", "ls-files", ".github", "scripts"], cwd=ROOT, capture_output=True, text=True).stdout
+        lists = 0
+        for path in files.split():
+            text = (ROOT / path).read_bytes().decode("utf-8", "replace")
+            for found in re.finditer(r"postgres-auth(?:[\s\\\"',]+[\w-]+)+", text):
+                named = databases & set(re.findall(r"[\w-]+", found[0]))
+                if len(named) > len(databases) / 2:  # fewer: chosen on purpose
+                    lists += 1
+                    with self.subTest(path=path, line=text.count("\n", 0, found.start()) + 1):
+                        self.assertEqual(set(), databases - named)
+        self.assertGreater(lists, 10)
 
     # --- the clean-up of the test accounts ---------------------------------------------------------------------
 
