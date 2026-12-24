@@ -2598,7 +2598,8 @@ class ParkingApplicationServiceTest {
 
         assertThat(withdrawn.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
         assertThat(withdrawn.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
-        assertThat(withdrawn.expiresAt()).isEqualTo(listedUntil);
+        // The time it ended, not the one it was listed until.
+        assertThat(withdrawn.expiresAt()).isEqualTo(clock.instant()).isBefore(listedUntil);
         assertThat(withdrawn.updatedAt()).isEqualTo(clock.instant());
         assertThat(statusHistory.all).singleElement().satisfies(row -> {
             assertThat(row.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
@@ -2657,6 +2658,7 @@ class ParkingApplicationServiceTest {
             assertThat(unchanged.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
             assertThat(unchanged.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
             assertThat(unchanged.activatedAt()).isNull();
+            assertThat(unchanged.expiresAt()).isNull();
             assertThat(outbox.events).isEmpty();
             assertThat(statusHistory.all).isEmpty();
             assertThat(outcomeTriggers.enqueued).isEmpty();
@@ -2670,17 +2672,19 @@ class ParkingApplicationServiceTest {
     void aRepeatedWithdrawalAnswersTheSameAndIsToldOnce() {
         UUID owner = UUID.randomUUID();
         ParkingSpot spot = createPublishedSpot(owner);
+        Instant listedUntil = spot.expiresAt();
         service.withdrawSpot(spot.id(), owner);
         int savesBefore = spots.saves;
         outbox.events.clear();
         statusHistory.all.clear();
         // Also after the listing would have ended.
-        clock.set(spot.expiresAt().plusSeconds(1));
+        clock.set(listedUntil.plusSeconds(1));
 
         ParkingSpot repeated = service.withdrawSpot(spot.id(), owner);
 
         assertThat(repeated.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
         assertThat(repeated.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+        assertThat(repeated.expiresAt()).isEqualTo(NOW);
         assertThat(repeated.updatedAt()).isEqualTo(NOW);
         assertThat(spots.saves).isEqualTo(savesBefore);
         assertThat(outbox.events).isEmpty();

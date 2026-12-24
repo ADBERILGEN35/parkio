@@ -16,7 +16,6 @@ import com.parkio.parking.domain.ParkingSpotStatus;
 import com.parkio.parking.domain.VehicleType;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -55,19 +54,22 @@ class SpotWithdrawalHttpTest {
     void theOwnerWithdrawsAListedSpotAndNobodyElseGetsItAnyMore() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID stranger = UUID.randomUUID();
-        Instant listedUntil = Instant.now().plus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MILLIS);
-        UUID spotId = spot(owner, ParkingSpotStatus.ACTIVE, listedUntil);
+        UUID spotId = spot(owner, ParkingSpotStatus.ACTIVE, Instant.now().plus(Duration.ofMinutes(10)));
         perform(get("/api/v1/parking/spots/{id}", spotId), stranger).andExpect(status().isOk());
 
         // A repeat, for example after a lost answer, needs no key and changes nothing.
         for (int attempt = 0; attempt < 2; attempt++) {
-            withdraw(spotId, owner)
+            String answer = withdraw(spotId, owner)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.id").value(spotId.toString()))
                     .andExpect(jsonPath("$.ownerUserId").value(owner.toString()))
                     .andExpect(jsonPath("$.status").value("EXPIRED"))
                     .andExpect(jsonPath("$.endReason").value("WITHDRAWN_BY_OWNER"))
-                    .andExpect(jsonPath("$.expiresAt").value(listedUntil.toString()));
+                    .andReturn().getResponse().getContentAsString();
+            // It ended now, not at the end of the time it was listed for.
+            assertThat(Instant.parse(JsonPath.read(answer, "$.expiresAt")))
+                    .isEqualTo(Instant.parse(JsonPath.read(answer, "$.updatedAt")))
+                    .isBeforeOrEqualTo(Instant.now());
         }
 
         perform(get("/api/v1/parking/my-spots"), owner)

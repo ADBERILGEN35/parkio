@@ -58,10 +58,11 @@ a version that omits session creation.
 `POST /api/v1/parking/spots/{spotId}/withdraw` ends a spot of the caller's own while it waits for
 its review or is published and nobody has taken it. The spot becomes `EXPIRED` with
 `parking_spots.end_reason` `WITHDRAWN_BY_OWNER`, which the answers carry as `endReason`; there is no
-new status, because installed apps cannot show one they do not know. Its owner and moderators still
-open it and its photo; for everyone else both answer `404 SPOT_NOT_FOUND`. Points already given stay
-and the photo stays used. A withdrawal and a claim both lock the spot's row before they read it, so
-of the two exactly one succeeds. A repeat gets the same answer, so no `Idempotency-Key` is needed.
+new status, because installed apps cannot show one they do not know. `expires_at` of a published spot
+becomes the time of the withdrawal. Its owner and moderators still open it and its photo; for everyone
+else both answer `404 SPOT_NOT_FOUND`. Points already given stay and the photo stays used. A withdrawal
+and a claim both lock the spot's row before they read it, so of the two exactly one succeeds. A repeat
+gets the same answer, so no `Idempotency-Key` is needed.
 
 ## Domain events (outbox)
 
