@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync } from 'node:zlib';
 
 const smokeScript = fileURLToPath(new URL('./smoke-image.mjs', import.meta.url));
 const placeholder = 'fixture-map-key-not-a-real-provider-key';
@@ -96,6 +97,16 @@ function buildFixtureImage(scenario) {
   // Without "absolute_redirect off" nginx completes the address with http and its own host.
   const relativeRedirect = scenario === 'change-password-full-address' ? '' : 'absolute_redirect off; ';
   wellKnownLocations.push(`  location = /.well-known/change-password { ${relativeRedirect}return 302 /profile; }`);
+  // As the image does: the copy beside a script for a browser that accepts Brotli.
+  const brotliMaps = [
+    `map $http_accept_encoding $smoke_suffix { ~*\\bbr\\b .br; default "${scenario === 'brotli-for-every-browser' ? '.br' : ''}"; }`,
+    'map $uri $smoke_encoding { ~\\.br$ br; default ""; }',
+  ];
+  const scriptType = scenario === 'brotli-without-type' ? '' : 'types { application/javascript js br; } ';
+  const vary = scenario === 'brotli-without-vary' ? '' : 'add_header Vary "Accept-Encoding"; ';
+  const scriptLocation =
+    `  location ~ ^/assets/.+\\.js$ { ${csp} ${scriptType}${vary}add_header Content-Encoding $smoke_encoding; ` +
+    'try_files $uri$smoke_suffix $uri =404; }';
   writeFileSync(
     join(context, 'Dockerfile'),
     'FROM nginx:1.27-alpine\nCOPY default.conf /etc/nginx/conf.d/default.conf\nCOPY public/ /usr/share/nginx/html/\n',
@@ -104,6 +115,7 @@ function buildFixtureImage(scenario) {
     join(context, 'default.conf'),
     [
       ...quietLog,
+      ...brotliMaps,
       'server {',
       '  listen 80;',
       '  root /usr/share/nginx/html;',
@@ -115,6 +127,7 @@ function buildFixtureImage(scenario) {
       `  location = /explore { ${csp} ${exploreCache} try_files /explore/index.html =404; }`,
       `  location = /explore/ { ${csp} ${noCache} try_files /explore/index.html =404; }`,
       mapLocation,
+      scriptLocation,
       `  location / { ${spaFallback} }`,
       `  location = /index.html { ${csp} ${noCache} }`,
       manifestLocation,
@@ -133,6 +146,10 @@ function buildFixtureImage(scenario) {
     '<!doctype html><html><body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>',
   );
   writeFileSync(join(publicDir, 'assets', 'app.js'), fixtureSource(scenario));
+  if (scenario !== 'scripts-without-brotli') {
+    const compressed = scenario === 'brotli-of-another-build' ? '/* another build */' : fixtureSource(scenario);
+    writeFileSync(join(publicDir, 'assets', 'app.js.br'), brotliCompressSync(compressed));
+  }
   writeFileSync(join(publicDir, 'assets', 'env.js'), fixtureEnvSource(scenario));
   // Like the real page: start-up markup in #root, replaced by the app's own page when it starts.
   writeFileSync(
@@ -212,6 +229,11 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
     ['service-worker-not-registered', false, /the page registered no service worker at \/sw\.js after it loaded \(mode on\)/],
     ['self-removing-worker', false, /\/sw\.js is the self-removing worker, but the service worker mode should be on/],
     ['worker-install-fails', false, /the service worker at \/sw\.js was registered but never became active/],
+    ['scripts-without-brotli', false, /\/assets\/app\.js must be sent as Brotli to a browser that accepts it, got HTTP 200 none/],
+    ['brotli-for-every-browser', false, /\/assets\/app\.js must be sent as it is to a browser without Brotli, got HTTP 200 br/],
+    ['brotli-without-type', false, /\/assets\/app\.js has another content-type as Brotli: application\/octet-stream/],
+    ['brotli-without-vary', false, /\/assets\/app\.js must say "Vary: Accept-Encoding"/],
+    ['brotli-of-another-build', false, /\/assets\/app\.js as Brotli is not the same file/],
   ];
 
   try {
@@ -227,6 +249,7 @@ test('production-shaped image smoke detects rc5 failure modes and accepts a moun
           assert.match(output, /csp=enforced/);
           assert.match(output, /VITE_SERVICE_WORKER_MODE=on/);
           assert.match(output, /service workers=\/sw\.js/);
+          assert.match(output, /brotli \/assets\/app\.js = br \d+ of \d+ bytes, without br none/);
         }
         assert.doesNotMatch(output, new RegExp(placeholder));
       });

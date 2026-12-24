@@ -3,9 +3,12 @@ package com.parkio.parking.externalsource.osm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class OsmDisplayLabelPolicyTest {
 
@@ -197,6 +200,32 @@ class OsmDisplayLabelPolicyTest {
         assertThat(OsmDisplayLabelPolicy.select(
                         OsmDisplayLabelPolicy.POLICY_V1, "way/1", Map.of())
                 .nameBearing()).isFalse();
+    }
+
+    /** The labels the policy writes itself say what a car park is, not which one. */
+    @ParameterizedTest
+    @CsvSource(textBlock = """
+            park_ride, yes
+            underground, yes
+            parking, multi-storey
+            covered, yes
+            parking, surface
+            amenity, parking
+            """)
+    void aLabelWithoutANameNamesNoPlace(String tag, String value) {
+        for (String policy : List.of(OsmDisplayLabelPolicy.POLICY_V1, OsmDisplayLabelPolicy.POLICY_LEGACY)) {
+            String label = OsmDisplayLabelPolicy.select(policy, "way/42", Map.of(tag, value)).displayLabel();
+            assertThat(OsmDisplayLabelPolicy.namesThePlace(label)).as(label).isFalse();
+        }
+    }
+
+    @Test
+    void aNameOrAnOperatorNamesThePlace() {
+        for (String tag : List.of("name", "operator", "brand")) {
+            String label = OsmDisplayLabelPolicy.select(
+                    OsmDisplayLabelPolicy.POLICY_V1, "way/42", Map.of(tag, "Kemeraltı")).displayLabel();
+            assertThat(OsmDisplayLabelPolicy.namesThePlace(label)).as(label).isTrue();
+        }
     }
 
     @Test

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -141,7 +143,8 @@ class GradleNeedsSetupJava(unittest.TestCase):
 
     def test_every_form_of_running_the_wrapper_counts(self):
         for script in ("./gradlew build", "gradlew.bat build", "chmod +x gradlew && ./gradlew build",
-                       "set -e\n  ./gradlew :a:test \\\n    --tests X", "(cd x; ../gradlew test)"):
+                       "set -e\n  ./gradlew :a:test \\\n    --tests X", "(cd x; ../gradlew test)",
+                       "bash gradle/image-build.sh bootJar --no-daemon"):
             self.assertEqual(len(check.check_workflow("w.yml", workflow({"run": script}))), 1, script)
 
     def test_making_the_wrapper_executable_is_not_running_it(self):
@@ -240,6 +243,174 @@ class CosignVersion(unittest.TestCase):
             problems = check.check_workflow("w.yml", workflow({"uses": self.INSTALLER, **inputs}))
             self.assertEqual(len(problems), 1, inputs)
             self.assertIn("scripts/lib/cosign-pin.env pins", problems[0])
+
+
+class ScannerContainers(unittest.TestCase):
+    """The scanner gets no Docker socket, and its image comes from the one pinned place."""
+
+    SOCKET = "gives a container the Docker socket"
+    NAMED = "names the Trivy image"
+
+    def one_problem(self, flow, reason):
+        problems = check.check_workflow("w.yml", flow)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(reason, problems[0])
+
+    def test_a_step_that_hands_over_the_docker_socket_is_refused(self):
+        for script in ("docker run --rm -v /var/run/docker.sock:/var/run/docker.sock x/scanner image a:b",
+                       'docker run --rm \\\n  --mount "type=bind,src=/var/run/docker.sock,dst=/s" x/scanner',
+                       "docker run -v /run/docker.sock:/run/docker.sock:ro x/scanner"):
+            self.one_problem(workflow({"run": script}), self.SOCKET)
+
+    def test_a_job_container_or_service_with_the_docker_socket_is_refused(self):
+        mount = ["/var/run/docker.sock:/var/run/docker.sock"]
+        for extra in ({"container": {"image": "x/y", "volumes": mount}}, {"services": {"db": {"image": "x/y", "volumes": mount}}},
+                      {"container": {"image": "x/y", "options": f"-v {mount[0]}"}}):
+            flow = workflow({"run": "true"})
+            flow["jobs"]["build"].update(extra)
+            self.one_problem(flow, self.SOCKET)
+
+    def test_the_scan_of_a_saved_image_passes(self):
+        script = ("# Not with -v /var/run/docker.sock: the scanner would be root on the runner.\n"
+                  "docker save a:b -o image.tar\n"
+                  'docker run --rm -v "$PWD/image.tar:/image.tar:ro" "$TRIVY_IMAGE" image --input /image.tar')
+        step = {"name": "Scan without docker.sock", "run": script}
+        self.assertEqual(check.check_workflow("w.yml", workflow({"uses": "./.github/actions/trivy-image"}, step)), [])
+
+    def test_only_the_pin_names_the_trivy_image(self):
+        for image in ("aquasec/trivy:0.64.1", f"aquasec/trivy:0.64.1@{DIGEST}", "ghcr.io/aquasecurity/trivy:latest"):
+            for step in ({"run": "true", "env": {"TRIVY_IMAGE": image}}, {"run": f"docker run --rm {image} image x"},
+                         {"uses": f"a/b@{SHA}", "with": {"trivy_image": image}}):
+                self.one_problem(workflow(step), self.NAMED)
+            self.one_problem({"env": {"TRIVY_IMAGE": image}, **workflow({"run": "true"})}, self.NAMED)
+            flow = workflow({"run": "true"})
+            flow["jobs"]["build"]["env"] = {"TRIVY_IMAGE": image}
+            self.one_problem(flow, self.NAMED)
+        self.one_problem(workflow({"uses": f"docker://aquasec/trivy@{DIGEST}"}), self.NAMED)
+
+    def test_a_pull_and_the_databases_are_no_scanner(self):
+        for script in ("docker pull --quiet ghcr.io/aquasecurity/trivy:latest >/dev/null",
+                       "docker run x/y --db-repository ghcr.io/aquasecurity/trivy-db:2"):
+            self.assertEqual(check.check_workflow("w.yml", workflow({"run": script})), [], script)
+        self.one_problem(workflow({"run": "docker pull aquasec/trivy:1.0.0 && docker run aquasec/trivy:1.0.0 image x"}), self.NAMED)
+
+    def test_a_composite_action_is_held_to_both_rules(self):
+        steps = {"using": "composite", "steps": [{"run": "docker run -v /run/docker.sock:/s x", "shell": "bash"}]}
+        problems = check.check_action("x/action.yml", {"runs": steps, "inputs": {"i": {"default": "aquasec/trivy:0.64.1"}}})
+        self.assertEqual([self.NAMED in problems[0], self.SOCKET in problems[1], len(problems)], [True, True, 2], problems)
+        self.assertIn(self.NAMED, "".join(check.check_action("x/action.yml", {"runs": {
+            "using": "docker", "image": f"docker://aquasec/trivy@{DIGEST}"}})))
+
+    def test_the_pin_needs_a_version_and_a_digest(self):
+        self.assertIsNone(check.trivy_pin_problem(f"# why\nFROM aquasec/trivy:0.64.1@{DIGEST}\n"))
+        # Without the version Dependabot follows `latest`; without the digest the tag can be moved.
+        for text in ("", f"FROM aquasec/trivy@{DIGEST}\n", "FROM aquasec/trivy:0.64.1\n", f"FROM aquasec/trivy:latest@{DIGEST}\n",
+                     f"FROM other/trivy:0.64.1@{DIGEST}\n", f"FROM aquasec/trivy:0.64.1@{DIGEST}\n" * 2):
+            self.assertIn("needs one FROM line", check.trivy_pin_problem(text) or "", text)
+
+    def test_dependabot_reads_the_pin(self):
+        updates = yaml.safe_load((check.ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))["updates"]
+        docker = [entry for entry in updates if entry["package-ecosystem"] == "docker"]
+        self.assertIn("/.github/actions/trivy-image", [folder for entry in docker for folder in entry["directories"]])
+
+    @unittest.skipIf(os.name == "nt", "runs the action's script with bash")
+    def test_the_action_hands_on_the_pin_and_refuses_an_unpinned_image(self):
+        folder = check.ROOT / ".github" / "actions" / "trivy-image"
+        steps = yaml.safe_load((folder / "action.yml").read_text(encoding="utf-8"))["runs"]["steps"]
+        pinned = (folder / "Dockerfile").read_text(encoding="utf-8")
+        reference = re.search(r"^FROM (\S+)$", pinned, re.M).group(1)
+        for dockerfile, expected in ((pinned, f"TRIVY_IMAGE={reference}\n"), ("FROM aquasec/trivy:0.64.1\n", "")):
+            with tempfile.TemporaryDirectory() as root:
+                Path(root, "Dockerfile").write_text(dockerfile, encoding="utf-8")
+                env = {"PATH": os.environ["PATH"], "GITHUB_ACTION_PATH": root, "GITHUB_ENV": str(Path(root, "env"))}
+                Path(root, "env").touch()
+                done = subprocess.run(["bash", "-c", steps[0]["run"]], env=env, capture_output=True, text=True)
+                self.assertEqual((done.returncode == 0, Path(root, "env").read_text(encoding="utf-8")),
+                                 (expected != "", expected), done.stdout + done.stderr)
+
+
+class SecretsOnPullRequests(unittest.TestCase):
+    """Chaos validation read the map key from the `release` environment: it failed on every pull request of Dependabot."""
+    ON = {"pull_request": {"paths": ["docker/**"]}, "workflow_dispatch": None}
+
+    def problems(self, step=None, job=None, **keys):
+        steps = [step] if step else []
+        return check.check_workflow("w.yml", {"on": self.ON, "jobs": {"build": {"steps": steps, **(job or {})}}, **keys})
+
+    def test_a_secret_is_refused_wherever_it_is_read(self):
+        read = {"KEY": "${{ secrets.MAP_KEY }}"}
+        for label, found in (("step env", self.problems({"env": read, "run": "true"})),
+                             ("script", self.problems({"run": "echo ${{ secrets.MAP_KEY }}"})),
+                             ("comment in a script", self.problems({"run": "# ${{ secrets.MAP_KEY }}"})),
+                             ("action input", self.problems({"uses": "actions/checkout@v7", "with": {"token": "${{ secrets['PAT'] }}"}})),
+                             ("whole object", self.problems({"env": {"ALL": "${{ toJSON(secrets) }}"}, "run": "true"})),
+                             ("fallback", self.problems({"env": {"T": "${{ secrets.PAT || secrets.GITHUB_TOKEN }}"}, "run": "true"})),
+                             ("job env", self.problems(job={"env": read})),
+                             ("job container", self.problems(job={"container": {"image": "x", "credentials": {"password": "${{ SECRETS.PAT }}"}}})),
+                             ("called workflow", self.problems(job={"uses": "./.github/workflows/x.yml", "secrets": "inherit"})),
+                             ("workflow env", self.problems(env=read))):
+            with self.subTest(where=label):
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("reads a secret on pull requests", found[0])
+
+    def test_a_deployment_environment_is_refused(self):
+        for environment in ("release", {"name": "release", "url": "https://example.invalid"}):
+            found = self.problems({"run": "true"}, {"environment": environment})
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("build: runs in a deployment environment on pull requests", found[0])
+
+    def test_the_job_token_and_other_things_called_secrets_pass(self):
+        for step in ({"with": {"password": "${{ secrets.GITHUB_TOKEN }}"}, "uses": "actions/checkout@v7"},
+                     {"env": {"T": "${{ github.token }}"}, "run": "true"},
+                     {"run": "python3 -c 'import secrets; print(secrets.token_urlsafe(48))'"},
+                     {"run": "echo ${{ steps.secrets.outputs.count }}"}):
+            self.assertEqual(self.problems(step), [], step)
+
+    def test_a_job_or_step_of_another_event_may_read_it(self):
+        step = {"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}
+        for guard in ("github.event_name == 'workflow_dispatch'", "'schedule' == github.event_name",
+                      "${{ github.event_name == 'workflow_dispatch' && inputs.offsite }}",
+                      "always() && github.event_name != 'pull_request'"):
+            self.assertEqual(self.problems({**step, "if": guard}), [], guard)
+            self.assertEqual(self.problems(step, {"if": guard, "environment": "release"}), [], guard)
+
+    def test_a_condition_that_lets_a_pull_request_through_is_no_guard(self):
+        step = {"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}
+        for condition in ("github.event_name == 'pull_request'", "github.event_name == 'pull_request_target'",
+                          "github.event_name == 'workflow_dispatch' || inputs.force", "always()",
+                          "!(github.event_name == 'workflow_dispatch')", "github.event_name != 'workflow_dispatch'",
+                          "github.event.pull_request.head.repo.full_name == github.repository"):
+            self.assertEqual(len(self.problems({**step, "if": condition})), 1, condition)
+            self.assertEqual(len(self.problems(step, {"if": condition})), 1, condition)
+
+    def test_only_a_workflow_that_a_pull_request_triggers_is_held_to_it(self):
+        job = {"environment": "release", "steps": [{"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}]}
+        for on in ("push", ["workflow_dispatch"], {"schedule": [{"cron": "0 3 * * 1"}]}):
+            self.assertEqual(check.check_workflow("w.yml", {"on": on, "jobs": {"build": job}}), [], on)
+
+
+class TokenRights(unittest.TestCase):
+    """Security CI gave every job the right to write alerts, and the SBOM jobs could ask for a signing token."""
+
+    def problems(self, granted, jobs=("build", "publish"), **job):
+        workflow = {"on": "push", "jobs": {name: {"steps": [{"run": "true"}], **job} for name in jobs}}
+        return check.check_workflow("w.yml", workflow if granted is None else {**workflow, "permissions": granted})
+
+    def test_a_write_right_for_all_jobs_is_refused(self):
+        for granted, named in (({"contents": "read", "security-events": "write"}, "security-events: write"),
+                               ({"id-token": "write", "attestations": "write"}, "id-token: write, attestations: write"),
+                               ("write-all", "write-all")):
+            found = self.problems(granted)
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith(f"w.yml: gives all 2 jobs {named};"), found[0])
+
+    def test_reading_and_a_right_that_one_job_names_pass(self):
+        for granted in (None, {}, "read-all", {"contents": "read", "actions": "read", "packages": "none"}):
+            self.assertEqual(self.problems(granted), [], granted)
+        self.assertEqual(self.problems({"contents": "read"}, permissions={"packages": "write"}), [])
+
+    def test_a_workflow_of_one_job_may_say_it_at_the_top(self):
+        self.assertEqual(self.problems({"actions": "write"}, jobs=("dispatch",)), [])
 
 
 class CompositeActions(unittest.TestCase):

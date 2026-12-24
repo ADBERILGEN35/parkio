@@ -3,7 +3,7 @@
     "generic": "Bir şeyler ters gitti. Lütfen yeniden deneyin.",
     "sessionExpired": "Oturumunuz sona erdi. Lütfen tekrar giriş yapın.",
     "forbidden": "Bu işlemi gerçekleştirmek için yetkiniz yok.",
-    "notFound": "İstenen kaynak bulunamadı.",
+    "notFound": "Aradığınız şey bulunamadı. Silinmiş ya da taşınmış olabilir.",
     "rateLimited": "Çok fazla deneme yapıldı. Lütfen bir süre bekleyip yeniden deneyin.",
     "serviceUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen yeniden deneyin.",
     "retryInSeconds_one": "{{count}} saniye bekleyip yeniden deneyin.",

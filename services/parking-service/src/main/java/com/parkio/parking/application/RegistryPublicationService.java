@@ -1,6 +1,7 @@
 package com.parkio.parking.application;
 
 import com.parkio.parking.externalsource.MunicipalSourcePublicationPolicy;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.registry.PublicProvenancePublicationPolicy;
 import com.parkio.parking.externalsource.registry.PublicProvenancePublicationPolicy.BoundedProvenance;
 import com.parkio.parking.externalsource.registry.PublicProvenancePublicationPolicy.FieldSource;
@@ -62,6 +63,17 @@ public class RegistryPublicationService {
         this.policy = new PublicProvenancePublicationPolicy(
                 new MunicipalSourcePublicationPolicy(municipalSourceProperties, izelmanProperties));
         this.metrics = metrics;
+    }
+
+    /** A street is no record of the registry: the city's list is the source of all that is said about it. */
+    public Enrichment forStreet() {
+        if (!properties.isProvenancePublicationEnabled()) {
+            metrics.recordHidden();
+            return Enrichment.hidden();
+        }
+        return publish(PublicProvenancePublicationPolicy.PUBLIC_FIELD_ALLOWLIST.stream()
+                .map(field -> new FieldSource(field, IzelmanSourceKeys.ROADSIDE))
+                .toList());
     }
 
     @Transactional(readOnly = true)

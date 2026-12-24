@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { Tabs, usePathname, useRouter } from 'expo-router';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { AppTabBar } from '@/components/navigation/AppTabBar';
 import { ShareSourceSheet, type ShareSource } from '@/features/share/ShareSourceSheet';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
@@ -10,7 +11,11 @@ import {
 import { draftPhotoExists } from '@/features/share/prepareImage';
 import { isDraftPhotoTooOld, useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useT } from '@/i18n/LocaleProvider';
+import { debugLog } from '@/lib/debugLog';
 import { useToast } from '@/providers/ToastProvider';
+import { useTheme } from '@/theme/ThemeProvider';
+
+const pageLayout = pageColumn(['map']);
 
 function returnHrefFromPath(pathname: string): ShareReturnHref | undefined {
   if (pathname.includes('leaderboard')) return '/(main)/(tabs)/leaderboard';
@@ -25,6 +30,7 @@ export default function TabsLayout() {
   const pathname = usePathname();
   const toast = useToast();
   const t = useT();
+  const theme = useTheme();
   const shareSheetVisible = useShareSheetStore((s) => s.visible);
   const openSheet = useShareSheetStore((s) => s.open);
   const closeSheet = useShareSheetStore((s) => s.close);
@@ -32,7 +38,7 @@ export default function TabsLayout() {
 
   const openShare = useCallback(
     (source: ShareSource) => {
-      console.info(`[ShareSheet] onPick source=${source} -> navigate share wizard`);
+      debugLog(`[ShareSheet] onPick source=${source} -> navigate share wizard`);
       const entry = useShareSheetStore.getState().entry;
       beginSession(entry, returnHrefFromPath(pathname));
       closeSheet();
@@ -62,7 +68,9 @@ export default function TabsLayout() {
   return (
     <>
       <Tabs
-        screenOptions={{ headerShown: false }}
+        screenLayout={pageLayout}
+        // Without a colour of its own the scene beside a page is React Navigation's light grey.
+        screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.background } }}
         tabBar={(props) => (
           <AppTabBar {...props} onSharePress={() => openSheet('tab-bar')} />
         )}

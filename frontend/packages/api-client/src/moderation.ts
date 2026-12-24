@@ -8,8 +8,10 @@ import type {
   ModerationCase,
   ModerationReport,
   ModerationStatus,
+  OpenSharerCaseRequest,
   ResolveAppealRequest,
   ResolveCaseRequest,
+  SharerCaseLink,
   SpotReviewDecisionRequest,
 } from '@parkio/types';
 import { withUuidPathId } from './pathId';
@@ -151,6 +153,38 @@ export function createModerationApi(client: AxiosInstance) {
             params: paging,
             signal: options?.signal,
           })
+          .then((r) => r.data),
+      );
+    },
+
+    /**
+     * ADMIN: opens a case about the account that shared a spot, from a case about the spot or from
+     * the spot in the review queue. `isNew` is false when the account already had an open case: the
+     * answer is that one, unchanged. 409 SPOT_OWNER_UNKNOWN when it is not known who shared the spot.
+     */
+    openSharerCase(
+      from: { caseId: string } | { spotId: string },
+      request: OpenSharerCaseRequest,
+    ): Promise<{ moderationCase: ModerationCase; isNew: boolean }> {
+      const post = (path: string) =>
+        client
+          .post<ModerationCase>(path, request)
+          .then((r) => ({ moderationCase: r.data, isNew: r.status === 201 }));
+      return 'caseId' in from
+        ? withUuidPathId(from.caseId, 'caseId', (id) => post(`/moderation/cases/${id}/sharer-cases`))
+        : withUuidPathId(from.spotId, 'spotId', (id) =>
+            post(`/moderation/spot-reviews/${id}/sharer-cases`),
+          );
+    },
+
+    /**
+     * ADMIN: the steps between a case about a spot and the cases about its sharer, newest first, for
+     * a case of either kind. A server without this endpoint answers 404 with no code.
+     */
+    getSharerCaseLinks(caseId: string, options?: RequestOptions): Promise<SharerCaseLink[]> {
+      return withUuidPathId(caseId, 'caseId', (id) =>
+        client
+          .get<SharerCaseLink[]>(`/moderation/cases/${id}/sharer-cases`, { signal: options?.signal })
           .then((r) => r.data),
       );
     },

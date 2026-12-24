@@ -7,8 +7,9 @@ import {
   createCreateSpotMutationOptions,
   createReportSpotMutationOptions,
   createVerifySpotMutationOptions,
+  createWithdrawSpotMutationOptions,
 } from '@/data/mutation-options/parking';
-import { useAccountMutation } from './useAccountMutation';
+import { useAccountMutation, useSignedInAccount } from './useAccountMutation';
 
 export function useVerifySpotMutation(spotId: string) {
   const sdk = useParkioSdk();
@@ -24,6 +25,16 @@ export function useClaimSpotMutation(spotId: string) {
   const sdk = useParkioSdk();
   const queryClient = useQueryClient();
   return useAccountMutation(parkingKeys.spot(spotId), createClaimSpotMutationOptions(sdk, queryClient, spotId));
+}
+
+export function useWithdrawSpotMutation(spotId: string) {
+  const sdk = useParkioSdk();
+  const queryClient = useQueryClient();
+  const { isStillSignedIn } = useSignedInAccount();
+  return useAccountMutation(
+    parkingKeys.spot(spotId),
+    createWithdrawSpotMutationOptions(sdk, queryClient, spotId, isStillSignedIn),
+  );
 }
 
 export function useCreateSpotMutation() {

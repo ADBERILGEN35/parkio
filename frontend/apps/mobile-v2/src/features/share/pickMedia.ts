@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Linking, Platform } from 'react-native';
+import { debugLog } from '@/lib/debugLog';
 
 export type MediaPickResult =
   | { status: 'picked'; asset: ImagePicker.ImagePickerAsset }
@@ -46,19 +47,19 @@ function launchGallery(): Promise<ImagePicker.ImagePickerResult> {
  */
 export async function pickImageFromGallery(): Promise<MediaPickResult> {
   try {
-    console.info('[pickMedia] launchImageLibraryAsync called');
+    debugLog('[pickMedia] launchImageLibraryAsync called');
     const result = await launchGallery();
 
     if (result.canceled || !result.assets?.[0]) {
-      console.info('[pickMedia] launchImageLibraryAsync result=cancelled');
+      debugLog('[pickMedia] launchImageLibraryAsync result=cancelled');
       return { status: 'cancelled' };
     }
 
-    console.info('[pickMedia] launchImageLibraryAsync result=success');
+    debugLog('[pickMedia] launchImageLibraryAsync result=success');
     return { status: 'picked', asset: result.assets[0] };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'gallery_failed';
-    console.info('[pickMedia] launchImageLibraryAsync result=error');
+    debugLog('[pickMedia] launchImageLibraryAsync result=error');
     console.warn('[share] gallery pick failed', Platform.OS, message);
     // After Android rebuilt the page (another text size, for one) the library cannot open the
     // picker any more until the app starts again; a second try does not help.
@@ -89,7 +90,7 @@ export async function takeLostGalleryPick(): Promise<MediaPickResult | null> {
 /** Optional camera picker path for diagnostics (share flow prefers CameraView). */
 export async function pickImageFromCamera(): Promise<MediaPickResult> {
   try {
-    console.info('[pickMedia] camera permission request started');
+    debugLog('[pickMedia] camera permission request started');
     const current = await ImagePicker.getCameraPermissionsAsync();
     let granted = current.granted;
     let canAskAgain = current.canAskAgain;
@@ -100,13 +101,13 @@ export async function pickImageFromCamera(): Promise<MediaPickResult> {
       canAskAgain = requested.canAskAgain;
     }
 
-    console.info(`[pickMedia] camera permission result=${granted ? 'granted' : 'denied'}`);
+    debugLog(`[pickMedia] camera permission result=${granted ? 'granted' : 'denied'}`);
 
     if (!granted) {
       return { status: 'permission_denied', canAskAgain };
     }
 
-    console.info('[pickMedia] launchCameraAsync called');
+    debugLog('[pickMedia] launchCameraAsync called');
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
       quality: 1,
@@ -114,15 +115,15 @@ export async function pickImageFromCamera(): Promise<MediaPickResult> {
     });
 
     if (result.canceled || !result.assets?.[0]) {
-      console.info('[pickMedia] launchCameraAsync result=cancelled');
+      debugLog('[pickMedia] launchCameraAsync result=cancelled');
       return { status: 'cancelled' };
     }
 
-    console.info('[pickMedia] launchCameraAsync result=success');
+    debugLog('[pickMedia] launchCameraAsync result=success');
     return { status: 'picked', asset: result.assets[0] };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'camera_failed';
-    console.info('[pickMedia] launchCameraAsync result=error');
+    debugLog('[pickMedia] launchCameraAsync result=error');
     console.warn('[share] camera pick failed', Platform.OS, message);
     return { status: 'error', message };
   }

@@ -15,9 +15,10 @@ import java.time.Duration;
 import java.util.Optional;
 
 /**
- * Disposable MinIO helpers for the object-lock ITs. MinIO answers {@code /minio/health/ready}
- * before every subsystem is up (and again right after a docker unpause): object-lock bucket
- * creation can then fail with XMinioServerNotInitialized, so it is retried for a bounded time.
+ * Disposable MinIO helpers for the object-lock ITs. MinIO takes requests before every subsystem is
+ * up (and again right after a docker unpause): object-lock bucket creation can then fail with
+ * XMinioServerNotInitialized, so it is retried for a bounded time. {@code /minio/health/cluster}
+ * answers 503 until then; {@code /minio/health/ready} is 200 from the first moment.
  */
 public final class ObjectLockTestBuckets {
 
@@ -75,7 +76,7 @@ public final class ObjectLockTestBuckets {
         while (System.nanoTime() < deadline) {
             try {
                 HttpURLConnection connection =
-                        (HttpURLConnection) URI.create(endpoint + "/minio/health/ready").toURL().openConnection();
+                        (HttpURLConnection) URI.create(endpoint + "/minio/health/cluster").toURL().openConnection();
                 connection.setConnectTimeout(2000);
                 connection.setReadTimeout(2000);
                 if (connection.getResponseCode() == 200) {

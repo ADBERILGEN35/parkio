@@ -18,6 +18,11 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   (sync in-memory cache + SecureStore mirror), single-flight refresh via
   `setRefreshHandler`, `X-Parkio-Client: mobile` body-token transport,
   `sessionEpoch` teardown guard. See `src/services/{api,auth,tokenStorage}.ts`.
+- **Old versions:** every request names the installed app, for example
+  `X-Parkio-Client-Version: android/1.4.2+17`. When the server answers any request with
+  HTTP 426 and the code `CLIENT_UPDATE_REQUIRED`, the root layout shows
+  `UpdateRequiredScreen` in place of the Stack; the session stays. The rule for the server
+  is in `docs/operations/mobile-release-policy.md` ("Old versions of the app").
 - **Map:** MapLibre GL JS inside a `react-native-webview` (key-free OSM raster,
   CSS-filtered to the calm pale basemap; dark filter in dark mode). DOM markers
   (≤50 spots by level policy) implement the exact pill+freshness-ring design

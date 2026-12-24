@@ -346,7 +346,8 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       {device.status === 'denied' && !location ? (
         <Button
           // Named by what a press does: the system dialog while it can still be shown, else Settings.
-          label={device.canAskAgain ? t('common.allow') : t('map.permission.openSettings')}
+          // Not "Devam": the page's own button under it says that.
+          label={device.canAskAgain ? t('share.location.askPermission') : t('map.permission.openSettings')}
           variant="tonal"
           size="md"
           // A permanent denial answers the request at once, with no dialog: only Settings can grant it.

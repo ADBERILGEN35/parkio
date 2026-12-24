@@ -26,7 +26,7 @@ If the storage code starts to use another S3 call, add its action to the policy 
 
 ## Switch an existing host
 
-The order matters: the account has to exist before media-service uses it. Run the commands from the release checkout, with `PARKIO_ENV_FILE` set as usual.
+The order matters: the account has to exist before media-service uses it. Run the commands in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 
 1. **Before the release**, add the two lines to the host's env file. The running release ignores them. Without the password, the new release's compose files refuse every command and change nothing. Generate it with `openssl rand -hex 24`.
    ```bash

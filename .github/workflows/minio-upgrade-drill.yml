@@ -23,6 +23,7 @@ on:
       - "scripts/ci/minio-upgrade-drill.sh"
       - "scripts/ci/publish_minio_images.py"
       - ".github/workflows/minio-upgrade-drill.yml"
+      - ".github/actions/trivy-image/**"
 
 permissions:
   contents: read
@@ -35,7 +36,6 @@ concurrency:
 env:
   MINIO_NEW_IMAGE: parkio-minio:candidate
   MINIO_NEW_MC_IMAGE: parkio-mc:candidate
-  TRIVY_IMAGE: aquasec/trivy:0.64.1
 
 jobs:
   drill:
@@ -80,12 +80,18 @@ jobs:
           echo "BUILT_SERVER_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_IMAGE")" >> "$GITHUB_ENV"
           echo "BUILT_CLIENT_ID=$(docker image inspect -f '{{.Id}}' "$MINIO_NEW_MC_IMAGE")" >> "$GITHUB_ENV"
 
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
+
+      # The scanner reads a file: with the Docker socket it could change the images that the publish job gets.
       - name: Scan the images (HIGH and CRITICAL block)
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scan"
           for image in "$MINIO_NEW_IMAGE" "$MINIO_NEW_MC_IMAGE"; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy:/root/.cache" \
-              "$TRIVY_IMAGE" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image"
+            docker save "$image" -o "$RUNNER_TEMP/scan/$image"
+            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -w /scan -v "$RUNNER_TEMP/trivy:/root/.cache" \
+              "$TRIVY_IMAGE" image --input "$image" --scanners vuln --severity HIGH,CRITICAL --exit-code 1
           done
 
       - name: Upgrade and rollback drill
@@ -96,6 +102,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
 
       # The tests pin the deployed image. In this checkout only, point them at the candidate.
       - name: MinIO integration tests against the candidate

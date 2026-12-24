@@ -91,7 +91,8 @@ before any drill.
 - **Network:** inbound SSH from the operator IP only. Outbound allowed **only** to
   `storage.googleapis.com` (and GitHub for the clone) during §3, then **all egress denied** before §4.
 - **Engine:** one `postgis/postgis` container matching the live parking image from §0
-  (target **server**). It serves all ten databases, since a PostGIS image is a superset of
+  (target **server**), or the image of before if the stamp is older than the
+  [upgrade of parking's database](parking-database-upgrade-runbook.md#afterwards). It serves all ten databases, since a PostGIS image is a superset of
   `postgres:16`. Restore SQL is applied by an **identified client image**
   (`PARKIO_RESTORE_PSQL_IMAGE`, default in CI: `postgres:16.10`) that understands the dump's
   meta-commands. The two are not interchangeable: CI run 35883781803 failed when the older

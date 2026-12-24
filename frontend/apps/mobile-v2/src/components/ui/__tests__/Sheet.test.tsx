@@ -46,6 +46,16 @@ describe('Sheet hit targets', () => {
     expect(panelStyle.elevation).toBe(16);
   });
 
+  it('lets a screen reader jump to the title as a heading', () => {
+    const { getByRole } = renderWithProviders(
+      <Sheet visible onClose={jest.fn()} title="Test sheet">
+        <Button label="Primary action" onPress={jest.fn()} />
+      </Sheet>,
+    );
+
+    expect(getByRole('header', { name: 'Test sheet' })).toBeOnTheScreen();
+  });
+
   it('dismisses when the backdrop is pressed', () => {
     const onClose = jest.fn();
     const { getByTestId } = renderWithProviders(

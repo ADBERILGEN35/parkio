@@ -11,6 +11,7 @@ import {
   type LatLng,
 } from '@parkio/geo';
 import type { GeocodeResult, MunicipalFacility } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -609,6 +610,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
+    maxWidth: PAGE_MAX_WIDTH,
     gap: 8,
     zIndex: 2,
   },

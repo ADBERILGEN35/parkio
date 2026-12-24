@@ -39,7 +39,7 @@ Out of scope:
 - No offset/cursor for spot discovery.
 
 ### Geospatial
-- WGS84 SRID 4326 geography, GIST index `idx_parking_spots_location`.
+- WGS84 SRID 4326 geography, GIST index `idx_parking_spots_location_live` (the live spots, which are all a search asks for).
 - Radius default 1000 m, max 50000 m.
 
 ### Caching

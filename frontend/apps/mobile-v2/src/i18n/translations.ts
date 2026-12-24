@@ -48,7 +48,6 @@ export const tr = {
   'common.close': 'Kapat',
   'common.delete': 'Sil',
   'common.skip': 'Atla',
-  'common.allow': 'İzin ver',
   'common.notNow': 'Şimdi değil',
   'common.loading': 'Yükleniyor…',
   'common.offline': 'Bağlantı yok',
@@ -63,6 +62,8 @@ export const tr = {
   'common.justNow': 'şimdi',
   'common.timeAgo': '{time} önce',
   'common.percent': '%{value}',
+  // For a value the server learned after this app was built, in a group without its own `UNKNOWN`.
+  'common.unknown': 'Bilinmiyor',
   'common.error.generic': 'Bir şeyler ters gitti. Lütfen tekrar deneyin.',
   'common.error.network': 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.',
   'common.error.timeout': 'İstek zaman aşımına uğradı. Lütfen tekrar deneyin.',
@@ -77,6 +78,10 @@ export const tr = {
   'common.crash.title': 'Bu ekran açılamadı',
   'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
   'common.crash.home': 'Başlangıca dön',
+  'update.required.title': 'Uygulamayı güncelleyin',
+  'update.required.body':
+    "Bu sürüm artık desteklenmiyor. Parkio'yu kullanmaya devam etmek için uygulama mağazasından yeni sürümü yükleyin.",
+  'update.required.openStore': "Google Play'i aç",
   'common.requiredField': 'Bu alan zorunlu',
 
   // ── Spot status (icon + label everywhere, never color alone) ─────────────
@@ -89,6 +94,8 @@ export const tr = {
   'status.FILLED': 'Dolu',
   'status.EXPIRED': 'Süresi doldu',
   'status.REJECTED': 'Reddedildi',
+  // `<group>.UNKNOWN`: shown for a value the server learned after this app was built (translate.ts).
+  'status.UNKNOWN': 'Durumu bilinmiyor',
 
   // ── Spot vehicle fit ─────────────────────────────────────────────────────
   'vehicle.SEDAN': 'Sedan',
@@ -97,6 +104,7 @@ export const tr = {
   'vehicle.VAN': 'Panelvan',
   'vehicle.MOTORCYCLE': 'Motosiklet',
   'vehicle.ANY': 'Tüm araçlar',
+  'vehicle.UNKNOWN': 'Başka araç türü',
   'vehicle.more': '+{count}',
   'vehicle.moreLabel': '{count} boyut daha',
 
@@ -113,6 +121,7 @@ export const tr = {
   'legal.LEGAL': 'Yasal görünüyor',
   'legal.UNCERTAIN': 'Belirsiz',
   'legal.ILLEGAL_OR_RISKY': 'Yasadışı veya riskli',
+  'legal.UNKNOWN': 'Yasal durumu bilinmiyor',
   'legal.advisory': 'Topluluk bildirimi — garanti değildir.',
 
   // ── Trust bands ──────────────────────────────────────────────────────────
@@ -264,6 +273,8 @@ export const tr = {
   'auth.passwordRule.lower': 'Bir küçük harf',
   'auth.passwordRule.digit': 'Bir rakam',
   'auth.passwordRule.common': 'Yaygın bir şifre değil',
+  'auth.passwordRule.met': 'Tamam: {rule}',
+  'auth.passwordRule.needed': 'Gerekli: {rule}',
   'auth.restorePending.title': 'Oturumunuz açılmayı bekliyor',
   'auth.restorePending.body':
     'Oturumunuzu açmak için sunucuya ulaşmamız gerekiyor. Bağlantı geri geldiğinde veya uygulamaya döndüğünüzde yeniden deneyeceğiz.',
@@ -395,6 +406,11 @@ export const tr = {
   'map.initError.webglBody':
     'Bu cihaz harita için gereken grafik desteğini sunmuyor. Diğer ekranları kullanmaya devam edebilirsiniz.',
   'map.initError.retry': 'Yeniden dene',
+  // Read by a screen reader in the map page.
+  'map.page.title': 'Harita',
+  'map.page.toggleAttribution': 'Harita kaynaklarını göster veya gizle',
+  'map.page.userLocation': 'Konumunuz',
+  'map.page.approximateUserLocation': 'Yaklaşık konumunuz',
 
   // Municipal facility detail (MOBILE-MUNI-V2-03)
   'map.municipal.detail.title': 'Belediye otoparkı',
@@ -603,6 +619,7 @@ export const tr = {
   'report.ABUSE_REPORT': 'Hakaret veya kötüye kullanım',
   // A case reason only moderation records, never offered to a reporter (#808).
   'report.AI_UNCERTAIN': 'Yapay zekâ karar veremedi',
+  'report.UNKNOWN': 'Başka bir neden',
 
   // ── Share wizard ─────────────────────────────────────────────────────────
   'share.title': 'Park yeri paylaş',
@@ -657,6 +674,7 @@ export const tr = {
     'Pin yazdığınız adrese taşınmadı. Çıkan önerilerden birini seçin ya da pini haritada siz yerleştirin.',
   'share.location.addressNotFound': 'Adres bulunamadı; pini haritada siz yerleştirin.',
   'share.location.useMyLocation': 'Konumuma git',
+  'share.location.askPermission': 'Konum izni iste',
   'share.location.manualEdited': 'Pin elle düzeltildi',
   'share.location.addressPicked': 'Pin seçtiğiniz adrese taşındı',
   'share.details.description': 'Açıklama',
@@ -784,6 +802,7 @@ export const tr = {
   'impact.ledger.lost': '{points} puan düşüldü',
   'impact.roadmap.title': 'Seviye yol haritası',
   'impact.roadmap.perLevel': '{radius} · {results} sonuç · günde {views} görüntüleme',
+  'impact.source.UNKNOWN': 'Puan hareketi',
   'impact.source.PARKING_UPLOAD': 'Park yeri paylaşıldı',
   'impact.source.PARKING_VERIFIED': 'Park yeri doğrulandı',
   'impact.source.PARKING_CLAIMED': 'Park yeri alındı',
@@ -893,6 +912,7 @@ export const tr = {
   'reports.appeal.OPEN': 'İtiraz açık',
   'reports.appeal.ACCEPTED': 'İtiraz kabul edildi',
   'reports.appeal.REJECTED': 'İtiraz reddedildi',
+  'reports.appeal.UNKNOWN': 'İtiraz edildi',
   'reports.appeal.cta': 'İtiraz et',
   'reports.appeal.caseId': 'Vaka numarası',
   'reports.appeal.title': 'Karara itiraz edin',
@@ -904,11 +924,13 @@ export const tr = {
   'reports.target.PARKING_SPOT': 'Park yeri',
   'reports.target.USER': 'Kullanıcı',
   'reports.target.MEDIA': 'Fotoğraf',
+  'reports.target.UNKNOWN': 'Başka bir içerik',
 
   // ── Smart Return ─────────────────────────────────────────────────────────
   'smartReturn.title': 'Akıllı Dönüş',
   'smartReturn.loadError': 'Akıllı Dönüş ayarlarınız yüklenemedi.',
   'smartReturn.beta': 'Beta',
+  'smartReturn.unavailable': 'Akıllı Dönüş şu anda kullanılamıyor',
   'smartReturn.master': "Akıllı Dönüş'ü kullan",
   'smartReturn.masterHint': 'Dönüş saatine yakın, evinizin çevresindeki gerçek yerleri kontrol ederiz.',
   'smartReturn.home': 'Ev konumu',
@@ -1408,7 +1430,6 @@ export const en: Record<TranslationKey, string> = {
   'common.close': 'Close',
   'common.delete': 'Delete',
   'common.skip': 'Skip',
-  'common.allow': 'Allow',
   'common.notNow': 'Not now',
   'common.loading': 'Loading…',
   'common.offline': 'No connection',
@@ -1423,6 +1444,7 @@ export const en: Record<TranslationKey, string> = {
   'common.justNow': 'now',
   'common.timeAgo': '{time} ago',
   'common.percent': '{value}%',
+  'common.unknown': 'Unknown',
   'common.error.generic': 'Something went wrong. Please try again.',
   'common.error.network': 'Could not reach the server. Check your connection.',
   'common.error.timeout': 'The request timed out. Please try again.',
@@ -1435,6 +1457,10 @@ export const en: Record<TranslationKey, string> = {
   'common.crash.title': 'This screen could not open',
   'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
   'common.crash.home': 'Back to the start',
+  'update.required.title': 'Update the app',
+  'update.required.body':
+    'This version is no longer supported. Install the new version from the app store to keep using Parkio.',
+  'update.required.openStore': 'Open Google Play',
   'common.requiredField': 'This field is required',
 
   'status.PENDING_VALIDATION': 'Validating',
@@ -1446,6 +1472,7 @@ export const en: Record<TranslationKey, string> = {
   'status.FILLED': 'Filled',
   'status.EXPIRED': 'Expired',
   'status.REJECTED': 'Rejected',
+  'status.UNKNOWN': 'Status unknown',
 
   'vehicle.SEDAN': 'Sedan',
   'vehicle.HATCHBACK': 'Hatchback',
@@ -1453,6 +1480,7 @@ export const en: Record<TranslationKey, string> = {
   'vehicle.VAN': 'Van',
   'vehicle.MOTORCYCLE': 'Motorcycle',
   'vehicle.ANY': 'All vehicles',
+  'vehicle.UNKNOWN': 'Other vehicle type',
   'vehicle.more': '+{count}',
   // No plural forms here: "and 1 more" / "and 3 more" read right after the sizes before it.
   'vehicle.moreLabel': 'and {count} more',
@@ -1468,6 +1496,7 @@ export const en: Record<TranslationKey, string> = {
   'legal.LEGAL': 'Looks legal',
   'legal.UNCERTAIN': 'Uncertain',
   'legal.ILLEGAL_OR_RISKY': 'Illegal or risky',
+  'legal.UNKNOWN': 'Legal status unknown',
   'legal.advisory': 'Community-reported — not a guarantee.',
 
   'trust.UNTRUSTED': 'Untrusted',
@@ -1610,6 +1639,8 @@ export const en: Record<TranslationKey, string> = {
   'auth.passwordRule.lower': 'One lowercase letter',
   'auth.passwordRule.digit': 'One digit',
   'auth.passwordRule.common': 'Not a common password',
+  'auth.passwordRule.met': 'Met: {rule}',
+  'auth.passwordRule.needed': 'Needed: {rule}',
   'auth.restorePending.title': 'Your session is waiting to open',
   'auth.restorePending.body':
     'We need to reach the server to open your session. We will try again when the connection is back or when you return to the app.',
@@ -1734,6 +1765,10 @@ export const en: Record<TranslationKey, string> = {
   'map.initError.webglBody':
     'This device does not provide the graphics support required for the map. You can keep using other screens.',
   'map.initError.retry': 'Try again',
+  'map.page.title': 'Map',
+  'map.page.toggleAttribution': 'Show or hide the map credits',
+  'map.page.userLocation': 'Your location',
+  'map.page.approximateUserLocation': 'Your approximate location',
 
   'map.municipal.detail.title': 'Municipal parking',
   'map.municipal.detail.occupancySection': 'Occupancy',
@@ -1938,6 +1973,7 @@ export const en: Record<TranslationKey, string> = {
   'report.SPAM_BEHAVIOR': 'Spam',
   'report.ABUSE_REPORT': 'Abuse or harassment',
   'report.AI_UNCERTAIN': 'AI could not decide',
+  'report.UNKNOWN': 'Another reason',
 
   'share.title': 'Share a spot',
   'share.source.camera': 'Take a photo',
@@ -1990,6 +2026,7 @@ export const en: Record<TranslationKey, string> = {
     'The pin has not moved to the address you typed. Pick one of the suggestions, or place the pin on the map yourself.',
   'share.location.addressNotFound': 'No address found; place the pin on the map yourself.',
   'share.location.useMyLocation': 'Go to my location',
+  'share.location.askPermission': 'Ask for location access',
   'share.location.manualEdited': 'Pin adjusted manually',
   'share.location.addressPicked': 'Pin moved to the address you picked',
   'share.details.description': 'Description',
@@ -2110,6 +2147,7 @@ export const en: Record<TranslationKey, string> = {
   'impact.ledger.lost': '{points} points deducted',
   'impact.roadmap.title': 'Level roadmap',
   'impact.roadmap.perLevel': '{radius} · {results} results · {views} views a day',
+  'impact.source.UNKNOWN': 'Points update',
   'impact.source.PARKING_UPLOAD': 'Spot shared',
   'impact.source.PARKING_VERIFIED': 'Spot verified',
   'impact.source.PARKING_CLAIMED': 'Spot claimed',
@@ -2213,6 +2251,7 @@ export const en: Record<TranslationKey, string> = {
   'reports.appeal.OPEN': 'Appeal open',
   'reports.appeal.ACCEPTED': 'Appeal accepted',
   'reports.appeal.REJECTED': 'Appeal rejected',
+  'reports.appeal.UNKNOWN': 'Appealed',
   'reports.appeal.cta': 'Appeal',
   'reports.appeal.caseId': 'Case number',
   'reports.appeal.title': 'Appeal this decision',
@@ -2224,10 +2263,12 @@ export const en: Record<TranslationKey, string> = {
   'reports.target.PARKING_SPOT': 'Parking spot',
   'reports.target.USER': 'User',
   'reports.target.MEDIA': 'Photo',
+  'reports.target.UNKNOWN': 'Other content',
 
   'smartReturn.title': 'Smart Return',
   'smartReturn.loadError': 'Your Smart Return settings could not be loaded.',
   'smartReturn.beta': 'Beta',
+  'smartReturn.unavailable': 'Smart Return is not available right now',
   'smartReturn.master': 'Use Smart Return',
   'smartReturn.masterHint': 'Near your return time, we check for real spots around your home.',
   'smartReturn.home': 'Home location',

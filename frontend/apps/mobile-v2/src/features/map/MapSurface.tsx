@@ -12,7 +12,7 @@ import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle }
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { LatLng } from '@parkio/geo';
 import { AppText } from '@/components/ui/AppText';
-import { useT } from '@/i18n/LocaleProvider';
+import { useLocale } from '@/i18n/LocaleProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -22,6 +22,7 @@ import {
   type MapMunicipalMarkerPayload,
   type MapSpotMarker,
 } from './mapHtml';
+import { mapUserAgentName } from './mapUserAgent';
 import {
   shouldAllowMapWebViewNavigation,
   shouldAllowMapWebViewOpenWindow,
@@ -151,7 +152,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
   ref,
 ) {
   const theme = useTheme();
-  const t = useT();
+  const { locale, t } = useLocale();
   const webViewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
   const loadedRef = useRef(false);
@@ -185,6 +186,13 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       interactive,
       forceInitFailure,
       emitMove,
+      language: locale,
+      labels: {
+        map: t('map.page.title'),
+        toggleAttribution: t('map.page.toggleAttribution'),
+        userLocation: t('map.page.userLocation'),
+        approximateUserLocation: t('map.page.approximateUserLocation'),
+      },
       colors: {
         fresh: dark ? '#4D8DFF' : '#0050CB',
         aging: dark ? '#FFB955' : '#A06500',
@@ -202,9 +210,9 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
       },
     });
     return { documentId, html };
-    // Theme flip or forced-init test flag warrants a rebuild.
+    // Another theme or language, or the forced-init test flag, warrants a rebuild.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme.mode, forceInitFailure, emitMove, webViewEpoch]);
+  }, [theme.mode, locale, forceInitFailure, emitMove, webViewEpoch]);
 
   // A new document starts without the bridge: queue commands until it boots, and give up on it
   // if it never does (blocked script, hung renderer).
@@ -428,6 +436,7 @@ export const MapSurface = forwardRef<MapSurfaceHandle, MapSurfaceProps>(function
         }}
         // Inline HTML document only — no remote top-level origins.
         originWhitelist={['about:blank']}
+        applicationNameForUserAgent={mapUserAgentName()}
         javaScriptEnabled
         // MapLibre DOM markers / localStorage not required; keep false for surface area.
         domStorageEnabled={false}

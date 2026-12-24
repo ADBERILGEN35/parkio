@@ -219,7 +219,7 @@ class UnverifiedAddressRegistrationPostgresIT {
             String link;
             if (finishLinks.isEmpty()) {
                 // The first registration had the slot and mailed a link the second cleared: "Forgot password".
-                auth.forgotPassword(new ForgotPasswordCommand(email));
+                auth.forgotPassword(new ForgotPasswordCommand(email), Runnable::run);
                 ArgumentCaptor<String> reset = ArgumentCaptor.forClass(String.class);
                 verify(passwordResetEmailSender).sendResetLink(eq(email), reset.capture(), any());
                 link = reset.getValue();
@@ -492,9 +492,9 @@ class UnverifiedAddressRegistrationPostgresIT {
         verify(passwordResetEmailSender, never()).sendFinishRegistrationLink(anyString(), anyString(), any());
         assertSignInRefused(cooled, OWNER_PASSWORD);
 
-        auth.resendVerification(new ResendVerificationCommand(cooled));
+        auth.resendVerification(new ResendVerificationCommand(cooled), Runnable::run);
         String finishLink = finishLink(cooled, EmailLocale.TR);
-        auth.forgotPassword(new ForgotPasswordCommand(cooled));
+        auth.forgotPassword(new ForgotPasswordCommand(cooled), Runnable::run);
         ArgumentCaptor<String> resetLink = ArgumentCaptor.forClass(String.class);
         verify(passwordResetEmailSender).sendResetLink(eq(cooled), resetLink.capture(), any());
 

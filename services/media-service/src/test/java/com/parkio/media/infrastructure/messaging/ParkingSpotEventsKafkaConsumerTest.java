@@ -80,6 +80,24 @@ class ParkingSpotEventsKafkaConsumerTest {
         assertThat(acked).isTrue();
     }
 
+    /** The photo of a spot its owner withdrew stays: the owner and moderators still open it. */
+    @Test
+    void aSpotItsOwnerWithdrewKeepsItsPhoto() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spot = UUID.randomUUID();
+        AtomicBoolean acked = new AtomicBoolean();
+        EventEnvelope envelope = new EventEnvelope(eventId, "ParkingSpotExpired", "ParkingSpot", spot, AT, 1, null,
+                objectMapper.valueToTree(Map.of("eventId", eventId, "parkingSpotId", spot,
+                        "ownerUserId", UUID.randomUUID(), "status", "EXPIRED", "occurredAt", AT.toString(),
+                        "reason", "WITHDRAWN_BY_OWNER")));
+
+        consumer.onMessage(new ConsumerRecord<>(ParkingSpotEventsKafkaConsumer.TOPIC, 0, 0L, spot.toString(),
+                objectMapper.writeValueAsString(envelope)), null, () -> acked.set(true));
+
+        verifyNoInteractions(attachments);
+        assertThat(acked).isTrue();
+    }
+
     private ConsumerRecord<String, String> record(UUID eventId, String type, UUID spot, UUID media) throws Exception {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("eventId", eventId.toString());

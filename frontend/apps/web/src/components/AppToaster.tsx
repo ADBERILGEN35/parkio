@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
+import { ERROR_TIME } from '@/lib/toast';
 
 /**
  * Sonner's light rich-colour text is below WCAG AA (4.5:1) on its own backgrounds: success 4.29,
@@ -97,7 +98,8 @@ export function AppToaster() {
       // Sonner's own names are English ("Notifications", "Close toast") in every language.
       containerAriaLabel={t('toasts.region')}
       toastOptions={{
-        duration: 4500,
+        // For a message that names no time of its own: the language loader's error (i18n/index.ts).
+        duration: ERROR_TIME,
         className: 'font-sans',
         // Sonner's own 13 px, in rem: a toast grows with the reader's text size too.
         style: { fontSize: '0.8125rem' },

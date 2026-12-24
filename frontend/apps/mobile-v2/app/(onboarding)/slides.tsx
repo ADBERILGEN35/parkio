@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { BackHandler, FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { PulseMotif } from '@/components/ui/PulseMotif';
@@ -27,7 +28,7 @@ export default function SlidesScreen() {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const width = Math.min(useWindowDimensions().width, PAGE_MAX_WIDTH);
   const listRef = useRef<FlatList<Slide>>(null);
   const [index, setIndex] = useState(0);
   const { colors } = theme;

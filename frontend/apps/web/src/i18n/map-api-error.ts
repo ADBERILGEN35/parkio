@@ -14,6 +14,13 @@ export function mapApiErrorCode(error: ParkioApiError, t: TFunction): string | n
 /** i18next's `t`, or the narrower translator the auth forms pass. */
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+/** "4 dakika bekleyip yeniden deneyin." */
+export function describeWait(seconds: number, t: TFunction | Translate): string {
+  if (seconds < 60) return t('errors:common.retryInSeconds', { count: seconds });
+  if (seconds < 3600) return t('errors:common.retryInMinutes', { count: Math.ceil(seconds / 60) });
+  return t('errors:common.retryInHours', { count: Math.ceil(seconds / 3600) });
+}
+
 /**
  * How long the server asked to wait, as a sentence (`Retry-After` on a 429 or 503, which the gateway
  * sends), or null when it named no wait. The app does not retry on its own; the user is told when
@@ -25,10 +32,7 @@ export function describeRetryWait(
 ): string | null {
   if (error.status !== 429 && error.status !== 503) return null;
   const seconds = error.retryAfterSeconds;
-  if (seconds === undefined || seconds <= 0) return null;
-  if (seconds < 60) return t('errors:common.retryInSeconds', { count: seconds });
-  if (seconds < 3600) return t('errors:common.retryInMinutes', { count: Math.ceil(seconds / 60) });
-  return t('errors:common.retryInHours', { count: Math.ceil(seconds / 3600) });
+  return seconds === undefined || seconds <= 0 ? null : describeWait(seconds, t);
 }
 
 /**

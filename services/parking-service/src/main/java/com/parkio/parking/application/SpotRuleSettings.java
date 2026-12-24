@@ -8,7 +8,7 @@ import java.util.Objects;
  * {@code parkio.parking.*}, so the application layer does not depend on Spring configuration types.
  *
  * @param singleReportHides        one negative report hides a spot (the visibility rule before the warning)
- * @param claimUndoWindow          how long after a claim cancelling its record re-opens the spot; zero = off
+ * @param claimUndoWindow          how long after a claim ending its record re-opens the spot; zero = off
  * @param suspensionEndsOpenSpots  a suspension of the owner ends the owner's open spots
  * @param confirmRejectionAfterEnd a moderator's rejection reaching a published spot that has ended is confirmed
  */

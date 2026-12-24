@@ -23,10 +23,10 @@
   },
   "preferences": {
     "title": "Preferences",
-    "description": "Set your notification and analytics preferences.",
+    "description": "Set your notification and statistics preferences.",
     "notificationsEnabled": "Push notifications",
     "notificationsHint": "When off, no push notification is sent to your phone, and Smart Return reminders stop too. It has no effect in the browser; your notifications always appear on the Notifications page.",
-    "analyticsConsent": "Anonymous product analytics (optional)",
+    "analyticsConsent": "Anonymous usage statistics (optional)",
     "save": "Save preferences",
     "saving": "Saving…",
     "savedToast": "Preferences saved.",
@@ -40,9 +40,7 @@
     "phoneHint": "An optional + and 8 to 15 digits. Spaces, -, ., ( and ) are ignored.",
     "phoneInvalid": "Enter a valid phone number: an optional + and 8 to 15 digits.",
     "city": "City",
-    "basics": "Profile basics: {{done}}/{{total}} complete",
-    "missing": "Still missing: {{items}}",
-    "basicsComplete": "All profile basics are filled in.",
+    "optional": "{{label}} (optional)",
     "displayNameRequired": "Your display name can be changed but not removed.",
     "save": "Save profile",
     "saving": "Saving…",
@@ -105,7 +103,7 @@
     "trustScore": "Trust score",
     "trustBand": "Trust band",
     "viewHistory": "View level progress and points history",
-    "note": "Streaks, achievements and activity heatmaps are not available yet — only lifetime points, level and trust are tracked today."
+    "note": "Your trust score starts at 100. A moderator’s decision can lower it; spots of yours that are verified or claimed raise it again. No feature depends on it today."
   },
   "impact": {
     "loading": "Loading your impact…",
@@ -119,8 +117,8 @@
     "description": "Checks for free parking near your saved home shortly before you get back, and lets you know if a spot is open.",
     "distanceTitle": "Smart Return search distance",
     "distanceHelp": "Near your return time, we look for free spots within this distance of your home.",
-    "setupHeadline": "Never circle the block again",
-    "setupDescription": "Smart Return checks for parking near home so a spot is waiting when you get back.",
+    "setupHeadline": "Know about free spots before you get home",
+    "setupDescription": "It looks around your home once, shortly before you get back. If no spot is free at that moment, you get no notification.",
     "benefits": {
       "check": "One automatic parking check before you head home.",
       "headsUp": "A heads-up only when a spot opens near your home area.",
@@ -153,7 +151,9 @@
     "wellCheckAround": "We'll check around",
     "checkedHeadline": "We checked parking near home",
     "checkedAt": "Checked at",
+    "notCheckedHeadline": "Today's check could not be made in time.",
     "notificationSentAt": "We sent you a notification at {{time}} with what we found.",
+    "noSpotFound": "There was no free spot near your home at that time.",
     "edit": "Edit",
     "noScheduled": "No Smart Return scheduled today.",
     "drivingAfterAll": "I'm driving after all",
@@ -161,6 +161,7 @@
       "active": "Active",
       "checking": "Checking",
       "checked": "Checked",
+      "notChecked": "Not checked",
       "notToday": "Not today",
       "cancelled": "Cancelled",
       "notSet": "Not set"

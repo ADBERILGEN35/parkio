@@ -2,7 +2,14 @@
 import { rollup, type OutputChunk, type Plugin } from 'rollup';
 import { describe, expect, it } from 'vitest';
 import { PROTECTED_ON_DEMAND, STAFF_ONLY, staticImportsOutOfGroup } from '../vite-plugins/bootAssets';
-import { authPagesFilePlugin, authPagesFileProblem, isAuthPagesFile, isStaffOnly, staffOnDemandPlugin } from '../vite-plugins/staffOnDemand';
+import {
+  authPagesFilePlugin,
+  authPagesFileProblem,
+  isAuthPagesFile,
+  isSignedInPart,
+  isStaffOnly,
+  staffOnDemandPlugin,
+} from '../vite-plugins/staffOnDemand';
 
 const ROOT = '/repo/frontend/apps/web';
 
@@ -153,6 +160,47 @@ describe('staff-only code and the small-chunk merging', () => {
     await expect(build([authPagesFilePlugin() as Plugin])).rejects.toThrow('no file holds src/pages/authPages.ts');
     expect(isAuthPagesFile('C:\\repo\\frontend\\apps\\web\\src\\pages\\authPages.ts')).toBe(true);
     expect(isAuthPagesFile(`${ROOT}/src/pages/LoginPage.tsx`)).toBe(false);
+  });
+
+  it('keeps a small part of the pages behind the sign-in off the signed-out Explore page', async () => {
+    const entry = `${ROOT}/src/start.ts`;
+    const panel = `${ROOT}/src/components/parking/InlineConfirmPanel.tsx`;
+    const explore = `${ROOT}/src/pages/PublicExplorePage.ts`;
+    const withPanel = `import { panel } from '${panel}';`;
+    const withLink = `import { mapsLink } from '../lib/mapsLink';`;
+    const sources: Record<string, string> = {
+      [entry]: ['PublicExplorePage', 'MapPage', 'MySpotsPage']
+        .map((name) => `export const load${name} = () => import('./pages/${name}');`)
+        .join('\n'),
+      [`${ROOT}/src/lib/mapsLink.ts`]: `export const mapsLink = (place) => place + '${'l'.repeat(600)}';`,
+      [panel]: `export const panel = (title) => title + '${'p'.repeat(2500)}';`,
+      [explore]: page('PublicExplorePage', withLink, `mapsLink('a')`, 'e', 9000),
+      [`${ROOT}/src/pages/MapPage.ts`]: page('MapPage', withLink + withPanel, `mapsLink('b') + panel('c')`, 'm', 9000),
+      [`${ROOT}/src/pages/MySpotsPage.ts`]: page('MySpotsPage', withPanel, `panel('d')`, 's', 9000),
+    };
+    const loadedByExplore = async (plugins: Plugin[]) => {
+      const local: Plugin = {
+        name: 'explore-sources',
+        resolveId: (id) => (id === panel ? id : null),
+        load: (id) => sources[id] ?? null,
+      };
+      const bundle = await rollup({ input: entry, plugins: [local, inMemory, ...plugins] });
+      const { output } = await bundle.generate({ format: 'es', experimentalMinChunkSize: 3000 });
+      await bundle.close();
+      const chunks = output.filter((file): file is OutputChunk => file.type === 'chunk');
+      const files = new Set([chunks.find((chunk) => chunk.moduleIds.includes(explore))!.fileName]);
+      for (const name of files) {
+        for (const imported of chunks.find((chunk) => chunk.fileName === name)!.imports) files.add(imported);
+      }
+      return chunks.filter((chunk) => files.has(chunk.fileName)).flatMap((chunk) => chunk.moduleIds);
+    };
+
+    // A piece that Explore shares with the map is folded into the panel's file ...
+    expect(await loadedByExplore([])).toContain(panel);
+    // ... unless the panel is marked.
+    expect(await loadedByExplore([staffOnDemandPlugin() as Plugin])).not.toContain(panel);
+    expect(isSignedInPart('C:\\repo\\frontend\\packages\\validation\\src\\quick-actions.ts')).toBe(true);
+    expect(isSignedInPart(`${ROOT}/src/components/parking/ParkHereStartControl.tsx`)).toBe(false);
   });
 
   it('recognises the staff code by path, Windows ids and query suffixes included', () => {

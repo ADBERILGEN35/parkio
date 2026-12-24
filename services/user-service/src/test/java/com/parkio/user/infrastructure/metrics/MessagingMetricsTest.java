@@ -83,6 +83,51 @@ class MessagingMetricsTest {
         verify(inbox, times(2)).count();
     }
 
+    /**
+     * DB-5: so are the counts of acknowledged dead letters and of the recovery actions, which no alert needs within the
+     * minute. Prometheus asks every 15 seconds.
+     */
+    @Test
+    void theCountsOfAcknowledgedAndRecoveredDeadLettersAreReadOnceAMinute() {
+        MutableClock time = new MutableClock(NOW);
+        when(outbox.countAcknowledgedDeadletters()).thenReturn(3L, 4L);
+        when(outbox.countRecoveryAuditByAction("RETRY")).thenReturn(2L);
+        when(outbox.countRecoveryAuditByAction("ACKNOWLEDGE")).thenReturn(1L);
+        when(outbox.countByDeadLetteredTrue()).thenReturn(5L);
+        metrics = new MessagingMetrics(outbox, inbox, time, registry, REFRESH);
+
+        for (int scrape = 0; scrape < 4; scrape++) {
+            time.now = NOW.plusSeconds(15L * scrape);
+            assertThat(gauge("parkio.outbox.deadlettered.acknowledged.count")).isEqualTo(3.0);
+            assertThat(gauge("parkio.outbox.recovery.retry.count")).isEqualTo(2.0);
+            assertThat(gauge("parkio.outbox.recovery.acknowledged.count")).isEqualTo(1.0);
+            assertThat(gauge("parkio.outbox.deadlettered.count")).isEqualTo(5.0);
+        }
+
+        verify(outbox, times(4)).countByDeadLetteredTrue();
+        verify(outbox, times(1)).countAcknowledgedDeadletters();
+        verify(outbox, times(1)).countRecoveryAuditByAction("RETRY");
+        verify(outbox, times(1)).countRecoveryAuditByAction("ACKNOWLEDGE");
+
+        time.now = NOW.plusSeconds(60);
+        assertThat(gauge("parkio.outbox.deadlettered.acknowledged.count")).as("a minute after the first read")
+                .isEqualTo(4.0);
+    }
+
+    /** A count that failed is not kept for the minute: that scrape reports none, and the next one asks again. */
+    @Test
+    void aFailedCountIsAskedForAgainByTheNextScrape() {
+        when(inbox.count()).thenThrow(new IllegalStateException("synthetic")).thenReturn(40L);
+        metrics = new MessagingMetrics(outbox, inbox, clock, registry, REFRESH);
+
+        assertThat(gauge("parkio.inbox.processed.count")).isNaN();
+        assertThat(gauge("parkio.inbox.processed.count")).isEqualTo(40.0);
+    }
+
+    private double gauge(String name) {
+        return registry.get(name).gauge().value();
+    }
+
     private static final class MutableClock extends Clock {
         private Instant now;
 

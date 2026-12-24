@@ -15,6 +15,9 @@ import jakarta.validation.Valid;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -35,6 +38,8 @@ import reactor.core.publisher.Mono;
 
 @RestController
 public class WaitlistController {
+
+    private static final Logger log = LoggerFactory.getLogger(WaitlistController.class);
 
     private static final WaitlistAcceptedResponse ACCEPTED = new WaitlistAcceptedResponse("accepted");
     private static final WaitlistAcceptedResponse CONFIRMED = new WaitlistAcceptedResponse("confirmed");
@@ -113,14 +118,19 @@ public class WaitlistController {
                         .body(counts));
     }
 
+    /** The page holds names and addresses, so the log names who read it. */
     @GetMapping("/api/v1/waitlist/admin")
     public Mono<ResponseEntity<WaitlistAdminPage>> adminList(
+            @RequestHeader(GatewayHeaders.USER_ID) UUID actorUserId,
             @RequestParam(required = false) WaitlistStatus status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant createdFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant createdTo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return waitlistService.adminList(status, createdFrom, createdTo, page, size)
+                .doOnNext(result -> log.info(
+                        "Waitlist admin page read; actorUserId={}, status={}, createdFrom={}, createdTo={}, page={}, size={}, rows={}",
+                        actorUserId, status, createdFrom, createdTo, result.page(), result.size(), result.content().size()))
                 .map(result -> ResponseEntity.ok()
                         .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
                         .body(result));
@@ -133,10 +143,12 @@ public class WaitlistController {
      * rows matched and whether the export was truncated. {@code createdFrom}/{@code createdTo} are
      * refused: the export filters by confirmation time, not registration time. {@code lang=tr}
      * separates columns with a semicolon (a Turkish spreadsheet reads a comma CSV as one column);
-     * anything else, or no {@code lang}, keeps the comma.
+     * anything else, or no {@code lang}, keeps the comma. The log names who exported, with which filter and how
+     * many rows, before the first row leaves.
      */
     @GetMapping(value = "/api/v1/waitlist/export", produces = "text/csv")
     public Mono<ResponseEntity<Flux<DataBuffer>>> export(
+            @RequestHeader(GatewayHeaders.USER_ID) UUID actorUserId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant confirmedFrom,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant confirmedTo,
             @RequestParam(required = false) String createdFrom,
@@ -147,6 +159,9 @@ public class WaitlistController {
                     "The confirmed export filters by confirmation time; use confirmedFrom and confirmedTo."));
         }
         return waitlistService.export(confirmedFrom, confirmedTo)
+                .doOnNext(export -> log.info(
+                        "Waitlist export; actorUserId={}, confirmedFrom={}, confirmedTo={}, rows={}",
+                        actorUserId, confirmedFrom, confirmedTo, Math.min(export.matchingRows(), export.rowLimit())))
                 .map(export -> ResponseEntity.ok()
                         .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                         .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
