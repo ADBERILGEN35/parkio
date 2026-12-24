@@ -316,6 +316,7 @@ export const tr = {
   'map.searchThisArea': 'Bu bölgede ara',
   'map.recentSearches': 'Son aramalar',
   'map.noPlaceResults': 'Sonuç bulunamadı',
+  'map.search.checkSpelling': 'Yazımı kontrol edin.',
   'map.permission.title': 'Konum kapalı',
   'map.permission.body':
     'Yakınınızdaki yerleri göstermek için konum izni verin — sadece uygulamayı kullanırken.',
@@ -1627,6 +1628,7 @@ export const en: Record<TranslationKey, string> = {
   'map.searchThisArea': 'Search this area',
   'map.recentSearches': 'Recent searches',
   'map.noPlaceResults': 'No results',
+  'map.search.checkSpelling': 'Check the spelling.',
   'map.permission.title': 'Location is off',
   'map.permission.body': 'Allow location to see spots near you — only while using the app.',
   'map.permission.openSettings': 'Open settings',

@@ -181,14 +181,14 @@ export function PublicMapSearchOverlay({
           ) : null}
 
           {empty ? (
-            <AppText
-              variant="bodySm"
-              color={colors.onSurfaceVariant}
-              style={styles.panelHeading}
-              accessibilityLiveRegion="polite"
-            >
-              {t('publicExplore.search.noResults')}
-            </AppText>
+            <View style={styles.panelHeading} accessibilityLiveRegion="polite">
+              <AppText variant="bodySm" color={colors.onSurface}>
+                {t('publicExplore.search.noResults')}
+              </AppText>
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('map.search.checkSpelling')}
+              </AppText>
+            </View>
           ) : null}
           {/* An empty answer can also be a provider outage the server could not report. */}
           {transportError || empty ? (

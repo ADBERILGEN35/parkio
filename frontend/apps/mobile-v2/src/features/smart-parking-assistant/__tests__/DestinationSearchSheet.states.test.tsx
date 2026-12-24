@@ -75,6 +75,7 @@ describe('DestinationSearchSheet search states', () => {
     renderSheet();
     expect(screen.getByText(tr['map.search.error'])).toBeTruthy();
     expect(screen.queryByText(tr['assistant.searchEmpty'])).toBeNull();
+    expect(screen.queryByText('Yazımı kontrol edin.')).toBeNull();
     fireEvent.press(screen.getByTestId('assistant-destination-search-retry'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -105,6 +106,8 @@ describe('DestinationSearchSheet search states', () => {
     mockPlaceSearch.mockReturnValue(search({ data: [] }));
     renderSheet();
     expect(screen.getByText(tr['assistant.searchEmpty'])).toBeTruthy();
+    // DQ-9
+    expect(screen.getByText('Yazımı kontrol edin.')).toBeTruthy();
     expect(screen.queryByTestId('assistant-destination-search-retry')).toBeNull();
   });
 

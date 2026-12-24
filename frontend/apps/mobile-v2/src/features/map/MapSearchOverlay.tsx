@@ -189,9 +189,14 @@ export function MapSearchOverlay({
             ) : results.length === 0 ? (
               // The server also answers "nothing" while its place provider is down: let the user ask again.
               <View style={styles.errorBlock} accessibilityLiveRegion="polite">
-                <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                  {t('map.noPlaceResults')}
-                </AppText>
+                <View>
+                  <AppText variant="bodySm" color={colors.onSurface}>
+                    {t('map.noPlaceResults')}
+                  </AppText>
+                  <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                    {t('map.search.checkSpelling')}
+                  </AppText>
+                </View>
                 <Button
                   label={t('map.state.retry')}
                   size="sm"

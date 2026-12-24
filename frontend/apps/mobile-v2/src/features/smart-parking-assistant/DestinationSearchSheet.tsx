@@ -265,9 +265,12 @@ function DestinationSearchBody({
       ) : null}
 
       {emptyActive ? (
-        <AppText variant="bodyMd" color={colors.onSurfaceVariant} style={styles.empty}>
-          {t('assistant.searchEmpty')}
-        </AppText>
+        <View style={styles.empty} accessibilityLiveRegion="polite">
+          <AppText variant="bodyMd">{t('assistant.searchEmpty')}</AppText>
+          <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
+            {t('map.search.checkSpelling')}
+          </AppText>
+        </View>
       ) : null}
 
       <FlatList

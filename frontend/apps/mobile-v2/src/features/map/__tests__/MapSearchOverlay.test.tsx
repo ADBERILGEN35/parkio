@@ -79,6 +79,7 @@ describe('MapSearchOverlay search states', () => {
     expect(getByText('Arama şu anda yapılamıyor.')).toBeTruthy();
     expect(getByText('Tekrar deneyin')).toBeTruthy();
     expect(queryByText('Sonuç bulunamadı')).toBeNull();
+    expect(queryByText('Yazımı kontrol edin.')).toBeNull();
   });
 
   it('says the device is offline when the server cannot be reached', () => {
@@ -99,6 +100,8 @@ describe('MapSearchOverlay search states', () => {
     mockPlaceSearch.mockReturnValue(search({ data: [], refetch }));
     const { getByText } = renderOverlay();
     expect(getByText('Sonuç bulunamadı')).toBeTruthy();
+    // DQ-9: one wrong letter ("Alsncak") finds nothing.
+    expect(getByText('Yazımı kontrol edin.')).toBeTruthy();
     fireEvent.press(getByText('Tekrar deneyin'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
