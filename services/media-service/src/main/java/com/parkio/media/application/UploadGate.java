@@ -57,6 +57,7 @@ public final class UploadGate {
                     "Your previous upload is still in progress. Please try again shortly.", null);
         }
         UploadSlots.Slot slot = null;
+        boolean admitted = false;
         try {
             Optional<Duration> wait = untilNextAttempt(accountId);
             if (wait.isPresent()) {
@@ -67,8 +68,13 @@ public final class UploadGate {
                     MediaErrorCode.SERVICE_UNAVAILABLE, "Uploads are busy right now. Please try again shortly.",
                     null));
             countAttempt(accountId);
+            admitted = true;
         } finally {
-            if (slot == null) {
+            // Whatever failed, a full heap included: what is not given back here stays taken until a restart.
+            if (!admitted) {
+                if (slot != null) {
+                    slot.close();
+                }
                 uploading.remove(accountId);
             }
         }

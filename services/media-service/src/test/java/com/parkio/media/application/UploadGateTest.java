@@ -10,6 +10,8 @@ import com.parkio.media.application.UploadGate.RefusedException;
 import com.parkio.media.domain.exception.MediaErrorCode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -126,6 +129,23 @@ class UploadGateTest {
 
         assertThat(Thread.interrupted()).as("the interrupt is kept for the caller").isTrue();
         running.close();
+        gate.admit(account).close();
+    }
+
+    @Test
+    void anUploadWhoseAttemptCannotBeCountedGivesItsSlotAndItsPlaceBack() {
+        AtomicBoolean memoryIsFull = new AtomicBoolean(true);
+        InstantSource failsOnce = () -> {
+            if (memoryIsFull.getAndSet(false)) {
+                throw new OutOfMemoryError("synthetic");
+            }
+            return clock.instant();
+        };
+        UploadGate gate = new UploadGate(new UploadSlots(1, NO_WAIT), 30, failsOnce.withZone(ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> gate.admit(account)).isInstanceOf(OutOfMemoryError.class);
+
+        gate.admit(other).close();
         gate.admit(account).close();
     }
 
