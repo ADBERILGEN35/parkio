@@ -10,6 +10,7 @@ the commit that the images were built from. Add a line at the end of each releas
 
 | Live since (UTC) | Source | Pins | Images |
 |---|---|---|---|
+| 2026-12-24, 16:56 | `73e0d8428b97` | #1210, `aa2559473` | all eleven, and Caddy 2.11.9, ClamAV, Kafka and the parking database (PostgreSQL 16.16, PostGIS 3.7.0). The other nine databases, Alertmanager and two exporters still run the images of before; neither Prometheus nor the machine was restarted |
 | 2026-12-23, 22:15 | `2d0258b44c74` | #1143, `57a8af78a` | all eleven; Prometheus not started again, one alert has a new text |
 | 2026-12-23, 08:00 | `a234b6da83f2` | #1124, `bf8fce518` | all eleven |
 | 2026-12-21, 21:02 | `b82d61304567` | #1024, `fadd693f1` | ai-validation-service, web |
