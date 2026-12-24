@@ -380,6 +380,8 @@ export const tr = {
   'map.municipal.occupancy.staleLive': 'Güncel değil',
   'map.municipal.occupancy.static': 'Statik bilgi',
   'map.municipal.occupancy.invalid': 'Geçersiz veri',
+  'map.municipal.occupancy.closed': 'Şu anda kapalı',
+  'map.municipal.occupancy.outOfService': 'Şu anda hizmet vermiyor',
   'map.municipal.availabilityStatic': 'Canlı doluluk paylaşılmıyor',
   'map.municipal.availabilityStaleLive': 'Canlı veri geçici olarak güncel değil',
   'map.municipal.availabilityInvalid': 'Doluluk bilgisi kullanılamıyor',
@@ -454,6 +456,7 @@ export const tr = {
   'map.municipal.summary.live': '{count} canlı doluluk',
   'map.municipal.summary.static': '{count} yalnızca statik bilgi',
   'map.municipal.summary.staleLive': '{count} canlı veri güncel değil',
+  'map.municipal.summary.closed': '{count} şu anda kapalı',
   'map.municipal.summary.noneNearby': 'Yakında belediye otoparkı bulunamadı',
   'map.municipal.summary.filteredEmpty': 'Bu filtrelerle yakında belediye otoparkı bulunamadı.',
   'map.municipal.summary.filteredEmptyA11y':
@@ -1707,6 +1710,8 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.occupancy.staleLive': 'Out of date',
   'map.municipal.occupancy.static': 'Static information',
   'map.municipal.occupancy.invalid': 'Invalid data',
+  'map.municipal.occupancy.closed': 'Closed now',
+  'map.municipal.occupancy.outOfService': 'Not in service now',
   'map.municipal.availabilityStatic': 'Live occupancy is not shared',
   'map.municipal.availabilityStaleLive': 'Live data is temporarily out of date',
   'map.municipal.availabilityInvalid': 'Occupancy information is unavailable',
@@ -1781,6 +1786,7 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.summary.live': '{count} with live occupancy',
   'map.municipal.summary.static': '{count} with static information only',
   'map.municipal.summary.staleLive': '{count} with live data out of date',
+  'map.municipal.summary.closed': '{count} closed now',
   'map.municipal.summary.noneNearby': 'No municipal parking nearby',
   'map.municipal.summary.filteredEmpty': 'No municipal parking nearby matches these filters.',
   'map.municipal.summary.filteredEmptyA11y':

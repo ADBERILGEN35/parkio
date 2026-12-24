@@ -339,6 +339,54 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
   });
 });
 
+/** DQ-1: a closed car park read "Herkese açık" and "Canlı doluluk paylaşılmıyor". */
+describe('MunicipalFacilitySheet of a car park that is closed now', () => {
+  const READ_AT = '2026-12-24T10:00:00Z';
+  const closed = makeFacility({
+    openState: 'CLOSED',
+    accessClassification: 'PUBLIC',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    lastUpdatedAt: READ_AT,
+    availabilityObservationTimestamp: READ_AT,
+  });
+  const renderAt = (minutes: number, facility: MunicipalFacility) =>
+    renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={facility}
+        freshnessClock={{ nowMs: Date.parse(READ_AT) + minutes * 60_000, receivedAtMs: Date.parse(READ_AT) }}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+  it.each([
+    ['OFF_STREET', 'Şu anda kapalı'],
+    ['ON_STREET', 'Şu anda hizmet vermiyor'],
+  ] as const)('says so in place of the access and the occupancy (%s)', (facilityType, words) => {
+    const { getByText, queryByText } = renderAt(1, { ...closed, facilityType });
+    expect(getByText(words)).toBeTruthy();
+    expect(getByText('120 kapasite')).toBeTruthy();
+    expect(queryByText('Herkese açık')).toBeNull();
+    expect(queryByText('Statik bilgi')).toBeNull();
+    expect(queryByText('Canlı doluluk paylaşılmıyor')).toBeNull();
+  });
+
+  it('does not say so on the word of an old reading', () => {
+    const { getByText, queryByText } = renderAt(16, closed);
+    expect(queryByText('Şu anda kapalı')).toBeNull();
+    expect(getByText('Güncel değil')).toBeTruthy();
+    expect(getByText('16 dk önce güncellendi')).toBeTruthy();
+    expect(getByText('Herkese açık')).toBeTruthy();
+  });
+
+  it('says nothing about it with a server that does not send it', () => {
+    const { getByText, queryByText } = renderAt(1, { ...closed, openState: undefined });
+    expect(queryByText(/kapalı/)).toBeNull();
+    expect(getByText('Statik bilgi')).toBeTruthy();
+    expect(getByText('Herkese açık')).toBeTruthy();
+  });
+});
+
 describe('MunicipalFacilitySheet and the Android Back button', () => {
   afterEach(() => jest.restoreAllMocks());
 

@@ -17,6 +17,8 @@ export function occupancyBadgeColors(
     case 'stale_live':
       return { fg: mode === 'light' ? colors.onPrimary : colors.tertiary, bg: colors.tertiaryContainer };
     case 'full':
+    case 'closed':
+    case 'out_of_service':
     case 'invalid':
       return { fg: colors.error, bg: colors.errorContainer };
     // An ageing "full" is no longer certain.

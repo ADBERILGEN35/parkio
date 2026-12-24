@@ -37,7 +37,6 @@ import { useNowTick } from '@/components/spots/FreshnessRing';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 import {
   AVAILABILITY_SENTENCE_KEYS,
-  municipalOccupancyState,
   OCCUPANCY_STATE_ICONS,
   OCCUPANCY_STATE_KEYS,
 } from '@/features/municipal/occupancyState';
@@ -166,9 +165,10 @@ export function MunicipalFacilityDetailScreen() {
       ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
       : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
 
-  const occupancy = fields ? municipalOccupancyState(fields) : 'static';
+  const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
   const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
+  const showNumbers = fields != null && (fields.showLiveMetrics || fields.capacityTotal != null);
 
   const readingAgeMs = detailQuery.data
     ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
@@ -251,7 +251,7 @@ export function MunicipalFacilityDetailScreen() {
                 bg={occupancyBadgeColors(occupancy, colors, theme.mode).bg}
                 size="sm"
               />
-              <MunicipalAccessBadge access={detailQuery.data?.accessClassification ?? null} />
+              <MunicipalAccessBadge access={fields.accessClassification} />
               {fields.facilityTypeKey ? (
                 <Badge
                   label={t(
@@ -278,51 +278,53 @@ export function MunicipalFacilityDetailScreen() {
             ) : null}
           </Card>
 
-          <View accessibilityLabel={a11yOccupancySummary}>
-            <Card style={styles.card}>
-            <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
-              {t('map.municipal.detail.occupancySection')}
-            </AppText>
+          {sentenceKey || showNumbers ? (
+            <View accessibilityLabel={a11yOccupancySummary}>
+              <Card style={styles.card}>
+                <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
+                  {t('map.municipal.detail.occupancySection')}
+                </AppText>
 
-            {sentenceKey ? (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t(sentenceKey)}
-              </AppText>
-            ) : null}
-            {fields.showLiveMetrics || fields.capacityTotal != null ? (
-              <View style={styles.metricsGrid}>
-                {fields.showLiveMetrics ? (
-                  <Metric
-                    label={t('map.municipal.detail.available')}
-                    value={String(fields.availableSpaces)}
-                    emphasis
-                    colors={colors}
-                  />
+                {sentenceKey ? (
+                  <AppText variant="bodyMd" color={colors.onSurface}>
+                    {t(sentenceKey)}
+                  </AppText>
                 ) : null}
-                {fields.occupiedSpaces != null ? (
-                  <Metric
-                    label={t('map.municipal.detail.occupied')}
-                    value={String(fields.occupiedSpaces)}
-                    colors={colors}
-                  />
+                {showNumbers ? (
+                  <View style={styles.metricsGrid}>
+                    {fields.showLiveMetrics ? (
+                      <Metric
+                        label={t('map.municipal.detail.available')}
+                        value={String(fields.availableSpaces)}
+                        emphasis
+                        colors={colors}
+                      />
+                    ) : null}
+                    {fields.occupiedSpaces != null ? (
+                      <Metric
+                        label={t('map.municipal.detail.occupied')}
+                        value={String(fields.occupiedSpaces)}
+                        colors={colors}
+                      />
+                    ) : null}
+                    {fields.capacityTotal != null ? (
+                      <Metric
+                        label={t('map.municipal.detail.capacity')}
+                        value={String(fields.capacityTotal)}
+                        colors={colors}
+                      />
+                    ) : null}
+                  </View>
                 ) : null}
-                {fields.capacityTotal != null ? (
-                  <Metric
-                    label={t('map.municipal.detail.capacity')}
-                    value={String(fields.capacityTotal)}
-                    colors={colors}
-                  />
-                ) : null}
-              </View>
-            ) : null}
 
-            {updatedLabel ? (
-              <AppText variant="labelSm" color={colors.outline}>
-                {updatedLabel}
-              </AppText>
-            ) : null}
-            </Card>
-          </View>
+                {updatedLabel ? (
+                  <AppText variant="labelSm" color={colors.outline}>
+                    {updatedLabel}
+                  </AppText>
+                ) : null}
+              </Card>
+            </View>
+          ) : null}
 
           {fields.showLocationSection ? (
             <Card style={styles.card}>

@@ -23,7 +23,10 @@ export interface RoadsideSegment {
   sourceAgeClassification: string | null;
   attribution: string | null;
   legalStatusUnknown: boolean;
+  /** Null since {@link sourceListDate} exists: nobody reads a street; an older server sends its import time here. */
   updatedAt: string | null;
+  /** Day (`YYYY-MM-DD`) of the city's list this street was copied from. */
+  sourceListDate?: string | null;
 }
 
 /** Stable public/authenticated source label for İZELMAN roadside projections. */

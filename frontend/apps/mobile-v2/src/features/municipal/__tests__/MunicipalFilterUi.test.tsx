@@ -75,7 +75,7 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     renderWithProviders(
       <MunicipalSummaryBanner
         visible
-        summary={{ total: 50, live: 1, staticOnly: 49, staleLive: 0 }}
+        summary={{ total: 50, live: 1, staticOnly: 47, staleLive: 0, closed: 2 }}
         emptyReason={null}
         resultLimitReached
         resultLimit={50}
@@ -83,7 +83,8 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     );
     expect(screen.getByText(/İlk 50|First 50/)).toBeTruthy();
     expect(screen.getByText(/1 canlı|1 with live/)).toBeTruthy();
-    expect(screen.getByText(/49 yalnızca|49 with static/)).toBeTruthy();
+    expect(screen.getByText(/47 yalnızca|47 with static/)).toBeTruthy();
+    expect(screen.getByText('2 şu anda kapalı')).toBeTruthy();
   });
 
   it('renders filtered empty with reset', () => {
@@ -91,7 +92,7 @@ describe('MunicipalFilterSheet / entry / summary UI', () => {
     renderWithProviders(
       <MunicipalSummaryBanner
         visible
-        summary={{ total: 0, live: 0, staticOnly: 0, staleLive: 0 }}
+        summary={{ total: 0, live: 0, staticOnly: 0, staleLive: 0, closed: 0 }}
         emptyReason="filtered"
         resultLimitReached={false}
         resultLimit={50}

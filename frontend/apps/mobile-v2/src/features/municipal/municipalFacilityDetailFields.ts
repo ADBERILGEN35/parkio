@@ -4,6 +4,7 @@ import {
   presentMunicipalFacility,
   type MunicipalFacilityPresentation,
 } from '@/features/municipal/presentMunicipalFacility';
+import { municipalOccupancyState, type MunicipalOccupancyState } from '@/features/municipal/occupancyState';
 
 /** Optional discovery-context distance passed via route params (meters). */
 export function parseOptionalDistanceMeters(raw: unknown): number | null {
@@ -51,6 +52,8 @@ export interface MunicipalFacilityDetailFields {
   facilityTypeKey: MunicipalDetailFacilityTypeKey | null;
   distanceMeters: number | null;
   occupancyKind: MunicipalFacilityPresentation['occupancyKind'];
+  occupancyState: MunicipalOccupancyState;
+  accessClassification: MunicipalFacilityPresentation['accessClassification'];
   /** True when live/aging metrics may be shown (availableSpaces is a real number, including 0). */
   showLiveMetrics: boolean;
   availableSpaces: number | null;
@@ -112,6 +115,8 @@ export function buildMunicipalFacilityDetailFields(
         ? options.distanceMeters
         : null,
     occupancyKind: presented.occupancyKind,
+    occupancyState: municipalOccupancyState(presented),
+    accessClassification: presented.accessClassification,
     showLiveMetrics,
     availableSpaces: showLiveMetrics ? presented.availableSpaces : null,
     occupiedSpaces: showLiveMetrics ? presented.occupiedSpaces : null,

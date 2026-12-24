@@ -129,6 +129,9 @@ export function MunicipalSummaryBanner({
   if (summary.staleLive > 0) {
     lines.push(t('map.municipal.summary.staleLive', { count: summary.staleLive }));
   }
+  if (summary.closed > 0) {
+    lines.push(t('map.municipal.summary.closed', { count: summary.closed }));
+  }
 
   const a11y = lines.join('. ');
 

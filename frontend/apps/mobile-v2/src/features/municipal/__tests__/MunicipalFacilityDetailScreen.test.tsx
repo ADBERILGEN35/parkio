@@ -374,6 +374,34 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByText('Özel')).toBeTruthy();
   });
 
+  // DQ-1
+  it.each([59, null])('says that a car park is closed in place of its access and occupancy (%s places)', (capacityTotal) => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({
+        openState: 'CLOSED',
+        accessClassification: 'PUBLIC',
+        capacityTotal,
+        availableSpaces: null,
+        occupiedSpaces: null,
+        freshness: 'UNAVAILABLE',
+        availabilityFreshness: 'UNAVAILABLE',
+      }),
+      dataUpdatedAt: Date.now(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('Şu anda kapalı')).toBeTruthy();
+    expect(queryByText('Herkese açık')).toBeNull();
+    expect(queryByText('Canlı doluluk paylaşılmıyor')).toBeNull();
+    // No heading without anything under it.
+    for (const text of ['DOLULUK', 'Toplam kapasite', '59']) {
+      expect(queryByText(text) !== null).toBe(capacityTotal !== null);
+    }
+  });
+
   // MMAP-13: an open detail never read the counts again; they only aged until hidden.
   describe('reading the counts again while open', () => {
     // The detail read; the favourite toggle reads the favourites with its own query.

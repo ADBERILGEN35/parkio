@@ -34,4 +34,9 @@ describe('toMunicipalFacilityFromPublicExplore', () => {
       selectedFieldProvenanceSummary: null,
     });
   });
+
+  it('keeps the word of the city about now (DQ-1)', () => {
+    expect(toMunicipalFacilityFromPublicExplore({ ...publicFacility, openState: 'CLOSED' }).openState).toBe('CLOSED');
+    expect(toMunicipalFacilityFromPublicExplore(publicFacility).openState ?? null).toBeNull();
+  });
 });
