@@ -28,7 +28,7 @@
     "en": "Your account is being prepared. Please try again in a few seconds."
   },
   "ACTIVE_PARKING_SESSION_EXISTS": {
-    "tr": "Zaten etkin bir park oturumunuz var.",
+    "tr": "Zaten aktif bir park oturumunuz var.",
     "en": "You already have an active parking session."
   },
   "ALREADY_VERIFIED": {
@@ -66,6 +66,10 @@
   "CASE_NOT_RESOLVED": {
     "tr": "Bu vaka henüz sonuçlanmadı; itiraz için kararı bekleyin.",
     "en": "This case is not resolved yet; wait for the decision before appealing."
+  },
+  "CLAIM_LIMIT_REACHED": {
+    "tr": "Kısa sürede çok fazla yer aldınız. Lütfen bir süre bekleyip yeniden deneyin.",
+    "en": "You have claimed too many spots in a short time. Please wait a while and try again."
   },
   "CONFLICT": {
     "tr": "Bu işlem kaydın güncel durumuyla çakışıyor. Sayfayı yenileyip yeniden deneyin.",
@@ -316,8 +320,8 @@
     "en": "Notification not found."
   },
   "NOT_FOUND": {
-    "tr": "İstenen kaynak bulunamadı.",
-    "en": "We could not find that resource."
+    "tr": "Aradığınız şey bulunamadı. Silinmiş ya da taşınmış olabilir.",
+    "en": "We could not find this. It may have been deleted or moved."
   },
   "OWNER_CANNOT_CLAIM": {
     "tr": "Kendi paylaştığınız yeri alamazsınız.",
@@ -336,7 +340,7 @@
     "en": "You cannot decide on a spot you shared; another moderator decides."
   },
   "PARKING_SESSION_NOT_ACTIVE": {
-    "tr": "Bu park oturumu artık etkin değil.",
+    "tr": "Bu park oturumu artık aktif değil.",
     "en": "This parking session is no longer active."
   },
   "PARKING_SESSION_NOT_FOUND": {
@@ -344,7 +348,7 @@
     "en": "Parking session not found."
   },
   "PARKING_SESSION_NOT_TERMINAL": {
-    "tr": "Etkin bir park oturumu silinemez; önce oturumu bitirin.",
+    "tr": "Aktif bir park oturumu silinemez; önce oturumu bitirin.",
     "en": "An active parking session cannot be deleted; end it first."
   },
   "PARKING_UNAVAILABLE": {
@@ -467,6 +471,10 @@
     "tr": "Akıllı Dönüş şu anda kullanılamıyor.",
     "en": "Smart Return is not available right now."
   },
+  "SPOT_ALREADY_GIVEN_BACK": {
+    "tr": "Bu yeri geri verdiniz; yeniden alamazsınız.",
+    "en": "You gave this spot back, so you cannot claim it again."
+  },
   "SPOT_EXPIRED": {
     "tr": "Bu paylaşımın süresi doldu.",
     "en": "This listing has expired."
@@ -482,6 +490,14 @@
   "SPOT_NOT_VERIFIABLE": {
     "tr": "Bu yer artık doğrulanamaz.",
     "en": "This spot can no longer be verified."
+  },
+  "SPOT_NOT_WITHDRAWABLE": {
+    "tr": "Bu paylaşım artık geri çekilemez.",
+    "en": "This listing can no longer be withdrawn."
+  },
+  "SPOT_OWNER_UNKNOWN": {
+    "tr": "Bu yeri kimin paylaştığı artık bilinmiyor; bu yüzden kişi hakkında vaka açılamaz.",
+    "en": "It is no longer known who shared this spot, so a case about the person cannot be opened."
   },
   "SPOT_REPORT_WINDOW_CLOSED": {
     "tr": "Bu yer çok önce sona erdi; artık bildirilemez.",
@@ -550,6 +566,14 @@
   "WAITLIST_EMAIL_DELIVERY_FAILED": {
     "tr": "E-posta gönderilemedi. Lütfen daha sonra yeniden deneyin.",
     "en": "The email could not be sent. Please try again later."
+  },
+  "WAITLIST_ENTRY_ALREADY_WITHDRAWN": {
+    "tr": "Bu kayıt listeden zaten çıkmış.",
+    "en": "This entry has already left the list."
+  },
+  "WAITLIST_ENTRY_NOT_FOUND": {
+    "tr": "Bekleme listesinde böyle bir kayıt yok.",
+    "en": "There is no such entry on the waitlist."
   },
   "WAITLIST_EXPORT_FILTER_INVALID": {
     "tr": "Dışa aktarma filtresi geçersiz.",

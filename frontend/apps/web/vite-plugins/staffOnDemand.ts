@@ -1,5 +1,5 @@
 import type { Plugin, Rollup } from 'vite';
-import { STAFF_ONLY, modulePath } from './bootAssets';
+import { SIGNED_IN_PARTS, STAFF_ONLY, modulePath } from './bootAssets';
 
 type OutputBundle = Rollup.OutputBundle;
 type OutputChunk = Rollup.OutputChunk;
@@ -42,6 +42,12 @@ export function isAuthPagesFile(id: string): boolean {
   return /\/src\/pages\/authPages\.ts$/.test(modulePath(id));
 }
 
+/** Whether a module is one of {@link SIGNED_IN_PARTS}, which stay off the signed-out Explore page. */
+export function isSignedInPart(id: string): boolean {
+  const path = modulePath(id);
+  return SIGNED_IN_PARTS.some((rule) => rule.test(path));
+}
+
 /** What a retry of the sign-in file needs of the build, or null when the file has it. */
 export function authPagesFileProblem(bundle: OutputBundle): string | null {
   const chunks = Object.values(bundle).filter((item): item is OutputChunk => item.type === 'chunk');
@@ -70,7 +76,8 @@ export function staffOnDemandPlugin(): Plugin {
     name: 'parkio-staff-on-demand',
     apply: 'build',
     transform(_code, id) {
-      return isStaffOnly(id) || isAuthPagesFile(id) ? { moduleSideEffects: 'no-treeshake' } : null;
+      const apart = isStaffOnly(id) || isAuthPagesFile(id) || isSignedInPart(id);
+      return apart ? { moduleSideEffects: 'no-treeshake' } : null;
     },
   };
 }

@@ -2,7 +2,6 @@ package com.parkio.parking.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,6 +15,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -52,42 +52,40 @@ class ParkingSessionRepositoryAdapterTest {
     }
 
     @Test
-    void reminderCandidatesWithoutStartCeilingUseTheNonNullableQueryVariant() {
+    void theCandidateQueriesOfTheStaleSessionJobGetTheirThresholdsAndOnePage() {
         ParkingSessionJpaRepository jpa = mock(ParkingSessionJpaRepository.class);
         ParkingSessionRepositoryAdapter adapter = new ParkingSessionRepositoryAdapter(jpa);
-        ParkingSession session = session();
-        Instant confirmedThreshold = Instant.parse("2026-07-22T09:00:00Z");
+        ParkingSession first = session();
+        ParkingSession second = session();
+        ParkingSession stale = session();
+        Instant confirmed = Instant.parse("2026-07-22T09:00:00Z");
+        Instant secondDue = Instant.parse("2026-07-21T09:00:00Z");
+        Instant started = Instant.parse("2026-07-20T09:00:00Z");
         PageRequest page = PageRequest.of(0, 25);
-        when(jpa.findReminderCandidates(0, confirmedThreshold, page))
-                .thenReturn(new SliceImpl<>(List.of(session)));
+        when(jpa.findFirstReminderCandidates(confirmed, secondDue, page)).thenReturn(new SliceImpl<>(List.of(first)));
+        when(jpa.findSecondReminderCandidates(confirmed, started, page)).thenReturn(new SliceImpl<>(List.of(second)));
+        when(jpa.findRemindedStaleCandidates(secondDue, confirmed, started, page))
+                .thenReturn(new SliceImpl<>(List.of(stale)));
 
-        assertThat(adapter.findReminderCandidates(0, confirmedThreshold, null, 25))
-                .containsExactly(session);
-
-        verify(jpa).findReminderCandidates(0, confirmedThreshold, page);
-        verify(jpa, never()).findReminderCandidatesStartedAtOrBefore(
-                0, confirmedThreshold, confirmedThreshold, page);
+        assertThat(adapter.findFirstReminderCandidates(confirmed, secondDue, 25)).containsExactly(first);
+        assertThat(adapter.findSecondReminderCandidates(confirmed, started, 25)).containsExactly(second);
+        assertThat(adapter.findRemindedStaleCandidates(secondDue, confirmed, started, 25)).containsExactly(stale);
     }
 
     @Test
-    void reminderCandidatesWithStartCeilingUseTheBoundedQueryVariant() {
-        ParkingSessionJpaRepository jpa = mock(ParkingSessionJpaRepository.class);
-        ParkingSessionRepositoryAdapter adapter = new ParkingSessionRepositoryAdapter(jpa);
-        ParkingSession session = session();
-        Instant confirmedThreshold = Instant.parse("2026-07-22T09:00:00Z");
-        Instant startedThreshold = Instant.parse("2026-07-21T09:00:00Z");
-        PageRequest page = PageRequest.of(0, 25);
-        when(jpa.findReminderCandidatesStartedAtOrBefore(
-                        1, confirmedThreshold, startedThreshold, page))
-                .thenReturn(new SliceImpl<>(List.of(session)));
+    void aCandidateQueryNeedsAPositiveLimit() {
+        ParkingSessionRepositoryAdapter adapter =
+                new ParkingSessionRepositoryAdapter(mock(ParkingSessionJpaRepository.class));
+        Instant now = Instant.parse("2026-07-22T09:00:00Z");
 
-        assertThat(adapter.findReminderCandidates(
-                        1, confirmedThreshold, startedThreshold, 25))
-                .containsExactly(session);
-
-        verify(jpa).findReminderCandidatesStartedAtOrBefore(
-                1, confirmedThreshold, startedThreshold, page);
-        verify(jpa, never()).findReminderCandidates(1, confirmedThreshold, page);
+        for (ThrowingCallable query : List.<ThrowingCallable>of(
+                () -> adapter.findStaleActiveCandidates(now, now, 0),
+                () -> adapter.findRemindedStaleCandidates(now, now, now, 0),
+                () -> adapter.findFirstReminderCandidates(now, now, 0),
+                () -> adapter.findSecondReminderCandidates(now, now, 0))) {
+            assertThatThrownBy(query).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("limit must be positive");
+        }
     }
 
     private static DataIntegrityViolationException integrityViolation(String constraintName) {

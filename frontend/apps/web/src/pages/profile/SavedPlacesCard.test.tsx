@@ -326,6 +326,107 @@ describe('SavedPlacesCard', () => {
     });
   });
 
+  describe('where the keyboard goes when the pressed button goes', () => {
+    /** The rows are really removed, and the button is pressed as a keyboard does it. */
+    function serveRows(path: string, ids: string[], row: (id: string) => object) {
+      let left = ids;
+      server.use(
+        http.get(`${API_BASE}${path}`, () => HttpResponse.json({ items: left.map(row) })),
+        http.delete(`${API_BASE}${path}/:id`, ({ params }) => {
+          left = left.filter((id) => id !== params.id);
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      return { removeElsewhere: (id: string) => (left = left.filter((other) => other !== id)) };
+    }
+    const favourite = (number: string) => FAVOURITE_ID.slice(0, -1) + number;
+    const place = (id: string) => ({
+      id,
+      label: `Place ${id.at(-1)}`,
+      latitude: 38.43,
+      longitude: 27.14,
+      source: 'GEOCODING',
+      createdAt: STAMP,
+      updatedAt: STAMP,
+    });
+    const press = (button: HTMLElement) => {
+      button.focus();
+      fireEvent.click(button);
+    };
+    const removeButton = (number: string) =>
+      screen.findByRole('button', { name: `Remove Place ${number} from favourites` });
+
+    it('goes to the next favourite, to the one before the last, and to "Add" when none is left', async () => {
+      useSavedPlacesServer();
+      serveRows('/places/favourites/destinations', ['1', '2', '3'].map(favourite), place);
+      renderWithProviders(<SavedPlacesCard />);
+
+      press(await removeButton('1'));
+      await waitFor(async () => expect(await removeButton('2')).toHaveFocus());
+      expect(screen.queryByText('Place 1')).not.toBeInTheDocument();
+      press(await removeButton('3'));
+      await waitFor(async () => expect(await removeButton('2')).toHaveFocus());
+      expect(screen.queryByText('Place 3')).not.toBeInTheDocument();
+      press(await removeButton('2'));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add a favourite place' })).toHaveFocus());
+      expect(screen.getByText('No favourite places yet.')).toBeInTheDocument();
+    });
+
+    it('also when another device had removed the favourite before', async () => {
+      useSavedPlacesServer();
+      const rows = serveRows('/places/favourites/destinations', ['1', '2'].map(favourite), place);
+      server.use(
+        http.delete(`${API_BASE}/places/favourites/destinations/:id`, () => {
+          rows.removeElsewhere(favourite('1'));
+          return HttpResponse.json(apiErrorBody('FAVOURITE_DESTINATION_NOT_FOUND', 'Not found.'), { status: 404 });
+        }),
+      );
+      renderWithProviders(<SavedPlacesCard />);
+
+      press(await removeButton('1'));
+      await waitFor(() => expect(screen.queryByText('Place 1')).not.toBeInTheDocument());
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      await waitFor(async () => expect(await removeButton('2')).toHaveFocus());
+    });
+
+    it('goes to the heading when the last favourite car park is removed', async () => {
+      useSavedPlacesServer();
+      serveRows('/places/favourites/parking', [FACILITY_ID], (targetId) => ({
+        id: FAVOURITE_PARKING_ID,
+        targetKind: 'MUNICIPAL_FACILITY',
+        targetId,
+        createdAt: STAMP,
+      }));
+      renderWithProviders(<SavedPlacesCard />);
+
+      press(await screen.findByRole('button', { name: 'Remove Konak Otopark from favourites' }));
+      const heading = screen.getByRole('heading', { name: 'Favourite parking' });
+      await waitFor(() => expect(heading).toHaveFocus());
+    });
+
+    it('goes to "Set" when home is removed', async () => {
+      useSavedPlacesServer();
+      serveRows('/places/saved', [HOME_ID], (id) => ({ ...place(id), kind: 'HOME', label: 'Evim' }));
+      renderWithProviders(<SavedPlacesCard />);
+
+      press(await screen.findByRole('button', { name: 'Remove home address' }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(screen.queryByText('Evim')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('saved-places-set-home')).toHaveFocus());
+    });
+
+    it('goes back to the button that opened the search', async () => {
+      useSavedPlacesServer();
+      renderWithProviders(<SavedPlacesCard />);
+      const setWork = screen.getByTestId('saved-places-set-work');
+      await waitFor(() => expect(setWork).toBeEnabled());
+
+      press(setWork);
+      press(screen.getByRole('button', { name: 'pick place' }));
+      await waitFor(() => expect(setWork).toHaveFocus());
+    });
+  });
+
   it('asks before clearing recent destinations and recent parking', async () => {
     const calls = useSavedPlacesServer();
     renderWithProviders(<SavedPlacesCard />);
@@ -571,7 +672,10 @@ describe('SavedPlacesCard after a failed list read', () => {
     server.use(http.get(`${API_BASE}/places/recents/destinations`, failed));
     renderWithProviders(<SavedPlacesCard />);
 
-    expect(await screen.findByRole('button', { name: 'Clear recent parking (1)' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Clear recent parking (1)' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(await screen.findByText("Couldn't load your saved places.")).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Clear recent destinations/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

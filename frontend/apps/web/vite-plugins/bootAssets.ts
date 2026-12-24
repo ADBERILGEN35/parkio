@@ -141,6 +141,16 @@ export const ENGLISH_CATALOGUE: readonly RegExp[] = [
 ];
 
 /**
+ * Small parts of pages behind the sign-in that the build keeps out of small-chunk folding as well
+ * (vite-plugins/staffOnDemand.ts). Rollup folded the first into a file of the signed-out Explore page,
+ * and a piece of that page into the file of the second: every visitor downloaded both.
+ */
+export const SIGNED_IN_PARTS: readonly RegExp[] = [
+  /\/src\/components\/parking\/InlineConfirmPanel\.tsx$/,
+  /\/packages\/validation\/src\/quick-actions\.ts$/,
+];
+
+/**
  * The on-demand code that must never load at start-up, by path: the English catalogue (Turkish is
  * the default language), the staff catalogues, staff pages and their parts (most people are not
  * staff), and the map library (no start-up screen shows a map).
@@ -305,12 +315,13 @@ const ASSISTANT_CODE: readonly RegExp[] = [
 ];
 
 /**
- * Every path rule a build check relies on: the protected on-demand code, the code never at start-up,
- * the page pattern of the page-chunk check and the assistant, whose file every build has. A rule that
- * matches nothing (a file or folder renamed) would turn its check off.
+ * Every path rule a build check relies on: the protected on-demand code, the parts kept out of the
+ * folding, the code never at start-up, the page pattern of the page-chunk check and the assistant, whose
+ * file every build has. A rule that matches nothing (a file or folder renamed) would turn its check off.
  */
 export const PATH_RULES: readonly RegExp[] = [
   ...PROTECTED_ON_DEMAND,
+  ...SIGNED_IN_PARTS,
   ...NEVER_AT_START_UP,
   PAGE_MODULE,
   ASSISTANT_ON_THE_MAP,
@@ -547,8 +558,8 @@ export function bootAssetsPlugin(budgetFile: string): Plugin {
         if (stale.length > 0) {
           this.error(
             `path rules that match no module of this build: ${stale.map(String).join(', ')}. ` +
-              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, NEVER_AT_START_UP, ' +
-              'PAGE_MODULE or the rules of the assistant in vite-plugins/bootAssets.ts.',
+              'A protected file or a page was moved or renamed: update PROTECTED_ON_DEMAND, SIGNED_IN_PARTS, ' +
+              'NEVER_AT_START_UP, PAGE_MODULE or the rules of the assistant in vite-plugins/bootAssets.ts.',
           );
         }
         const pathRoots = paths.flatMap(({ roots }) => roots);

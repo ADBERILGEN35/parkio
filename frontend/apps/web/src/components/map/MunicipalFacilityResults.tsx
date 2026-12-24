@@ -197,7 +197,7 @@ export function MunicipalFacilityResults({
           id="municipal-radius-select"
           data-testid="municipal-radius-select"
           aria-label={t('municipal.radiusSelectAria')}
-          className="rounded-full border border-outline-variant/40 bg-surface-container-lowest px-sm py-xs text-label-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          className="rounded-full border border-control-border bg-surface-container-lowest px-sm py-xs text-label-sm text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
           value={selectValue}
           disabled={!onRadiusMetersChange || search.isPending}
           onChange={(event) => {

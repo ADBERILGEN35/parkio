@@ -68,6 +68,9 @@ the application service (defense in depth, fail closed).
 | Method & path | Purpose |
 |---------------|---------|
 | `POST /cases/{caseId}/resolve` with `SUSPEND_USER` / `RESTORE_USER` / `REDUCE_TRUST` / `DEDUCT_POINTS` | Account sanctions and trust/score overrides — `403` for `MODERATOR`; a case about an erased account (it names the erased-account sentinel, or an id erasure left in it) is refused (`409 INVALID_CASE_STATE`, D-P7) and can still be dismissed with `APPROVE` |
+| `POST /cases/{caseId}/sharer-cases` with `{ "reason": <a reason a report can have> }` | From a case about a spot or a photo of it, whatever its status, open a case about the account that shared the spot (PG-18). `201` with the new USER case and its `Location`, or `200` with the case the account already has open (nothing in it changes); the account is named only there. Every step that succeeds writes a `sharer_case_links` row: both cases, the spot, the reason, who took the step and when. The spot's case is not changed. `409 SPOT_OWNER_UNKNOWN` when moderation does not know who shared the spot (from before V20, erased account, or notes deleted by `SpotNotesRetentionJob`), `409 INVALID_CASE_STATE` for a case about an account, `403 OWN_SPOT_DECISION` for the caller's own spot (`SUPER_ADMIN` too), `404 CASE_NOT_FOUND` |
+| `POST /spot-reviews/{spotId}/sharer-cases` with the same body | The same from the review queue; the review keeps waiting for its decision. Also for a spot that has left the queue meanwhile (decided by a colleague, or its time ran out) |
+| `GET /cases/{caseId}/sharer-cases` | What ties the two, newest first, each pair of case and spot once: for a USER case the spots that led to it, for a spot or photo case the cases opened about its sharer. `caseId`, `originCaseId` (null from the review queue), `parkingSpotId`, `reason`, `openedBy`, `openedAt`; names no account but the administrator's. `403 OWN_CASE_DECISION` when the case is about the caller (except for `SUPER_ADMIN`) |
 | `POST /appeals/{appealId}/resolve` | Accept/reject an appeal. Accepting emits `ModerationDecisionReversed` once (gamification gives back the points and trust the decision took) and, for the suspension in force (D-A5), `UserRestored` with the case id; an admin's own appeal is refused (`403 OWN_CASE_DECISION`, except for `SUPER_ADMIN`) |
 
 > Account state, trust and points are never mutated directly here — these actions emit
@@ -126,10 +129,11 @@ the application service (defense in depth, fail closed).
   `EXPIRED` with parking-service's reason (`expiryReason`), without a decision. Every later
   decision on the spot, approve or reject, from the case list or the queue, is refused with
   `409 CASE_EXPIRED` (owner decision): abuse or illegal content in the photo goes to a separate
-  case about the user. No new case opens on the spot; a serious report about it is recorded
+  case about the user (`sharer-cases`, above). No new case opens on the spot; a serious report about it is recorded
   without one. A photo's case that reaches the spot later closes there too. The same holds for a spot
   whose photo the automatic check refused (`ParkingSpotRejectionApplied` with `source=AI`, reason
-  `AI_REJECTED`).
+  `AI_REJECTED`) and for one its owner took back before it was published (`ParkingSpotExpired`, reason
+  `WITHDRAWN_BY_OWNER`).
 - Everything that opens, moves, decides or expires a spot's case first locks the spot's row in
   `spot_moderation_locks` (V18) for the rest of its transaction. So the spot's review failure and
   an AI result, a community signal, a report or a decision about the spot never interleave on
@@ -225,7 +229,9 @@ where it showed the erased id: the columns have no constraint, and staff views t
 Closing the cases of automatically refused spots adds no migration: `AI_REJECTED` is one more reason in
 `spot_review_failures` and `moderation_cases.expiry_reason`. The release before it reads both, so it is an
 acceptable rollback; while it runs, a refusal leaves its case open again, which the spot moderation runbook's
-steps ("Cases of spots the automatic check refused") close afterwards.
+steps ("Cases of spots the automatic check refused") close afterwards. The same is true of `WITHDRAWN_BY_OWNER`,
+for spots their owners took back before they were published: an earlier release leaves such a case open, and staff
+close it.
 
 ## Event handling (inbox)
 
@@ -274,7 +280,8 @@ copies** of producers' payloads (contracts are duplicated, never shared):
   published spot ended (`spot_endings`, the first end kept); the spot's case is **not** closed,
   stays decidable, and shows `spotEndedAt` / `spotEndReason` to staff. `ParkingSpotClaimUndone`
   removes a recorded claim. Review failures, `OWNER_SUSPENDED` included, still close the case as
-  `EXPIRED` as described above.
+  `EXPIRED` as described above, and so does a `ParkingSpotExpired` whose `previousStatus` is
+  `PENDING_VALIDATION` or `PENDING_REVIEW`: its owner took the spot back before it was published.
 - `UserSuspended` on `parkio.moderation.action` (group `parkio.moderation`, D-A6) with
   `origin = ADMIN_PANEL` (auth-service's admin panel) → records a RESOLVED `SUSPEND_USER` case
   about the account with the event's `caseId`, decided by the admin (`moderation_decisions`) at
@@ -313,7 +320,7 @@ up to 30 s, for up to 5 minutes; any other failure twice, 500 ms apart. Then it 
 | `parkio.moderation.spot-notes-retention.unended-spot-margin` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_UNENDED_SPOT_MARGIN` | `P1D` | A spot without a recorded end, review failure or staff rejection counts as gone this long after its owner was noted (ISO-8601, not negative); a spot is visible for minutes |
 | `parkio.moderation.spot-notes-retention.batch-size` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_BATCH_SIZE` | `1000` | Spots per delete batch |
 | `parkio.moderation.spot-notes-retention.max-batches-per-run` | `PARKIO_MODERATION_SPOT_NOTES_RETENTION_MAX_BATCHES` | `50` | Batches per run; the rest wait for the next run (every 6 hours, first 5 minutes after start) |
-| `parkio.moderation.erasure-backfill.enabled` | `PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED` | `true` | Runs `ErasureBackfillJob` (D-P7 for erasures before it): deletes the report descriptions and appeal notes of erased users (the sentinel, or an id in `erased_user_tombstones`) and puts the sentinel in place of erased ids in `user_reports.reporter_user_id`, `appeals.appeal_user_id`, `appeals.resolver_moderator_id`, `moderation_decisions.moderator_id`, and the USER `target_id`, `owner_user_id` and `assigned_moderator_id` of `moderation_cases` (a changed appeal or case gets a new version); decisions, resolutions and their notes stay. Every 6 hours, first 5 minutes after start; a run after the work is done changes nothing |
+| `parkio.moderation.erasure-backfill.enabled` | `PARKIO_MODERATION_ERASURE_BACKFILL_ENABLED` | `true` | Runs `ErasureBackfillJob` (D-P7 for erasures before it): deletes the report descriptions and appeal notes of erased users (the sentinel, or an id in `erased_user_tombstones`) and puts the sentinel in place of erased ids in `user_reports.reporter_user_id`, `appeals.appeal_user_id`, `appeals.resolver_moderator_id`, `moderation_decisions.moderator_id`, `sharer_case_links.opened_by`, and the USER `target_id`, `owner_user_id` and `assigned_moderator_id` of `moderation_cases` (a changed appeal or case gets a new version); decisions, resolutions and their notes stay. Every 6 hours, first 5 minutes after start; a run after the work is done changes nothing |
 | `parkio.moderation.erasure-backfill.dry-run` | `PARKIO_MODERATION_ERASURE_BACKFILL_DRY_RUN` | `true` | Only counts (gauge `parkio_moderation_erasure_backfill_dry_run_candidates`, tag `column`, and one log line); `false` changes the rows, and deleted text cannot be restored |
 | `parkio.moderation.erasure-backfill.batch-size` | `PARKIO_MODERATION_ERASURE_BACKFILL_BATCH_SIZE` | `500` | Rows per update batch, each its own transaction (at least 1) |
 | `parkio.moderation.erasure-backfill.max-batches-per-run` | `PARKIO_MODERATION_ERASURE_BACKFILL_MAX_BATCHES` | `50` | Batches per run, the columns in order; the rest wait for the next run, and the log line says the run stopped there (at least 1) |

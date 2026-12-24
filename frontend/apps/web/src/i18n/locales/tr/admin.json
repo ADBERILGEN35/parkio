@@ -13,13 +13,16 @@
       "audit": "Denetim",
       "system": "Sistem"
     },
-    "footerNote": "Barındırılan beta operasyonları: yıkıcı işlemler denetlenir. Silmek yerine askıya almayı tercih edin."
+    "footerNote": "Barındırılan beta operasyonları: yıkıcı işlemler denetlenir. Silmek yerine askıya almayı tercih edin.",
+    "waiting": "karar bekliyor",
+    "waitingUnknown": "Karar bekleyen işlerin sayısı okunamadı"
   },
   "roles": {
     "USER": "Kullanıcı",
     "MODERATOR": "Moderatör",
     "ADMIN": "Yönetici",
-    "SUPER_ADMIN": "Süper Yönetici"
+    "SUPER_ADMIN": "Süper Yönetici",
+    "HOST_COMMAND": "Sunucu komutu"
   },
   "status": {
     "ACTIVE": "Aktif",
@@ -48,6 +51,12 @@
   "dashboard": {
     "title": "Yönetim paneli",
     "subtitle": "Barındırılan Parkio beta sürümü için operasyonel özet.",
+    "waiting": {
+      "title": "Karar bekleyenler",
+      "unread": "Okunamadı",
+      "failed": "Bazı sayılar okunamadı.",
+      "orMore": "“+”: burada sayılandan fazlası bekliyor olabilir."
+    },
     "accounts": "Hesaplar",
     "platformActivity": "Platform etkinliği (analitik)",
     "analyticsUnavailable": "Platform analitiği kullanılamıyor. Yukarıdaki hesap KPI’ları auth-service verisini yansıtmaya devam eder.",
@@ -202,6 +211,7 @@
       "ADMIN_USER_ROLE_REVOKED": "Rol kaldırıldı",
       "ADMIN_VERIFICATION_RESENT": "Doğrulama e-postası yeniden gönderildi",
       "ADMIN_SESSION_REVOKED": "Oturum iptal edildi",
+      "ADMIN_USER_DELETION_REQUESTED": "Hesabın silinmesi istendi",
       "ADMIN_BOOTSTRAP_SUPER_ADMIN": "İlk süper yönetici oluşturuldu"
     },
     "targets": {
@@ -251,6 +261,18 @@
       "PENDING": "Bekleyen",
       "CONFIRMED": "Onaylı",
       "WITHDRAWN": "Çekilmiş"
+    },
+    "removal": {
+      "title": "Listeden çıkarma",
+      "description": "E-postayla isteyen ya da iletisindeki bağlantıyı bulamayan kişiler için. Adresin tamamını yazın.",
+      "addressLabel": "E-posta adresi",
+      "search": "Bul",
+      "searching": "Aranıyor…",
+      "notFound": "Listede {{email}} adresiyle bir kayıt yok. Listeden ayrılanlar da bulunmaz, çünkü adresleri silinmiştir.",
+      "remove": "Listeden çıkar",
+      "confirmTitle": "Bu kişi listeden çıkarılsın mı?",
+      "confirmDescription": "{{email}} listeden çıkarılır. Adresi ve adı hemen silinir, geri getirilemez; kayıt sayımlarda çekilmiş olarak kalır. Kişiye bu konuda ileti gönderilmez.",
+      "done": "Listeden çıkarıldı. Adresi ve adı burada silindi; daha önce dışa aktarılan dosyalarda durabilir."
     },
     "table": {
       "fullName": "Ad soyad",

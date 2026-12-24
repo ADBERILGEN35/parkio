@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.geocoding;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.parking.application.geocoding.GeocodeCaller;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.infrastructure.config.GeocodingProperties;
@@ -21,9 +22,9 @@ import org.springframework.stereotype.Component;
  * geocoding keeps working when Redis is down, just without caching, and the
  * parking-service health is never coupled to the cache.
  *
- * <p>TTL is chosen by result emptiness: a long positive TTL for real hits (places
- * are stable) and a short negative TTL for empty results (so a too-soon or typo'd
- * query is retried quickly rather than pinned as "nothing here" for a day).
+ * <p>TTL: a long one for real hits (places are stable), a short one for empty results (so a too-soon or typo'd
+ * query is retried quickly rather than pinned as "nothing here" for a day), and one in between for the hits of
+ * callers without an account, because anybody can fill the cache with texts of their own.
  */
 @Component
 public class RedisGeocodingCache implements GeocodingCache {
@@ -36,6 +37,7 @@ public class RedisGeocodingCache implements GeocodingCache {
     private final ObjectMapper objectMapper;
     private final Duration positiveTtl;
     private final Duration negativeTtl;
+    private final Duration anonymousTtl;
 
     public RedisGeocodingCache(StringRedisTemplate redis, ObjectMapper objectMapper,
                                GeocodingProperties properties) {
@@ -43,6 +45,7 @@ public class RedisGeocodingCache implements GeocodingCache {
         this.objectMapper = objectMapper;
         this.positiveTtl = properties.getCache().getPositiveTtl();
         this.negativeTtl = properties.getCache().getNegativeTtl();
+        this.anonymousTtl = properties.getCache().getAnonymousTtl();
     }
 
     @Override
@@ -60,12 +63,18 @@ public class RedisGeocodingCache implements GeocodingCache {
     }
 
     @Override
-    public void put(String key, List<GeocodeResult> results) {
+    public void put(String key, List<GeocodeResult> results, GeocodeCaller caller) {
         try {
-            Duration ttl = results.isEmpty() ? negativeTtl : positiveTtl;
-            redis.opsForValue().set(key, objectMapper.writeValueAsString(results), ttl);
+            redis.opsForValue().set(key, objectMapper.writeValueAsString(results), ttl(results, caller));
         } catch (Exception ex) {
             log.debug("geocoding cache write failed ({}); ignoring", ex.getClass().getSimpleName());
         }
+    }
+
+    private Duration ttl(List<GeocodeResult> results, GeocodeCaller caller) {
+        if (results.isEmpty()) {
+            return negativeTtl;
+        }
+        return caller == GeocodeCaller.ANONYMOUS ? anonymousTtl : positiveTtl;
     }
 }

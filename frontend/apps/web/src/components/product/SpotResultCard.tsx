@@ -70,6 +70,8 @@ export interface SpotResultCardProps {
   mapSearch?: string;
   /** One line under the status for the owner, such as why a spot was not published. */
   note?: ReactNode;
+  /** The badge's words where the status alone does not say it, such as for a share taken back. */
+  statusLabel?: string;
 }
 
 function SpotResultCardImpl({
@@ -84,6 +86,7 @@ function SpotResultCardImpl({
   nowMs,
   mapSearch,
   note,
+  statusLabel,
 }: SpotResultCardProps) {
   const { t } = useTranslation(['map', 'parking', 'common']);
   const now = nowMs === undefined ? new Date() : new Date(nowMs);
@@ -131,7 +134,7 @@ function SpotResultCardImpl({
               {formatDistance(distanceMeters)}
             </span>
           ) : null}
-          <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} />
+          <StatusBadge status={spot.status} label={statusLabel ?? spotStatusLabel(spot.status, t)} />
         </div>
       </div>
 
@@ -254,7 +257,7 @@ function SpotResultCardImpl({
           <Link
             to={`/spots/${spot.id}`}
             state={detailState}
-            className="inline-flex flex-1 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+            className="inline-flex flex-1 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             <Icon name="arrow_forward" className="text-[1rem] leading-none" />
             {t('preview.viewDetails')}

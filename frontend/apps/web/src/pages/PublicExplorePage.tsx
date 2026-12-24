@@ -11,6 +11,7 @@ import { useRequireAuth } from '@/components/auth/useRequireAuth';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SelectedMunicipalFacilityPreview } from '@/components/map/SelectedMunicipalFacilityPreview';
+import { HelpMenu } from '@/components/product/HelpMenu';
 import {
   APPROXIMATE_POSITION_METERS,
   DEFAULT_MAP_CENTER,
@@ -474,9 +475,11 @@ export function PublicExplorePage() {
             aria-label={t('navigation:homeAria')}
           >
             <BrandMark size={28} className="select-none" />
-            {t('navigation:brand')}
+            {/* With enlarged text the name would push the way to sign in out of a phone's window. */}
+            <span className="tight:hidden">{t('navigation:brand')}</span>
           </Link>
           <div className="flex items-center gap-sm">
+            <HelpMenu />
             {/* A signed-in tab can be here too: a direct load restores the session (#811), and a
                 restore can succeed after the waiting page sent the tab here (#739). It gets the way
                 into the app. While the load's restore runs, neither link shows. */}
@@ -577,7 +580,7 @@ export function PublicExplorePage() {
                     onClick={retryQuery}
                     aria-disabled={query.isFetching || undefined}
                     aria-busy={query.isFetching || undefined}
-                    className="mt-sm inline-flex min-h-11 items-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 aria-disabled:cursor-progress aria-disabled:opacity-60"
+                    className="mt-sm inline-flex min-h-11 items-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary transition-colors hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 aria-disabled:cursor-progress aria-disabled:opacity-60"
                   >
                     <Icon
                       name="refresh"
@@ -611,7 +614,7 @@ export function PublicExplorePage() {
                   ref={summaryRef}
                   tabIndex={-1}
                   data-testid="public-explore-discovery-summary"
-                  className="pointer-events-auto inline-flex max-w-full flex-col gap-1.5 rounded-2xl focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+                  className="pointer-events-auto inline-flex max-w-full flex-col gap-1.5 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <div className="inline-flex max-w-full items-center gap-1.5 tight:flex-wrap rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md text-on-surface shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm">
                     <Icon
@@ -635,7 +638,7 @@ export function PublicExplorePage() {
                           onClick={() => {
                             requireAuth('/map', 'municipalMore');
                           }}
-                          className="min-h-6 shrink-0 rounded-full px-1.5 py-0.5 font-semibold text-secondary transition-colors hover:bg-secondary/15 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+                          className="min-h-6 shrink-0 rounded-full px-1.5 py-0.5 font-semibold text-secondary transition-colors hover:bg-secondary/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                         >
                           {t('explore:municipalMore', { count: municipalHiddenCount })}
                         </button>
@@ -649,7 +652,7 @@ export function PublicExplorePage() {
                       onClick={() => {
                         requireAuth('/map', 'community');
                       }}
-                      className="inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md font-medium text-tertiary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-tertiary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-tertiary/30"
+                      className="inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-md font-medium text-tertiary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-tertiary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-tertiary"
                     >
                       <Icon name="groups" className="shrink-0 text-[1.125rem] leading-none" />
                       <span className="min-w-0 truncate tight:whitespace-normal">
@@ -677,7 +680,7 @@ export function PublicExplorePage() {
                   type="button"
                   data-testid="public-explore-search-area"
                   onClick={searchThisArea}
-                  className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+                  className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                   <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
                   {t('map:searchThisArea')}
@@ -698,7 +701,7 @@ export function PublicExplorePage() {
                   tabIndex={-1}
                   role="status"
                   data-testid="public-explore-empty"
-                  className="pointer-events-none m-0 max-w-md rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-sm text-on-surface-variant shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+                  className="pointer-events-none m-0 max-w-md rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-sm text-on-surface-variant shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   {emptyText}
                 </p>
@@ -709,7 +712,7 @@ export function PublicExplorePage() {
                   tabIndex={-1}
                   aria-labelledby={listFallbackEmpty ? mapUnavailableTitleId : listHeadingId}
                   data-testid="public-explore-list-fallback"
-                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 md:w-[25rem]"
+                  className="pointer-events-auto w-full max-w-full rounded-2xl bg-surface-container-lowest/95 p-md shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary md:w-[25rem]"
                 >
                   <div role="alert" data-testid="public-explore-map-unavailable">
                     <p id={mapUnavailableTitleId} className="m-0 text-label-md font-semibold text-on-surface">
@@ -732,7 +735,7 @@ export function PublicExplorePage() {
                               data-testid="public-explore-list-item"
                               aria-pressed={selectedId === facility.id}
                               onClick={() => selectFacility(facility.id)}
-                              className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+                              className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-secondary"
                             >
                               <Icon name="garage" className="shrink-0 text-[1.125rem] leading-none text-secondary" />
                               <span className="flex min-w-0 flex-1 flex-col">
@@ -767,7 +770,7 @@ export function PublicExplorePage() {
                 data-testid="public-explore-contribute-cta"
                 aria-label={t('explore:contributeCtaAria')}
                 onClick={openContributeGate}
-                className="pointer-events-auto inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-left text-primary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+                className="pointer-events-auto inline-flex max-w-full items-center gap-xs self-start rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-left text-primary shadow-sm ring-1 ring-outline-variant/25 backdrop-blur-sm transition-colors hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Icon name="add_location_alt" className="shrink-0 text-[1.125rem] leading-none" />
                 <span className="min-w-0">

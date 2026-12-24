@@ -575,7 +575,7 @@ test.describe('Mobile layout integrity', () => {
     await page.locator('input[autocomplete="current-password"]').fill(PASSWORD);
     await page.getByRole('button', { name: /Giriş yap|Sign in/i }).click();
 
-    // The toast lives 4.5 s, the map may take longer on a slow machine: rest the pointer on the
+    // The toast lives 4 s, the map may take longer on a slow machine: rest the pointer on the
     // toast as soon as it has settled, which keeps it open (sonner pauses a hovered toast).
     const toast = page.locator('[data-sonner-toast][data-type="success"]');
     await toast.hover();

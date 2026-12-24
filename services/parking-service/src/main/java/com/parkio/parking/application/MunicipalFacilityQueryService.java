@@ -2,14 +2,19 @@ package com.parkio.parking.application;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.RoadsideDiscoveryQueryPort;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpenStatePolicy;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.MunicipalSourcePublicationPolicy;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
 import com.parkio.parking.externalsource.discovery.DiscoveryDuplicatePresentationPolicy;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.externalsource.provider.ParkingProviderCatalog;
 import com.parkio.parking.infrastructure.config.IzelmanProperties;
 import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
@@ -21,9 +26,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -42,10 +45,25 @@ public class MunicipalFacilityQueryService {
             Integer availableSpaces, Integer occupiedSpaces, MunicipalOccupancyFreshness freshness,
             String attribution, String sourceLabel, Instant lastUpdatedAt,
             String availabilitySource,
-            MunicipalAccessClassification accessClassification) {}
+            MunicipalAccessClassification accessClassification,
+            MunicipalSourceFacts facts) {
+        public FacilityView(
+                UUID id, String displayName, String operatorName, MunicipalFacilityType facilityType,
+                String addressText, double latitude, double longitude, Integer capacityTotal,
+                Integer availableSpaces, Integer occupiedSpaces, MunicipalOccupancyFreshness freshness,
+                String attribution, String sourceLabel, Instant lastUpdatedAt,
+                String availabilitySource,
+                MunicipalAccessClassification accessClassification) {
+            this(id, displayName, operatorName, facilityType, addressText, latitude, longitude, capacityTotal,
+                    availableSpaces, occupiedSpaces, freshness, attribution, sourceLabel, lastUpdatedAt,
+                    availabilitySource, accessClassification, MunicipalSourceFacts.NONE);
+        }
+    }
 
     private final MunicipalFacilityRepository facilities;
     private final MunicipalOccupancySnapshotRepository snapshots;
+    private final MunicipalTwins twins;
+    private final RoadsideDiscoveryQueryPort roadside;
     private final MunicipalSourcePublicationPolicy publicationPolicy;
     private final MunicipalSourceProperties.Discovery discovery;
     private final DiscoveryDuplicatePresentationMetrics metrics;
@@ -54,21 +72,27 @@ public class MunicipalFacilityQueryService {
     public MunicipalFacilityQueryService(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
+            MunicipalTwins twins,
+            RoadsideDiscoveryQueryPort roadside,
             MunicipalSourceProperties municipalProperties,
             IzelmanProperties izelmanProperties,
             Clock clock) {
-        this(facilities, snapshots, municipalProperties, izelmanProperties, null, clock);
+        this(facilities, snapshots, twins, roadside, municipalProperties, izelmanProperties, null, clock);
     }
 
     public MunicipalFacilityQueryService(
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
+            MunicipalTwins twins,
+            RoadsideDiscoveryQueryPort roadside,
             MunicipalSourceProperties municipalProperties,
             IzelmanProperties izelmanProperties,
             DiscoveryDuplicatePresentationMetrics metrics,
             Clock clock) {
         this.facilities = facilities;
         this.snapshots = snapshots;
+        this.twins = twins;
+        this.roadside = roadside;
         this.publicationPolicy = new MunicipalSourcePublicationPolicy(municipalProperties, izelmanProperties);
         this.discovery = municipalProperties.getDiscovery() == null
                 ? new MunicipalSourceProperties.Discovery()
@@ -117,17 +141,15 @@ public class MunicipalFacilityQueryService {
                     facility.longitude(),
                     facility.capacityTotal(),
                     facility.facilityType(),
-                    facility.accessClassification() == null
-                            ? MunicipalAccessClassification.UNKNOWN
-                            : facility.accessClassification(),
+                    view.accessClassification(),
                     view.freshness(),
                     view));
         }
 
-        var policy = new DiscoveryDuplicatePresentationPolicy(
-                discovery.getDuplicateRadiusMeters(), supportedPairs());
-        DiscoveryDuplicatePresentationPolicy.ApplyResult<FacilityView> applied =
-                policy.apply(candidates, limit);
+        DiscoveryDuplicatePresentationPolicy.ApplyResult<FacilityView> applied = twins.rule().apply(
+                candidates,
+                twins.reviewed(lat, lng, radiusMeters, publicationPolicy.publishableSourceKeys()).facilities(),
+                limit);
         if (metrics != null) {
             metrics.record(applied);
         }
@@ -138,19 +160,29 @@ public class MunicipalFacilityQueryService {
         return facilities.findById(id).filter(this::isDiscoverable).map(f -> project(f, prefetchOccupancy(List.of(f))));
     }
 
-    private Set<String> supportedPairs() {
-        Set<String> pairs = new HashSet<>();
-        if (discovery.getSupportedPairs() != null) {
-            for (String pair : discovery.getSupportedPairs()) {
-                if (pair != null && !pair.isBlank()) {
-                    pairs.add(pair.trim().toUpperCase(Locale.ROOT));
-                }
-            }
+    /** The detail of a street with parking places: the lists show streets, so their ids must lead somewhere. */
+    public Optional<FacilityView> findStreet(UUID id) {
+        if (!publicationPolicy.isSourceLinkPublishable(IzelmanSourceKeys.ROADSIDE)) {
+            return Optional.empty();
         }
-        if (pairs.isEmpty()) {
-            return DiscoveryDuplicatePresentationPolicy.supportedPairsDefault();
-        }
-        return pairs;
+        return roadside.published(id).map(street -> new FacilityView(
+                street.id(),
+                street.shownName(),
+                PublicExploreQueryService.IZELMAN_ROADSIDE_OPERATOR,
+                MunicipalFacilityType.ON_STREET,
+                street.addressText(),
+                street.latitude(),
+                street.longitude(),
+                street.capacityTotal(),
+                null,
+                null,
+                MunicipalOccupancyFreshness.UNAVAILABLE,
+                PublicExploreQueryService.IZELMAN_ROADSIDE_ATTRIBUTION,
+                PublicExploreQueryService.IZELMAN_ROADSIDE_SOURCE_LABEL,
+                null,
+                null,
+                MunicipalAccessClassification.UNKNOWN,
+                street.facts()));
     }
 
     private FacilityView project(MunicipalFacilityRepository.Facility facility, OccupancyLookup occupancy) {
@@ -163,14 +195,15 @@ public class MunicipalFacilityQueryService {
         Integer capacity = facility.capacityTotal();
 
         boolean mayLive = publicationPolicy.mayContributeLiveOccupancy(linked);
+        Instant now = clock.instant();
+        var policy = new OccupancyFreshnessPolicy(
+                Duration.ofSeconds(facility.agingAfterSeconds()),
+                Duration.ofSeconds(facility.staleAfterSeconds()));
         if (mayLive && snapshot.isPresent()) {
             var value = snapshot.get();
-            freshness = new OccupancyFreshnessPolicy(
-                    Duration.ofSeconds(facility.agingAfterSeconds()),
-                    Duration.ofSeconds(facility.staleAfterSeconds()))
-                    .classify(value.sourceAgeSeconds(), value.fetchedAt(), clock.instant(), value.valid(),
-                            // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
-                            value.publishable());
+            freshness = policy.classify(value.sourceAgeSeconds(), value.fetchedAt(), now, value.valid(),
+                    // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
+                    value.publishable());
             if (freshness == MunicipalOccupancyFreshness.LIVE
                     || freshness == MunicipalOccupancyFreshness.AGING) {
                 available = value.availableSpaces();
@@ -193,8 +226,9 @@ public class MunicipalFacilityQueryService {
                 && !publicationPolicy.mayContributeOsmFields(linked)) {
             capacity = null;
         }
-        if (IsparkOccupancyPublicationPolicy.suppressOccupancyForLinkedSources(
-                linked, facility.isparkSourceMetadataJson())) {
+        boolean withheld = IsparkOccupancyPublicationPolicy.suppressOccupancyForLinkedSources(
+                linked, facility.isparkSourceMetadataJson());
+        if (withheld) {
             freshness = MunicipalOccupancyFreshness.UNAVAILABLE;
             available = null;
             occupied = null;
@@ -211,15 +245,26 @@ public class MunicipalFacilityQueryService {
             }
         }
 
+        String liveSource = ParkingProviderCatalog.liveOccupancyAuthoritySource(
+                        publicationPolicy.publishableSourceKeys(linked))
+                .orElse(null);
+        MunicipalOpenState stated = MunicipalOpenStatePolicy.stated(liveSource, facility.metadataOf(liveSource));
+        // The reading that the city's word came with; a withheld İSPARK one is not in `snapshot`.
+        var reading = snapshot.or(() -> occupancy.latestForFacility(facility.id())).filter(any -> mayLive);
+        boolean staleReading = reading
+                .map(value -> policy.isStale(value.sourceAgeSeconds(), value.fetchedAt(), now))
+                .orElse(true);
+        if (reading.isPresent() && staleReading && (withheld || stated == MunicipalOpenState.CLOSED)) {
+            // The car park may have opened since: an old reading that says closed is an old reading.
+            freshness = MunicipalOccupancyFreshness.STALE;
+        }
+
         DisplayProvenance display = displayProvenance(facility, linked);
-        String availabilitySource = available == null
-                ? null
-                : ParkingProviderCatalog.liveOccupancyAuthoritySource(
-                                publicationPolicy.publishableSourceKeys(linked))
-                        .orElse(null);
+        String availabilitySource = available == null ? null : liveSource;
+        String publishedKey = publishedRecordKey(facility, linked).orElse(null);
         return new FacilityView(
                 facility.id(),
-                facility.displayName(),
+                facility.shownName(),
                 facility.operatorName(),
                 facility.facilityType(),
                 facility.addressText(),
@@ -233,9 +278,17 @@ public class MunicipalFacilityQueryService {
                 display.sourceLabel(),
                 lastUpdated,
                 availabilitySource,
-                facility.accessClassification() == null
-                        ? MunicipalAccessClassification.UNKNOWN
-                        : facility.accessClassification());
+                facility.shownAccess(),
+                new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishedKey),
+                        facility.hoursAndFeesOf(publishedKey)));
+    }
+
+    /** The source of the record the row carries; nothing when that source is linked but not published. */
+    private Optional<String> publishedRecordKey(
+            MunicipalFacilityRepository.Facility facility, Set<String> linked) {
+        return Optional.ofNullable(facility.sourceRecord())
+                .map(MunicipalFacilityRepository.SourceRecord::sourceKey)
+                .filter(publicationPolicy.publishableSourceKeys(linked)::contains);
     }
 
     /**

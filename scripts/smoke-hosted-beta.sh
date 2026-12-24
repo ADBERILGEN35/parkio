@@ -4,6 +4,10 @@
 #
 # Usage:
 #   PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh
+#   PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account
+#
+# `--no-account` is the form for production, which has no seeded account: the same checks from
+# outside, with a sign-in that must be refused instead of one that must work.
 #
 # Credentials (hosted-beta and azure-hosted-beta run the seeded-positive login; no default since
 # 2026-10-08, owner decision item 7):
@@ -70,7 +74,11 @@ if [ "$PROFILE" = "invite-production" ]; then
 else
   LOGIN_MODE="seeded-positive"
   EMAIL="${EXPLICIT_EMAIL:-user@real-e2e.parkio.local}"
-  if [ -z "$EXPLICIT_PASSWORD" ]; then
+  if [ "${1:-}" = "--no-account" ]; then
+    LOGIN_MODE="clean-production-negative"
+    EMAIL="smoke-$(date +%s)@parkio.invalid"  # a new one each time: the sign-in limits count per e-mail address
+    EXPLICIT_PASSWORD="wrong-password"
+  elif [ -z "$EXPLICIT_PASSWORD" ]; then
     echo "ERROR: seeded-positive smoke needs PARKIO_REAL_USER_PASSWORD (the seeded real-e2e account's password from the secret store; there is no default). Set PARKIO_REAL_USER_EMAIL too when the account is not user@real-e2e.parkio.local." >&2
     exit 2
   fi

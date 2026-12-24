@@ -249,13 +249,15 @@ real browser with deterministic network mocks:
   excluded there and run from their own configs.
 - It is **not** part of `pnpm test`. Vitest is scoped to `src/**`, so it never
   picks up the `.spec.ts` in `e2e/`.
-- Frontend CI runs every mocked spec in `e2e/`. The *Browser regression (e2e)*
-  job runs each suite as its own step: `e2e:regression:desktop` and
-  `e2e:regression:360` (default dev server), `e2e:muni09:desktop`,
-  `e2e:muni09:360` and `e2e:y04a`. Each run goes through
-  `scripts/assert-playwright-report.mjs`, so skipped, flaky or missing tests
-  fail. A failing run keeps its trace, and the job uploads `test-results/`.
-  The other specs have their own steps in the main job.
+- Frontend CI runs every mocked spec in `e2e/`, each suite as its own step of
+  the *Browser regression (e2e, …)* job. The job has three parts that run side by
+  side: `desktop` (`e2e:regression:desktop`, `e2e:muni09:desktop`,
+  `e2e:map-unavailable`, `e2e:y04a`), `360px` (`e2e:regression:360`,
+  `e2e:muni09:360`) and `acceptance` (marketing site, accessibility, routing,
+  profile ownership, CX-F11, service-worker upgrade, auth link language).
+  Skipped, flaky or missing tests fail most suites
+  (`scripts/assert-playwright-report.mjs`), and a failing part uploads
+  `test-results/`. A pull request that changes only phone app files skips the job.
 
 Run it explicitly (one-time browser install on a fresh machine):
 
@@ -659,7 +661,7 @@ first verified login after local registration hands off to a short-lived
 ### Extended registration profile capture (beta)
 
 `POST /auth/register` accepts **only** `email` + `password`, so that is all `RegisterPage`
-sends. To improve onboarding, the register form additionally collects **Full name**,
+sends. To improve onboarding, the register form additionally collects a **Display name**,
 **Phone number (optional)**, **Confirm password** and a **Terms** checkbox
 (`registerProfileSchema`: displayName 2–50, phone ≤32, passwords must match, terms required).
 
@@ -709,9 +711,15 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 - Toasts use **Sonner** through the app-level `AppToaster`. Call only the shared
   helpers in `apps/web/src/lib/toast.ts`: `showSuccess`, `showError`, `showWarning`,
   and `showInfo`. Helpers use stable ids (`kind:message`) so repeated submissions
-  update/dedupe instead of stacking excessive duplicate toasts.
+  update/dedupe instead of stacking excessive duplicate toasts. The helpers also set how long
+  a toast stays: 2 s plus 60 ms for each character, at least 4 s, and an error at least 10 s.
 - Durable state still belongs inline. For example, a form may keep its success
-  panel or `traceId` alert while also emitting a toast for immediate feedback.
+  panel while also emitting a toast for immediate feedback.
+- A failure is told once, inline, beside the control that was pressed
+  (`FriendlyApiErrorMessage`, with a sentence for the action as its `fallback`). With a
+  toast next to it a screen reader says it twice, and on a phone the toast covers the form.
+  A toast is for a user who has left the form by then (`lib/useOnPage.ts`), and for a failure
+  that has no place on the page.
 - Route titles are centralized in `RouteAccessibility`: every route should resolve
   to `Parkio — <Page>`. Add new routes there when adding route entries.
 - After route navigation, focus moves to `[data-route-focus]`, the first `h1`, or
@@ -870,8 +878,9 @@ Behavior notes:
   message instead of an error box.
 - `503 MEDIA_ACCESS_UNAVAILABLE` on the photo URL keeps the spot details visible and
   shows a "photo temporarily unavailable" state with a retry button.
-- The signed photo URL is never cached by TanStack Query (`staleTime: 0, gcTime: 0`);
-  a **Refresh photo link** button re-requests it after expiry (~5 minutes).
+- The signed photo URL is never cached by TanStack Query (`staleTime: 0, gcTime: 0`). A photo
+  that does not load any more, usually because its link expired (~5 minutes), is asked for again
+  once by itself, then through the retry button of the "photo unavailable" state.
 - Parking enums used in the UI (`ParkingStatus`, `SpotVehicleType`, `LegalStatus`,
   `ParkingContext`) mirror parking-service values exactly. Note the parking
   `SpotVehicleType` (incl. `HATCHBACK`, `ANY`) is a **different enum** from the
@@ -1080,13 +1089,12 @@ provider-side usage limits, and rotate it if those restrictions or allowed origi
   restrictions stay backend-enforced.
 - **Signed photo URL:** unchanged flow via
   `GET /parking/spots/{id}/media-access-url` only (never media-service
-  directly, no constructed storage URLs). The section shows a loading state,
-  the signed-URL expiry caption, a **Refresh photo link** button, and — if
-  media access fails (e.g. 503 `MEDIA_ACCESS_UNAVAILABLE`) — a
+  directly, no constructed storage URLs). The section shows a loading state
+  and — if media access fails (e.g. 503 `MEDIA_ACCESS_UNAVAILABLE`) — a
   "photo unavailable" state with retry **without hiding the spot details**.
 - **Trust/freshness limitation:** same as `/map` — freshness derives from
-  `updatedAt` (no `lastVerifiedAt` from the backend), and the validity section
-  says so. `confidenceScore`/`verificationCount`/`filledReportCount` exist
+  `updatedAt` (no `lastVerifiedAt` from the backend).
+  `confidenceScore`/`verificationCount`/`filledReportCount` exist
   only on the owner view (`SpotResponse`), so the public detail page renders
   none of them — no invented trust data, no verification timeline, no price.
 

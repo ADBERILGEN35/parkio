@@ -10,6 +10,7 @@ import { savedPlaceFailure } from './savedPlaceFailure';
  * assistant already reads. Each action refreshes the lists it changes. user-service copies home
  * into Smart Return and turns Smart Return off when home is removed, so home changes refresh
  * Smart Return too. A delete that finds the row gone refreshes its list, so the stale row leaves.
+ * Each is under way until its lists are up to date.
  */
 export function useSavedPlaceActions() {
   const { placesApi } = useParkioSdk();
@@ -18,8 +19,8 @@ export function useSavedPlaceActions() {
     (...queryKeys: QueryKey[]) =>
     () =>
       Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-  const refreshIfGone = (queryKey: QueryKey) => (error: unknown) => {
-    if (savedPlaceFailure(error) === 'alreadyGone') void queryClient.invalidateQueries({ queryKey });
+  const refreshIfGone = (queryKey: QueryKey) => async (error: unknown) => {
+    if (savedPlaceFailure(error) === 'alreadyGone') await queryClient.invalidateQueries({ queryKey });
   };
 
   return {

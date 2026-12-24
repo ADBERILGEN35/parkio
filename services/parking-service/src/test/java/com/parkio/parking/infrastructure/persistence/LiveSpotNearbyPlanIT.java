@@ -9,6 +9,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,9 +25,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * The nearby search on a table that keeps every expired spot: 200,000 expired spots within about 5 km
  * of a city centre and 30 live ones about 33 km out, searched from the centre with the widest radius
- * (50 km) and a page larger than the live spots. A nearest-first walk of the full spatial index visits
+ * (50 km) and a page larger than the live spots. A nearest-first walk of an index over every spot visits
  * every expired spot before the first live one and cannot stop early; on the live-spot index it visits
- * the live spots only.
+ * the live spots only. V67 dropped the index over every spot; the comparison builds it for itself.
  *
  * <p>The search's own SQL is read from the repository. With the planner held to nearest-first index
  * walks, it walks the live-spot index for both forms of the search (the SUSPICIOUS arm on and off) and
@@ -103,6 +104,7 @@ class LiveSpotNearbyPlanIT {
                 db.setAutoCommit(false);
                 try (Statement st = db.createStatement()) {
                     st.execute("DROP INDEX " + LIVE_INDEX);
+                    st.execute("CREATE INDEX idx_parking_spots_location ON parking_spots USING GIST (location)");
                     List<String> fullIndexWalk = explain(db, sql);
                     assertThat(String.join("\n", fullIndexWalk)).contains("Index Scan using idx_parking_spots_location");
                     assertThat(ids(db, sql)).containsExactlyElementsOf(found);
@@ -118,9 +120,26 @@ class LiveSpotNearbyPlanIT {
         }
     }
 
+    /** The number of spots nearby asks for live spots too; so few are found by their status and end as cheaply. */
+    @Test
+    void theCountOfSpotsNearbyReadsNoneOfTheExpiredOnes() throws Exception {
+        for (boolean suspiciousListed : List.of(true, false)) {
+            try (Connection db = connect()) {
+                String sql = withValues(repositorySql("countNearbyVisible"), suspiciousListed);
+                // The first statement of a session also reads the catalog for PostGIS: 100 to 200 pages, by its version.
+                // After that the count reads 8 pages. Reading the expired spots would take about 6,000.
+                explain(db, sql);
+                List<String> plan = explain(db, sql);
+                assertThat(String.join("\n", plan)).as("plan, suspiciousListed=%s", suspiciousListed)
+                        .containsPattern(LIVE_INDEX + "|idx_parking_spots_status_expires").doesNotContain("Seq Scan");
+                assertThat(buffers(plan)).as("buffers of the count").isLessThan(50);
+            }
+        }
+    }
+
     @Test
     void aGenericPreparedPlanAlsoWalksTheLiveIndex() throws Exception {
-        String sql = repositorySql()
+        String sql = repositorySql("findNearby")
                 .replace(":lng", "$1").replace(":lat", "$2").replace(":radiusMeters", "$3")
                 .replace(":resultLimit", "$4").replace(":suspiciousListed", "$5");
         try (Connection db = connect(); Statement st = db.createStatement()) {
@@ -171,15 +190,19 @@ class LiveSpotNearbyPlanIT {
         }
     }
 
-    private static String repositorySql() throws Exception {
-        return ParkingSpotJpaRepository.class
-                .getMethod("findNearby", double.class, double.class, double.class, int.class, boolean.class)
+    private static String repositorySql(String method) {
+        return Arrays.stream(ParkingSpotJpaRepository.class.getMethods())
+                .filter(candidate -> candidate.getName().equals(method)).findFirst().orElseThrow()
                 .getAnnotation(Query.class)
                 .value();
     }
 
-    private static String nearbySql(boolean suspiciousListed) throws Exception {
-        return repositorySql()
+    private static String nearbySql(boolean suspiciousListed) {
+        return withValues(repositorySql("findNearby"), suspiciousListed);
+    }
+
+    private static String withValues(String sql, boolean suspiciousListed) {
+        return sql
                 .replace(":lng", Double.toString(LNG))
                 .replace(":lat", Double.toString(LAT))
                 .replace(":radiusMeters", Integer.toString(RADIUS_METERS))

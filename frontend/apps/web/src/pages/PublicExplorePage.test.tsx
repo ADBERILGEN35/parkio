@@ -1,3 +1,4 @@
+import { SUPPORT_CONTACT_EMAIL } from '@parkio/types';
 import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -162,7 +163,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         type="button"
         data-testid="map-floating-locate"
         aria-label="Use my location"
-        disabled={locating}
+        aria-disabled={locating || undefined}
         onClick={() => onLocate?.()}
       >
         Locate
@@ -293,6 +294,40 @@ describe('PublicExplorePage', () => {
 
     expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
     expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
+  // Without an account there is no profile that could hold them.
+  it('keeps help, contact, the terms and the privacy policy behind one button of the header (PG-10)', async () => {
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse()),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    const user = userEvent.setup();
+    const header = await screen.findByRole('banner');
+    const toggle = within(header).getByText('Help and contact').closest('summary')!;
+    const address = within(header).getByText(SUPPORT_CONTACT_EMAIL);
+    expect(address).not.toBeVisible();
+
+    await user.click(toggle);
+    expect(address).toBeVisible();
+    expect(address).toHaveAttribute('href', `mailto:${SUPPORT_CONTACT_EMAIL}`);
+    expect(within(header).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://parkio.dev/terms/');
+    expect(within(header).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+      'href',
+      'https://parkio.dev/privacy/',
+    );
+
+    within(header).getByRole('link', { name: 'Terms' }).focus();
+    await user.keyboard('{Escape}');
+    expect(address).not.toBeVisible();
+    expect(toggle).toHaveFocus();
+
+    await user.click(toggle);
+    expect(address).toBeVisible();
+    await user.click(screen.getByTestId('public-explore-destination-search'));
+    expect(address).not.toBeVisible();
   });
 
   it('puts the page heading and the map in the main landmark', async () => {
@@ -1139,7 +1174,8 @@ describe('PublicExplorePage', () => {
       renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
       await screen.findByTestId('public-explore-map');
       await userEvent.click(screen.getByTestId('map-floating-locate'));
-      expect(screen.getByTestId('map-floating-locate')).toBeDisabled();
+      // The real button swallows a second press (MapFloatingControls.test.tsx).
+      expect(screen.getByTestId('map-floating-locate')).toHaveAttribute('aria-disabled', 'true');
       return answer;
     }
 
@@ -1151,7 +1187,7 @@ describe('PublicExplorePage', () => {
 
       await answer.fix();
 
-      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.getByTestId('map-floating-locate')).not.toHaveAttribute('aria-disabled');
       expect(screen.getByTestId('destination-marker')).toHaveTextContent('Forum Bornova');
       expect(screen.getByRole('combobox', { name: 'Search destination' })).toHaveValue('Forum Bornova');
       expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
@@ -1283,7 +1319,7 @@ describe('PublicExplorePage', () => {
 
       await answer.fail();
 
-      expect(screen.getByTestId('map-floating-locate')).toBeEnabled();
+      expect(screen.getByTestId('map-floating-locate')).not.toHaveAttribute('aria-disabled');
       expect(screen.queryByTestId('public-explore-location-feedback')).not.toBeInTheDocument();
       expect(mapRenders.at(-1)?.center).toEqual({ lat: 38.46, lng: 27.22 });
     });
@@ -1300,7 +1336,7 @@ describe('PublicExplorePage', () => {
     await screen.findByTestId('public-explore-map');
     await userEvent.click(screen.getByTestId('map-floating-locate'));
     await waitFor(() => expect(mapRenders.at(-1)?.frameRevision).toContain('38.450000,27.200000'));
-    await waitFor(() => expect(screen.getByTestId('map-floating-locate')).toBeEnabled());
+    await waitFor(() => expect(screen.getByTestId('map-floating-locate')).not.toHaveAttribute('aria-disabled'));
     const first = mapRenders.at(-1)!;
 
     // The user has panned away; the fix is the same, so the centre the map is given does not change.
@@ -1783,7 +1819,7 @@ describe('PublicExplorePage', () => {
         renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
         const alert = await screen.findByRole('alert', undefined, { timeout: 4000 });
         expect(alert).toHaveTextContent('Otopark verileri yüklenemedi.');
-        expect(screen.getByRole('button', { name: 'Yeniden dene' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
       } finally {
         await withLocale('en');
       }

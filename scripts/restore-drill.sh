@@ -16,20 +16,26 @@
 #   5. restores the dump into its own temp DB and ASSERTS the canary survived, and for
 #      parking ASSERTS the PostGIS extension, GiST index, sync trigger and a live spatial
 #      query all work in the restored database;
-#   6. drops every temp DB and the canary table, then prints a PASS/FAIL summary.
+#   6. drops every temp DB, takes its own rows and tables out of the service DBs again, then
+#      prints a PASS/FAIL summary.
 #
-# Live service data is never overwritten (only a drill-owned canary table is added and
-# removed; all restores target disposable *_drill_* / *_verify_* databases).
+# It writes into the databases it runs on: the canary table in each, and one spot, one account,
+# one waiting-list entry and one erasure record, which running services take for real ones. So it
+# is for a local or CI stack only: it needs PARKIO_DRILL_CONFIRM=local-or-ci from whoever starts
+# it, and it refuses the databases of production. A real copy is proven by
+# docs/operations/restore-drill-01-isolated-database.md. All restores target disposable
+# *_drill_* / *_verify_* databases.
 #
 # Prerequisites: the Parkio database containers are running and reachable by their
 # compose container names (docker compose -f docker/docker-compose.yml up -d the
 # postgres-* services). Wired into CI by .github/workflows/backup-restore-drill.yml.
 #
 # Usage:
+#   export PARKIO_DRILL_CONFIRM=local-or-ci
 #   PARKIO_ENV_FILE=docker/.env scripts/restore-drill.sh                 # all ten services
 #   PARKIO_ENV_FILE=docker/.env scripts/restore-drill.sh --service parking
 #   scripts/restore-drill.sh --env-file docker/.env --keep-backups
-#   scripts/restore-drill.sh --from-dir /tmp/pulled-stamp   # assert dumps already retrieved
+#   scripts/restore-drill.sh --from-dir /tmp/pulled-stamp   # only a stamp made with --keep-canaries
 #
 # Exit code 0 = every targeted service backed up AND restored with its canary intact
 # (and parking's PostGIS objects intact); non-zero = at least one drill step failed.
@@ -58,7 +64,7 @@ while [ "$#" -gt 0 ]; do
     --keep-backups) KEEP_BACKUPS="yes"; shift ;;
     --from-dir) FROM_DIR="${2:-}"; shift 2 ;;
     --keep-canaries) KEEP_CANARIES="yes"; shift ;;
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,46p' "$0"; exit 0 ;;
     -*) echo "ERROR: unknown flag '$1'" >&2; exit 2 ;;
     *) echo "ERROR: unexpected argument '$1'" >&2; exit 2 ;;
   esac
@@ -67,6 +73,14 @@ done
 # read-only, so a line there that assigns one (TARGET_SERVICE=, FROM_DIR=, ROOT_DIR=, ...) stops
 # the drill at that line (exit 1) before it seeds or backs up anything.
 readonly SCRIPT_DIR ROOT_DIR ALL_SERVICES TARGET_SERVICE ENV_FILE KEEP_BACKUPS FROM_DIR KEEP_CANARIES
+
+# Asked before the env file is loaded: a file that lies on a host cannot answer for the person.
+if [ "${PARKIO_DRILL_CONFIRM:-}" != "local-or-ci" ]; then
+  echo "ERROR: refusing the restore drill without PARKIO_DRILL_CONFIRM=local-or-ci." >&2
+  echo "       It writes test rows into the databases it runs on: a local or CI stack only." >&2
+  echo "       To prove a real copy: docs/operations/restore-drill-01-isolated-database.md." >&2
+  exit 2
+fi
 
 parkio_backup_load_env "${ENV_FILE}"
 
@@ -182,6 +196,17 @@ ensure_gateway_schema() {
   echo "    gateway schema absent — applying V1 waitlist migration."
   psql_db "$container" "$user" "$db" \
     < "${ROOT_DIR}/services/gateway-service/src/main/resources/db/migration/V1__create_waitlist_interest.sql" >/dev/null
+}
+
+# Compose writes the files it was started with on every container; only production has this one.
+refuse_production() {
+  local files
+  files="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$1")"
+  case "${files}" in
+    *docker-compose.azure-hosted-beta.yml*)
+      echo "ERROR: container $1 belongs to production; the restore drill never runs there." >&2
+      exit 2 ;;
+  esac
 }
 
 seed_service_fixtures() {
@@ -339,6 +364,32 @@ find_dump() {
 
 echo "==> Parkio restore drill ${RUN_ID} — services: ${SERVICES[*]}"
 
+# Every database, before the first of them is written to.
+for svc in "${SERVICES[@]}"; do
+  IFS=":" read -r container user db <<< "$(resolve "${svc}")"
+  require_container "${container}"
+  refuse_production "${container}"
+done
+
+# Takes the drill's table and rows out of the service databases again, also when the drill breaks off.
+SEEDED=()
+remove_seeded_rows() {
+  local svc container user db rows
+  for svc in "${SEEDED[@]}"; do
+    IFS=":" read -r container user db <<< "$(resolve "${svc}")"
+    case "${svc}" in
+      parking) rows="DELETE FROM parking_spots WHERE id = '${DRILL_SPOT_ID}';" ;;
+      gateway) rows="DELETE FROM waitlist_interest WHERE id = '${DRILL_WAITLIST_ID}';" ;;
+      auth) rows="DELETE FROM erased_user_tombstones WHERE auth_user_id = '${DRILL_ERASURE_USER_ID}';
+                  DELETE FROM auth_users WHERE id = '${DRILL_ERASURE_USER_ID}';" ;;
+      *) rows="" ;;
+    esac
+    psql_db "${container}" "${user}" "${db}" -c "DROP TABLE IF EXISTS ${CANARY_TABLE};" -c "${rows}" >/dev/null \
+      || echo "WARN: the drill's test rows are still in ${db}." >&2
+  done
+}
+trap remove_seeded_rows EXIT
+
 BACKUP_DIR=""
 if [ -n "${FROM_DIR}" ]; then
   if [ ! -d "${FROM_DIR}" ]; then
@@ -351,15 +402,12 @@ if [ -n "${FROM_DIR}" ]; then
     parkio_backup_verify_stamp "${BACKUP_DIR}" || exit 1
   fi
   for svc in "${SERVICES[@]}"; do
-    IFS=":" read -r container user db <<< "$(resolve "${svc}")"
-    require_container "${container}"
     EXPECTED_MARKER["${svc}"]=""
   done
 else
-  # 1) Pre-flight: containers up, seed canaries, ensure parking schema.
+  # 1) Seed canaries, ensure parking schema.
   for svc in "${SERVICES[@]}"; do
     IFS=":" read -r container user db <<< "$(resolve "${svc}")"
-    require_container "${container}"
     echo "--> [${svc}] seeding canary into ${db}"
     if [ "${svc}" = "parking" ]; then
       ensure_parking_schema "${container}" "${user}" "${db}"
@@ -370,6 +418,7 @@ else
     if [ "${svc}" = "auth" ]; then
       ensure_auth_schema "${container}" "${user}" "${db}"
     fi
+    [ "${KEEP_CANARIES}" = "yes" ] || SEEDED+=("${svc}")
     seed_service_fixtures "${svc}" "${container}" "${user}" "${db}"
     marker="drill-${RUN_ID}-${svc}"
     EXPECTED_MARKER["${svc}"]="${marker}"
@@ -494,7 +543,7 @@ for svc in "${SERVICES[@]}"; do
 
   if [ "${svc_failed}" = "no" ] && [ "${svc}" = "parking" ]; then
     ext="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_extension WHERE extname = 'postgis';")"
-    gist="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_parking_spots_location';")"
+    gist="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_indexes WHERE indexname = 'idx_parking_spots_location_live';")"
     trig="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_parking_spots_sync_location';")"
     spatial="$(scalar "${container}" "${user}" "${tmp_db}" "SELECT ST_DWithin(ST_SetSRID(ST_MakePoint(0,0),4326)::geography, ST_SetSRID(ST_MakePoint(0,0.001),4326)::geography, 1000);")"
     echo "    PostGIS: extension=${ext} gist_index=${gist} sync_trigger=${trig} spatial_query=${spatial}"
@@ -507,16 +556,6 @@ for svc in "${SERVICES[@]}"; do
   fi
 
   psql_admin "${container}" "${user}" -c "DROP DATABASE IF EXISTS \"${tmp_db}\";" >/dev/null
-    if [ "${KEEP_CANARIES}" != "yes" ] && [ -z "${FROM_DIR}" ]; then
-    # Remove the drill-owned canary table from the live DB (never touches business tables).
-    psql_db "${container}" "${user}" "${db}" -c "DROP TABLE IF EXISTS ${CANARY_TABLE};" >/dev/null
-    if [ "${svc}" = "auth" ]; then
-      psql_db "${container}" "${user}" "${db}" -c "
-        DELETE FROM erased_user_tombstones WHERE auth_user_id = '${DRILL_ERASURE_USER_ID}';
-        DELETE FROM auth_users WHERE id = '${DRILL_ERASURE_USER_ID}';
-      " >/dev/null || true
-    fi
-  fi
 
   if [ "${svc_failed}" = "yes" ]; then
     RESULT["${svc}"]="FAIL"; OVERALL=1

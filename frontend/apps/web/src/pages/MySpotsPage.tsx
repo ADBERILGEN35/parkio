@@ -6,13 +6,17 @@ import {
   LoadingState,
   PageShell,
 } from '@parkio/ui';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
-import { LateRejectionNote } from '@/components/product/LateRejectionNote';
+import { RejectionFollowUp } from '@/components/product/RejectionFollowUp';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
+import { WithdrawSpot } from '@/components/product/WithdrawSpot';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
+import { isWithdrawn } from '@/data/parking/spotWithdrawal';
+import '@/i18n/onDemandTexts';
 import { isListedSpot } from '@/lib/communityWarning';
 import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -68,10 +72,18 @@ export function MySpotsPage() {
 }
 
 function MySpotItem({ spot, nowMs }: { spot: Spot; nowMs: number }) {
+  const { t } = useTranslation('parking');
   // A list item, so the surrounding <ul> keeps its list semantics (WCAG 1.3.1, CL-F30).
   return (
     <li>
-      <SpotResultCard spot={spot} compact showOwnerMetrics nowMs={nowMs} note={<OutcomeNote spot={spot} />} />
+      <SpotResultCard
+        spot={spot}
+        compact
+        showOwnerMetrics
+        nowMs={nowMs}
+        statusLabel={isWithdrawn(spot) ? t('onDemand:withdraw.state') : undefined}
+        note={<OutcomeNote spot={spot} />}
+      />
     </li>
   );
 }
@@ -95,11 +107,14 @@ const STATUS_NOTES: Record<Exclude<ParkingStatus, 'REJECTED'>, string> = {
  */
 function OutcomeNote({ spot }: { spot: Spot }) {
   const { t } = useTranslation(['parking', 'map']);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const code = spot.rejection?.code;
   // An older server does not say it; the status note then covers both cases.
   const leftTheMap = spot.status === 'SUSPICIOUS' && !isListedSpot(spot);
-  const note =
-    spot.status !== 'REJECTED'
+  const address = spot.addressText ?? `${spot.latitude}, ${spot.longitude}`;
+  const note = isWithdrawn(spot)
+    ? 'onDemand:withdraw.ownNote'
+    : spot.status !== 'REJECTED'
       ? leftTheMap
         ? 'mySpots.suspiciousRemovedNote'
         : STATUS_NOTES[spot.status]
@@ -113,7 +128,7 @@ function OutcomeNote({ spot }: { spot: Spot }) {
         ? {
             to: `/map?lat=${spot.latitude}&lng=${spot.longitude}&spot=${spot.id}`,
             label: t('map:preview.showOnMap'),
-            name: t('map:preview.showOnMapAria', { address: spot.addressText ?? `${spot.latitude}, ${spot.longitude}` }),
+            name: t('map:preview.showOnMapAria', { address }),
           }
         : spot.status === 'REVIEW_FAILED'
           ? { to: '/upload', label: t('mySpots.createCta') }
@@ -121,16 +136,25 @@ function OutcomeNote({ spot }: { spot: Spot }) {
   return (
     <>
       {note ? <p className="m-0 mt-xs text-body-md text-on-surface-variant">{t(note)}</p> : null}
-      <LateRejectionNote spot={spot} />
-      {action ? (
-        <Link
-          to={action.to}
-          aria-label={action.name}
-          className="inline-block py-1.5 text-label-md font-semibold text-primary"
-        >
-          {action.label}
-        </Link>
-      ) : null}
+      <RejectionFollowUp spot={spot} />
+      <div ref={actionsRef} className="flex flex-wrap items-center gap-x-md">
+        {action ? (
+          <Link
+            to={action.to}
+            aria-label={action.name}
+            className="inline-block py-1.5 text-label-md font-semibold text-primary"
+          >
+            {action.label}
+          </Link>
+        ) : null}
+        <WithdrawSpot
+          spot={spot}
+          address={address}
+          className="mb-xs mt-xs"
+          // The first link of the item is the address of its spot.
+          focusAfter={() => actionsRef.current?.closest('li')?.querySelector('a')}
+        />
+      </div>
     </>
   );
 }

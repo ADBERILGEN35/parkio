@@ -22,7 +22,7 @@ import { getPendingProfileFor } from '@/auth/pendingProfile';
 import { authPageReturnTarget } from '@/auth/redirect';
 import { useAuthStore } from '@/auth/store';
 import { usePublicAuthState } from '@/auth/usePublicAuthState';
-import { useRegistrationMode } from '@/auth/useRegistrationMode';
+import { WAITLIST_URL, useRegistrationMode } from '@/auth/useRegistrationMode';
 import { createLoginSchema } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -236,7 +236,7 @@ export function LoginPage() {
         ) : null}
 
         <div>
-          <Button type="submit" disabled={isSubmitting} className="w-full">
+          <Button type="submit" busy={isSubmitting} className="w-full">
             {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
             {isSubmitting ? null : <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />}
           </Button>
@@ -258,14 +258,23 @@ export function LoginPage() {
         </Link>
       </p>
 
-      {registrationMode !== 'CLOSED' ? (
-        <p className="m-0 mt-sm text-center text-body-md text-on-surface-variant">
-          {t('auth:login.noAccount')}{' '}
+      <p className="m-0 mt-sm text-center text-body-md text-on-surface-variant">
+        {t('auth:login.noAccount')}{' '}
+        {registrationMode === 'CLOSED' ? (
+          <a
+            href={WAITLIST_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-primary hover:underline"
+          >
+            {t('auth:register.joinWaitlist')}
+          </a>
+        ) : (
           <Link to="/register" className="font-semibold text-primary hover:underline">
             {t('auth:login.registerLink')}
           </Link>
-        </p>
-      ) : null}
+        )}
+      </p>
     </AuthSplitLayout>
   );
 }
