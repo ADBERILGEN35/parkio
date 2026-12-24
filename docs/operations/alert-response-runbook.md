@@ -478,7 +478,7 @@ The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-
 
 ## GeocodingCircuitBreakerOpen
 
-The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address returns no suggestions; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
+The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address suggests nothing, except car parks of the cities whose name matches; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
 
 Each failed search logs the cause's class name:
 
@@ -487,11 +487,11 @@ docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'geocoding provider 
 ```
 
 - `Forbidden`: the provider blocks Parkio's User-Agent or the host address. Check `PARKIO_GEOCODING_USER_AGENT` names a contact the provider can reach; a block on the public server needs a request to its operators or another provider (an account with a geocoding provider, then `PARKIO_GEOCODING_BASE_URL`).
-- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server.
+- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server. Searches without an account get at most one of them per `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` (2 seconds).
 - A timeout or a 5xx: a provider outage. The breaker tries again every 30s and closes once searches succeed.
 - `CallNotPermittedException` only: the open breaker turns searches away; the cause is in the lines from before it opened.
 
-Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`), so searches made before still answer.
+Cached answers keep being served for 24h (`PARKIO_GEOCODING_CACHE_POSITIVE_TTL`; 1h for searches without an account, `PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL`), so searches made before still answer.
 
 ## ParkioSpotReviewOverdue
 
@@ -537,7 +537,7 @@ FROM trust_shadow_outcome_attempts WHERE attempts >= 5 GROUP BY last_failure;
 - `OUTCOME_READ_FAILURE`: the outcome row holds a value this build does not know, usually after a rollback to an older image than the one that wrote it, or after a hand edit. After rolling forward, each such outcome goes through at its next daily run.
 - Another stage: the trust update keeps failing; the parking-service log has the cause at each run. Open an issue with the stage and the counts. Never put user or spot ids in a public issue.
 
-An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. An outcome whose spot owner erased the account is never claimed again; the next shadow job run deletes its attempts row (in all three attempts tables), so it leaves the gauge within about two minutes of the erasure. Deleting an attempts row by hand only makes the job try that outcome at its next run instead of the next day. Do not edit `outcome_history` by hand.
+An outcome leaves `trust_shadow_outcome_attempts` in the transaction that writes its trust ledger row, so the gauge falls as the set-aside outcomes go through and the alert clears within a minute after the last one. An outcome whose spot owner erased the account is never claimed again; the next shadow job run deletes its attempts row (in all three attempts tables), so it leaves the gauge within about two minutes of the erasure. To have a set-aside outcome tried at the next run instead of the next day, set its `next_attempt_at` to `now()`. Do not delete the row: the trust job reads on from the first outcome that is pending, and would find an older one without its row only when it looks at all of them, once a day and after a restart. Do not edit `outcome_history` by hand.
 
 ## ParkioRewardOutcomesSetAside
 

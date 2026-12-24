@@ -1298,7 +1298,7 @@ class ParkingSessionPostgisIntegrationTest {
         SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
         try {
             ParkingExpiryJob expiryJob = new ParkingExpiryJob(
-                    parkingApplicationService, meterRegistry, 1);
+                    parkingApplicationService, meterRegistry, 1, Duration.ZERO);
             Future<?> expiry = executor.submit(expiryJob::expireElapsedSpots);
             assertThat(expirySaveEntered.await(10, TimeUnit.SECONDS)).isTrue();
 
