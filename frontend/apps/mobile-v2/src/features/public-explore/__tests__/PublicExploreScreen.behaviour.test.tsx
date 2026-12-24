@@ -222,6 +222,18 @@ describe('PublicExploreScreen map behaviour', () => {
     );
   });
 
+  // Product question (c): the answer that a visitor reads holds the position of the car park.
+  it('opens directions to a car park without an account', async () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    fireEvent.press(screen.getByRole('button', { name: "Google Maps'te aç" }));
+    await waitFor(() =>
+      expect(jest.requireMock('expo-linking').openURL).toHaveBeenCalledWith(
+        expect.stringMatching(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=38\.46/),
+      ),
+    );
+  });
+
   // PG-7: a visitor who looks for Ankara read "none here", and nowhere that data exists for two cities.
   it('names the covered cities where a place far from them has nothing, and leads to İzmir', () => {
     const cities = 'Otopark bilgileri şimdilik İzmir ve İstanbul için var.';

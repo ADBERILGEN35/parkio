@@ -42,13 +42,6 @@ export interface MunicipalFacilitySheetProps {
   onOpenDetail?: (facilityId: string) => void;
   /** Override detail CTA label (public Explore uses a membership-oriented string). */
   openDetailLabel?: string;
-  /**
-   * Anonymous Explore: Google Maps action must AuthGate instead of Linking.openURL.
-   * When set, external maps never open before authentication.
-   */
-  onRequireAuthForGoogleMaps?: (
-    facility: Pick<MunicipalFacility, 'id' | 'latitude' | 'longitude'>,
-  ) => void;
   /** Explicit municipal Park Here when authenticated and no ACTIVE session. */
   parkHereEnabled?: boolean;
   /**
@@ -75,7 +68,6 @@ export function MunicipalFacilitySheet({
   onClose,
   onOpenDetail,
   openDetailLabel,
-  onRequireAuthForGoogleMaps,
   parkHereEnabled = false,
   freshnessClock,
   closeOnBack = true,
@@ -110,20 +102,12 @@ export function MunicipalFacilitySheet({
 
   const openInGoogleMaps = useCallback(async () => {
     if (!facility) return;
-    if (onRequireAuthForGoogleMaps) {
-      onRequireAuthForGoogleMaps({
-        id: facility.id,
-        latitude: facility.latitude,
-        longitude: facility.longitude,
-      });
-      return;
-    }
     trackNavigationStarted('MUNICIPAL_FACILITY');
     const result = await openGoogleMapsDirections(facility.latitude, facility.longitude);
     if (result !== 'opened') {
       toast.show(t('map.municipal.openInMapsFailed'), 'error');
     }
-  }, [facility, onRequireAuthForGoogleMaps, t, toast]);
+  }, [facility, t, toast]);
 
   const onParkHere = useCallback(async () => {
     if (!facility) return;

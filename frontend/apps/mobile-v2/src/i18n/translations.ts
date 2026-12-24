@@ -215,9 +215,6 @@ export const tr = {
   'authGate.contribute.title': 'Park yeri paylaş',
   'authGate.contribute.body':
     'Parkio topluluğuna yeni park yerleri ekleyebilir ve topluluğun paylaştığı yerleri görebilirsiniz. Devam etmek için giriş yapın.',
-  'authGate.googleMaps.title': "Google Maps'te aç",
-  'authGate.googleMaps.body':
-    "Bu otoparkı Google Maps'te açmak ve yol tarifi almak için giriş yapın.",
 
   // ── Auth ─────────────────────────────────────────────────────────────────
   'auth.email': 'E-posta',
@@ -1570,9 +1567,6 @@ export const en: Record<TranslationKey, string> = {
   'authGate.contribute.title': 'Share a spot',
   'authGate.contribute.body':
     'You can add new parking spots for the Parkio community and see the spots others share. Sign in to continue.',
-  'authGate.googleMaps.title': 'Open in Google Maps',
-  'authGate.googleMaps.body':
-    'Sign in to open this parking facility in Google Maps and get directions.',
 
   'auth.email': 'Email',
   'auth.emailPlaceholder': 'you@example.com',
