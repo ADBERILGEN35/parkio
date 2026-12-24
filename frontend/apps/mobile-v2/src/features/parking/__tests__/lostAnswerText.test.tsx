@@ -18,6 +18,7 @@ jest.mock('@/services/api', () => ({
     cancelParkingSession: jest.fn(),
   },
 }));
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
 jest.mock('../acquireParkingPosition', () => ({
   acquireParkingPosition: jest.fn(async () => ({ ok: true, latitude: 38.4237, longitude: 27.1428 })),
 }));
