@@ -36,10 +36,10 @@ public class GeocodingService {
     /**
      * Cache-key namespace. The configured country and language follow it in every key (v3), so a change of
      * either is answered by the provider and not by a day of older entries. Bump the version when another
-     * provider setting changes (its address, or the size of the area a near point asks it to prefer), or
-     * when a result gains a field, as v2 did for the province.
+     * provider setting changes (its address, or the size of the area a near point asks it to prefer), when
+     * a result gains a field, as v2 did for the province, or when results are chosen or named differently (v4).
      */
-    private static final String CACHE_KEY_VERSION = "geo:v3";
+    private static final String CACHE_KEY_VERSION = "geo:v4";
 
     private final GeocodingProvider provider;
     private final GeocodingCache cache;

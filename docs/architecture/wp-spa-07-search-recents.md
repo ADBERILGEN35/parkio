@@ -129,11 +129,18 @@ exponent, hex, type suffix, `NaN` or `Infinity`), lat −90…90, lng −180…1
 400. The server rounds the point to 1 decimal (~10 km) and sends Nominatim a
 `viewbox` reaching ~50 km from it with `bounded=0`: places around it rank higher,
 places elsewhere are still returned. `countrycodes=tr` and `accept-language` are
-unchanged. Redis key: `geo:v3:<country codes>:<language>:<limit>:<query>` without a point,
-`geo:v3:<country codes>:<language>:near:<lat>,<lng>:<limit>:<query>` with one (v2 since results carry
+unchanged. Redis key: `geo:v4:<country codes>:<language>:<limit>:<query>` without a point,
+`geo:v4:<country codes>:<language>:near:<lat>,<lng>:<limit>:<query>` with one (v2 since results carry
 an optional `province`, v3 since the key holds the two settings, so a changed setting is not answered
-from older entries).
+from older entries, v4 since results are chosen and named as below).
 Response shape is unchanged apart from that optional field.
+
+What comes back of the provider's answer: pieces of railway, metro and tram lines are left out, because
+their point lies anywhere on the line; stations and stops of trains stay. The provider is asked for its
+most (40) and the answer is cut to `limit` afterwards, since the pieces of one line can fill the first
+sixteen places. Bus stops and fountains come last, and not at all when a settlement of the same name lies
+in the same province ("Çeşme"). A place without a name of its own is called by the first part of its
+address ("Akasya AVM"), a house by street and number ("Bağdat Caddesi 250").
 
 Web sends the centre of the map as the user sees it from `/map` and `/explore`,
 rounded to 1 decimal: the search or "use my location" centre until the user pans,

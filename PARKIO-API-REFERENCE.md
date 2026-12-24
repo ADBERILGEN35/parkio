@@ -201,7 +201,7 @@ One car park is one row, although up to three sources describe it: a row of İZE
 ### Geocoding
 | Call | Endpoint |
 |---|---|
-| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. |
+| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. Pieces of railway lines are left out (stations stay); bus stops and fountains come last, and not at all beside a settlement of the same name and province. `primary` of a place without a name is the first part of its address, of a house its street and number. |
 
 ### Moderation (user-facing)
 | Call | Endpoint |
