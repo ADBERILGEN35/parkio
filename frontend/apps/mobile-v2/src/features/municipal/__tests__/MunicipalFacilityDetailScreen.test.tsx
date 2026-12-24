@@ -468,6 +468,22 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByLabelText('Ücret: İlk 15 dakika ücretsiz')).toBeTruthy();
   });
 
+  it.each([
+    ['hours', { openingHours: { opens: '08:00', closes: '20:00' } }, 2],
+    ['the price', { paid: true }, 2],
+    ['neither', {}, 1],
+  ] as const)('repeats the age of the list under what it says: %s', (_what, terms, times) => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ sourceListDate: '2022-11-28', ...terms }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getAllByText('Belediye listesi, Kasım 2022')).toHaveLength(times);
+  });
+
   // DQ-1
   it.each([59, null])('says that a car park is closed in place of its access and occupancy (%s places)', (capacityTotal) => {
     mockUseQuery.mockReturnValue({

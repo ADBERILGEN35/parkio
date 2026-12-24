@@ -383,6 +383,11 @@ export function MunicipalFacilityDetailScreen() {
               {terms.price ? (
                 <InfoRow label={t('map.municipal.detail.priceLabel')} value={terms.price} colors={colors} />
               ) : null}
+              {listMonth && (terms.hours || terms.price) ? (
+                <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                  {t('map.municipal.listDate', { month: listMonth })}
+                </AppText>
+              ) : null}
               {fields.facilityTypeKey ? (
                 <InfoRow
                   label={t('map.municipal.detail.typeLabel')}
