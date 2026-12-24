@@ -141,6 +141,16 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 | `RESIDENTIAL_AREA` | Konut alanı | Residential area |
 | `OFFICE_AREA` | Ofis alanı | Office area |
 
+### Car parks of the cities
+
+| Concept | Turkish | English | Notes |
+|---|---|---|---|
+| Closed now | Şu anda kapalı | Closed now | Only while the city says so on a fresh reading. A street: "Şu anda hizmet vermiyor" / "Not in service now". |
+| Access `PUBLIC`, `PERMISSIVE` | Herkese açık | Public access, Open to the public | Not "İzinli erişim", which reads as "with a permit only". |
+| Row from a list of the city | Belediye listesi, Kasım 2022 | City list, November 2022 | The month of the list, never the time of our import. |
+| İZELMAN's streets (source) | İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı) | İzmir Büyükşehir Belediyesi / İZELMAN (street parking) | An institution keeps its Turkish name; only the note is translated. |
+| Credits of the data | Veri kaynakları ve lisanslar | Data sources and licences | Beside the source line of a car park. |
+
 ### Vehicle types
 
 | Value | Turkish | English |
