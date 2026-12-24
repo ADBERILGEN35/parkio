@@ -82,6 +82,7 @@ import { focusIsLost } from '@/lib/focusIsLost';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { remInPx } from '@/lib/remInPx';
+import { dismissInfo, showInfo } from '@/lib/toast';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { usePreviewFocus } from '@/lib/usePreviewFocus';
@@ -94,6 +95,7 @@ import {
   defaultSort,
   filterMunicipalFacilities,
   filterSpots,
+  formatDistance,
   haversineMeters,
   sortSpots,
   withDistance,
@@ -1171,15 +1173,18 @@ function MapView({
   // page clock still takes expired spots out of it.
   const spotAnswerSettled = search.data !== undefined && !search.isPlaceholderData;
   // The search a selected spot was last seen in. When it leaves that search's answers, it expired
-  // or was taken, and the page says so; after a new search it just is not there.
+  // or was taken, and the page says so, with the nearest other one; after a new search it just is
+  // not there.
   const selectedSpotSeenInRef = useRef<NearbySearchParams | null>(null);
   useEffect(() => {
     if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = spotSearchParams;
   }, [selectedSpot, spotAnswerSettled, spotSearchParams]);
-  const [selectedSpotGoneNotice, setSelectedSpotGoneNotice] = useState<string | null>(null);
+  // The message goes when another place is chosen, and with the page: its button acts on this map.
+  const placeChosen = selectedPlace !== null;
   useEffect(() => {
-    if (selectedId !== null) setSelectedSpotGoneNotice(null);
-  }, [selectedId]);
+    if (placeChosen) dismissInfo(t('selectedSpotGone'));
+  }, [placeChosen, t]);
+  useEffect(() => () => dismissInfo(t('selectedSpotGone')), [t]);
   useEffect(() => {
     if (selectedId === null) return;
     if (!spotAnswerSettled) return;
@@ -1190,11 +1195,41 @@ function MapView({
       setSelectionOrigin(null);
       if (namedByUrl && !isDesktop) setSheetState('half');
       if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === spotSearchParams) {
-        setSelectedSpotGoneNotice(t('selectedSpotGone'));
+        const nearest = sortSpots(visibleSpots, 'nearest').find((spot) => !spot.viewerOwnsSpot);
+        showInfo(
+          t('selectedSpotGone'),
+          nearest && nearest.distanceMeters !== null
+            ? {
+                description: t('preview.nearestOther', { distance: formatDistance(nearest.distanceMeters) }),
+                action: {
+                  label: t('common:actions.show'),
+                  onClick: (event) => {
+                    // The page itself notes only the presses inside it, and the toast lies outside.
+                    rememberKeyboardPress(event);
+                    selectSpot(nearest.id);
+                    showResultOnMap(nearest);
+                    moveFocusToPreview();
+                  },
+                },
+              }
+            : undefined,
+        );
       }
       selectedSpotSeenInRef.current = null;
     }
-  }, [isDesktop, selectedId, spotAnswerSettled, spotSearchParams, spotsWithDistance, t]);
+  }, [
+    isDesktop,
+    moveFocusToPreview,
+    rememberKeyboardPress,
+    selectSpot,
+    selectedId,
+    showResultOnMap,
+    spotAnswerSettled,
+    spotSearchParams,
+    spotsWithDistance,
+    t,
+    visibleSpots,
+  ]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -2053,10 +2088,6 @@ function MapView({
     >
       {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
       {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
-      {/* Says when the selected spot leaves the results by itself: its preview just disappears. */}
-      <p className="sr-only" role="status" aria-live="polite" data-testid="map-selection-gone">
-        {selectedSpotGoneNotice}
-      </p>
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">

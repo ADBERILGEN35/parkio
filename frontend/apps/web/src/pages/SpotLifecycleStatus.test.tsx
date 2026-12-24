@@ -385,7 +385,7 @@ describe('MySpotsPage lifecycle consistency', () => {
     expect(await screen.findByText('Review failed')).toBeInTheDocument();
   });
 
-  // #808: the live test saw a months-old spot in review shown as "Yeni", then "Yakın".
+  // #808: the live test saw a months-old spot in review shown as "Yeni", then as the next age.
   it('shows a spot in review with the age of its submission, never as new', async () => {
     await withLocale('tr');
     const spot = { ...ownedSpot('PENDING_REVIEW'), ...agedInReview() };
@@ -394,7 +394,7 @@ describe('MySpotsPage lifecycle consistency', () => {
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
 
     expect(await screen.findByText(/73 gün önce paylaşıldı/)).toBeInTheDocument();
-    expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Yeni|Az önce/)).not.toBeInTheDocument();
     expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
   });
 
@@ -406,7 +406,7 @@ describe('MySpotsPage lifecycle consistency', () => {
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'] });
 
     expect(await screen.findByText(/73 gün önce paylaşıldı/)).toBeInTheDocument();
-    expect(screen.queryByText(/Yeni|Yakın/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Yeni|Az önce/)).not.toBeInTheDocument();
     expect(screen.queryByText(/güncellendi/)).not.toBeInTheDocument();
   });
 });

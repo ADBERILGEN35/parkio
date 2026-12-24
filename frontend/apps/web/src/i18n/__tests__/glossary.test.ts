@@ -100,12 +100,19 @@ describe('Turkish voice and glossary (#680)', () => {
     ['common:enums.UNTRUSTED', 'Çok düşük güven'],
     ['common:spotStatus.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['common:spotStatus.FILLED', 'Dolu'],
+    ['common:freshness.recent', 'Az önce'],
+    ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Ceza: reddedilen paylaşım'],
     ['common:legalStatus.LEGAL', 'Yasal görünüyor'],
     ['common:legalStatus.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
     ['auth:login.forgotPassword', 'Şifremi unuttum'],
     ['auth:login.registerLink', 'Kayıt ol'],
     ['auth:authGate.register', 'Kayıt ol'],
     ['analytics:metricType.PARKING_CLAIMED', 'Park yeri alındı'],
+    ['map:preview.directions', 'Yol tarifi'],
+    ['common:help.title', 'Yardım ve iletişim'],
+    ['auth:register.displayName', 'Görünen ad'],
+    ['settings:profile.displayName', 'Görünen ad'],
+    ['auth:register.joinWaitlist', 'Bekleme listesine katıl'],
   ])('names %s "%s"', (id, expected) => {
     expect(term(id)).toBe(expected);
   });
@@ -118,7 +125,12 @@ describe('Turkish voice and glossary (#680)', () => {
     ['auth:authGate.register', 'Create account'],
     ['common:enums.UNTRUSTED', 'Very low trust'],
     ['common:enums.SUPER_ADMIN', 'Super admin'],
+    ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
     ['admin:roles.SUPER_ADMIN', 'Super admin'],
+    ['map:preview.directions', 'Directions'],
+    ['common:help.title', 'Help and contact'],
+    ['auth:register.displayName', 'Display name'],
+    ['auth:register.joinWaitlist', 'Join the waitlist'],
   ])('names %s "%s" in English', (id, expected) => {
     expect(term(id, 'en')).toBe(expected);
   });
@@ -169,6 +181,7 @@ describe('accessible names (WCAG 2.5.3)', () => {
     ['map:parkingSession.complete.cta', 'map:parkingSession.complete.a11y'],
     ['map:parkingSession.cancel.cta', 'map:parkingSession.cancel.a11y'],
     ['map:municipal.detail.openInMaps', 'map:municipal.detail.openInMapsA11y'],
+    ['map:preview.directions', 'map:preview.directionsA11y'],
     ['map:assistant.entryPrompt', 'map:assistant.entryAria'],
     ['explore:contributeCta', 'explore:contributeCtaAria'],
     ['settings:parkingHistory.openMaps', 'settings:parkingHistory.openMapsA11y'],

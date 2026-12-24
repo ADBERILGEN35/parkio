@@ -54,10 +54,6 @@ function ProfileFormPlaceholder() {
     <div role="status" aria-label={loading} aria-busy="true">
       <span className="sr-only">{loading}</span>
       <div aria-hidden="true" className="flex flex-col gap-md">
-        <div className="rounded-2xl bg-surface-container p-md">
-          <p className="m-0 text-label-md">&nbsp;</p>
-          <p className="m-0 mt-xs text-label-sm">&nbsp;</p>
-        </div>
         <FieldPlaceholder />
         <div className="flex flex-col gap-xs">
           <FieldPlaceholder />
@@ -176,33 +172,14 @@ function ProfileForm({ profile }: { profile: Profile }) {
   });
   const cityError = fieldErrorMessage(t, errors.city, { label: t('profile.city'), max: 100 });
 
-  const profileBasics = [
-    { label: t('profile.displayName'), complete: Boolean(profile.displayName?.trim()) },
-    { label: t('profile.phoneNumber'), complete: Boolean(profile.phoneNumber?.trim()) },
-    { label: t('profile.city'), complete: Boolean(profile.city?.trim()) },
-  ];
-  const completedBasics = profileBasics.filter((item) => item.complete).length;
-  const missingBasics = profileBasics.filter((item) => !item.complete).map((item) => item.label);
-
   return (
     <form onSubmit={onSubmit}>
       <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
-        <div className="rounded-2xl bg-surface-container p-md">
-          <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-on-surface">
-            <Icon name="task_alt" className="text-[1rem] leading-none text-primary" />
-            {t('profile.basics', { done: completedBasics, total: profileBasics.length })}
-          </p>
-          <p className="m-0 mt-xs text-label-sm text-on-surface-variant">
-            {missingBasics.length > 0
-              ? t('profile.missing', { items: missingBasics.join(', ') })
-              : t('profile.basicsComplete')}
-          </p>
-        </div>
         <Input id="profile-display-name" label={t('profile.displayName')} error={nameError} {...register('displayName')} />
         <div className="flex flex-col gap-xs">
           <Input
             id="profile-phone-number"
-            label={t('profile.phoneNumber')}
+            label={t('profile.optional', { label: t('profile.phoneNumber') })}
             type="tel"
             autoComplete="tel"
             error={phoneError}
@@ -213,7 +190,12 @@ function ProfileForm({ profile }: { profile: Profile }) {
             {t('profile.phoneHint')}
           </p>
         </div>
-        <Input id="profile-city" label={t('profile.city')} error={cityError} {...register('city')} />
+        <Input
+          id="profile-city"
+          label={t('profile.optional', { label: t('profile.city') })}
+          error={cityError}
+          {...register('city')}
+        />
         {mutation.isError ? (
           <FriendlyApiErrorMessage error={mutation.error} fallback={t('profile.saveError')} />
         ) : null}

@@ -889,6 +889,7 @@ export function UploadPage() {
                 className="sr-only"
                 onChange={onFileChange}
               />
+              <p className="m-0 text-body-md text-on-surface">{t('upload.photoContent')}</p>
               {/* With keys, or React makes one box out of the other: it then has the focus a moment longer, and loses it. */}
               {file ? (
                 <div
@@ -1648,6 +1649,9 @@ function SuccessPanel({ spot }: { spot: Spot }) {
           {t('upload.successTitle')}
         </h2>
         <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} />
+        {spot.status === 'PENDING_VALIDATION' ? (
+          <p className="m-0 max-w-sm text-body-md text-on-surface">{t('parking:mySpots.pendingValidationNote')}</p>
+        ) : null}
         <p className="m-0 max-w-sm text-body-md text-on-surface-variant">
           {t('upload.successRedirect')}
         </p>

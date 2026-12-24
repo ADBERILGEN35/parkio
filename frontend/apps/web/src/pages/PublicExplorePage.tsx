@@ -11,6 +11,7 @@ import { useRequireAuth } from '@/components/auth/useRequireAuth';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { PlaceSearch } from '@/components/map/PlaceSearch';
 import { SelectedMunicipalFacilityPreview } from '@/components/map/SelectedMunicipalFacilityPreview';
+import { HelpMenu } from '@/components/product/HelpMenu';
 import {
   APPROXIMATE_POSITION_METERS,
   DEFAULT_MAP_CENTER,
@@ -474,9 +475,11 @@ export function PublicExplorePage() {
             aria-label={t('navigation:homeAria')}
           >
             <BrandMark size={28} className="select-none" />
-            {t('navigation:brand')}
+            {/* With enlarged text the name would push the way to sign in out of a phone's window. */}
+            <span className="tight:hidden">{t('navigation:brand')}</span>
           </Link>
           <div className="flex items-center gap-sm">
+            <HelpMenu />
             {/* A signed-in tab can be here too: a direct load restores the session (#811), and a
                 restore can succeed after the waiting page sent the tab here (#739). It gets the way
                 into the app. While the load's restore runs, neither link shows. */}

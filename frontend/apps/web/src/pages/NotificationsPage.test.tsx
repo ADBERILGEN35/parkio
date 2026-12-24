@@ -448,7 +448,9 @@ describe('NotificationsPage', () => {
     const user = userEvent.setup();
 
     expect(
-      await screen.findByText('The parking spot you shared was rejected by a moderator. 10 points were deducted for it.'),
+      await screen.findByText(
+        'The parking spot you shared was rejected by a moderator. 10 points were deducted for it. You can see the reason in My reports and appeal the decision there.',
+      ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open My spots' }));
 

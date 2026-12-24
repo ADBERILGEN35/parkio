@@ -271,7 +271,7 @@ function TodayCard({ settings, autoFocus }: { settings: SmartReturnSettings; aut
         highlight ? 'animate-pulse-glow border-primary/60' : 'border-outline-variant/40',
       )}
     >
-      <div className="flex items-center justify-between gap-sm">
+      <div className="flex flex-wrap items-center justify-between gap-sm">
         <h3 className="m-0 text-title-md text-on-surface">{t('smartReturn.today')}</h3>
         <TodayStatusBadge settings={settings} />
       </div>
@@ -426,6 +426,15 @@ function TimePicker({
   );
 }
 
+/** The server's `return-check-max-late`: a check whose turn comes later after the planned return ends without looking. */
+const LATEST_CHECK_MS = 60 * 60 * 1000;
+
+function endedWithoutLooking(settings: SmartReturnSettings): boolean {
+  const { todayReturnCheckCompletedAt: endedAt, todayExpectedReturnAt: returnAt } = settings;
+  if (!endedAt || !returnAt || settings.todayNotificationSentAt) return false;
+  return Date.parse(endedAt) > Date.parse(returnAt) + LATEST_CHECK_MS;
+}
+
 function ActivePlan({
   settings,
   busy,
@@ -446,29 +455,41 @@ function ActivePlan({
     : settings.todayExpectedReturnAt
       ? formatCheckTime(settings.todayExpectedReturnAt, settings.reminderLeadMinutes)
       : null;
+  const sentAt = settings.todayNotificationSentAt;
+  const notLooked = endedWithoutLooking(settings);
 
   return (
     <div className="flex flex-col gap-md animate-fade-in-up">
       <div className="rounded-xl bg-primary/5 p-md">
         <p className="m-0 flex items-center gap-xs text-label-md font-semibold text-primary">
-          <Icon name="check_circle" className="text-[1.125rem] leading-none" />
-          {checkedAt ? t('smartReturn.checkedHeadline') : t('smartReturn.activeHeadline')}
+          <Icon name={notLooked ? 'info' : 'check_circle'} className="text-[1.125rem] leading-none" />
+          {t(
+            notLooked
+              ? 'smartReturn.notCheckedHeadline'
+              : checkedAt
+                ? 'smartReturn.checkedHeadline'
+                : 'smartReturn.activeHeadline',
+          )}
         </p>
         <dl className="m-0 mt-sm grid grid-cols-2 gap-sm tight:grid-cols-1">
           <div>
             <dt className="m-0 text-label-sm text-on-surface-variant">{t('smartReturn.returningAround')}</dt>
             <dd className="m-0 text-title-md text-on-surface">{returnAt ?? '—'}</dd>
           </div>
-          <div>
-            <dt className="m-0 text-label-sm text-on-surface-variant">
-              {checkedAt ? t('smartReturn.checkedAt') : t('smartReturn.wellCheckAround')}
-            </dt>
-            <dd className="m-0 text-title-md text-on-surface">{checkAt ?? '—'}</dd>
-          </div>
+          {notLooked ? null : (
+            <div>
+              <dt className="m-0 text-label-sm text-on-surface-variant">
+                {checkedAt ? t('smartReturn.checkedAt') : t('smartReturn.wellCheckAround')}
+              </dt>
+              <dd className="m-0 text-title-md text-on-surface">{checkAt ?? '—'}</dd>
+            </div>
+          )}
         </dl>
-        {checkedAt && settings.todayNotificationSentAt ? (
+        {checkedAt && !notLooked ? (
           <p className="m-0 mt-sm text-label-sm text-on-surface-variant">
-            {t('smartReturn.notificationSentAt', { time: formatClock(settings.todayNotificationSentAt) })}
+            {sentAt
+              ? t('smartReturn.notificationSentAt', { time: formatClock(sentAt) })
+              : t('smartReturn.noSpotFound')}
           </p>
         ) : null}
       </div>
@@ -502,9 +523,11 @@ function NotDrivingState({ busy, onChangedMind }: { busy: boolean; onChangedMind
 
 function TodayStatusBadge({ settings }: { settings: SmartReturnSettings }) {
   const { t } = useTranslation('settings');
-  const { labelKey, tone, icon } = settings.todayReturnCheckCompletedAt
-    ? { labelKey: 'smartReturn.status.checked', tone: 'bg-on-surface-variant/10 text-on-surface-variant', icon: 'task_alt' }
-    : todayBadge(settings.todayStatus);
+  const { labelKey, tone, icon } = endedWithoutLooking(settings)
+    ? { labelKey: 'smartReturn.status.notChecked', tone: 'bg-on-surface-variant/10 text-on-surface-variant', icon: 'info' }
+    : settings.todayReturnCheckCompletedAt
+      ? { labelKey: 'smartReturn.status.checked', tone: 'bg-on-surface-variant/10 text-on-surface-variant', icon: 'task_alt' }
+      : todayBadge(settings.todayStatus);
   return (
     <span
       className={cn(
