@@ -1,4 +1,5 @@
 import {
+  municipalAvailabilityCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
@@ -32,6 +33,22 @@ export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): 
   return capacity === null
     ? t('municipal.spacesOnly', { ns: 'map', available })
     : t('municipal.spacesAvailable', { ns: 'map', available, capacity });
+}
+
+/**
+ * The "Müsaitlik" line of the card and the detail page: the free places, or why there is no number of
+ * them. The capacity stands beside that whenever it is known.
+ */
+export function municipalAvailabilityText(
+  facility: MunicipalFacility,
+  clock: MunicipalFreshnessClock | undefined,
+  t: TFunction,
+): string {
+  const kind = municipalOccupancyPresentationKind(facility, clock);
+  if (kind === 'live' || kind === 'aging') return municipalSpacesText(facility, t);
+  const why = t(`municipal.${municipalAvailabilityCopyKey(kind)}`, { ns: 'map' });
+  if (facility.capacityTotal == null) return why;
+  return `${why} · ${t('municipal.capacityOnly', { ns: 'map', capacity: formatNumber(facility.capacityTotal) })}`;
 }
 
 /**

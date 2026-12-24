@@ -216,6 +216,19 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent('Capacity: 1,240');
   });
 
+  it.each([
+    ['UNAVAILABLE', 'Live occupancy is not shared · Capacity: 888'],
+    ['INVALID', 'Live occupancy could not be validated · Capacity: 888'],
+  ] as const)('says how many places a car park has without a reading, %s (DQ-8)', (freshness, copy) => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ capacityTotal: 888, freshness, availabilityFreshness: freshness })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(copy);
+  });
+
   it('calls a full car park full, and only while the reading holds (E2E-WB-29)', () => {
     const full = makeMunicipalFacility({
       availableSpaces: 0,

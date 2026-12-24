@@ -1,7 +1,6 @@
 import type { MunicipalFacility } from '@parkio/types';
 import {
   type MunicipalFreshnessClock,
-  municipalAvailabilityCopyKey,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
@@ -11,11 +10,10 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { hasMunicipalSource } from '@/lib/carParkKind';
-import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
-import { municipalSpacesText } from '@/lib/municipalOccupancyText';
+import { municipalAvailabilityText } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -66,7 +64,6 @@ export function SelectedMunicipalFacilityPreview({
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
   const dataSources = municipalSourceTexts(facility, t);
-  const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
   const showParkHere = isAuthenticated && parkHereEnabled;
 
@@ -159,13 +156,7 @@ export function SelectedMunicipalFacilityPreview({
                 {t('municipal.availability')}
               </dt>
               <dd className="m-0" data-testid="municipal-availability-copy">
-                {hasReading
-                  ? municipalSpacesText(facility, t)
-                  : occupancyKind === 'stale_live' && facility.capacityTotal != null
-                    ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                        capacity: formatNumber(facility.capacityTotal),
-                      })}`
-                    : t(`municipal.${availabilityCopyKey}`)}
+                {municipalAvailabilityText(facility, freshnessClock, t)}
               </dd>
             </div>
             {facility.operatorName ? (

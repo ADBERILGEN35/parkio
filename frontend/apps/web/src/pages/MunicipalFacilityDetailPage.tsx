@@ -1,7 +1,6 @@
 import { isParkioApiError } from '@parkio/api-client';
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
 import {
-  municipalAvailabilityCopyKey,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
@@ -24,6 +23,7 @@ import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
+import { municipalAvailabilityText } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -109,7 +109,6 @@ function FacilityOccupancySection({
   freshnessClock: MunicipalFreshnessClock;
 }) {
   const { t } = useTranslation('map');
-  const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
   const isLive = occupancyKind === 'live' || occupancyKind === 'aging';
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
 
@@ -187,11 +186,7 @@ function FacilityOccupancySection({
             className="m-0 text-body-md text-on-surface"
             data-testid="municipal-availability-copy"
           >
-            {occupancyKind === 'stale_live' && facility.capacityTotal != null
-              ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                  capacity: formatNumber(facility.capacityTotal),
-                })}`
-              : t(`municipal.${availabilityCopyKey}`)}
+            {municipalAvailabilityText(facility, freshnessClock, t)}
           </p>
         )}
 

@@ -409,6 +409,14 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(access.querySelector('[aria-hidden]')?.textContent).toBe(icon);
   });
 
+  it('says how many places a car park has without a reading (DQ-8)', async () => {
+    stubFacility({ capacityTotal: 888 });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent(
+      'Live occupancy is not shared · Capacity: 888',
+    );
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',
