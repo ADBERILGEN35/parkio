@@ -410,8 +410,8 @@ limits. Defaults come from compose files.
 | `KAFKA_EXPORTER_IMAGE` | Optional | `danielqsj/kafka-exporter:v1.8.0` | No |
 | `BLACKBOX_EXPORTER_IMAGE` | Optional | `prom/blackbox-exporter:v0.25.0` | No |
 | `NODE_EXPORTER_IMAGE` | Optional | `prom/node-exporter:v1.8.2` | No |
-| `MINIO_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c` | No |
-| `MINIO_MC_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf` | No |
+| `MINIO_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b` | No |
+| `MINIO_MC_IMAGE` | Optional | `ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51` | No |
 | `CLAMAV_IMAGE` | Optional | compose default | No |
 | `CADDY_IMAGE` | Optional | `caddy:2.8-alpine` | No |
 | `PROMETHEUS_IMAGE` | Optional | compose default | No |

@@ -147,8 +147,8 @@ PARKIO_DEPLOYMENT_PROFILE=hosted-beta
 EOF
 
 WITH_MINIO=()
-MC_IMAGE="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}"
-if docker pull -q "${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c}" >/dev/null \
+MC_IMAGE="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}"
+if docker pull -q "${MINIO_IMAGE:-ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b}" >/dev/null \
    && docker pull -q "${MC_IMAGE}" >/dev/null; then
   WITH_MINIO=(--with-minio)
 elif [ -n "${GITHUB_ACTIONS:-}" ]; then

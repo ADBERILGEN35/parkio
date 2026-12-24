@@ -41,7 +41,7 @@ precondition replace the listings:
 
 When a precondition fails, the provider answers 412, nothing is written, and the call returns
 empty. `ObjectLockDurableErasureRecordStoreIT` pins this on the MinIO image that the integration
-tests use (RELEASE.2024-09-13). Without enforcement, the frontier's compare-and-swap would silently
+tests use (RELEASE.2026-12-21). Without enforcement, the frontier's compare-and-swap would silently
 become last-writer-wins.
 
 ## Objects

@@ -399,7 +399,7 @@ restore_minio() {
     fi
   fi
   local mc_image
-  mc_image="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/mc@sha256:456b1e641897329fc9491f9bc8b31df351d728af9a328bf5653707af62d0d6bf}"
+  mc_image="${MINIO_MC_IMAGE:-ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51}"
   # The credentials reach mc on stdin, never a process argument (see scripts/backup-minio.sh).
   printf '%s\n%s\n' "${minio_user}" "${minio_password}" | MSYS_NO_PATHCONV=1 docker run --rm -i \
     --network "${network}" \
