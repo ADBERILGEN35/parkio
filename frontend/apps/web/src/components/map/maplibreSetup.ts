@@ -40,6 +40,9 @@ const CLOSER = 0.03;
 
 /** MapLibre draws the letters with the device's fonts when a style names no address for `glyphs`. */
 function withDeviceFonts(_previous: StyleSpecification | undefined, provided: StyleSpecification): StyleSpecification {
+  // The browser can take the drawing surface away from a page in the background. When it gives one back,
+  // MapLibre gives the map its own style again: that one is changed already.
+  if (!provided.glyphs) return provided;
   const layers = provided.layers.map((layer) => {
     if (layer.type !== 'symbol') return layer;
     const spacing = layer.layout?.['text-letter-spacing'] ?? 0;

@@ -303,6 +303,15 @@ describe('the fonts of the labels, and the icons beside them (PF-1, PF-7)', () =
     ]);
   });
 
+  it('come no closer when the browser gives a lost drawing surface back: MapLibre then gives the map its own style again', () => {
+    stubCanvas(AS_DRAWN);
+    const drawn = giveStyle(STYLE_ADDRESS).options.transformStyle!(undefined, PROVIDED);
+    const { asked, options } = giveStyle(drawn);
+
+    expect(asked).toBe(drawn);
+    expect(options.transformStyle!(undefined, drawn)).toEqual(drawn);
+  });
+
   it('also when the browser changes the last bits of what it hands back, which no letter shows', () => {
     stubCanvas([2, 79, 200, 255]);
 
