@@ -414,17 +414,45 @@ test('letters at 200 % stay inside the page and are not covered by the header', 
       await page.goto(`${baseURL}/?lang=${lang}`);
       const layout = await page.evaluate(() => {
         window.scrollTo({ top: 1500, behavior: 'instant' });
+        const mark = document.querySelector('.status-mark')!;
         return {
           letters: getComputedStyle(document.querySelector('.hero-lede')!).fontSize,
           documentWidth: document.documentElement.scrollWidth,
           covered: Math.max(0, document.querySelector('.site-header')!.getBoundingClientRect().bottom),
+          outsideMark: mark.scrollHeight - mark.clientHeight,
         };
       });
       const at = `${width}x${height} ${lang}`;
       expect(parseFloat(layout.letters), at).toBeGreaterThanOrEqual(34);
       expect(layout.documentWidth, at).toBeLessThanOrEqual(width);
       expect(layout.covered, at).toBeLessThanOrEqual(height / 4);
+      expect(layout.outsideMark, `${at}: the P stays inside its box`).toBeLessThanOrEqual(0);
     }
+  }
+});
+
+test('small parts keep their shape on a narrow phone', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const lang of ['tr', 'en']) {
+    await page.goto(`${baseURL}/?lang=${lang}`);
+    const parts = await page.evaluate(() => {
+      const founder = document.querySelector('.founder-mark')!.getBoundingClientRect();
+      const font = (selector: string) => getComputedStyle(document.querySelector(selector)!).fontFamily;
+      return {
+        founder: founder.width / founder.height,
+        // From the end of each question to the edge: the plus sign stands there.
+        signs: [...document.querySelectorAll('.faq summary')].map((question) => {
+          const text = document.createRange();
+          text.selectNodeContents(question);
+          return question.getBoundingClientRect().right - Math.max(...[...text.getClientRects()].map((line) => line.right));
+        }),
+        sameLetters: font('#waitlist-form button[type="submit"]') === font('body'),
+      };
+    });
+    expect(parts.founder, `${lang}: the founder's mark is a square`).toBeCloseTo(1, 1);
+    expect(parts.signs.length, lang).toBeGreaterThan(5);
+    expect(Math.min(...parts.signs), `${lang}: room for the sign at a question`).toBeGreaterThanOrEqual(20);
+    expect(parts.sameLetters, `${lang}: the button uses the letters of the page`).toBe(true);
   }
 });
 
