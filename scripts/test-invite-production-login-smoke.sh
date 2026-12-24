@@ -67,6 +67,7 @@ esac
 
 [ -n "$output" ] && printf '%s' "$body" > "$output"
 printf '%s' "$code"
+case "$url" in */"${PARKIO_TEST_BREAKS_OFF:-nothing}") exit 18 ;; esac  # curl has written the status before it fails
 FAKE_CURL
 chmod +x "$tmp/bin/curl"
 
@@ -129,6 +130,15 @@ expect_failure '429 {"code":"INVALID_CREDENTIALS"}' '429 INVALID_CREDENTIALS' 'p
 expect_failure '200 {"accessToken":"example"}' '200 <no-code>' 'pass=4 fail=1'
 expect_failure gone '000 <no-code>' 'pass=4 fail=1'
 expect_failure nobody '000 <no-code>' 'pass=1 fail=4'
+# An answer that breaks off half way is no healthy gateway, although its status was 200.
+if PATH="$tmp/bin:$PATH" TMPDIR="$tmp" PARKIO_TEST_LOGIN_PAYLOAD="$payload" PARKIO_TEST_BREAKS_OFF=actuator/health \
+    PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta bash scripts/smoke-hosted-beta.sh --no-account > "$output" 2>&1 \
+    || ! grep -qxF 'FAIL: gateway health (000)' "$output" \
+    || ! grep -qxF '=== smoke summary: pass=4 fail=1 ===' "$output"; then
+  echo 'FAIL: an answer that breaks off must be a failed check. The smoke test wrote:' >&2
+  cat "$output" >&2
+  exit 1
+fi
 for profile in azure-hosted-beta hosted-beta; do
   if PARKIO_DEPLOYMENT_PROFILE="$profile" bash scripts/smoke-hosted-beta.sh --check-credentials > "$tmp/none.out" 2>&1; then
     echo "FAIL: $profile smoke without --no-account must require the seeded account" >&2

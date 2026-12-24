@@ -112,11 +112,12 @@ bad() { echo "FAIL: $1" >&2; fail=$((fail + 1)); }
 # refuses to follow. Stating it explicitly makes "smoke never leaves the host it
 # was pointed at" a property a regression test can assert rather than a habit.
 http_code() {
-  local url="$1"
+  local url="$1" code
   shift
   rm -f -- "$SMOKE_BODY"  # no answer must not leave the one before it
-  # When nobody listens, curl writes 000 itself before it fails.
-  curl -sS --max-redirs 0 -D "$SMOKE_HEADERS" -o "$SMOKE_BODY" -w '%{http_code}' "$@" "$url" || true
+  # curl writes the status before it fails: 200 for an answer that breaks off, 000 when nobody listens.
+  code="$(curl -sS --max-redirs 0 -D "$SMOKE_HEADERS" -o "$SMOKE_BODY" -w '%{http_code}' "$@" "$url")" || code=000
+  printf '%s' "$code"
 }
 
 # Last Location: header seen by http_code (empty when the response was not a
