@@ -204,6 +204,9 @@ case("minio is not an infra image move (already digest-pinned)",
 twice = pin_file(good) + "  redis:\n    image: " + good["redis"] + "\n"
 case("a pin file naming a service twice is not accepted",
      "redis" in accepted_moves(base, head, twice), False)
+tag = dict(good, redis="redis:7.4-alpine")
+case("a pin that is a tag is not accepted",
+     "redis" in accepted_moves(base, dict(head, redis={"image": tag["redis"]}), pin_file(tag)), False)
 case("no pin file accepts nothing", accepted_moves(base, head, ""), {})
 sys.exit(0 if all(results) else 1)
 PY
@@ -255,6 +258,8 @@ case("a record under another service is not accepted",
      accepted_upgrades(base, head, pin_file(("redis", old, redis), ("caddy", "", new))), {})
 case("a pin that is a tag is not accepted",
      accepted_upgrades(base, dict(head, caddy={"image": "caddy:2.11.9"}), pin_file(("caddy", old, "caddy:2.11.9"))), {})
+case("a pin without tag and digest is not accepted",
+     accepted_upgrades(base, dict(head, caddy={"image": "caddy"}), pin_file(("caddy", old, "caddy"))), {})
 case("two records of one service are not accepted",
      accepted_upgrades(base, head, recorded.replace("    # previous: ", f"    # previous: {pin('caddy', 3)}\n    # previous: ")), {})
 case("a pin file naming the service twice is not accepted",

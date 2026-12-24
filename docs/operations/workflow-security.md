@@ -3,7 +3,7 @@
 `scripts/ci/check_workflow_security.py` runs in the *Workflow security* workflow on every change to
 `.github/workflows/`, `.github/actions/`, `.github/dependabot.yml` or the cosign pin. It enforces nine
 rules, on the workflows and on the composite actions under `.github/actions`. The rules about Gradle
-caches, secrets and write rights are about workflows only.
+caches, secrets and the token's rights are about workflows only.
 
 ## Third-party actions are pinned
 
@@ -137,7 +137,15 @@ hand or by the scheduler needs the secret, the job or the step names that event:
 if: github.event_name == 'workflow_dispatch' && inputs.azure_offsite
 ```
 
+`pull_request_target` counts as a pull request too: such a run has the secrets even for the pull request of a
+fork. A condition with `!=` has to name the trigger that the workflow has, because
+`github.event_name != 'pull_request'` lets `pull_request_target` through.
+
 ## Write rights are given to one job
+
+Every workflow says what its token may do, in the `permissions:` at its top or in each of its jobs. Without
+that a setting of the repository decides, and no pull request shows when somebody changes it. Nothing gets
+`write-all`.
 
 A workflow with more than one job has only read rights in the `permissions:` at its top. The job that
 needs to write names the right itself:
@@ -155,6 +163,10 @@ jobs:
 Every other job runs code of others, such as Gradle plugins, npm packages and the tests, and that code
 could use the job's token. A step that is switched off keeps its right as long as its job runs, so such
 a step is a job of its own (`attest-sboms` in `supply-chain.yml`).
+
+What the checker does not see, here and for the secrets: a workflow that `workflow_run` starts after a pull
+request's run, a job under `pull_request_target` that checks out and runs the pull request's code, and a right
+that a job names without needing it. Review those by hand.
 
 ## Pull requests save no Gradle cache
 
@@ -187,7 +199,9 @@ Nor are other cache actions (`gradle/actions/setup-gradle`), a path given only t
 
 - **Gradle itself** comes from services.gradle.org and must match `distributionSha256Sum` in
   `gradle/wrapper/gradle-wrapper.properties`, in CI and on a developer's machine. Dependabot moves the
-  checksum together with the version. By hand: `./gradlew wrapper --gradle-version <version>
+  checksum together with the version. The phone app has a wrapper of its own in
+  `frontend/apps/mobile-v2/android`, which Dependabot does not read: whoever moves its version, for example
+  with an Expo SDK, moves the checksum too. By hand: `./gradlew wrapper --gradle-version <version>
   --gradle-distribution-sha256-sum <checksum>`, with the value that Gradle publishes at
   `<distributionUrl>.sha256`.
 - **Libraries and plugins** come from the repositories that the build files declare. Maven Central

@@ -26,7 +26,7 @@ def workflow(*steps, job_uses=None):
     job = {"runs-on": "ubuntu-latest", "steps": list(steps)}
     if job_uses:
         job = {"uses": job_uses}
-    return {"jobs": {"build": job}}
+    return {"permissions": {"contents": "read"}, "jobs": {"build": job}}
 
 
 class ActionPins(unittest.TestCase):
@@ -222,10 +222,10 @@ class GradleCacheOnPullRequests(unittest.TestCase):
             self.assertEqual(len(check.check_workflow("w.yml", flow)), 1, trigger)
 
     def test_the_on_key_is_read_as_pyyaml_loads_a_workflow(self):
-        text = ("on:\n  pull_request:\n    paths: [x]\n  push:\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        text = ("on:\n  pull_request:\n    paths: [x]\n  push:\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
                 "    steps:\n      - uses: actions/setup-java@v4\n        with:\n          cache: gradle\n")
         self.assertEqual(len(check.check_workflow("w.yml", yaml.safe_load(text))), 1)
-        jobs = yaml.safe_load(text[text.index("jobs"):])
+        jobs = yaml.safe_load(text[text.index("permissions"):])
         self.assertEqual(len(check.check_workflow("w.yml", {"on": "pull_request", **jobs})), 1)
 
 
@@ -335,7 +335,8 @@ class SecretsOnPullRequests(unittest.TestCase):
 
     def problems(self, step=None, job=None, **keys):
         steps = [step] if step else []
-        return check.check_workflow("w.yml", {"on": self.ON, "jobs": {"build": {"steps": steps, **(job or {})}}, **keys})
+        return check.check_workflow("w.yml", {"on": self.ON, "permissions": {}, "jobs": {"build": {"steps": steps, **(job or {})}},
+                                              **keys})
 
     def test_a_secret_is_refused_wherever_it_is_read(self):
         read = {"KEY": "${{ secrets.MAP_KEY }}"}
@@ -386,7 +387,30 @@ class SecretsOnPullRequests(unittest.TestCase):
     def test_only_a_workflow_that_a_pull_request_triggers_is_held_to_it(self):
         job = {"environment": "release", "steps": [{"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}]}
         for on in ("push", ["workflow_dispatch"], {"schedule": [{"cron": "0 3 * * 1"}]}):
-            self.assertEqual(check.check_workflow("w.yml", {"on": on, "jobs": {"build": job}}), [], on)
+            self.assertEqual(check.check_workflow("w.yml", {"on": on, "permissions": {}, "jobs": {"build": job}}), [], on)
+
+    def test_a_run_for_pull_request_target_gets_none_either(self):
+        step = {"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}
+        for found in (self.problems(step, on="pull_request_target"), self.problems(env=step["env"], on=["pull_request_target"]),
+                      self.problems(job={"environment": "release"}, on={"pull_request_target": {"types": ["labeled"]}})):
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("on pull_request_target, whose run has the secrets for the pull request of a fork", found[0])
+        self.assertEqual(self.problems({"env": {"T": "${{ secrets.GITHUB_TOKEN }}"}, "run": "true"}, on="pull_request_target"), [])
+
+    def test_a_guard_has_to_exclude_the_trigger_that_the_workflow_has(self):
+        step = {"env": {"KEY": "${{ secrets.MAP_KEY }}"}, "run": "true"}
+        plain, target = "github.event_name != 'pull_request'", "'pull_request_target' != github.event_name"
+        for on, guard, count in ((["pull_request"], plain, 0), (["pull_request"], target, 1),
+                                 (["pull_request_target"], plain, 1), (["pull_request_target"], target, 0),
+                                 (["pull_request", "pull_request_target"], plain, 1),
+                                 (["pull_request", "pull_request_target"], target, 1),
+                                 (["pull_request", "pull_request_target"], f"{plain} && {target}", 0),
+                                 (["pull_request", "pull_request_target"], "github.event_name == 'push'", 0)):
+            with self.subTest(on=on, guard=guard):
+                self.assertEqual(len(self.problems({**step, "if": guard}, on=on)), count)
+                self.assertEqual(len(self.problems(step, {"if": guard}, on=on)), count)
+        # The job keeps one of the two away and the step the other one.
+        self.assertEqual(self.problems({**step, "if": target}, {"if": plain}, on=["pull_request", "pull_request_target"]), [])
 
 
 class TokenRights(unittest.TestCase):
@@ -404,8 +428,27 @@ class TokenRights(unittest.TestCase):
             self.assertEqual(len(found), 1, found)
             self.assertTrue(found[0].startswith(f"w.yml: gives all 2 jobs {named};"), found[0])
 
+    def test_a_workflow_that_does_not_say_what_its_token_may_do_is_refused(self):
+        found = self.problems(None)
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("w.yml: does not say what the token of build, publish may do"), found[0])
+        for said in ({}, {"contents": "read"}, "read-all"):
+            self.assertEqual(self.problems(None, permissions=said), [], said)
+        jobs = {"build": {"steps": []}, "publish": {"steps": [], "permissions": {"packages": "write"}}}
+        for top in ({}, {"permissions": None}):  # an empty `permissions:` says nothing
+            found = check.check_workflow("w.yml", {"on": "push", **top, "jobs": jobs})
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("the token of build may do", found[0])
+
+    def test_nothing_gets_every_right(self):
+        found = self.problems("write-all", jobs=("dispatch",))
+        self.assertEqual(found, ["w.yml: gives its job write-all; name the rights that it needs"])
+        for granted in ({"contents": "read"}, None):
+            found = self.problems(granted, jobs=("dispatch",), permissions="write-all")
+            self.assertEqual(found, ["w.yml: dispatch: gets write-all; name the rights that it needs"])
+
     def test_reading_and_a_right_that_one_job_names_pass(self):
-        for granted in (None, {}, "read-all", {"contents": "read", "actions": "read", "packages": "none"}):
+        for granted in ({}, "read-all", {"contents": "read", "actions": "read", "packages": "none"}):
             self.assertEqual(self.problems(granted), [], granted)
         self.assertEqual(self.problems({"contents": "read"}, permissions={"packages": "write"}), [])
 
@@ -463,6 +506,21 @@ class Repository(unittest.TestCase):
         for name, group in pushed.items():
             with self.subTest(workflow=name):
                 self.assertTrue(group.endswith("-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}"), group)
+
+    def test_every_job_uses_the_node_version_of_the_repository(self):
+        # A job with a version of its own keeps it when the others move, also after its support has ended.
+        major = (check.ROOT / ".node-version").read_text(encoding="utf-8").split(".")[0]
+        files = [*check.ROOT.glob(".github/workflows/*.y*ml"), *check.ROOT.glob(".github/actions/*/action.y*ml")]
+        steps = [(file.name, step) for file in files
+                 for text in [yaml.safe_load(file.read_text(encoding="utf-8"))]
+                 for part in [*text.get("jobs", {}).values(), text.get("runs", {})]
+                 for step in part.get("steps", []) if str(step.get("uses", "")).startswith("actions/setup-node@")]
+        self.assertGreaterEqual(len(steps), 10)
+        for name, step in steps:
+            with self.subTest(file=name, step=step.get("name")):
+                given = step["with"]
+                self.assertTrue(str(given.get("node-version", "")).split(".")[0] == major
+                                or given.get("node-version-file", "").endswith(".node-version"), given)
 
     def test_a_workflow_named_like_an_action_is_still_checked(self):
         for extra in ("", "runs: {using: composite}\n"):

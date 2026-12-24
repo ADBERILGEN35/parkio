@@ -259,7 +259,7 @@ real browser with deterministic network mocks:
   `e2e:map-unavailable`, `e2e:y04a`), `360px` (`e2e:regression:360`,
   `e2e:muni09:360`) and `acceptance` (marketing site, accessibility, routing,
   profile ownership, CX-F11, service-worker upgrade, auth link language).
-  Skipped, flaky or missing tests fail most suites
+  Skipped, flaky or missing tests fail every suite
   (`scripts/assert-playwright-report.mjs`), and a failing part uploads
   `test-results/`. A pull request that changes only phone app files skips the job.
 

@@ -48,7 +48,7 @@ Frontend CI (`.github/workflows/frontend-ci.yml`) runs these browser checks in t
 - part `acceptance`:
   - the marketing site's static and responsive validation (`test:marketing`);
   - the accessibility measurement (`e2e:a11y`);
-  - `wp03-routing`;
+  - `wp03-routing` (`e2e:wp03`);
   - `pending-profile-ownership` (`e2e:ownership`);
   - the CX-F11 acceptance scenarios (`e2e:cxf11`, project `cxf11-acceptance`, with the bake flags);
   - the service-worker upgrade (`e2e:sw-upgrade`);

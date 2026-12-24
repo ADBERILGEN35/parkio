@@ -218,10 +218,11 @@ jobs:
           echo "Selected Trivy image: ${TRIVY_IMAGE}"
           docker run --rm "${TRIVY_IMAGE}" --version
 
+      # The scanner reads the workspace and writes only its report.
       - name: Generate dependency vulnerability report
         run: |
           set -euo pipefail
-          mkdir -p "$TRIVY_CACHE_DIR"
+          mkdir -p "$TRIVY_CACHE_DIR" trivy-reports
           echo "Docker version:"
           docker version
           echo "Selected Trivy image: ${TRIVY_IMAGE}"
@@ -229,9 +230,9 @@ jobs:
           echo "Scan target: ."
           echo "Severity policy: report HIGH/CRITICAL fixable library vulnerabilities; do not fail this report step."
           echo "Ignore policy: .trivyignore.yaml (narrow, expiring exceptions only)"
-          echo "Output: trivy-dependencies.txt"
+          echo "Output: trivy-reports/trivy-dependencies.txt"
           docker run --rm \
-            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${GITHUB_WORKSPACE}:/work:ro" -v "${GITHUB_WORKSPACE}/trivy-reports:/work/trivy-reports" \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
             -w /work \
             "${TRIVY_IMAGE}" \
@@ -242,7 +243,7 @@ jobs:
             --ignore-unfixed \
             --ignorefile .trivyignore.yaml \
             --format table \
-            --output trivy-dependencies.txt \
+            --output trivy-reports/trivy-dependencies.txt \
             --exit-code 0 \
             --cache-dir /root/.cache/trivy
 
@@ -256,9 +257,9 @@ jobs:
           echo "Scan target: ."
           echo "Severity policy: block on HIGH/CRITICAL fixable library vulnerabilities."
           echo "Ignore policy: .trivyignore.yaml (narrow, expiring exceptions only)"
-          echo "Output: trivy-dependencies.sarif"
+          echo "Output: trivy-reports/trivy-dependencies.sarif"
           docker run --rm \
-            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${GITHUB_WORKSPACE}:/work:ro" -v "${GITHUB_WORKSPACE}/trivy-reports:/work/trivy-reports" \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
             -w /work \
             "${TRIVY_IMAGE}" \
@@ -269,15 +270,15 @@ jobs:
             --ignore-unfixed \
             --ignorefile .trivyignore.yaml \
             --format sarif \
-            --output trivy-dependencies.sarif \
+            --output trivy-reports/trivy-dependencies.sarif \
             --exit-code 1 \
             --cache-dir /root/.cache/trivy
 
       - name: Show dependency report on failure
         if: failure()
         run: |
-          if [ -s trivy-dependencies.txt ]; then
-            cat trivy-dependencies.txt
+          if [ -s trivy-reports/trivy-dependencies.txt ]; then
+            cat trivy-reports/trivy-dependencies.txt
           else
             echo "No dependency table report was generated. Check the preceding Trivy command output."
           fi
@@ -287,7 +288,7 @@ jobs:
         if: ${{ always() && vars.CODEQL_ENABLED == 'true' }}
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: trivy-dependencies.sarif
+          sarif_file: trivy-reports/trivy-dependencies.sarif
           category: trivy-dependencies
 
       - name: Upload dependency report artifact
@@ -296,8 +297,8 @@ jobs:
         with:
           name: trivy-dependencies-reports
           path: |
-            trivy-dependencies.txt
-            trivy-dependencies.sarif
+            trivy-reports/trivy-dependencies.txt
+            trivy-reports/trivy-dependencies.sarif
           if-no-files-found: ignore
           retention-days: 14
 
@@ -446,10 +447,11 @@ jobs:
           mkdir -p parkio
           docker save "parkio/${SERVICE}:security-ci" -o "parkio/${SERVICE}:security-ci"
 
+      # The scanner reads the workspace and writes only its report.
       - name: Scan image for high and critical findings
         run: |
           set -euo pipefail
-          mkdir -p "$TRIVY_CACHE_DIR"
+          mkdir -p "$TRIVY_CACHE_DIR" trivy-reports
           image_ref="parkio/${{ matrix.service }}:security-ci"
           echo "Docker version:"
           docker version
@@ -457,10 +459,10 @@ jobs:
           docker run --rm "${TRIVY_IMAGE}" --version
           echo "Scan target: ${image_ref}"
           echo "Severity policy: report HIGH/CRITICAL image vulnerabilities; do not fail this report step."
-          echo "Output: trivy-image-${{ matrix.service }}.txt"
+          echo "Output: trivy-reports/trivy-image-${{ matrix.service }}.txt"
           docker run --rm \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
-            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${GITHUB_WORKSPACE}:/work:ro" -v "${GITHUB_WORKSPACE}/trivy-reports:/work/trivy-reports" \
             -w /work \
             "${TRIVY_IMAGE}" \
             image --input "${image_ref}" \
@@ -468,7 +470,7 @@ jobs:
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
             --format table \
-            --output trivy-image-${{ matrix.service }}.txt \
+            --output trivy-reports/trivy-image-${{ matrix.service }}.txt \
             --exit-code 0 \
             --cache-dir /root/.cache/trivy
 
@@ -482,10 +484,10 @@ jobs:
           docker run --rm "${TRIVY_IMAGE}" --version
           echo "Scan target: ${image_ref}"
           echo "Severity policy: block on CRITICAL image vulnerabilities."
-          echo "Output: trivy-image-${{ matrix.service }}.sarif"
+          echo "Output: trivy-reports/trivy-image-${{ matrix.service }}.sarif"
           docker run --rm \
             -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
-            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${GITHUB_WORKSPACE}:/work:ro" -v "${GITHUB_WORKSPACE}/trivy-reports:/work/trivy-reports" \
             -w /work \
             "${TRIVY_IMAGE}" \
             image --input "${image_ref}" \
@@ -494,7 +496,7 @@ jobs:
             --ignore-unfixed \
             --ignorefile .trivyignore.yaml \
             --format sarif \
-            --output trivy-image-${{ matrix.service }}.sarif \
+            --output trivy-reports/trivy-image-${{ matrix.service }}.sarif \
             --exit-code 1 \
             --cache-dir /root/.cache/trivy
 
@@ -508,11 +510,12 @@ jobs:
           echo "Scan target: ${image_ref} (application libraries only)"
           echo "Severity policy: block on HIGH/CRITICAL library vulnerabilities that have a fix."
           echo "Ignore policy: .trivyignore.yaml (narrow, expiring exceptions only)"
+          mkdir -p trivy-reports
           for format in table sarif; do
             ext=$([ "$format" = table ] && echo txt || echo sarif)
             docker run --rm \
               -v "${TRIVY_CACHE_DIR}:/root/.cache/trivy" \
-              -v "${GITHUB_WORKSPACE}:/work" \
+              -v "${GITHUB_WORKSPACE}:/work:ro" -v "${GITHUB_WORKSPACE}/trivy-reports:/work/trivy-reports" \
               -w /work \
               "${TRIVY_IMAGE}" \
               image --input "${image_ref}" \
@@ -522,7 +525,7 @@ jobs:
               --ignore-unfixed \
               --ignorefile .trivyignore.yaml \
               --format "$format" \
-              --output "trivy-image-${SERVICE}-library.${ext}" \
+              --output "trivy-reports/trivy-image-${SERVICE}-library.${ext}" \
               --exit-code "$([ "$format" = sarif ] && echo 1 || echo 0)" \
               --cache-dir /root/.cache/trivy
           done
@@ -532,7 +535,7 @@ jobs:
         env:
           SERVICE: ${{ matrix.service }}
         run: |
-          for report in "trivy-image-${SERVICE}.txt" "trivy-image-${SERVICE}-library.txt"; do
+          for report in "trivy-reports/trivy-image-${SERVICE}.txt" "trivy-reports/trivy-image-${SERVICE}-library.txt"; do
             if [ -s "$report" ]; then
               echo "== $report"
               cat "$report"
@@ -550,7 +553,7 @@ jobs:
           missing=0
           for report in "trivy-image-${SERVICE}.txt" "trivy-image-${SERVICE}.sarif" \
                         "trivy-image-${SERVICE}-library.txt" "trivy-image-${SERVICE}-library.sarif"; do
-            if [ ! -s "$report" ]; then
+            if [ ! -s "trivy-reports/$report" ]; then
               echo "::error::missing scan result ${report}"
               missing=1
             fi
@@ -561,14 +564,14 @@ jobs:
         if: ${{ always() && vars.CODEQL_ENABLED == 'true' }}
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: trivy-image-${{ matrix.service }}.sarif
+          sarif_file: trivy-reports/trivy-image-${{ matrix.service }}.sarif
           category: trivy-image-${{ matrix.service }}
 
       - name: Upload library SARIF to Code Scanning
         if: ${{ always() && vars.CODEQL_ENABLED == 'true' }}
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: trivy-image-${{ matrix.service }}-library.sarif
+          sarif_file: trivy-reports/trivy-image-${{ matrix.service }}-library.sarif
           category: trivy-image-${{ matrix.service }}-library
 
       - name: Upload image report artifacts
@@ -577,10 +580,10 @@ jobs:
         with:
           name: trivy-image-${{ matrix.service }}-reports
           path: |
-            trivy-image-${{ matrix.service }}.txt
-            trivy-image-${{ matrix.service }}.sarif
-            trivy-image-${{ matrix.service }}-library.txt
-            trivy-image-${{ matrix.service }}-library.sarif
+            trivy-reports/trivy-image-${{ matrix.service }}.txt
+            trivy-reports/trivy-image-${{ matrix.service }}.sarif
+            trivy-reports/trivy-image-${{ matrix.service }}-library.txt
+            trivy-reports/trivy-image-${{ matrix.service }}-library.sarif
           if-no-files-found: ignore
           retention-days: 14
 

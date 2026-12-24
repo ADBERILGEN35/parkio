@@ -219,6 +219,20 @@ class AlertingFilters(PathFilterTest):
             self.assertEqual(paths_of(workflow, "push"), paths_of(workflow), workflow)
 
 
+class RecoveryDrillFilter(PathFilterTest):
+    """The disposable full-recovery drill (13 to 17 minutes)."""
+
+    def test_a_migration_of_every_database_that_it_restores_starts_it(self):
+        script = (ROOT / "scripts/recovery-drill.sh").read_text(encoding="utf-8")
+        databases = re.search(r"^PG_SERVICES=\(([^)]+)\)", script, re.M).group(1).split()
+        self.assertGreaterEqual(len(databases), 10)
+        for database in databases:
+            folder = f"services/{database.removeprefix('postgres-')}-service/src/main/resources/db/migration"
+            with self.subTest(database=database):
+                self.assertTrue(listed(folder))
+                self.assertIn("recovery-drill.yml", required(f"{folder}/V999__new.sql"))
+
+
 class IntegrationScope(PathFilterTest):
     """Backend integration tests (Testcontainers, 12 to 16 minutes): the scope step of the detect job."""
 
@@ -291,6 +305,8 @@ class JavaAnalysisScope(PathFilterTest):
         self.assertEqual({file.split("/")[0] for file in build} & {"platform", "services", "tools", "buildSrc", "gradle"},
                          {"platform", "services", "tools", "buildSrc", "gradle"})
         for path in (*build, *listed("services", "platform", "tools"), "services/new-service/src/main/resources/x.xml",
+                     "platform/parkio-platform/src/main/resources/x.xml", "tools/dlt-redrive/src/main/resources/x.xml",
+                     "buildSrc/src/main/resources/x.properties",
                      "new-module/src/main/java/A.java", "new-module/build.gradle", "scripts/New.kt",
                      "scripts/ci/detect_path_scope.sh", ".github/workflows/security-ci.yml"):
             if not self.IN_SCOPE(path):
@@ -387,11 +403,26 @@ class BrowserSuites(PathFilterTest):
     def test_every_browser_suite_of_the_web_app_runs_once(self):
         scripts = json.loads((ROOT / "frontend/apps/web/package.json").read_text(encoding="utf-8"))["scripts"]
         suites = {name for name, command in scripts.items() if "playwright test" in command} - self.ELSEWHERE
-        self.assertGreaterEqual(len(suites), 12)
+        self.assertGreaterEqual(len(suites), 13)
         run = [line for job in self.JOBS.values() for step in job["steps"] for line in step.get("run", "").splitlines()]
-        for command in (*sorted(suites), "exec playwright test e2e/wp03-routing.spec.ts"):
-            with self.subTest(command=command):
-                self.assertEqual(sum(f"--filter @parkio/web {command} " in f"{line} " for line in run), 1)
+        for suite in sorted(suites):
+            with self.subTest(suite=suite):
+                self.assertEqual(sum(f"--filter @parkio/web {suite} " in f"{line} " for line in run), 1)
+        self.assertEqual([line for line in run if "playwright test" in line], [], "run it by a script of package.json")
+
+    def test_every_browser_suite_counts_the_tests_that_ran(self):
+        # `playwright test` alone is green when every test is skipped.
+        scripts = json.loads((ROOT / "frontend/apps/web/package.json").read_text(encoding="utf-8"))["scripts"]
+        for name, command in scripts.items():
+            runs = command.count("playwright test")
+            if not runs or name in self.ELSEWHERE - {"e2e:map-engines"}:
+                continue
+            with self.subTest(suite=name):
+                reports = re.findall(r"\bPLAYWRIGHT_JSON_OUTPUT_NAME=(\S+) playwright test\b[^;&]* --reporter=list,json\b", command)
+                self.assertEqual(len(set(reports)), runs, "each run writes a report of its own")
+                for report in reports:
+                    self.assertRegex(command, rf"(?:&&|;) node scripts/assert-playwright-report\.mjs {re.escape(report)} "
+                                              r"--project \S+ --min [1-9]\d*(?: &&|$)")
 
     def test_each_suite_keeps_its_results(self):
         # Playwright empties its output folder first, and the job uploads the results of every suite at its end.

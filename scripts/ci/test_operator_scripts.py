@@ -223,6 +223,40 @@ class OperatorScriptsTest(unittest.TestCase):
         for table in ("parking_spot_claims", "media_object_writes"):
             self.assertTrue(re.search(rf"DELETE FROM {table}\b", script), f"rows of {table} are not deleted")
 
+    def test_the_cleanup_deletes_only_what_belongs_to_the_test_accounts(self):
+        script = re.sub(r"--[ \t][^\n]*", "", (ROOT / "scripts/cleanup-real-e2e.sh").read_text(encoding="utf-8"))
+        selections = self.selections_of_the_cleanup(script)
+        self.assertGreater(len(selections), 25)
+        self.assertEqual(len(re.findall(r"\bDELETE\s+FROM\b|\bTRUNCATE\b|\bCREATE\s+TEMP\b|\bstring_agg\b", script)),
+                         len(selections))
+        for what, conditions, _, ours in selections:
+            with self.subTest(what=what):
+                self.assertTrue(ours, f"{what} WHERE {conditions or '(nothing)'}: this takes rows of others too")
+        # The same script with one selection that lost its conditions, or got wider, or was turned round.
+        for what, conditions, start, _ in selections:
+            for worse in ("", f"WHERE {conditions} OR TRUE", f"WHERE NOT ({conditions})"):
+                with self.subTest(what=what, worse=worse):
+                    broken = script[:start] + script[start:].replace(f"WHERE {conditions}", worse, 1)
+                    self.assertFalse(all(ours for *_, ours in self.selections_of_the_cleanup(broken)))
+
+    @staticmethod
+    def selections_of_the_cleanup(script):
+        """(what, its conditions, its position, whether these leave only rows of the test accounts).
+
+        For every DELETE, and for the lists that the deletes take their rows from: the ids of the accounts and the
+        temporary tables."""
+        found = []
+        for match in re.finditer(r"\b(DELETE FROM \w+|CREATE TEMP TABLE _\w|string_agg)\b(.*?)(?=[;\"]|\bRETURNING\b|\bDELETE\b)",
+                                 script, re.S):
+            source, _, conditions = match[2].partition("WHERE ")
+            joined = re.fullmatch(r" (\w+) USING \w+ (\w+)\s+", source)
+            ours = (not re.search(r"\bNOT\b|<>|!=", conditions)
+                    and all(re.search(r"= ANY\(:'(?:ids|emails)'|\bLIKE :'prefix'|\bIN \(SELECT id FROM _\w\)", alternative)
+                            for alternative in re.split(r"\bOR\b", conditions))
+                    and (not joined or re.search(rf"\b{joined[1]}\.\w+ = {joined[2]}\.", conditions)))
+            found.append((match[1], conditions.strip(), match.start(), bool(ours)))
+        return found
+
     def test_the_cleanup_asks_for_the_claims_where_a_database_may_have_none(self):
         script = (ROOT / "scripts/cleanup-real-e2e.sh").read_text(encoding="utf-8")
         self.assertRegex(script, r"\\if :has_claims\nDELETE FROM parking_spot_claims\b[^;]*;\n\\else\n\\echo .+\n\\endif\n")

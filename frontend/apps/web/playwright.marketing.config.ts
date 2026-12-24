@@ -14,10 +14,15 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   use: {
-    ...devices['Desktop Chrome'],
     baseURL: BASE_URL,
     trace: 'on-first-retry',
   },
+  projects: [
+    {
+      name: 'marketing-chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
   webServer: {
     command: `node ../../../scripts/serve-marketing-site.mjs --port ${PORT}`,
     url: BASE_URL,

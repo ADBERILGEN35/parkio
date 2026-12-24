@@ -58,8 +58,8 @@ jobs:
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
 
-      # HEAD^1 is the base commit, so only the migrations that this pull request adds are read.
-      - name: New migrations do not hold a whole table without a limit
+      # HEAD^1 is the base commit, so only the migrations that this pull request adds or changes are read.
+      - name: Merged migrations stay as they are, and new ones hold no whole table without a limit
         run: |
           python3 -m unittest scripts/ci/test_check_migration_locks.py
           python3 scripts/ci/check_migration_locks.py HEAD^1

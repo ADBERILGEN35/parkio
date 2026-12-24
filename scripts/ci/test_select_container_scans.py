@@ -298,6 +298,16 @@ class ChangedFilesTest(unittest.TestCase):
         self.assertIn("services/auth-service/A.java", changed)
         self.assertIn("docs-A.java", changed)
 
+    def test_a_name_with_other_letters_is_listed_as_it_is(self):
+        self.git("checkout", "-q", "-b", "feature")
+        Path(self.repo, "docs").mkdir()
+        Path(self.repo, "docs", "g\u00fcvenlik.md").write_text("x\n")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "a document")
+        self.git("checkout", "-q", "api")
+        self.git("merge", "-q", "--no-ff", "--no-edit", "feature")
+        self.assertEqual(sel.pull_request_changes(Path(self.repo)), ["docs/g\u00fcvenlik.md"])
+
     def test_a_commit_that_is_not_a_merge_gives_no_file_list(self):
         Path(self.repo, "x.txt").write_text("x\n")
         self.git("add", "x.txt")
