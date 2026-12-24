@@ -19,11 +19,12 @@ failed; nothing was started". In a root shell (`sudo -i`):
 cd /opt/parkio
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
 export DOCKER_CONFIG=/home/<account>/.docker      # the account that is signed in: ls /home/*/.docker/config.json
-scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps <service>
+scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps <service> && echo "rehearsal passed"
 ```
 
-The last line is a rehearsal: it makes every check, reads the env file and changes nothing. Run it after you have edited the env
-file and **before** you change or stop anything else. Go on only when it ends without `ERROR`. Nobody is signed in:
+The last line is a rehearsal: it makes every check, reads the env file and changes nothing, although it prints `Recreated` and
+`Started` as well. Run it after you have edited the env file and **before** you change or stop anything else. Go on only when it
+prints `rehearsal passed`. Nobody is signed in:
 [registry-pull-recovery.md](docs/operations/registry-pull-recovery.md#fresh-host-procedure).
 
 ## Printable One-Page Cheat Sheet

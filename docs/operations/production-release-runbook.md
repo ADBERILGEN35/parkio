@@ -85,7 +85,8 @@ merged into `docker/` and `scripts/` after `$new` comes along: look at it once m
 
 ## 5. Bring the files to the machine
 
-On the machine, as root. No container changes in this step:
+On the machine, as root. No container changes in this step. Not while the nightly backup runs (from 03:30 UTC): it works with the
+scripts of this folder.
 
 ```bash
 sudo -i
@@ -93,9 +94,9 @@ cd /opt/parkio && umask 022
 pins=<merge commit of step 4>
 owner="$(stat -c %U .git)"                             # git runs as the owner of the checkout, never as root
 g() { sudo -u "$owner" git -C /opt/parkio "$@"; }
-g fetch -q --no-tags origin api && g merge-base --is-ancestor "$pins" FETCH_HEAD && echo "on api"
+g fetch -q --no-tags origin api && g merge-base --is-ancestor "$pins" FETCH_HEAD && echo "on api" || echo "STOP: not on api"
 g status --short; df -h /                              # at least 6 GB free
-cp -a /opt/parkio "/opt/parkio.pre-${pins:0:12}"       # the way back for this step
+[ -e "/opt/parkio.pre-${pins:0:12}" ] || cp -a /opt/parkio "/opt/parkio.pre-${pins:0:12}"      # the way back for this step
 ```
 
 ```bash
@@ -135,8 +136,9 @@ $w config --hash '*' | while read -r service hash; do       # which containers t
     --format '{{.Label "com.docker.compose.config-hash"}}' | head -1)"
   [ -z "$runs" ] || [ "$runs" = "$hash" ] || echo "changes: $service"
 done
-$w --dry-run up -d --no-build --no-deps gateway-service     # the checks pass; "Recreated" is only the rehearsal
-$w --dry-run up -d --no-build --no-deps web                 # the web image has checks of its own
+for s in gateway-service web; do                            # the web image has checks of its own
+  $w --dry-run up -d --no-build --no-deps "$s" && echo "rehearsal passed: $s"      # "Recreated" is only the rehearsal
+done
 ```
 
 - Fetch **all** images before the first start. The wrapper refuses every `up` while one of them is missing.
@@ -149,7 +151,7 @@ $w --dry-run up -d --no-build --no-deps web                 # the web image has 
 
 ## 7. Roll out, one service at a time
 
-First a silence for what the change of a container causes by itself. It ends after an hour:
+In the shell of [step 6](#6-fetch-the-images-and-rehearse), which has the sign-in. First a silence for what the change of a container causes by itself. It ends after an hour:
 
 ```bash
 am() { docker exec parkio-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 "$@"; }
@@ -198,6 +200,8 @@ done      # 200, 200, 401
 - A service is away for one to two minutes while it changes. The gateway answers 503 for its requests in that time.
 
 ## 8. Everything else, only when it changed
+
+In the shell of [step 6](#6-fetch-the-images-and-rehearse) again.
 
 **A new image or setting** (on the list of step 6): the same `up` line as in step 7, one name at a time, each healthy before
 the next. Databases, Redis and Kafka go before the services: what depends on them fails for that minute, and events wait in

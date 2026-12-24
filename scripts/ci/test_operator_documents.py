@@ -309,9 +309,9 @@ class OperatorDocumentsTest(unittest.TestCase):
         for name in documents():
             text = re.sub(r"\\\n\s*", "", read(ROOT / name).replace("\r", ""))
             for section in [] if finished(text) else re.split(r"^(?=## )", text, flags=re.MULTILINE):
-                if re.search(r"parkio-prod-compose\.sh (--\S+ )*(up -d|run --rm|create )", section):
+                if re.search(r"(?:parkio-prod-compose\.sh|\$w) (--\S+ )*(up -d|run --rm|create )", section):
                     with self.subTest(document=name, section=section.split("\n", 1)[0]):
-                        self.assertRegex(section, r"DOCKER_CONFIG|#commands-on-the-production-host")
+                        self.assertRegex(section, r"DOCKER_CONFIG|#commands-on-the-production-host|#6-fetch-the-images-and-rehearse")
                 for block in re.findall(r"^ *```bash\n(.*?)^ *```", section, re.MULTILINE | re.DOTALL):
                     if re.search(r"(?s)(\.sh|\$w) stop .*(\.sh|\$w) (run|up) ", block):
                         with self.subTest(document=name, block=block[:120]):  # a refusal must come before the stop

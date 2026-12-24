@@ -145,5 +145,5 @@ which measure the feed's first-byte time from the production egress before it is
 
 ## Rollback
 
-Re-set the four flags above to `false` and recreate `parking-service` with
-`PARKIO_IMAGE_TAG` set. No Azure network resources were created by this package.
+Re-set the four flags above to `false` and [recreate `parking-service`](kill-switch-catalogue.md#use-a-switch).
+No Azure network resources were created by this package.

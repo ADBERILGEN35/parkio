@@ -60,8 +60,8 @@ and the [registry sign-in](../registry-pull-recovery.md#creating-or-rotating-it)
 `<name>-service`, with `ai-validation` for `AIVALIDATION`):
 
 1. Put the new value into the env file.
-2. Rehearse, as above: `scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps auth-service` ends without `ERROR`.
-   Otherwise stop here: after step 3 only step 4 brings auth-service back to its database.
+2. Rehearse, as above: `scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps auth-service && echo "rehearsal passed"`.
+   Does it not print `rehearsal passed`, stop here: after step 3 only step 4 brings auth-service back to its database.
 3. Set the same value in the database:
 
    ```bash
