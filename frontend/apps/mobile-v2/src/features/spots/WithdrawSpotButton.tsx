@@ -60,6 +60,7 @@ export function WithdrawSpotButton({ spot, inList }: { spot: PublicSpot; inList?
         variant={inList ? 'ghost' : 'tonal'}
         size="md"
         block={!inList}
+        wrapLabel
         onPress={() => setAsking(true)}
       />
       <ConfirmModal

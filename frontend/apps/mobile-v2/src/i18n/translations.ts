@@ -576,10 +576,11 @@ export const tr = {
   'spot.withdraw': 'Paylaşımı geri çek',
   'spot.withdraw.confirmTitle': 'Paylaşım geri çekilsin mi?',
   'spot.withdraw.confirmBody':
-    'Park yeri haritadan kalkar; diğer sürücüler yeri ve fotoğrafını artık göremez.',
-  'spot.withdraw.confirmBodyPending': 'Park yeri haritada yayınlanmaz.',
+    'Park yeri haritadan kalkar; diğer sürücüler yeri ve fotoğrafını artık göremez. Kazandığınız puanlar sizde kalır.',
+  'spot.withdraw.confirmBodyPending':
+    'Park yeri haritada yayınlanmaz ve bu paylaşım için puan verilmez.',
   'spot.withdraw.confirmEffect':
-    'Bu işlem geri alınamaz. Kazandığınız puanlar sizde kalır. Aynı yeri yeniden paylaşmak için yeni bir fotoğraf gerekir.',
+    'Bu işlem geri alınamaz. Aynı yeri yeniden paylaşmak için yeni bir fotoğraf gerekir.',
   'spot.withdraw.confirmCta': 'Geri çek',
   'spot.withdraw.success': 'Paylaşımınız geri çekildi.',
   'spot.withdrawn': 'Geri çekildi',
@@ -1912,10 +1913,11 @@ export const en: Record<TranslationKey, string> = {
   'spot.ownSpotNote': 'You shared this spot. You cannot verify or claim a spot you shared.',
   'spot.withdraw': 'Withdraw listing',
   'spot.withdraw.confirmTitle': 'Withdraw this listing?',
-  'spot.withdraw.confirmBody': 'The spot leaves the map; other drivers no longer see it or its photo.',
-  'spot.withdraw.confirmBodyPending': 'The spot will not go live on the map.',
+  'spot.withdraw.confirmBody':
+    'The spot leaves the map; other drivers no longer see it or its photo. You keep the points you earned.',
+  'spot.withdraw.confirmBodyPending': 'The spot will not go live on the map, and it earns no points.',
   'spot.withdraw.confirmEffect':
-    'This cannot be undone. You keep the points you earned. To share the same place again, you need a new photo.',
+    'This cannot be undone. To share the same place again, you need a new photo.',
   'spot.withdraw.confirmCta': 'Withdraw',
   'spot.withdraw.success': 'Your listing was withdrawn.',
   'spot.withdrawn': 'Withdrawn',

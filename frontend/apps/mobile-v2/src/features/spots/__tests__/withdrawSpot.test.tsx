@@ -118,8 +118,11 @@ describe.each(SCREENS)('withdrawing an own spot in %s', (_name, Screen) => {
       serve(ownSpot({ status, expiresAt: null }));
       show();
       fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));
-      expect(screen.getByText(/^Park yeri haritada yayınlanmaz\./)).toBeTruthy();
-      expect(screen.queryByText(/haritadan kalkar/)).toBeNull();
+      // The points of a share come when it goes live: there are none to keep, and there will be none.
+      expect(screen.getByText(/^Park yeri haritada yayınlanmaz/)).toHaveTextContent(
+        /puan verilmez.*yeni bir fotoğraf gerekir/,
+      );
+      expect(screen.queryByText(/haritadan kalkar|sizde kalır/)).toBeNull();
     },
   );
 
@@ -171,8 +174,36 @@ describe.each(SCREENS)('withdrawing an own spot in %s', (_name, Screen) => {
     show();
     fireEvent.press(await screen.findByRole('button', { name: /^Withdraw listing/ }));
     expect(screen.getByText('Withdraw this listing?')).toBeTruthy();
+    expect(screen.getByText(/^The spot leaves the map/)).toHaveTextContent(/You keep the points/);
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeTruthy();
   });
+
+  it('says in English that a waiting share earns nothing', async () => {
+    await writeJson('locale', 'en');
+    serve(ownSpot({ status: 'PENDING_REVIEW', expiresAt: null }));
+    show();
+    fireEvent.press(await screen.findByRole('button', { name: /^Withdraw listing/ }));
+    expect(screen.getByText(/^The spot will not go live/)).toHaveTextContent(/earns no points/);
+    expect(screen.queryByText(/You keep the points/)).toBeNull();
+  });
+
+  it('keeps the whole label in sight at a large text size', async () => {
+    serve(ownSpot());
+    show();
+    const button = await screen.findByRole('button', { name: WITHDRAW });
+    expect(within(button).getByText('Paylaşımı geri çek').props.numberOfLines).toBeUndefined();
+  });
+});
+
+// The server sends `endReason: null` with every spot, so only the owner check keeps the button away.
+it("does not offer it on the page of somebody else's spot", async () => {
+  jest.clearAllMocks();
+  await writeJson('locale', 'tr');
+  getMySpots.mockResolvedValue([]);
+  getSpot.mockResolvedValue(ownSpot({ viewerOwnsSpot: false }));
+  renderWithProviders(<ToastProvider><SpotDetailScreen /></ToastProvider>);
+  expect((await screen.findAllByText('Synthetic street 1')).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: WITHDRAW })).toBeNull();
 });
 
 it('names the place in the list, where every spot has its own button', async () => {
