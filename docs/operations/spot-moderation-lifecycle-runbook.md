@@ -73,7 +73,8 @@ REVIEW_FAILED (terminal)
   (`POST /parking/spots/{id}/withdraw`). It becomes `EXPIRED` with
   `parking_spots.end_reason = 'WITHDRAWN_BY_OWNER'` and a history row of that reason; a photo
   check, an approval or a queue decision that arrives later changes nothing. An open case about
-  it stays in moderation-service, with `spotEndReason` `WITHDRAWN_BY_OWNER`, until staff close it.
+  a spot that was published stays in moderation-service, with `spotEndReason` `WITHDRAWN_BY_OWNER`,
+  until staff close it; the case of a spot that was never published closes by itself (next section).
 - `REVIEW_FAILED` is the explicit alternative to "pending forever" or "publish stale".
   It is a platform failure, not a contributor penalty — no points are deducted and the
   owner is invited to resubmit.
@@ -158,7 +159,9 @@ A spot whose photo the automatic check refuses closes the same way: parking-serv
 `REJECTED` and publishes `ParkingSpotRejectionApplied` with `source=AI`; moderation-service closes the
 spot's and its photo's open cases as `EXPIRED` with reason `AI_REJECTED`. The refusal of a photo no spot
 uses opens no case. The refusal of a spot that is already published changes nothing in parking-service,
-so its case stays open and staff decide it.
+so its case stays open and staff decide it. A spot its owner takes back while it still waits for its
+review closes this way too, with reason `WITHDRAWN_BY_OWNER` (`ParkingSpotExpired` whose
+`previousStatus` is a pending one).
 
 **Spots that failed before #814 (once, after deploying it).** Before that release
 moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that

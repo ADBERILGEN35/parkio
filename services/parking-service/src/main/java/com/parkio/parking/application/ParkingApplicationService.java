@@ -499,7 +499,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot saved = spots.save(spot);
         recordHistory(saved, previous, REASON_WITHDRAWN_BY_OWNER, now);
-        outbox.append(ParkingSpotExpiredEvent.of(saved, now, REASON_WITHDRAWN_BY_OWNER));
+        outbox.append(ParkingSpotExpiredEvent.of(saved, previous, now, REASON_WITHDRAWN_BY_OWNER));
         log.info("Spot lifecycle transition spotId={} transition={}->{} reason={}",
                 saved.id(), previous, saved.status(), REASON_WITHDRAWN_BY_OWNER);
         return saved;
@@ -914,7 +914,7 @@ public class ParkingApplicationService {
                 recordHistory(saved, previous, REASON_OWNER_SUSPENDED, now);
                 outbox.append(saved.status() == ParkingSpotStatus.REVIEW_FAILED
                         ? ParkingSpotReviewFailedEvent.of(saved, previous, REASON_OWNER_SUSPENDED, now)
-                        : ParkingSpotExpiredEvent.of(saved, now, REASON_OWNER_SUSPENDED));
+                        : ParkingSpotExpiredEvent.of(saved, previous, now, REASON_OWNER_SUSPENDED));
                 ended++;
             }
         }
@@ -1447,7 +1447,7 @@ public class ParkingApplicationService {
         spots.save(spot);
         ParkingSpotStatusHistory history = recordHistory(spot, previous, "EXPIRED", now);
         enqueueOutcomeHistoryTrigger(spot, history);
-        outbox.append(ParkingSpotExpiredEvent.of(spot, now));
+        outbox.append(ParkingSpotExpiredEvent.of(spot, previous, now));
         if (spot.activatedAt() == null) {
             // Unreachable by construction — a spot cannot leave the pending statuses without
             // being activated, rejected or failed. Alarm rather than fail: this counter is the

@@ -102,7 +102,8 @@ class SpotWithdrawalHttpTest {
         assertThat(jdbc.queryForList(
                 "SELECT payload FROM outbox_events WHERE aggregate_id = ? AND event_type = 'ParkingSpotExpired'",
                 String.class, spotId))
-                .singleElement().asString().contains("\"reason\":\"WITHDRAWN_BY_OWNER\"");
+                .singleElement().asString()
+                .contains("\"reason\":\"WITHDRAWN_BY_OWNER\"", "\"previousStatus\":\"ACTIVE\"");
     }
 
     @Test

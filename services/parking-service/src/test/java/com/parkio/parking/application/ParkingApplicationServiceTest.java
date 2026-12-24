@@ -906,8 +906,10 @@ class ParkingApplicationServiceTest {
                     assertThat(history.newStatus()).isEqualTo(ParkingSpotStatus.EXPIRED);
                     assertThat(history.reason()).isEqualTo("EXPIRED");
                 });
-        assertThat(outbox.events).hasSize(3)
-                .allSatisfy(event -> assertThat(event).isInstanceOf(ParkingSpotExpiredEvent.class));
+        assertThat(outbox.events).hasSize(3).hasOnlyElementsOfType(ParkingSpotExpiredEvent.class)
+                .extracting(event -> ((ParkingSpotExpiredEvent) event).previousStatus())
+                .containsExactlyInAnyOrder(
+                        ParkingSpotStatus.ACTIVE, ParkingSpotStatus.VERIFIED, ParkingSpotStatus.SUSPICIOUS);
     }
 
     @Test
@@ -2610,6 +2612,7 @@ class ParkingApplicationServiceTest {
             assertThat(event.parkingSpotId()).isEqualTo(spot.id());
             assertThat(event.ownerUserId()).isEqualTo(owner);
             assertThat(event.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+            assertThat(event.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
             assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
         });
         // Nothing for the outcome engine: the spot did not prove to be right or wrong.
@@ -2637,8 +2640,12 @@ class ParkingApplicationServiceTest {
                 service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
             }
             assertThat(service.withdrawSpot(spot.id(), owner).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
-            assertThat(outbox.events).last().isInstanceOfSatisfying(ParkingSpotExpiredEvent.class,
-                    event -> assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER"));
+            // moderation-service closes the spot's case by the status it had.
+            assertThat(outbox.events).last().isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, event -> {
+                assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+                assertThat(event.previousStatus()).isEqualTo(
+                        inReview ? ParkingSpotStatus.PENDING_REVIEW : ParkingSpotStatus.PENDING_VALIDATION);
+            });
             outbox.events.clear();
             statusHistory.all.clear();
             outcomeTriggers.enqueued.clear();
@@ -2802,8 +2809,10 @@ class ParkingApplicationServiceTest {
         assertThat(statusHistory.all).extracting(ParkingSpotStatusHistory::reason)
                 .containsOnly("OWNER_SUSPENDED").hasSize(2);
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).singleElement()
-                .isInstanceOfSatisfying(ParkingSpotExpiredEvent.class,
-                        e -> assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED"));
+                .isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, e -> {
+                    assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED");
+                    assertThat(e.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
+                });
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotReviewFailedEvent).singleElement()
                 .isInstanceOfSatisfying(ParkingSpotReviewFailedEvent.class,
                         e -> assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED"));
