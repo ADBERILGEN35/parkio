@@ -12,10 +12,16 @@ import { useAuthStore } from '@/state/authStore';
 import { ActiveParkingSessionBanner } from '../ActiveParkingSessionBanner';
 import * as api from '@/services/api';
 import { recordServerDate, resetServerClock } from '@/services/serverClock';
+import { trackParkingSessionEnded } from '@/services/spaTelemetry';
 
 const mockToast = jest.fn();
 jest.mock('@/providers/ToastProvider', () => ({
   useToast: () => ({ show: mockToast }),
+}));
+
+jest.mock('@/services/spaTelemetry', () => ({
+  ...jest.requireActual('@/services/spaTelemetry'),
+  trackParkingSessionEnded: jest.fn(),
 }));
 
 jest.mock('@/services/api', () => ({
@@ -89,6 +95,28 @@ async function openCancelConfirm() {
   await waitFor(() =>
     expect(screen.getByText(tr['parkingSession.cancel.confirmTitle'])).toBeTruthy(),
   );
+}
+
+async function openCompleteConfirm() {
+  fireEvent.press(await screen.findByText(tr['parkingSession.complete.cta']));
+  await waitFor(() =>
+    expect(screen.getByText(tr['parkingSession.complete.confirmTitle'])).toBeTruthy(),
+  );
+}
+
+/** A server that gives the spot back on "I left" too (SA-1) answers CANCELLED inside the window. */
+function completeAnswers(status: 'COMPLETED' | 'CANCELLED', claimUndoResult: unknown) {
+  (api.parkingApi.completeParkingSession as jest.Mock).mockImplementation(async () => {
+    (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(null);
+    return {
+      ...claimRecord,
+      status,
+      endedAt: FAKE_NOW,
+      completionType: 'MANUAL' as const,
+      claimUndoableUntil: null,
+      claimUndoResult,
+    };
+  });
 }
 
 function cancelAnswers(claimUndoResult: unknown) {
@@ -228,6 +256,55 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
   });
+
+  describe('ended with "I left"', () => {
+    it('says before it, inside the window, that the spot opens again and the points go back', async () => {
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
+      renderBanner();
+      await openCompleteConfirm();
+      expect(screen.getByText(tr['parkingSession.complete.confirmBodyUndo'])).toBeTruthy();
+      expect(tr['parkingSession.complete.confirmBodyUndo']).toContain('yeniden açılır');
+      expect(tr['parkingSession.complete.confirmBodyUndo']).toContain('puanlar geri alınır');
+    });
+
+    it.each([
+      ['the window has closed', { claimUndoableUntil: '2026-07-21T09:01:00.000Z' }],
+      ['the spot cannot be given back', { claimUndoableUntil: null }],
+      ['the record claimed no spot', { parkingSource: 'MANUAL', spotId: null, claimUndoableUntil: null }],
+    ])('asks as before when %s', async (_when, change) => {
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue({ ...claimRecord, ...change });
+      renderBanner();
+      await openCompleteConfirm();
+      expect(screen.getByText(tr['parkingSession.complete.confirmBody'])).toBeTruthy();
+    });
+
+    it.each([
+      ['SPOT_REOPENED', 'parkingSession.cancel.spotReopened', 'success'],
+      ['SPOT_STAYS_TAKEN', 'parkingSession.cancel.spotStaysTaken', 'neutral'],
+    ] as const)('says what happened to the spot and counts a cancelled record (%s)', async (result, key, tone) => {
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
+      completeAnswers('CANCELLED', result);
+      const { invalidate } = renderBanner();
+      await openCompleteConfirm();
+      fireEvent.press(screen.getByText(tr['parkingSession.complete.confirmCta']));
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith(tr[key], tone));
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
+      expect((trackParkingSessionEnded as jest.Mock).mock.calls).toEqual([['cancelled']]);
+    });
+
+    it('says nothing about the spot for a completed record, as an older server answers', async () => {
+      (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
+      completeAnswers('COMPLETED', null);
+      renderBanner();
+      await openCompleteConfirm();
+      fireEvent.press(screen.getByText(tr['parkingSession.complete.confirmCta']));
+      await waitFor(() =>
+        expect((trackParkingSessionEnded as jest.Mock).mock.calls).toEqual([['completed']]),
+      );
+      expect(mockToast).not.toHaveBeenCalled();
+    });
+  });
+
   // Review N1: the window is the server's. The server said 09:02 in its last answer.
   describe('with a phone clock that is wrong', () => {
     const MINUTE = 60_000;

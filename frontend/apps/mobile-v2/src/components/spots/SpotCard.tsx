@@ -16,6 +16,7 @@ import { FreshnessRing, useNowTick } from './FreshnessRing';
 import { SpotPhoto } from './SpotPhoto';
 import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from './statusVisuals';
 import { spotChips, spotTitle } from './spotChips';
+import { spotStatusLabel } from './spotStatusLabel';
 
 export interface SpotCardProps {
   spot: PublicSpot;
@@ -86,7 +87,7 @@ export function SpotCard({
         <Glass radius={999} style={styles.statusBadge} contentStyle={styles.statusBadgeInner}>
           <MaterialCommunityIcons name={visual.icon} size={13} color={visual.fg} />
           <AppText variant="labelSm" color={visual.fg} numberOfLines={1}>
-            {t(`status.${spot.status}`)}
+            {spotStatusLabel(spot, t)}
           </AppText>
         </Glass>
         {live && !preview ? (
@@ -136,7 +137,7 @@ export function SpotCard({
       // The pressable hides the rows from a screen reader, so its label says what they say.
       accessibilityLabel={[
         spotTitle(spot, t),
-        t(`status.${spot.status}`),
+        spotStatusLabel(spot, t),
         warning ? t(`spot.warning.${warning}`) : null,
         live && spot.expiresAt
           ? t('spot.remaining', { time: formatShortDuration(remaining, locale) })

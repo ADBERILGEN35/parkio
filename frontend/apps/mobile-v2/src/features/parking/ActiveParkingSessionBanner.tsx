@@ -58,9 +58,8 @@ export function ActiveParkingSessionBanner() {
   });
   const sessionId = query.data?.id ?? null;
   const onEnded = useCallback(
-    (op: TerminalParkingOp, result: ParkingSessionResponse) => {
-      // The record of a claim says whether cancelling it took the claim back.
-      if (op !== 'cancel') return;
+    (_op: TerminalParkingOp, result: ParkingSessionResponse) => {
+      // The record of a claim says whether ending it took the claim back, whichever button ended it.
       if (result.claimUndoResult === 'SPOT_REOPENED') {
         toast.show(t('parkingSession.cancel.spotReopened'), 'success');
       } else if (result.claimUndoResult === 'SPOT_STAYS_TAKEN') {
@@ -217,7 +216,7 @@ export function ActiveParkingSessionBanner() {
     busy || terminal.phase === 'ambiguousCancel' || (offline && terminal.cancelKey !== null);
   const cancelBlocked =
     busy || terminal.phase === 'ambiguousComplete' || (offline && terminal.completeKey !== null);
-  // A record that claimed a community spot: cancelling it inside its window reopens the spot.
+  // A record that claimed a community spot: ending it inside its window reopens the spot.
   const claimUndoUntil = session.spotId ? (session.claimUndoableUntil ?? null) : null;
   // The window is the server's: counted on its time, so a wrong phone clock neither hides the
   // undo nor promises it too long (review N1). The ticker re-renders this every second.
@@ -409,7 +408,9 @@ export function ActiveParkingSessionBanner() {
       <ConfirmModal
         visible={completeConfirmOpen}
         title={t('parkingSession.complete.confirmTitle')}
-        body={t('parkingSession.complete.confirmBody')}
+        body={t(
+          claimUndoOpen ? 'parkingSession.complete.confirmBodyUndo' : 'parkingSession.complete.confirmBody',
+        )}
         confirmLabel={t('parkingSession.complete.confirmCta')}
         cancelLabel={t('parkingSession.keepSession')}
         loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
