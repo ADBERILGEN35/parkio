@@ -8,7 +8,7 @@ import {
 } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import type { TFunction } from 'i18next';
-import { formatNumber } from './format';
+import { formatMonth, formatNumber } from './format';
 import { municipalOccupancyAgeLabel, municipalReadingsEnded } from './municipalOccupancyAge';
 
 export interface MunicipalOccupancyText {
@@ -39,13 +39,18 @@ export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): 
     : t('municipal.spacesAvailable', { ns: 'map', available, capacity });
 }
 
-/** The status badge of the card and the detail page: how far the occupancy can be trusted. */
+/**
+ * The status badge of the card and the detail page: how far the occupancy can be trusted, or, for a row
+ * that was copied from a list of the city, how old that list is.
+ */
 export function municipalStatusText(
   facility: MunicipalFacility,
   clock: MunicipalFreshnessClock | undefined,
   t: TFunction,
 ): string {
   const kind = municipalOccupancyPresentationKind(facility, clock);
+  const month = kind === 'static' && facility.sourceListDate ? formatMonth(facility.sourceListDate) : null;
+  if (month) return t('municipal.cityList', { ns: 'map', month });
   const key = municipalReadingsEnded(facility, kind, clock) ? 'ended' : municipalFreshnessCopyKey(kind);
   return t(`municipal.freshness.${key}`, { ns: 'map' });
 }

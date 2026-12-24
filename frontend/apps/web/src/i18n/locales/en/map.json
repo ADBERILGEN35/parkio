@@ -192,6 +192,7 @@
     "filterStateAria_other": "{{count}} municipal facilities shown after filters",
     "clearFilters": "Clear",
     "roadsideSource": "street parking",
+    "cityList": "City list, {{month}}",
     "dataSource": "Data source",
     "dataSources": "Data sources",
     "operator": "Operator",

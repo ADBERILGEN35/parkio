@@ -448,6 +448,12 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.getByTestId('municipal-availability-copy').textContent).toBe('Capacity: 120');
   });
 
+  it('says how old the list of the city is (DQ-4)', async () => {
+    stubFacility({ sourceListDate: '2022-11-28' });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent('City list, November 2022');
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

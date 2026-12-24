@@ -192,6 +192,7 @@
     "filterStateAria_other": "Filtrelerden sonra {{count}} belediye tesisi gösteriliyor",
     "clearFilters": "Temizle",
     "roadsideSource": "yol kenarı",
+    "cityList": "Belediye listesi, {{month}}",
     "dataSource": "Veri kaynağı",
     "dataSources": "Veri kaynakları",
     "operator": "İşletmeci",

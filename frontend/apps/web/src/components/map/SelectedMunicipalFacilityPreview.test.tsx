@@ -131,6 +131,23 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('municipal-access-restriction')).toHaveTextContent(text);
   });
 
+  it.each([
+    ['en', '2022-11-25', 'City list, November 2022'],
+    ['tr', '2022-11-25', 'Belediye listesi, Kasım 2022'],
+    // The first of a month belongs to it in every time zone.
+    ['tr', '2022-12-01', 'Belediye listesi, Aralık 2022'],
+    ['en', 'soon', 'Static facility information'],
+  ] as const)('says how old the list of the city is, %s %s (DQ-4)', async (locale, sourceListDate, text) => {
+    await withLocale(locale);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({ sourceListDate })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(text);
+  });
+
   it('links to the dedicated municipal facility detail route', () => {
     const facility = makeMunicipalFacility();
     renderWithProviders(
