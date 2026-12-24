@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ParkingSessionHistoryRow } from '@/features/parking/ParkingSessionHistoryRow';
+import { useParkingPlaceActions } from '@/features/parking/useParkingPlaceActions';
 import { useDeleteParkingSessionActions } from '@/features/parking/useParkingSessionHistory';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -23,6 +24,7 @@ export default function ParkingHistoryScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = theme;
   const history = useDeleteParkingSessionActions();
+  const { openPlace, sharePlace } = useParkingPlaceActions();
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
 
@@ -117,6 +119,8 @@ export default function ParkingHistoryScreen() {
               deleteDisabled={history.rowDeleteDisabled}
               deleting={history.pendingRowId === item.id}
               onDeletePress={onDeletePress}
+              onOpenPlace={openPlace}
+              onSharePlace={sharePlace}
             />
           )}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
