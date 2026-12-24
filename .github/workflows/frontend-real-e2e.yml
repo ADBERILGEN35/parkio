@@ -328,7 +328,10 @@ jobs:
             echo "ERROR: isolated OPEN auth overlay did not become reachable."
             exit 1
           fi
-          pnpm --filter @parkio/web exec -- playwright test -c playwright.real.config.ts --grep "registers a real pending account"
+          # Playwright empties its folders when it starts. These two runs get their own, or they would delete the
+          # report, the screenshots and the traces of the suite above.
+          own=(--reporter=list --output=test-results/registration)
+          pnpm --filter @parkio/web exec -- playwright test -c playwright.real.config.ts "${own[@]}" --grep "registers a real pending account"
           python3 - <<'PY'
           import re, subprocess
           from pathlib import Path
@@ -357,7 +360,7 @@ jobs:
           export PARKIO_REAL_E2E_VERIFICATION_TOKEN
           PARKIO_REAL_E2E_VERIFICATION_TOKEN="$(cat /tmp/parkio-real-e2e-verify.token)"
           rm -f /tmp/parkio-real-e2e-verify.token
-          pnpm --filter @parkio/web exec playwright test -c playwright.real.config.ts --grep "verifies email when a real verification"
+          pnpm --filter @parkio/web exec playwright test -c playwright.real.config.ts "${own[@]}" --grep "verifies email when a real verification"
           python3 - <<'PY'
           from pathlib import Path
           env_path = Path("../docker/.env")
