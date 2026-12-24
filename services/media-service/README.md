@@ -182,6 +182,12 @@ internal endpoint. See the parking-service README for the full flow.
 - The stored image is upright (the EXIF orientation is applied) and its longest edge
   is at most 2048 px. A larger photo is scaled down while it is decoded, so the memory
   one upload takes does not grow with the photo's pixel count (see Upload capacity).
+- It is stored with the **quality it was sent with**, at most 0.90. The phone app sends
+  0.75 and the web 0.85; a higher quality takes more bytes (1.45 times as many for a photo
+  from the phone) and does not bring back what the first rounding removed. The quality is
+  read from the photo's first quantisation table: the lowest one that rounds nothing more
+  coarsely. A table that cannot be read, or that not even 0.90 satisfies, means 0.90. A PNG
+  is stored with 0.85.
 - A **small copy** (longest edge 512 px, JPEG quality 0.80) is drawn from the same
   decoded image, after the decoded pixels are released, and stored beside it
   (`{uuid}-small.jpg` in the photo's folder, column `small_object_key`); a photo no

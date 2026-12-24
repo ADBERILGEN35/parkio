@@ -18,15 +18,21 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.metadata.IIOMetadataNode;
+import javax.imageio.plugins.jpeg.JPEGQTable;
+import javax.imageio.stream.ImageInputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ImageIoImageNormalizerTest {
 
@@ -52,6 +58,49 @@ class ImageIoImageNormalizerTest {
 
         assertThat(stored.getWidth()).isEqualTo(1600);
         assertThat(stored.getHeight()).isEqualTo(1200);
+    }
+
+    /**
+     * The phone app sends 0.75, the web 0.85. Stored with a higher quality the photo took 1.45 and 1.18 times the
+     * bytes that were sent and was no better: what the upload had rounded away does not come back.
+     */
+    @ParameterizedTest
+    @ValueSource(floats = {0.75f, 0.85f})
+    void aPhotoIsStoredWithTheQualityItWasSentWith(float quality) throws IOException {
+        byte[] photo = TestImages.detailedJpeg(1600, 1200, quality);
+
+        byte[] stored = normalizer.normalize(TestImages.withExifOrientation(photo, 1), "image/jpeg").content();
+
+        assertThat((double) stored.length / photo.length).as("stored size against the size sent").isBetween(0.9, 1.15);
+        assertThat(brightnessSteps(stored)).isEqualTo(brightnessSteps(photo));
+        assertThat(new String(stored, StandardCharsets.ISO_8859_1)).doesNotContain("Exif");
+    }
+
+    @Test
+    void aPhotoSentWithAHigherQualityIsStoredWith90Percent() throws IOException {
+        byte[] stored = normalizer.normalize(TestImages.detailedJpeg(640, 480, 0.98f), "image/jpeg").content();
+
+        assertThat(brightnessSteps(stored)).isEqualTo(brightnessSteps(TestImages.detailedJpeg(64, 48, 0.90f)));
+    }
+
+    @Test
+    void anImageThatIsNotAJpegIsStoredWith85Percent() throws IOException {
+        byte[] stored = normalizer.normalize(TestImages.deepPng(640, 480), "image/png").content();
+
+        assertThat(brightnessSteps(stored)).isEqualTo(brightnessSteps(TestImages.detailedJpeg(64, 48, 0.85f)));
+    }
+
+    /** No quality fits such a table without rounding a part of the picture more coarsely than the upload did. */
+    @ParameterizedTest
+    @ValueSource(ints = {16, 0})
+    void aPhotoWithAnOddOrBrokenTableIsStoredWith90Percent(int step) throws IOException {
+        int[] steps = new int[64];
+        Arrays.fill(steps, step);
+        byte[] photo = TestImages.withFirstQuantisationTable(TestImages.detailedJpeg(640, 480, 0.75f), steps);
+
+        byte[] stored = normalizer.normalize(photo, "image/jpeg").content();
+
+        assertThat(brightnessSteps(stored)).isEqualTo(brightnessSteps(TestImages.detailedJpeg(64, 48, 0.90f)));
     }
 
     @Test
@@ -283,6 +332,20 @@ class ImageIoImageNormalizerTest {
                 + Math.abs(actual.getGreen() - colour.getGreen())
                 + Math.abs(actual.getBlue() - colour.getBlue());
         assertThat(distance).as("pixel %d,%d is %s, expected %s", x, y, actual, colour).isLessThan(60);
+    }
+
+    /** The first quantisation table of the JPEG as ImageIO reads it. */
+    private static int[] brightnessSteps(byte[] jpeg) throws IOException {
+        ImageReader reader = ImageIO.getImageReadersByMIMEType("image/jpeg").next();
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(jpeg))) {
+            reader.setInput(input);
+            IIOMetadataNode metadata = (IIOMetadataNode) reader.getImageMetadata(0)
+                    .getAsTree("javax_imageio_jpeg_image_1.0");
+            IIOMetadataNode table = (IIOMetadataNode) metadata.getElementsByTagName("dqtable").item(0);
+            return ((JPEGQTable) table.getUserObject()).getTable();
+        } finally {
+            reader.dispose();
+        }
     }
 
     private static BufferedImage decode(byte[] jpeg) throws IOException {
