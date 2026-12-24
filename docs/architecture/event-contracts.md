@@ -776,7 +776,8 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 - **Producer:** `parking-service` (legacy contract; no longer emitted by community
   verification).
 - **Expected consumers:** `moderation-service` accepts legacy records to open a
-  case. Gamification intentionally ignores this event.
+  case, `analytics-service` counts them and `notification-service` tells the owner.
+  Gamification intentionally ignores this event.
 - **Envelope:** `eventType=ParkingSpotRejected`.
 - **Semantics:** retained for backward compatibility with already-published
   records. A single community report must not produce this event or trigger a
