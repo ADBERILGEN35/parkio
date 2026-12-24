@@ -28,7 +28,12 @@ import {
 import { prepareFailureMessage } from '@/features/share/photoTooSmall';
 import { deleteAppOwnedDraftPhoto, draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { publishErrorMessage } from '@/features/share/publishErrorMessage';
-import { SHARE_STEPS, useShareDraftStore, type ShareStep } from '@/features/share/state/shareDraftStore';
+import {
+  SHARE_STEPS,
+  isDraftPhotoTooOld,
+  useShareDraftStore,
+  type ShareStep,
+} from '@/features/share/state/shareDraftStore';
 import { canContinueFromPhoto } from '@/features/share/shareWizardNavigation';
 import { useShareWizardBack } from '@/features/share/useShareWizardBack';
 import { useCreateSpot } from '@/features/share/useCreateSpot';
@@ -184,6 +189,11 @@ export default function ShareWizardScreen() {
       } catch (error) {
         toast.show(publishErrorMessage(error, t), 'error');
       }
+      return;
+    }
+    if (isDraftPhotoTooOld(photo)) {
+      useShareDraftStore.getState().dropOldPhoto();
+      toast.show(t('share.draft.photoTooOld'), 'error');
       return;
     }
     setStep(SHARE_STEPS[stepIndex + 1] as ShareStep);

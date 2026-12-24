@@ -4,12 +4,15 @@ import { isParkioApiError } from '@parkio/api-client';
 import type { CreateSpotRequest, Spot } from '@parkio/types';
 import { parkingKeys } from '@/data/keys';
 import { parkingApi } from '@/services/api';
-import { useShareDraftStore } from './state/shareDraftStore';
+import { isDraftPhotoTooOld, useShareDraftStore } from './state/shareDraftStore';
 import { deleteDraftPhoto } from './prepareImage';
 
 /** MEDIA_NOT_READY retry policy: the ClamAV scan almost always wins this race. */
 const MEDIA_RETRY_ATTEMPTS = 4;
 const MEDIA_RETRY_DELAY_MS = 2500;
+
+/** A share sent in time may have been published: its lost answer can be asked for a little longer. */
+const LOST_ANSWER_GRACE_MS = 5 * 60_000;
 
 export type PublishPhase = 'idle' | 'publishing' | 'waitingMedia';
 
@@ -63,6 +66,10 @@ export function useCreateSpot() {
       legalStatus: draft.legalStatus,
       ...(draft.violationReasons.length > 0 ? { violationReasons: draft.violationReasons } : {}),
     };
+    const sentBefore = draft.publishKeys?.[JSON.stringify(request)] !== undefined;
+    if (isDraftPhotoTooOld(draft.photo, sentBefore ? LOST_ANSWER_GRACE_MS : 0)) {
+      throw new Error('draft-photo-too-old');
+    }
     const idempotencyKey = draft.publishKeyFor(request);
 
     setPhase('publishing');

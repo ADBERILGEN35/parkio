@@ -8,7 +8,7 @@ import {
   type ShareReturnHref,
 } from '@/features/share/shareSessionStore';
 import { draftPhotoExists } from '@/features/share/prepareImage';
-import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
+import { isDraftPhotoTooOld, useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
 
@@ -48,6 +48,9 @@ export default function TabsLayout() {
       draft.clearPhoto();
       draft.setStep('photo');
       toast.show(t('share.draft.photoMissing'), 'error');
+    } else if (isDraftPhotoTooOld(draft.photo)) {
+      // The sheet has said so above the button.
+      draft.dropOldPhoto();
     }
     const entry = useShareSheetStore.getState().entry;
     beginSession(entry, returnHrefFromPath(pathname));

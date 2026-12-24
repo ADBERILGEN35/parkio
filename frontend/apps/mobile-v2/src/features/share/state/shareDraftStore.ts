@@ -72,6 +72,8 @@ export interface DraftPhoto {
   height: number;
   /** Monotonic identity for preview cache busting and race-safe hydration. */
   revision?: number;
+  /** When the driver took or chose it. Absent only until a draft of an older version is read. */
+  chosenAt?: string;
   /** Optional legacy annotation; not required for upload or continue. */
   claimedRegion?: ClaimedRegion | null;
   /**
@@ -79,6 +81,17 @@ export interface DraftPhoto {
    * lost (app killed) is replayed by the server after a restart instead of refused as a duplicate.
    */
   uploadKey?: string;
+}
+
+/**
+ * A place is shared as free now, and parking-service publishes none that is older than this. It
+ * counts from the create, so only the phone knows that the picture itself is older (MB-5).
+ */
+const PHOTO_MAX_AGE_MS = 30 * 60_000;
+
+export function isDraftPhotoTooOld(photo: DraftPhoto | null, graceMs = 0): boolean {
+  const chosenAt = Date.parse(photo?.chosenAt ?? '');
+  return Number.isFinite(chosenAt) && Date.now() - chosenAt > PHOTO_MAX_AGE_MS + graceMs;
 }
 
 /** What placed the pin: the phone's fix, a drag of the map, or a picked address. */
@@ -144,6 +157,8 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setClaimedRegion: (claimedRegion: ClaimedRegion | null) => void;
   clearPhoto: () => void;
   setUpload: (phase: UploadPhase, progress?: number, errorCode?: string | null, retryAt?: number | null) => void;
+  /** The photo is too old to say that the place is free: back to the photo step for a new one. */
+  dropOldPhoto: () => void;
   /** The server refused the uploaded picture as used before: back to the photo step for another. */
   markPhotoAlreadyUsed: () => void;
   /**
@@ -333,6 +348,8 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
             ? {
                 ...photo,
                 revision: photo.revision ?? photoRevision,
+                // A draft from before `chosenAt`: its photo is at least as old as the last save.
+                chosenAt: photo.chosenAt ?? recovered.savedAt,
               }
             : null,
           hydrated: true,
@@ -370,6 +387,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
           width: photo.width,
           height: photo.height,
           revision: photoRevision,
+          chosenAt: new Date().toISOString(),
           claimedRegion: null,
         },
         photoRevision,
@@ -420,6 +438,24 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
       } else {
         set(next);
       }
+    },
+
+    dropOldPhoto: () => {
+      const { photo, pinSource } = get();
+      if (photo) {
+        deleteAppOwnedDraftPhoto(photo.uri);
+      }
+      update({
+        photo: null,
+        mediaId: null,
+        photoAlreadyUsed: false,
+        uploadPhase: 'idle',
+        uploadProgress: 0,
+        uploadErrorCode: null,
+        step: 'photo',
+        // The phone's fix is as old as the photo; a pin placed by hand is the driver's own word.
+        ...(pinSource === 'gps' ? { location: null, gpsAccuracy: null } : {}),
+      });
     },
 
     markPhotoAlreadyUsed: () =>

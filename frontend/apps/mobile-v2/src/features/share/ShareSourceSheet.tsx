@@ -4,7 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Sheet } from '@/components/ui/Sheet';
 import { useT } from '@/i18n/LocaleProvider';
-import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
+import { isDraftPhotoTooOld, useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import { useToast } from '@/providers/ToastProvider';
 import { radius } from '@/theme/tokens';
@@ -32,6 +32,7 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
   const entry = useShareSheetStore((s) => s.entry);
   const resumable = useShareDraftStore((s) => s.resumableDraft);
   const hasContent = useShareDraftStore((s) => Boolean(s.photo || s.description || s.addressText));
+  const photoTooOld = useShareDraftStore((s) => isDraftPhotoTooOld(s.photo));
   const reset = useShareDraftStore((s) => s.reset);
   const instanceId = useId();
 
@@ -112,7 +113,7 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
         <View style={styles.resumeBlock} testID="share-resume-block">
           <AppText variant="titleMd">{t('share.draft.resumeTitle')}</AppText>
           <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
-            {t('share.draft.resumeBody')}
+            {t(photoTooOld ? 'share.draft.resumePhotoTooOld' : 'share.draft.resumeBody')}
           </AppText>
           <ActionButton
             label={t('share.draft.resume')}

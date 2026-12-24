@@ -681,6 +681,10 @@ export const tr = {
   'share.success.backToMap': 'Haritaya dön',
   'share.draft.resumeTitle': 'Yarım kalan paylaşımınız var',
   'share.draft.resumeBody': 'Kaldığınız yerden devam edebilir veya taslağı silebilirsiniz.',
+  'share.draft.resumePhotoTooOld':
+    'Taslağın fotoğrafı 30 dakikadan eski; yer dolmuş olabilir. Devam etmek için yeni bir fotoğraf çekin ya da taslağı silin.',
+  'share.draft.photoTooOld':
+    'Fotoğraf 30 dakikadan eski. Yerin şu anki hâlini gösteren yeni bir fotoğraf ekleyin.',
   'share.draft.resume': 'Devam et',
   'share.draft.discard': 'Taslağı sil',
   'share.draft.discarded': 'Taslak silindi',
@@ -1985,6 +1989,10 @@ export const en: Record<TranslationKey, string> = {
   'share.success.backToMap': 'Back to the map',
   'share.draft.resumeTitle': 'You have an unfinished share',
   'share.draft.resumeBody': 'Continue where you left off, or discard the draft.',
+  'share.draft.resumePhotoTooOld':
+    "The draft's photo is more than 30 minutes old, so the spot may be taken by now. Take a new photo to continue, or discard the draft.",
+  'share.draft.photoTooOld':
+    'The photo is more than 30 minutes old. Add a new one that shows the spot as it is now.',
   'share.draft.resume': 'Continue',
   'share.draft.discard': 'Discard draft',
   'share.draft.discarded': 'Draft deleted',
