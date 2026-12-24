@@ -46,6 +46,7 @@ content; only admins touch user accounts.
 | Moderation queue: list / assign cases | ❌ | ✅ | ✅ |
 | Resolve case — content (`APPROVE`/`REJECT`; retired `MARK_RISKY` refused) | ❌ | ✅ | ✅ |
 | Resolve case — account sanction/override (`SUSPEND`/`RESTORE`/`REDUCE_TRUST`/`DEDUCT_POINTS`) | ❌ | ❌ | ✅ |
+| Open a case about the account that shared a spot | ❌ | ❌ | ✅ |
 | Resolve appeals (reverse sanctions) | ❌ | ❌ | ✅ |
 | Suspend / restore accounts | ❌ | ❌ | ✅ |
 | Trust / point overrides | ❌ | ❌ | ✅ |
