@@ -119,7 +119,7 @@ describe('Android settings', () => {
     const evaluated = settings._internal.modResults.android.gradleProperties.find((item) => item.key === key);
 
     expect(evaluated?.value).toBe('false');
-    expect(read('android/gradle.properties')).toMatch(new RegExp(`^${key.replace(/\./g, '\\.')}=false\\r?$`, 'm'));
+    expect(read('android/gradle.properties').split(/\r?\n/)).toContain(`${key}=false`);
   });
 
   // Expo links most of its libraries ready-made, and those were built without our settings. One
