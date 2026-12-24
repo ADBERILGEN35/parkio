@@ -65,6 +65,7 @@ import {
   ActiveParkingSessionErrorCard,
 } from '@/components/parking/ActiveParkingSessionCard';
 import { ParkHereStartControl } from '@/components/parking/ParkHereStartControl';
+import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { frontendConfig } from '@/config/env';
 import { useMyPreferencesQuery, useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { parkingKeys } from '@/data/keys';
@@ -2511,8 +2512,19 @@ function MapView({
                     facility={selectedMunicipalFacility}
                     distanceMeters={selectedMunicipalDistance}
                     onClose={() => closePreview()}
-                    parkHereEnabled={
-                      !activeSession && !isIzelmanRoadsideFacility(selectedMunicipalFacility)
+                    parkHere={
+                      isAuthenticated &&
+                      !activeSession &&
+                      !isIzelmanRoadsideFacility(selectedMunicipalFacility) ? (
+                        <ParkHereAtFacilityButton
+                          facilityId={selectedMunicipalFacility.id}
+                          latitude={selectedMunicipalFacility.latitude}
+                          longitude={selectedMunicipalFacility.longitude}
+                          displayLabel={carParkName(selectedMunicipalFacility, t)}
+                          className="mt-md"
+                          originSurface="municipal_preview"
+                        />
+                      ) : null
                     }
                     showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
                     freshnessClock={municipalFreshnessClock}

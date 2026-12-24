@@ -833,7 +833,6 @@ export function PublicExplorePage() {
                 <SelectedMunicipalFacilityPreview
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
-                  parkHereEnabled={false}
                   freshnessClock={freshnessClock}
                   onClose={() => closePreview()}
                   onViewDetails={() => {

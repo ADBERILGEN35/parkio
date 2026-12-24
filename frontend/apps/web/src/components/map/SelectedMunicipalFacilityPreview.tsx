@@ -5,10 +5,9 @@ import {
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import { Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuthStore } from '@/auth/store';
-import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { hasMunicipalSource } from '@/lib/carParkKind';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
@@ -28,8 +27,8 @@ export interface SelectedMunicipalFacilityPreviewProps {
   distanceMeters?: number | null;
   onClose: () => void;
   className?: string;
-  /** Hide Park Here while an ACTIVE session already exists. */
-  parkHereEnabled?: boolean;
+  /** "Park here" for a signed-in driver. A slot, so that the public page does not load the code of it. */
+  parkHere?: ReactNode;
   /**
    * When set, "View details" invokes this instead of navigating to the
    * facility detail route (anonymous auth-gate / custom owners).
@@ -53,14 +52,13 @@ export function SelectedMunicipalFacilityPreview({
   distanceMeters = null,
   onClose,
   className,
-  parkHereEnabled = true,
+  parkHere,
   onViewDetails,
   showViewDetails = true,
   freshnessClock,
 }: SelectedMunicipalFacilityPreviewProps) {
   const { t } = useTranslation('map');
   const { search: mapSearch } = useLocation();
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
@@ -72,7 +70,6 @@ export function SelectedMunicipalFacilityPreview({
   const availability = municipalAvailabilityText(facility, freshnessClock, t);
   const dataSources = municipalSourceTexts(facility, t);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
-  const showParkHere = isAuthenticated && parkHereEnabled;
 
   return (
     <div
@@ -197,16 +194,7 @@ export function SelectedMunicipalFacilityPreview({
         </div>
       </div>
 
-      {showParkHere ? (
-        <ParkHereAtFacilityButton
-          facilityId={facility.id}
-          latitude={facility.latitude}
-          longitude={facility.longitude}
-          displayLabel={title}
-          className="mt-md"
-          originSurface="municipal_preview"
-        />
-      ) : null}
+      {parkHere}
 
       {showViewDetails ? (
         onViewDetails ? (
