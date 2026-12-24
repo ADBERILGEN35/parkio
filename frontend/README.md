@@ -709,9 +709,15 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 - Toasts use **Sonner** through the app-level `AppToaster`. Call only the shared
   helpers in `apps/web/src/lib/toast.ts`: `showSuccess`, `showError`, `showWarning`,
   and `showInfo`. Helpers use stable ids (`kind:message`) so repeated submissions
-  update/dedupe instead of stacking excessive duplicate toasts.
+  update/dedupe instead of stacking excessive duplicate toasts. The helpers also set how long
+  a toast stays: 2 s plus 60 ms for each character, at least 4 s, and an error at least 10 s.
 - Durable state still belongs inline. For example, a form may keep its success
-  panel or `traceId` alert while also emitting a toast for immediate feedback.
+  panel while also emitting a toast for immediate feedback.
+- A failure is told once, inline, beside the control that was pressed
+  (`FriendlyApiErrorMessage`, with a sentence for the action as its `fallback`). With a
+  toast next to it a screen reader says it twice, and on a phone the toast covers the form.
+  A toast is for a user who has left the form by then (`lib/useOnPage.ts`), and for a failure
+  that has no place on the page.
 - Route titles are centralized in `RouteAccessibility`: every route should resolve
   to `Parkio — <Page>`. Add new routes there when adding route entries.
 - After route navigation, focus moves to `[data-route-focus]`, the first `h1`, or

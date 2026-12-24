@@ -65,6 +65,7 @@ import {
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { showError, showSuccess, showWarning } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import i18n from 'i18next';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import {
@@ -429,6 +430,7 @@ function SpotReviewItem({
   const inFlight = useRef(false);
   // A moderator may not decide on a spot they shared (#808); moderation-service refuses it too.
   const ownSpot = item.submittedByYou;
+  const onPage = useOnPage();
 
   const decideMutation = useMutation({
     mutationFn: (decision: SpotReviewDecision) =>
@@ -454,7 +456,7 @@ function SpotReviewItem({
       // The next fetch leaves the spot out. The row stays, with the reason and the note, until the
       // moderator removes it.
       if (isReviewOver(error)) onReviewOver();
-      if (decidedByOther(error)) showError(t('spotReviews.decidedByOther'));
+      if (!onPage.current && decidedByOther(error)) showError(t('spotReviews.decidedByOther'));
       void queryClient.invalidateQueries({ queryKey: moderationKeys.spotReviewQueue() });
     },
     onSettled: () => {
@@ -622,7 +624,7 @@ function SpotReviewItem({
             error={decideMutation.error}
             mapper={(error) =>
               decidedByOther(error)
-                ? t('spotReviews.alreadyDecided')
+                ? t('spotReviews.decidedByOther')
                 : mapModerationError(t, error)
             }
           />
@@ -1001,6 +1003,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       checkingHolder.current = false;
     }
   };
+  const onPage = useOnPage();
   const assignMutation = useMutation({
     mutationFn: (takeOver: boolean) => moderationApi.assignModerationCase(caseId, { takeOver }),
     onSuccess: () => {
@@ -1008,7 +1011,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       void invalidateCases();
     },
     onError: (error) => {
-      showError(t('detail.assignError'));
+      if (!onPage.current) showError(t('detail.assignError'));
       refreshAfterRefusal(error);
     },
     onSettled: () => setTakeOverFrom(null),
@@ -1048,7 +1051,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
       showSuccess(t('detail.resolveSuccess'));
     },
     onError: (error) => {
-      showError(t('detail.resolveError'));
+      if (!onPage.current) showError(t('detail.resolveError'));
       refreshAfterRefusal(error);
     },
     onSettled: () => setConfirming(null),
@@ -1126,7 +1129,11 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
   const mapCaseError = (error: ParkioApiError, needs?: 'staff' | 'admin') =>
     error.code === 'INVALID_CASE_STATE' && !terminal ? null : mapModerationError(t, error, needs);
   const assignError = assignMutation.isError ? (
-    <FriendlyApiErrorMessage error={assignMutation.error} mapper={(error) => mapCaseError(error)} />
+    <FriendlyApiErrorMessage
+      error={assignMutation.error}
+      mapper={(error) => mapCaseError(error)}
+      fallback={t('detail.assignError')}
+    />
   ) : null;
   // The case was already closed when the caller tried to assign it, rather than closed later on.
   const assignCameTooLate =
@@ -1396,6 +1403,7 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
                   : 'staff',
               )
             }
+            fallback={t('detail.resolveError')}
           />
         ) : null}
         {resolveMutation.isSuccess ? (
@@ -1663,6 +1671,7 @@ function ResolveAppealForm({
 
   // Either answer is final: the admin confirms it, with what accepting gives back in view.
   const [confirming, setConfirming] = useState<ResolveAppealFormValues | null>(null);
+  const onPage = useOnPage();
   const resolveMutation = useMutation({
     mutationFn: (values: ResolveAppealFormValues) =>
       moderationApi.resolveModerationAppeal(appealId, {
@@ -1675,15 +1684,14 @@ function ResolveAppealForm({
       refresh();
     },
     onError: (error) => {
-      if (!isRefusal(error)) {
+      if (isAppealOver(error)) {
+        // The next read takes this form away, and a message in it would go along.
+        showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
+        onAnswered();
+      } else if (!onPage.current) {
         showError(t('appeals.resolveError'));
-        return;
       }
-      // Answered by a colleague, for example, or gone: the next read can take this form away, so the
-      // reason is not only shown in it.
-      showError(mapModerationError(t, error, 'admin') ?? t('appeals.resolveError'));
-      if (error.code === 'INVALID_APPEAL_STATE' || error.code === 'APPEAL_NOT_FOUND') onAnswered();
-      refresh();
+      if (isRefusal(error)) refresh();
     },
     onSettled: () => setConfirming(null),
   });
@@ -1756,11 +1764,12 @@ function ResolveAppealForm({
           onConfirm={() => resolveMutation.mutate(confirming)}
         />
       ) : null}
-      {resolveMutation.isError ? (
+      {resolveMutation.isError && !isAppealOver(resolveMutation.error) ? (
         <div className="mt-sm">
           <FriendlyApiErrorMessage
             error={resolveMutation.error}
             mapper={(error) => mapModerationError(t, error, 'admin')}
+            fallback={t('appeals.resolveError')}
           />
         </div>
       ) : null}
@@ -1774,6 +1783,11 @@ function ResolveAppealForm({
  */
 function isRefusal(error: unknown): error is ParkioApiError {
   return isParkioApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 429;
+}
+
+/** Answered by a colleague, for example, or gone. */
+function isAppealOver(error: unknown): error is ParkioApiError {
+  return isParkioApiError(error) && (error.code === 'INVALID_APPEAL_STATE' || error.code === 'APPEAL_NOT_FOUND');
 }
 
 /** How much of a decision note's limit is used. */

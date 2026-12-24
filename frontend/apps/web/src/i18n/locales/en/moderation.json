@@ -27,7 +27,6 @@
     "approved": "Approval recorded. Parkio publishes the spot if its time to publish has not run out.",
     "approvedTooLate": "Approval recorded after the time to publish ran out: the spot will not be published.",
     "rejected": "Rejection recorded.",
-    "alreadyDecided": "This spot already has a decision.",
     "decidedByOther": "Someone else already decided this spot; your decision and note were not saved.",
     "dismissDecided": "Remove from list"
   },

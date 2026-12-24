@@ -20,6 +20,7 @@ import { meKeys } from '@/data/keys';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
 import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { useFollowServerValues } from './useFollowServerValues';
 
 const VEHICLE_ICONS: Record<VehicleType, string> = {
@@ -62,13 +63,16 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation(['settings', 'common']);
   const queryClient = useQueryClient();
+  const onPage = useOnPage();
   const mutation = useAccountMutation(meKeys.vehicle(), {
     mutationFn: usersApi.upsertMyVehicle,
     onSuccess: (vehicle) => {
       queryClient.setQueryData(meKeys.vehicle(), vehicle);
       showSuccess(t('vehicle.savedToast'));
     },
-    onError: () => showError(t('vehicle.saveError')),
+    onError: () => {
+      if (!onPage.current) showError(t('vehicle.saveError'));
+    },
   });
 
   const serverValues = useMemo<VehicleUpsertFormValues>(
@@ -205,7 +209,9 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
           </p>
         </div>
 
-        {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+        {mutation.isError ? (
+          <FriendlyApiErrorMessage error={mutation.error} fallback={t('vehicle.saveError')} />
+        ) : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[0.875rem] leading-none" />

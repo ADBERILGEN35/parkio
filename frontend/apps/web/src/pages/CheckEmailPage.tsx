@@ -7,6 +7,7 @@ import { describeAuthError } from '@/api/error-messages';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { createForgotPasswordSchema } from '@/lib/validation/localized-schemas';
 
 /**
@@ -32,6 +33,7 @@ export function CheckEmailPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [traceId, setTraceId] = useState<string | undefined>();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const onPage = useOnPage();
 
   async function resend() {
     if (!email.trim()) return;
@@ -60,7 +62,7 @@ export function CheckEmailPage() {
       });
       setApiError(friendly.message);
       setTraceId(friendly.traceId);
-      showError(friendly.message);
+      if (!onPage.current) showError(friendly.message);
     } finally {
       setIsSubmitting(false);
     }

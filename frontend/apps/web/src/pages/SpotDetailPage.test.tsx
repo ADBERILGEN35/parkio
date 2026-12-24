@@ -1245,6 +1245,46 @@ describe('SpotDetailPage after an expected refusal', () => {
     );
     expect(document.body).not.toHaveTextContent('ACTIVE_PARKING_SESSION_EXISTS');
   });
+
+  const claim = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('button', { name: 'I parked here' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, I parked here' }));
+  };
+  const refused = (code: string) => () => HttpResponse.json(apiErrorBody(code, 'Refused.'), { status: 409 });
+  const verify = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.selectOptions(await screen.findByLabelText(/Verify — what did you observe/), 'AVAILABLE');
+    await user.click(screen.getByRole('button', { name: 'Submit verification' }));
+  };
+  const report = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.selectOptions(await screen.findByLabelText('What is wrong with this spot?'), 'WRONG_LOCATION');
+    await user.click(screen.getByRole('button', { name: 'Report this spot' }));
+  };
+
+  it.each([
+    { action: 'verify', press: verify, answer: refused('ALREADY_VERIFIED'), says: 'You have already verified this spot.' },
+    { action: 'verify, without an answer', press: verify, answer: () => HttpResponse.error(), says: 'Could not submit verification.' },
+    { action: 'claim', press: claim, answer: refused('ACTIVE_PARKING_SESSION_EXISTS'), says: 'You already have an active parking session.' },
+    { action: 'claim, without an answer', press: claim, answer: () => HttpResponse.error(), says: 'Could not save that you parked here.' },
+    { action: 'report', press: report, answer: refused('DUPLICATE_REPORT'), says: 'You have already reported this spot for this reason.' },
+    { action: 'report, without an answer', press: report, answer: () => HttpResponse.error(), says: 'Could not submit report.' },
+  ])('tells it once, at the action: $action', async ({ press, answer, says }) => {
+    const toasts = (['showError', 'showInfo'] as const).map((kind) =>
+      vi.spyOn(toast, kind).mockImplementation(() => undefined),
+    );
+    useSpotHandlers();
+    serveActiveSession(null);
+    server.use(
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/verify`, answer),
+      http.post(`${API_BASE}/parking/spots/${SPOT_ID}/claim`, answer),
+      http.post(`${API_BASE}/moderation/reports`, answer),
+    );
+    renderSpotDetail();
+
+    await press(userEvent.setup());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(says);
+    for (const shown of toasts) expect(shown).not.toHaveBeenCalled();
+  });
 });
 
 describe('SpotDetailPage report of an ended spot (D-P6)', () => {

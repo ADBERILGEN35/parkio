@@ -148,7 +148,7 @@ describe('LeaderboardPage', () => {
       expect(document.body).not.toHaveTextContent(name);
     }
     // The trust band came from the profile, so it no longer shows either.
-    expect(document.body).not.toHaveTextContent(/trusted/i);
+    expect(document.body).not.toHaveTextContent(/high trust/i);
   });
 
   it("shows the server's handle, which is the same for every viewer, also on the caller's own row", async () => {

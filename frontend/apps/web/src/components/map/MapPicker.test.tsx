@@ -1,4 +1,5 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM } from './mapConfig';
 import { MapPicker, type MapPickerProps } from './MapPicker';
@@ -8,6 +9,7 @@ import { MapPicker, type MapPickerProps } from './MapPicker';
 const map = vi.hoisted(() => ({
   easeTo: vi.fn(),
   getZoom: () => 13,
+  getCenter: () => ({ lat: 38.42, lng: 387.14 }),
   initial: [] as { longitude: number; latitude: number; zoom: number }[],
   tap: null as unknown as (event: { lngLat: { lat: number; lng: number } }) => void,
 }));
@@ -61,6 +63,21 @@ describe('MapPicker', () => {
     render(<MapPicker {...noPin} onPick={onPick} />);
 
     map.tap({ lngLat: { lat: 38.42, lng: 387.14 } });
+
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick.mock.calls[0][0]).toBe(38.42);
+    expect(onPick.mock.calls[0][1]).toBeCloseTo(27.14, 6);
+  });
+
+  // The arrow keys move the map, but only a tap or a click set the pin (AY-25).
+  it('sets the pin where the map stands, without a pointer', async () => {
+    const onPick = vi.fn();
+    render(<MapPicker {...noPin} onPick={onPick} />);
+    const user = userEvent.setup();
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Put the pin in the middle of the map' })).toHaveFocus();
+    await user.keyboard('{Enter}');
 
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onPick.mock.calls[0][0]).toBe(38.42);

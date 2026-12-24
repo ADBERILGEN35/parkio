@@ -105,6 +105,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | You (badge) | Siz | You | Not "Sen". |
 | Locked | Kilitli | Locked | |
 | Fresh (trust) | Yeni | Fresh | |
+| `UNTRUSTED` (trust level) | Çok düşük güven | Very low trust | Read by its owner. Not "Güvenilmez" / "Untrusted". |
 
 ### Spot status
 

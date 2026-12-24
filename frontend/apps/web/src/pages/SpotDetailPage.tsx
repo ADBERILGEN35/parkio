@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import {
   MODERATION_REASONS,
   VERIFICATION_RESULTS,
@@ -59,7 +59,7 @@ import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
-import { showError, showInfo, showSuccess } from '@/lib/toast';
+import { showError, showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -630,10 +630,7 @@ function useSpotReport(spotId: string) {
         form.reset();
         showSuccess(t('spotDetail.reportSubmitted'));
       },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
-      },
+      onError: refreshAfterRefusal,
     });
   });
   return { form, mutation, onSubmit };
@@ -750,10 +747,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         resetVerify();
         showSuccess(t('spotDetail.verifySubmitted'));
       },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.verifyError'));
-      },
+      onError: refreshAfterRefusal,
     });
   });
 
@@ -774,11 +768,9 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         if (isActiveParkingSessionConflict(error)) {
           void refetchActiveParkingSession(queryClient, sdk)
             .catch(() => undefined);
-          showInfo(t('spotDetail.claimAlreadyActive'));
           return;
         }
         refreshAfterRefusal(error);
-        showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.claimError'));
       },
     });
   };
@@ -863,7 +855,11 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
           </form>
           {verifyMutation.isError ? (
             <div className="mt-sm">
-              <FriendlyApiErrorMessage error={verifyMutation.error} mapper={mapParkingActionError} />
+              <FriendlyApiErrorMessage
+                error={verifyMutation.error}
+                mapper={mapParkingActionError}
+                fallback={t('spotDetail.verifyError')}
+              />
             </div>
           ) : null}
           {verifyMutation.isSuccess ? (
@@ -938,7 +934,11 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               </Button>
             )}
             {claimMutation.isError ? (
-              <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
+              <FriendlyApiErrorMessage
+                error={claimMutation.error}
+                mapper={mapParkingActionError}
+                fallback={t('spotDetail.claimError')}
+              />
             ) : null}
             {isActiveParkingSessionConflict(claimMutation.error) ? (
               <Link to="/map" className="py-1.5 text-label-md font-semibold text-primary">
@@ -1045,7 +1045,11 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
       </form>
       {mutation.isError ? (
         <div className="mt-sm">
-          <FriendlyApiErrorMessage error={mutation.error} mapper={mapParkingReportError} />
+          <FriendlyApiErrorMessage
+            error={mutation.error}
+            mapper={mapParkingReportError}
+            fallback={t('spotDetail.reportError')}
+          />
         </div>
       ) : null}
       {mutation.isSuccess ? (
