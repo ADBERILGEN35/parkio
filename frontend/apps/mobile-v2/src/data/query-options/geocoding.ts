@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { LatLng } from '@parkio/geo';
+import { isSearchablePlaceQuery } from '@/features/places/placeQueryLimits';
 import { placesNearFirst, placeSearchArea } from '@/features/places/placeSearchArea';
 import { placesFromSearchResponse } from '@/features/places/placeSearchAnswer';
 import { geocodingApi } from '@/services/api';
@@ -14,7 +15,7 @@ export function placeSearchQueryOptions(query: string, near?: LatLng | null) {
       geocodingApi
         .searchPlacesResponse(trimmed, 8, signal, area)
         .then((answer) => placesNearFirst(placesFromSearchResponse(answer), area)),
-    enabled: trimmed.length >= 3,
+    enabled: isSearchablePlaceQuery(trimmed),
     staleTime: 5 * 60_000,
   });
 }

@@ -268,6 +268,7 @@ export const tr = {
   'auth.register.inviteBody':
     'Davet e-postanızdaki bağlantıyı açarak kaydolun. Kaydınız tamamlandıktan sonra bu uygulamada giriş yapın.',
   'auth.register.exploreLive': "Canlı Parkio'yu keşfet",
+  'auth.register.joinWaitlist': 'Bekleme listesine katıl',
   'auth.passwordRule.length': 'En az 12 karakter',
   'auth.passwordRule.upper': 'Bir büyük harf',
   'auth.passwordRule.lower': 'Bir küçük harf',
@@ -333,6 +334,7 @@ export const tr = {
   'map.searchThisArea': 'Bu bölgede ara',
   'map.recentSearches': 'Son aramalar',
   'map.noPlaceResults': 'Sonuç bulunamadı',
+  'map.search.checkSpelling': 'Yazımı kontrol edin.',
   'map.permission.title': 'Konum kapalı',
   'map.permission.body':
     'Yakınınızdaki yerleri göstermek için konum izni verin — sadece uygulamayı kullanırken.',
@@ -362,10 +364,17 @@ export const tr = {
   'map.list.municipalSection': 'Belediye otoparkları',
   'map.list.communitySection': 'Topluluk park yerleri',
   'map.list.retryMap': 'Haritayı yeniden deneyin',
+  'map.spotGone':
+    'Seçtiğiniz park yeri artık listede yok. Süresi dolmuş ya da başka biri almış olabilir.',
+  'map.spotGone.nearest': 'En yakın diğer yer: {distance}',
   'map.empty.title': 'Bu bölgede henüz güncel boş yer bildirimi yok.',
   'map.empty.body':
     'Haritada otoparklar olabilir; topluluk henüz boş bir park yeri bildirmedi.',
   'map.empty.cta': 'Park yeri paylaş',
+  'map.empty.wider': 'Daha geniş ara ({radius})',
+  'map.empty.widerNone': '{radius} içinde de güncel boş yer bildirimi yok.',
+  'map.empty.cities': 'Otopark bilgileri şimdilik İzmir ve İstanbul için var.',
+  'map.empty.showCity': "İzmir'i göster",
   'map.empty.sectionTitle': 'Bölge durumu',
   'map.empty.expand': 'Genişlet',
   'map.empty.collapse': 'Daralt',
@@ -455,7 +464,7 @@ export const tr = {
   'map.municipal.summary.error': 'Belediye otoparkları yüklenemedi.',
   'map.municipal.access.PUBLIC': 'Herkese açık',
   'map.municipal.access.CUSTOMERS': 'Yalnızca müşteriler',
-  'map.municipal.access.PERMISSIVE': 'İzinli erişim',
+  'map.municipal.access.PERMISSIVE': 'Herkese açık',
   'map.municipal.access.PRIVATE': 'Özel',
   'map.municipal.access.RESIDENTS': 'Yalnızca sakinler',
   'map.municipal.access.RESTRICTED': 'Kısıtlı / abone',
@@ -481,6 +490,9 @@ export const tr = {
   'spot.verificationsOne': '{count} doğrulama',
   'spot.verify': 'Doğrula',
   'spot.claim': 'Buraya park ettim',
+  'spot.directions': 'Yol tarifi',
+  'spot.vehicle.fits': 'Aracınıza uygun',
+  'spot.vehicle.notListed': '{vehicle} için listelenmemiş',
   'spot.report': 'Bildir',
   'spot.communitySignal': 'Topluluk sinyali',
   'spot.photo.loadFailed': 'Fotoğraf yüklenemedi',
@@ -508,6 +520,7 @@ export const tr = {
 
   // ── Rejection decision presentation (mirrors web parking.rejection / decision) ─
   'rejection.title': 'Reddedilme nedeni',
+  'rejection.shareAgain': 'Aynı yeri yeni bir fotoğrafla yeniden paylaşabilirsiniz.',
   'rejection.titleByVariant.AI_POLICY': 'AI kararı',
   'rejection.titleByVariant.MODERATOR': 'Moderatör kararı',
   'rejection.titleByVariant.SYSTEM_MIGRATION': 'Sistem politika geçişi',
@@ -625,6 +638,7 @@ export const tr = {
   'share.title': 'Park yeri paylaş',
   'share.source.camera': 'Kamerayla çek',
   'share.source.gallery': 'Galeriden seç',
+  'share.source.peopleNote': 'İnsanların yüzü ve okunabilir plakalar fotoğrafta görünmesin.',
   'share.source.exifNote': 'Tek fotoğraf — konum verisi (EXIF) sunucuda silinir.',
   'share.camera.hint': 'Park yerini net gösterin',
   'share.camera.flashOn': 'Flaşı aç',
@@ -743,8 +757,7 @@ export const tr = {
   'mySpots.confidence': 'Yer güvenilirliği: %{percent}',
   'mySpots.filledReports': '{count} doluluk bildirimi',
   'mySpots.lateRejection': 'Yayını sona erdikten sonra bir moderatör bu yeri reddetti.',
-  'mySpots.lateRejectionReason':
-    'Yayını sona erdikten sonra bir moderatör bu yeri reddetti. Gerekçe: {reason}.',
+  'mySpots.decisionReason': 'Gerekçe: {reason}.',
   'mySpots.appealDecision': 'Bu karara itiraz et',
   'mySpots.seeDecision': 'Kararı gör',
   'mySpots.seeReason': 'Gerekçeyi gör',
@@ -809,7 +822,7 @@ export const tr = {
   'impact.source.PARKING_FILLED_BY_USER': 'Park yeri dolu işaretlendi',
   'impact.source.PENALTY_FAKE': 'Ceza: sahte içerik',
   'impact.source.PENALTY_SPAM': 'Ceza: spam',
-  'impact.source.PENALTY_ILLEGAL_RISK': 'Ceza: riskli paylaşım',
+  'impact.source.PENALTY_ILLEGAL_RISK': 'Ceza: reddedilen paylaşım',
   // GAM-03 (C16): a refund row keeps the source of what it gives or takes back.
   'impact.refund.penaltyRefunded': 'Ceza iade edildi',
   'impact.refund.rewardReversed': 'Ödül geri alındı',
@@ -852,6 +865,8 @@ export const tr = {
   'notifications.message.spotRejected.byModerator':
     'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
   'notifications.message.spotRejected.seeWhy': 'Nedenini Yerlerim sayfasında görebilirsiniz.',
+  'notifications.message.spotRejected.appeal':
+    'Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz.',
   'notifications.message.spotRejected.afterEnd': 'Karar, paylaşımınız sona erdikten sonra uygulandı.',
   'notifications.message.spotRejectedPenalty.pointsOne': 'Bu nedenle {points} puan düşüldü.',
   'notifications.message.spotRejectedPenalty.points': 'Bu nedenle {points} puan düşüldü.',
@@ -1081,6 +1096,8 @@ export const tr = {
   'profile.account.saved': 'Profil güncellendi.',
   'profile.account.loadError': 'Hesap bilgileriniz yüklenemedi.',
   'profile.stats.trust': 'Güven puanı',
+  'profile.stats.trustNote':
+    'Güven puanı 100 ile başlar. Moderatör kararları düşürebilir; doğrulanan ya da başka sürücülerin aldığı paylaşımlarınız yeniden yükseltir. Şu anda hiçbir özelliği etkilemez.',
   'profile.stats.loadError': 'Puanlarınız yüklenemedi.',
   'profile.vehicle.title': 'Araç',
   'profile.vehicle.hint': 'Araç tipiniz, size uygun yerleri öne çıkarmamıza yardım eder.',
@@ -1126,6 +1143,8 @@ export const tr = {
   'profile.about.footer': '© {year} Parkio · Harita verisi: OpenStreetMap katkıda bulunanlar',
   'profile.about.privacyNote':
     'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir.',
+  'support.title': 'Yardım ve iletişim',
+  'support.noMailApp': 'E-posta uygulaması açılamadı. Bize {email} adresinden yazabilirsiniz.',
   // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
   'legal.terms': 'Kullanım Koşulları',
   'legal.privacy': 'Gizlilik Politikası',
@@ -1646,6 +1665,7 @@ export const en: Record<TranslationKey, string> = {
   'auth.register.inviteBody':
     'Open the link in your invitation email to sign up. Once you have signed up, sign in in this app.',
   'auth.register.exploreLive': 'Explore live Parkio',
+  'auth.register.joinWaitlist': 'Join the waitlist',
   'auth.passwordRule.length': 'At least 12 characters',
   'auth.passwordRule.upper': 'One uppercase letter',
   'auth.passwordRule.lower': 'One lowercase letter',
@@ -1707,6 +1727,7 @@ export const en: Record<TranslationKey, string> = {
   'map.searchThisArea': 'Search this area',
   'map.recentSearches': 'Recent searches',
   'map.noPlaceResults': 'No results',
+  'map.search.checkSpelling': 'Check the spelling.',
   'map.permission.title': 'Location is off',
   'map.permission.body': 'Allow location to see spots near you — only while using the app.',
   'map.permission.openSettings': 'Open settings',
@@ -1734,10 +1755,16 @@ export const en: Record<TranslationKey, string> = {
   'map.list.municipalSection': 'Municipal parking',
   'map.list.communitySection': 'Community parking spots',
   'map.list.retryMap': 'Try the map again',
+  'map.spotGone': 'The spot you selected is no longer listed. It may have expired or been taken.',
+  'map.spotGone.nearest': 'Nearest other spot: {distance}',
   'map.empty.title': 'No open spots shared in this area recently.',
   'map.empty.body':
     'Parking facilities may still exist here. The community has not shared an open spot yet.',
   'map.empty.cta': 'Share a spot',
+  'map.empty.wider': 'Search wider ({radius})',
+  'map.empty.widerNone': 'No open spots shared within {radius} either.',
+  'map.empty.cities': 'Car park information covers İzmir and İstanbul for now.',
+  'map.empty.showCity': 'Show İzmir',
   'map.empty.sectionTitle': 'Area status',
   'map.empty.expand': 'Expand',
   'map.empty.collapse': 'Collapse',
@@ -1825,7 +1852,7 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.summary.error': "Couldn't load municipal parking.",
   'map.municipal.access.PUBLIC': 'Public access',
   'map.municipal.access.CUSTOMERS': 'Customers only',
-  'map.municipal.access.PERMISSIVE': 'Permissive access',
+  'map.municipal.access.PERMISSIVE': 'Open to the public',
   'map.municipal.access.PRIVATE': 'Private',
   'map.municipal.access.RESIDENTS': 'Residents only',
   'map.municipal.access.RESTRICTED': 'Restricted / subscribers',
@@ -1850,6 +1877,9 @@ export const en: Record<TranslationKey, string> = {
   'spot.verificationsOne': '{count} verification',
   'spot.verify': 'Verify',
   'spot.claim': 'I parked here',
+  'spot.directions': 'Directions',
+  'spot.vehicle.fits': 'Fits your vehicle',
+  'spot.vehicle.notListed': 'Not listed for {vehicle}',
   'spot.report': 'Report',
   'spot.communitySignal': 'Community signal',
   'spot.photo.loadFailed': 'Photo could not be loaded',
@@ -1875,6 +1905,7 @@ export const en: Record<TranslationKey, string> = {
 
   // ── Rejection decision presentation (mirrors web parking.rejection / decision) ─
   'rejection.title': 'Rejection reason',
+  'rejection.shareAgain': 'You can share the same place again with a new photo.',
   'rejection.titleByVariant.AI_POLICY': 'AI decision',
   'rejection.titleByVariant.MODERATOR': 'Moderator decision',
   'rejection.titleByVariant.SYSTEM_MIGRATION': 'System policy migration',
@@ -1990,6 +2021,7 @@ export const en: Record<TranslationKey, string> = {
   'share.title': 'Share a spot',
   'share.source.camera': 'Take a photo',
   'share.source.gallery': 'Choose from gallery',
+  'share.source.peopleNote': 'Keep faces and readable licence plates out of the photo.',
   'share.source.exifNote': 'One photo — location metadata (EXIF) is stripped on the server.',
   'share.camera.hint': 'Show the spot clearly',
   'share.camera.flashOn': 'Turn on flash',
@@ -2105,8 +2137,7 @@ export const en: Record<TranslationKey, string> = {
   'mySpots.confidence': 'Spot reliability: {percent}%',
   'mySpots.filledReports': 'Filled reports: {count}',
   'mySpots.lateRejection': 'A moderator rejected this spot after its listing ended.',
-  'mySpots.lateRejectionReason':
-    'A moderator rejected this spot after its listing ended. Reason: {reason}.',
+  'mySpots.decisionReason': 'Reason: {reason}.',
   'mySpots.appealDecision': 'Appeal this decision',
   'mySpots.seeDecision': 'See the decision',
   'mySpots.seeReason': 'See the reason',
@@ -2166,7 +2197,7 @@ export const en: Record<TranslationKey, string> = {
   'impact.source.PARKING_FILLED_BY_USER': 'Spot marked filled',
   'impact.source.PENALTY_FAKE': 'Penalty: fake content',
   'impact.source.PENALTY_SPAM': 'Penalty: spam',
-  'impact.source.PENALTY_ILLEGAL_RISK': 'Penalty: risky share',
+  'impact.source.PENALTY_ILLEGAL_RISK': 'Penalty: rejected share',
   'impact.refund.penaltyRefunded': 'Penalty refunded',
   'impact.refund.rewardReversed': 'Reward reversed',
 
@@ -2207,6 +2238,8 @@ export const en: Record<TranslationKey, string> = {
   'notifications.message.spotRejected.byModerator':
     'The parking spot you shared was rejected by a moderator.',
   'notifications.message.spotRejected.seeWhy': 'You can see why in My spots.',
+  'notifications.message.spotRejected.appeal':
+    'You can see the reason in My reports and appeal the decision there.',
   'notifications.message.spotRejected.afterEnd': 'The decision was applied after your share had ended.',
   'notifications.message.spotRejectedPenalty.pointsOne': '{points} point was deducted for it.',
   'notifications.message.spotRejectedPenalty.points': '{points} points were deducted for it.',
@@ -2427,6 +2460,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.account.saved': 'Profile updated.',
   'profile.account.loadError': 'Your account details could not be loaded.',
   'profile.stats.trust': 'Trust score',
+  'profile.stats.trustNote':
+    'Your trust score starts at 100. A moderator’s decision can lower it; spots of yours that are verified or claimed raise it again. No feature depends on it today.',
   'profile.stats.loadError': 'Your scores could not be loaded.',
   'profile.vehicle.title': 'Vehicle',
   'profile.vehicle.hint': 'Your vehicle type helps surface spots that fit you.',
@@ -2470,6 +2505,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.footer': '© {year} Parkio · Map data: OpenStreetMap contributors',
   'profile.about.privacyNote':
     'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server.',
+  'support.title': 'Help and contact',
+  'support.noMailApp': 'No mail app could be opened. You can write to us at {email}.',
   'legal.terms': 'Terms of Service',
   'legal.privacy': 'Privacy Policy',
   'legal.opensInBrowser': 'Opens in your browser.',

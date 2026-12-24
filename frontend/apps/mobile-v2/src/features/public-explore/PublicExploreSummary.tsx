@@ -32,6 +32,8 @@ export interface PublicExploreSummaryProps {
   onMunicipalHiddenPress?: () => void;
   onCommunityPress?: () => void;
   onRetry?: () => void;
+  /** Set far from the cities whose car parks the app knows: they are named, with the way to one. */
+  onShowCity?: () => void;
 }
 
 /** Compact public municipal summary (Glass overlay, mobile-v2 pattern). */
@@ -46,6 +48,7 @@ export function PublicExploreSummary({
   onMunicipalHiddenPress,
   onCommunityPress,
   onRetry,
+  onShowCity,
 }: PublicExploreSummaryProps) {
   const t = useT();
   const theme = useTheme();
@@ -82,6 +85,14 @@ export function PublicExploreSummary({
         <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
           {t('publicExplore.summary.empty')}
         </AppText>
+        {onShowCity ? (
+          <>
+            <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+              {t('map.empty.cities')}
+            </AppText>
+            <Button label={t('map.empty.showCity')} variant="tonal" size="sm" onPress={onShowCity} />
+          </>
+        ) : null}
       </Glass>
     );
   }

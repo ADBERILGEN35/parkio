@@ -61,6 +61,8 @@ export const parkingKeys = {
     [...parkingKeys.all, 'nearby', normalizeNearbyFilters(filters)] as const,
   nearbyRoot: () => [...parkingKeys.all, 'nearby'] as const,
   mySpots: () => [...parkingKeys.all, 'my-spots'] as const,
+  /** Of a mutation, not of a query: this driver's claims that are on their way. */
+  claimSpot: () => [...parkingKeys.all, 'claim-spot'] as const,
   spot: (spotId: string) => [...parkingKeys.all, 'spot', spotId] as const,
   /** Prefix covering spot detail + nested media-access-url. */
   spotRoot: () => [...parkingKeys.all, 'spot'] as const,

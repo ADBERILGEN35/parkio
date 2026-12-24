@@ -49,6 +49,13 @@ describe('DestinationSearchSheet search states', () => {
     mockSavedPlaces = [];
   });
 
+  // CT-4
+  it('takes no more characters than the server searches for', () => {
+    mockPlaceSearch.mockReturnValue(search({}));
+    renderSheet();
+    expect(screen.getByTestId('assistant-destination-search').props.maxLength).toBe(256);
+  });
+
   it('lists and hands on a home without a name of its own under the word of the app', () => {
     mockPlaceSearch.mockReturnValue(search({}));
     mockSavedPlaces = [
@@ -68,6 +75,7 @@ describe('DestinationSearchSheet search states', () => {
     renderSheet();
     expect(screen.getByText(tr['map.search.error'])).toBeTruthy();
     expect(screen.queryByText(tr['assistant.searchEmpty'])).toBeNull();
+    expect(screen.queryByText('Yazımı kontrol edin.')).toBeNull();
     fireEvent.press(screen.getByTestId('assistant-destination-search-retry'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -98,6 +106,8 @@ describe('DestinationSearchSheet search states', () => {
     mockPlaceSearch.mockReturnValue(search({ data: [] }));
     renderSheet();
     expect(screen.getByText(tr['assistant.searchEmpty'])).toBeTruthy();
+    // DQ-9
+    expect(screen.getByText('Yazımı kontrol edin.')).toBeTruthy();
     expect(screen.queryByTestId('assistant-destination-search-retry')).toBeNull();
   });
 

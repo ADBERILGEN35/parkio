@@ -158,8 +158,9 @@ function resolveModeratorNote(
   if (variant !== 'MODERATOR') {
     return null;
   }
-  if (moderatorNote && moderatorNote.trim()) {
-    return moderatorNote.trim();
+  // The server says it with a null when the moderator wrote nothing: its message is then its own sentence.
+  if (moderatorNote !== undefined) {
+    return moderatorNote?.trim() || null;
   }
   // Back-compat: older payloads stored the author note in message only.
   if (!serverMessage?.trim() || !code) {

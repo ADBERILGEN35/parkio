@@ -27,6 +27,7 @@ import {
   isRegistrationSignupAllowed,
   useRegistrationModeQuery,
 } from '@/features/auth/useRegistrationMode';
+import { useOpenWaitlist } from '@/features/auth/useOpenWaitlist';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
@@ -45,6 +46,7 @@ export default function RegisterScreen() {
   const modeQuery = useRegistrationModeQuery();
   const registrationMode = modeQuery.data ?? null;
   const signupAllowed = isRegistrationSignupAllowed(registrationMode);
+  const openWaitlist = useOpenWaitlist();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -176,9 +178,17 @@ export default function RegisterScreen() {
             onPress={() => escapeToPublicExplore(router)}
           />
         ) : null}
+        {modeState === 'ready' ? (
+          <Button
+            label={t('auth.register.joinWaitlist')}
+            variant="tonal"
+            accessibilityHint={t('legal.opensInBrowser')}
+            onPress={() => void openWaitlist()}
+          />
+        ) : null}
         <Button
           label={t('auth.register.loginLink')}
-          variant="tonal"
+          variant="ghost"
           onPress={() => router.replace('/(auth)/login')}
         />
         {modeState === 'ready' ? (

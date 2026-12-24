@@ -10,6 +10,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useCloseOnBack } from '@/features/map/useCloseOnBack';
+import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
 import { useT } from '@/i18n/LocaleProvider';
@@ -114,6 +115,7 @@ export function PublicMapSearchOverlay({
           onFocus={() => setFocused(true)}
           placeholder={t('publicExplore.search.placeholder')}
           placeholderTextColor={colors.outline}
+          maxLength={PLACE_QUERY_MAX_LENGTH}
           style={[styles.input, { color: colors.onSurface, fontFamily: fonts.regular }]}
           returnKeyType="search"
           accessibilityLabel={t('publicExplore.search.placeholder')}
@@ -179,14 +181,14 @@ export function PublicMapSearchOverlay({
           ) : null}
 
           {empty ? (
-            <AppText
-              variant="bodySm"
-              color={colors.onSurfaceVariant}
-              style={styles.panelHeading}
-              accessibilityLiveRegion="polite"
-            >
-              {t('publicExplore.search.noResults')}
-            </AppText>
+            <View style={styles.panelHeading} accessibilityLiveRegion="polite">
+              <AppText variant="bodySm" color={colors.onSurface}>
+                {t('publicExplore.search.noResults')}
+              </AppText>
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('map.search.checkSpelling')}
+              </AppText>
+            </View>
           ) : null}
           {/* An empty answer can also be a provider outage the server could not report. */}
           {transportError || empty ? (

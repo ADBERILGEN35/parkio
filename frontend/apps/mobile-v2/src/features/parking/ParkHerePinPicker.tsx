@@ -16,6 +16,7 @@ import { useKeyboardShown } from '@/components/ui/useKeyboardShown';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
+import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { placeRows } from '@/lib/placeText';
 import { formatDistance } from '@/lib/time';
@@ -96,7 +97,7 @@ function Picker({
     !searching || rows.length > 0 || searchState === 'loading'
       ? null
       : searchState === 'ready'
-        ? t('map.noPlaceResults')
+        ? `${t('map.noPlaceResults')}\n${t('map.search.checkSpelling')}`
         : t(discoveryFailureCopyKey(searchState, 'map.search.error'));
   const markedNotice = place && place !== question.start ? t('parkingSession.start.pinSet') : null;
   useAnnounceOnIos(searchNotice);
@@ -133,6 +134,7 @@ function Picker({
             value={query}
             onChangeText={setQuery}
             leadingIcon="map-search-outline"
+            maxLength={PLACE_QUERY_MAX_LENGTH}
             autoCorrect={false}
             editable={!saving}
           />

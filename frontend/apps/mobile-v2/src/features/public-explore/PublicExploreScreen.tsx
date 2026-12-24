@@ -31,6 +31,7 @@ import {
 import { MapListFallback } from '@/features/map/MapListFallback';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
+import { isFarFromCoveredCities } from '@/features/map/coveredCities';
 import { useLocation } from '@/features/map/hooks';
 import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
 import { SearchAreaChip } from '@/features/map/SearchAreaChip';
@@ -319,6 +320,15 @@ export function PublicExploreScreen() {
     }
   }, [applyDiscoveryOrigin, centreOn, userLocation]);
 
+  const showCoveredCity = useCallback(() => {
+    endLocate();
+    setSelectedDestination(null);
+    // A first fix that arrives now no longer moves the search away from there.
+    setGpsAdopted(true);
+    applyDiscoveryOrigin(DEFAULT_MAP_CENTER);
+    centreOn(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
+  }, [applyDiscoveryOrigin, centreOn, endLocate]);
+
   const locate = useCallback(async () => {
     // A second press waits for the same answer.
     if (locating) return;
@@ -509,6 +519,7 @@ export function PublicExploreScreen() {
           onMunicipalHiddenPress={() => openAuthGate('municipal-hidden')}
           onCommunityPress={() => openAuthGate('community-teaser')}
           onRetry={() => void exploreQuery.refetch()}
+          onShowCity={isFarFromCoveredCities(discoveryOrigin) ? showCoveredCity : undefined}
         />
 
         {showDiscoveryChrome && movedAway ? (

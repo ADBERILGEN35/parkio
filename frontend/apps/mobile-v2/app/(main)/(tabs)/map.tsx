@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
@@ -18,10 +18,13 @@ import type {
   GeocodeResult,
   MunicipalFacility,
   ParkingCandidate,
+  PublicSpot,
 } from '@parkio/types';
 import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { useNowTick } from '@/components/spots/FreshnessRing';
+import { spotCommunityWarning } from '@/components/spots/statusVisuals';
 import { appConfig } from '@/config/env';
+import { parkingKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MapSearchOverlay } from '@/features/map/MapSearchOverlay';
@@ -30,12 +33,19 @@ import {
   LocationPermissionCard,
   LocationUnavailableCard,
   MapRefreshFailedCard,
+  SpotGoneCard,
   ViewLimitCard,
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { LOCATION_FIX_CURRENT_MS, LOCATION_REREAD_AFTER_MS } from '@/features/map/locationFreshness';
-import { COMMUNITY_SEARCH_RADIUS_METERS, COMMUNITY_SEARCH_RESULT_LIMIT } from '@/features/map/searchLimits';
+import {
+  COMMUNITY_SEARCH_RADIUS_METERS,
+  COMMUNITY_SEARCH_RESULT_LIMIT,
+  WIDER_SEARCH_RADIUS_METERS,
+  WIDER_SEARCH_ZOOM,
+} from '@/features/map/searchLimits';
+import { isFarFromCoveredCities } from '@/features/map/coveredCities';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import {
   areaStatusKey,
@@ -118,6 +128,9 @@ function mapBridgeErrorToCode(
   if (code.includes('timeout')) return 'timeout';
   return 'bridge_error';
 }
+
+/** The locate button over the empty sheet, until the sheet has said how high it is. */
+const FAB_ABOVE_EMPTY = 128;
 
 function isViewLimitCode(code: string | null): boolean {
   return Boolean(code && /VIEW/.test(code) && /LIMIT/.test(code));
@@ -233,6 +246,12 @@ export default function MapScreen() {
   const [viewZoom, setViewZoom] = useState<number | null>(null);
   const { width: windowWidth } = useWindowDimensions();
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  // The search that listed the selected spot, and the one whose selected spot is gone (PG-24).
+  const [selectionListedIn, setSelectionListedIn] = useState<string | null>(null);
+  const [spotGoneIn, setSpotGoneIn] = useState<string | null>(null);
+  // The place that is searched wider (PG-7), and how high the empty sheet reaches.
+  const [widenedArea, setWidenedArea] = useState<string | null>(null);
+  const [areaStatusReach, setAreaStatusReach] = useState(0);
   // The place chosen from the search: marked on the map until another search or a clear.
   const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
@@ -312,11 +331,15 @@ export default function MapScreen() {
   const returnDistance = useQuery({ ...myPreferencesQueryOptions(), enabled: showReturnOutcome });
   const returnDistanceSettled =
     !showReturnOutcome || !returnDistance.isPending || returnDistance.fetchStatus === 'paused';
-  const communityRadius = assistant.destination
+  const usualRadius = assistant.destination
     ? ASSISTANT_RECOMMEND_RADIUS_METERS
     : showReturnOutcome
       ? (returnDistance.data?.preferredRadiusMeters ?? COMMUNITY_SEARCH_RADIUS_METERS)
       : COMMUNITY_SEARCH_RADIUS_METERS;
+  // Asked for one place: the next search starts with the usual distance again.
+  const areaKey = areaStatusKey(effectiveSearchCenter);
+  const widened = areaKey !== null && widenedArea === areaKey && !assistant.destination;
+  const communityRadius = widened ? WIDER_SEARCH_RADIUS_METERS : usualRadius;
   const nearby = useNearbySpots(
     returnDistanceSettled || assistant.destination ? effectiveSearchCenter : null,
     communityRadius,
@@ -336,7 +359,11 @@ export default function MapScreen() {
 
   const municipalNearby = useNearbyMunicipalFacilities(
     municipalLayerActive ? effectiveSearchCenter : null,
-    assistant.destination ? ASSISTANT_RECOMMEND_RADIUS_METERS : municipalRadiusMeters,
+    assistant.destination
+      ? ASSISTANT_RECOMMEND_RADIUS_METERS
+      : widened
+        ? WIDER_SEARCH_RADIUS_METERS
+        : municipalRadiusMeters,
     municipalResultLimit,
     { active: focused },
   );
@@ -523,8 +550,23 @@ export default function MapScreen() {
   // A selection whose item is not in a settled answer is closed, so it cannot reopen by itself
   // when a later search brings the item back.
   const spotsSettled = nearby.isSuccess && !nearby.isPlaceholderData && !nearby.isFetching;
-  if (selectedSpotId && spotsSettled && !spots.some((spot) => spot.id === selectedSpotId)) {
-    setSelectedSpotId(null);
+  const spotSearchKey = `${areaKey}/${communityRadius}`;
+  if (selectedSpotId) {
+    const isSelected = (spot: PublicSpot) => spot.id === selectedSpotId;
+    const listedIn = `${spotSearchKey}/${selectedSpotId}`;
+    const listed = spots.find(isSelected);
+    if (listed) {
+      // One's own spot goes without a word: its owner is not on the way there, and may have ended it.
+      const watched = !nearby.isPlaceholderData && listed.viewerOwnsSpot !== true;
+      if (watched && selectionListedIn !== listedIn) setSelectionListedIn(listedIn);
+    } else if (spotsSettled || nearby.data?.some(isSelected)) {
+      setSelectedSpotId(null);
+      // A driver may be on the way there: say it. A search elsewhere only leaves the spot out.
+      if (selectionListedIn === listedIn) setSpotGoneIn(spotSearchKey);
+    }
+  }
+  if (spotGoneIn !== null && (selectedSpotId || selectedMunicipalId)) {
+    setSpotGoneIn(null);
   }
   const municipalSettled =
     municipalNearby.isSuccess && !municipalNearby.isPlaceholderData && !municipalNearby.isFetching;
@@ -704,6 +746,23 @@ export default function MapScreen() {
     setViewCenter(target);
   }, [moveCamera, stayHere]);
 
+  const searchWider = () => {
+    if (!effectiveSearchCenter) return;
+    // The driver stays with this place: a position that arrives later does not take the map away.
+    stayHere();
+    setWidenedArea(areaKey);
+    moveCamera({ ...effectiveSearchCenter, zoom: WIDER_SEARCH_ZOOM });
+  };
+
+  const showCoveredCity = () => {
+    // A first position that arrives later must not take the map away again.
+    stayHere();
+    setPickedPlace(null);
+    moveCamera({ ...DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM });
+    setSearchCenter(DEFAULT_MAP_CENTER);
+    setViewCenter(DEFAULT_MAP_CENTER);
+  };
+
   const clearPickedPlace = useCallback(() => {
     setPickedPlace(null);
     const position = location.position;
@@ -820,6 +879,26 @@ export default function MapScreen() {
     selectedSpot && distanceFrom
       ? haversineMeters(distanceFrom, { lat: selectedSpot.latitude, lng: selectedSpot.longitude })
       : null;
+  // The driver may have taken it: the map can be read again before their claim is answered, and that
+  // answer can get lost. Then the parking record names the spot.
+  const claiming = useIsMutating({ mutationKey: parkingKeys.claimSpot() }) > 0;
+  const parkedThere = selectionListedIn === `${spotSearchKey}/${activeParkingSession.data?.spotId}`;
+  const showSpotGone =
+    spotGoneIn === spotSearchKey && !claiming && !parkedThere && !selectedSpot && !selectedMunicipal;
+  const nearestOther = useMemo(() => {
+    if (!showSpotGone || !distanceFrom) return null;
+    let nearest: { id: string; at: LatLng; distanceMeters: number } | null = null;
+    for (const spot of spots) {
+      // One's own spot and one that may be taken are no place to send a driver to.
+      if (spot.viewerOwnsSpot === true || spotCommunityWarning(spot)) continue;
+      const at = { lat: spot.latitude, lng: spot.longitude };
+      const distanceMeters = haversineMeters(distanceFrom, at);
+      if (!nearest || distanceMeters < nearest.distanceMeters) {
+        nearest = { id: spot.id, at, distanceMeters };
+      }
+    }
+    return nearest;
+  }, [showSpotGone, distanceFrom, spots]);
   const selectedMunicipalDistance =
     selectedMunicipal && distanceFrom
       ? haversineMeters(distanceFrom, {
@@ -863,15 +942,26 @@ export default function MapScreen() {
     !viewLimited &&
     effectiveSearchCenter !== null &&
     nearby.isSuccess &&
-    // Still the answer of the place left behind.
-    !nearby.isPlaceholderData &&
+    // Still the answer of the place left behind; a wider search says so in the card.
+    (!nearby.isPlaceholderData || widened) &&
     spots.length === 0 &&
     !selectedSpot &&
     !selectedMunicipal &&
     !assistant.destination;
   // MMAP-18: closed for this search centre only; the locate button follows the sheet itself.
-  const areaStatus = useAreaStatusDismissal(areaStatusKey(effectiveSearchCenter));
+  const areaStatus = useAreaStatusDismissal(areaKey);
   const areaStatusShown = showEmptyCard && !areaStatus.dismissed;
+  const widerSearch = !widened
+    ? usualRadius < WIDER_SEARCH_RADIUS_METERS
+      ? 'offered'
+      : undefined
+    : nearby.isPlaceholderData
+      ? 'searching'
+      : 'empty';
+  const noCityNear =
+    effectiveSearchCenter !== null &&
+    municipalFacilitiesRaw.length === 0 &&
+    isFarFromCoveredCities(effectiveSearchCenter);
   const showBanner =
     Boolean(smartReturn.data?.enabled) &&
     (smartReturn.data?.todayStatus === 'LEFT_BY_CAR' ||
@@ -1054,6 +1144,20 @@ export default function MapScreen() {
             onDismiss={() => setApproximateNoticeDismissed(true)}
           />
         ) : null}
+        {showSpotGone ? (
+          <SpotGoneCard
+            nearestMeters={nearestOther?.distanceMeters ?? null}
+            onOpenNearest={() => {
+              if (!nearestOther) return;
+              selectSpot(nearestOther.id);
+              moveCamera({
+                ...nearestOther.at,
+                zoom: Math.max(viewZoom ?? LOCATED_ZOOM, LOCATED_ZOOM),
+              });
+            }}
+            onDismiss={() => setSpotGoneIn(null)}
+          />
+        ) : null}
         {communityLoadFailed ? (
           <DiscoveryErrorCard
             message={t(discoveryFailureCopyKey(communityState, 'map.community.loadError'))}
@@ -1075,7 +1179,10 @@ export default function MapScreen() {
 
       {!sheetOpen && !showRecommendations ? (
         <View
-          style={[styles.fabColumn, areaStatusShown && styles.fabAboveEmpty]}
+          style={[
+            styles.fabColumn,
+            areaStatusShown && { bottom: Math.max(FAB_ABOVE_EMPTY, areaStatusReach + 12) },
+          ]}
           pointerEvents="box-none"
           testID="map-locate-column"
         >
@@ -1100,6 +1207,10 @@ export default function MapScreen() {
         radiusLabel={radiusLabel}
         lastRefreshedAt={nearby.dataUpdatedAt ? new Date(nearby.dataUpdatedAt) : null}
         onShare={() => openShareSheet('map-empty-cta')}
+        wider={widerSearch}
+        onSearchWider={searchWider}
+        onShowCity={noCityNear ? showCoveredCity : undefined}
+        onReach={setAreaStatusReach}
         closeOnBack={focused}
         dismissed={areaStatus.dismissed}
         onDismiss={areaStatus.dismiss}
@@ -1129,6 +1240,10 @@ export default function MapScreen() {
         spot={selectedSpot}
         distanceMeters={selectedDistance}
         onClose={() => setSelectedSpotId(null)}
+        onClaimed={() => {
+          setSelectedSpotId(null);
+          setSpotGoneIn(null);
+        }}
         closeOnBack={focused}
         onOpenDetail={(spotId) => {
           setSelectedSpotId(null);
@@ -1215,5 +1330,4 @@ const styles = StyleSheet.create({
   topOverlay: { position: 'absolute', left: 12, right: 12, maxWidth: PAGE_MAX_WIDTH, gap: 8 },
   municipalChrome: { gap: 8 },
   fabColumn: { position: 'absolute', right: 14, bottom: 24 },
-  fabAboveEmpty: { bottom: 128 },
 });

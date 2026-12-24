@@ -44,6 +44,12 @@ describe('PublicMapSearchOverlay', () => {
   beforeEach(() => mockPublicSearch.mockReturnValue(search({})));
   afterEach(() => jest.restoreAllMocks());
 
+  // CT-4
+  it('takes no more characters than the server searches for', () => {
+    const { input } = renderOverlay();
+    expect(input.props.maxLength).toBe(256);
+  });
+
   it('closes the panel and keeps the chosen destination', () => {
     const { input, getByLabelText, onClearDestination } = renderOverlay(destination);
     fireEvent(input, 'focus');
@@ -120,6 +126,7 @@ describe('PublicMapSearchOverlay', () => {
     fireEvent.changeText(input, 'alsancak');
 
     expect(queryByText('Yer bulunamadı')).toBeNull();
+    expect(queryByText('Yazımı kontrol edin.')).toBeNull();
     fireEvent.press(getByText('Tekrar deneyin'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -132,6 +139,8 @@ describe('PublicMapSearchOverlay', () => {
     fireEvent.changeText(input, 'alsancak');
 
     expect(getByText('Yer bulunamadı')).toBeTruthy();
+    // DQ-9
+    expect(getByText('Yazımı kontrol edin.')).toBeTruthy();
     fireEvent.press(getByText('Tekrar deneyin'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
