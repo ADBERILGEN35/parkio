@@ -280,9 +280,7 @@ public class PublicExploreQueryService {
                 dataUpdatedAt,
                 presentation.displayName(),
                 presentation.attribution(),
-                facility.accessClassification() == null
-                        ? MunicipalAccessClassification.UNKNOWN
-                        : facility.accessClassification(),
+                facility.shownAccess(),
                 new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishingKey),
                         facility.hoursAndFeesOf(publishingKey)));
     }

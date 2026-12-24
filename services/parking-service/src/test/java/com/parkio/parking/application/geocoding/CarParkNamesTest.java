@@ -94,10 +94,12 @@ class CarParkNamesTest {
             "'Mustafa Kemal Sahil Bulvarı, H', 'Mustafa Kemal Sahil Bulvarı, H bloğu', false"
     })
     void findsACarParkHoweverItIsTyped(String typed, String name, boolean whole) {
-        Found found = names.find(typed, null, SIGNED_IN);
+        GeocodeResult carPark = names.find(typed, null, SIGNED_IN).carParks().getFirst();
+        assertThat(carPark.primary()).isEqualTo(name);
 
-        assertThat(found.carParks()).extracting(GeocodeResult::primary).first().isEqualTo(name);
-        assertThat(found.whole()).isEqualTo(whole);
+        Found besideIt = names.find(typed, new GeocodeNear(carPark.lat(), carPark.lng()), SIGNED_IN);
+        assertThat(besideIt.carParks()).first().isEqualTo(carPark);
+        assertThat(besideIt.whole()).isEqualTo(whole);
     }
 
     /** One slip in a word of five letters or more: a letter too many, too few or another one, or two that swapped. */
@@ -172,6 +174,15 @@ class CarParkNamesTest {
         assertThat(fromIstanbul.whole()).isFalse();
     }
 
+    /** Installed phones and the web's share page send none, so the person may be in the other city. */
+    @Test
+    void theWholeNameWithoutAPositionStillAsksTheProvider() {
+        Found fromSomewhere = names.find("Göztepe Katlı Otopark", null, SIGNED_IN);
+
+        assertThat(fromSomewhere.carParks()).extracting(GeocodeResult::primary).containsExactly("Göztepe Katlı");
+        assertThat(fromSomewhere.whole()).isFalse();
+    }
+
     @Test
     void aCarParkSaysWhatItIsAndWhereItLies() {
         NamedCarPark haydarpasa = carParks().stream()
@@ -205,6 +216,15 @@ class CarParkNamesTest {
 
     @Test
     void withoutAPublishedSourceNothingIsRead() {
+        assertThat(names.find("Pelikan", null, ANONYMOUS)).isEqualTo(Found.NOTHING);
+        verifyNoInteractions(facilities);
+    }
+
+    @Test
+    void visitorsFindNoCarParkWhileExploreIsSwitchedOff() {
+        explore.setEnabled(false);
+        explore.setAllowedSourceFamilies(List.of("IZUM", "IZELMAN"));
+
         assertThat(names.find("Pelikan", null, ANONYMOUS)).isEqualTo(Found.NOTHING);
         verifyNoInteractions(facilities);
     }
