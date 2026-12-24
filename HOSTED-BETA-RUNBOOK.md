@@ -388,7 +388,9 @@ the hosted-beta profiles (seeded-positive login; no default since 2026-10-08, ta
 store, never from a runbook); `PARKIO_REAL_USER_EMAIL` defaults to `user@real-e2e.parkio.local`. The
 deploy and rollback wrappers refuse before building or starting anything when it is missing;
 `--skip-smoke` is the explicit opt-out. The GitHub deploy workflow takes it from the repository secret
-`HOSTED_BETA_REAL_USER_PASSWORD`. Seeding (`scripts/seed-real-e2e.sh`) needs `PARKIO_REAL_*_PASSWORD`
+`HOSTED_BETA_REAL_USER_PASSWORD`. Production has no seeded account; there
+`PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account` checks the public API with a
+sign-in that must be refused. Seeding (`scripts/seed-real-e2e.sh`) needs `PARKIO_REAL_*_PASSWORD`
 for every account it creates (`PARKIO_REAL_MODERATOR_*` / `PARKIO_REAL_ADMIN_*` optional); the smoke
 uses only the user account.
 
@@ -581,16 +583,27 @@ Scope options:
 
 Every app service is pinned by digest, so there is no quick way back: on a live host
 `scripts/rollback-hosted-beta.sh` is refused (exit 3) before it changes anything. Recover from a bad
-release with a **forward fix**: put corrected digests into the pin files, merge, check that commit out on
-the host and recreate only the affected services:
+release with a **forward fix**: put corrected digests into the pin files and merge. Then on the host, as root:
 
 ```bash
+cd /opt/parkio
+owner="$(stat -c %U .git)"                        # git runs as the owner of the checkout, not as root
+sudo -u "$owner" git fetch origin api
+sudo -u "$owner" git checkout --detach <merge commit of the pin pull request>
+export DOCKER_CONFIG=/home/<account>/.docker      # the account that is signed in to the registry
+scripts/registry-recovery-images.sh pull          # `up` never pulls, and is refused while one image is missing
 PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
   scripts/parkio-prod-compose.sh up -d --no-build --no-deps <service>
 ```
 
-An older digest is a forward fix too, but only when its release evidence (`docs/releases/pin-evidence-*.md`)
-names it as a rollback: some releases say `none`, because an older image cannot read the newer data.
+- Stay signed in until the last `up`: it reads the signatures of the images from the registry. Nobody is signed in:
+  [registry-pull-recovery.md](docs/operations/registry-pull-recovery.md#fresh-host-procedure).
+- `Permission denied` during the checkout: a folder belongs to root. `find . -path ./.git -prune -o -type d -not -user "$owner" -print`
+  lists them; give them to `$owner` and check out again.
+
+An older digest is a forward fix too, but only when the table
+[Per-service acceptable rollback](docs/operations/disaster-recovery-runbook.md#per-service-acceptable-rollback-n-16)
+names it: an older image may not be able to read the newer data.
 Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
 
 ## Incident Checklist
@@ -602,33 +615,29 @@ Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
    - Upload broken: check media, MinIO, ClamAV, media public endpoint.
    - Map/search broken: check parking, PostGIS DB, gateway.
    - Notifications broken: check notification-service, Expo token, Kafka.
-   - Data risk: stop deploys, run backup, decide restore vs rollback.
+   - Data lost or damaged: stop the service that writes, start nothing new, and go to step 4.
 
-2. Open observability tunnel:
+2. Open observability tunnel (Prometheus and Alertmanager; Grafana, Loki and Tempo are off in production):
 
    ```bash
-   ssh -L 3000:localhost:3000 -L 9090:localhost:9090 -L 9093:localhost:9093 \
-       -L 3100:localhost:3100 -L 3200:localhost:3200 -L 9308:localhost:9308 \
-       <user>@<vps-ip>
+   ssh -L 9090:localhost:9090 -L 9093:localhost:9093 <user>@<vps-ip>
    ```
 
 3. Inspect:
 
    ```bash
-   docker compose --env-file docker/.env \
-     -f docker/docker-compose.yml \
-     -f docker/docker-compose.apps.yml \
-     -f docker/docker-compose.images.yml \
-     -f docker/docker-compose.hosted-beta.yml ps
+   docker ps -a --filter name=parkio
    docker logs parkio-caddy --tail 100
    docker logs parkio-gateway-service-1 --tail 100
    ```
 
 4. Decide:
 
-   - Config mistake: fix `.env`, rerun preflight, redeploy.
+   - Config mistake: fix the env file, rerun the preflight, recreate the service (a restart keeps the old value).
    - Bad release: forward fix, see "Rollback Checklist".
-   - Data corruption/loss: restore from backup after explicit approval.
+   - Data lost or damaged: keep the evidence and follow
+     [Incident response while data recovery is blocked](docs/operations/disaster-recovery-runbook.md#incident-response-while-data-recovery-is-blocked).
+     Production refuses a restore and a rollback.
    - Resource saturation: reduce traffic, restart affected service, move
      observability off-box, or scale host.
 
@@ -642,6 +651,7 @@ Details: [rollback-runbook.md](docs/beta/rollback-runbook.md).
 | Validate env and compose | `PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh` |
 | Deploy | `PARKIO_ENV_FILE=docker/.env PARKIO_REAL_USER_PASSWORD='<from the secret store>' PARKIO_GATEWAY_URL=https://<api-host> PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 ./scripts/deploy-hosted-beta.sh` |
 | Smoke only | `PARKIO_REAL_USER_PASSWORD='<from the secret store>' PARKIO_GATEWAY_URL=https://<api-host> PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 ./scripts/smoke-hosted-beta.sh` |
+| Smoke in production | `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account`, then sign in once in the app |
 | ParkingSession smoke (R27) | See `docs/evidence/sprint-01/parking-session-hosted-beta/README.md`. Requires disposable-account confirmation and `./scripts/smoke-parking-session-hosted-beta.sh`. |
 | Spot moderation lifecycle validation | See `docs/operations/spot-moderation-lifecycle-runbook.md`. |
 | Backup | `PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh` |
@@ -671,6 +681,5 @@ PARKIO_ENV_FILE=docker/.env ./scripts/deploy-hosted-beta.sh --dry-run --allow-di
 PARKIO_ENV_FILE=docker/.env ./scripts/backup-hosted-beta.sh --dry-run
 ```
 
-Do not run `chaos-compose-validation.sh`, `restore-drill.sh`, or live smoke
-against a production-like host unless a stack is intentionally running and the
-operator understands the impact.
+Never run `chaos-compose-validation.sh` or `restore-drill.sh` on a production host: the first stops
+services, the second writes test rows into the databases.

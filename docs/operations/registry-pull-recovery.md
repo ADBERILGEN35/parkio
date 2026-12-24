@@ -73,18 +73,22 @@ in which case revoke immediately and then rotate.
 
 ## Fresh-host procedure
 
-On the new host, before the "Full host rebuild" steps of the
+On the new host, as root, before the "Full host rebuild" steps of the
 [disaster recovery runbook](disaster-recovery-runbook.md) start containers:
 
 ```bash
 git clone https://github.com/ADBERILGEN35/parkio.git /opt/parkio && cd /opt/parkio
-git checkout <release SHA>                     # the pins of that release are the inventory
+# the last change of the pins on api: what production ran. master and the tags of July 2026 have no pins
+git checkout --detach "$(git log -1 --format=%H origin/api -- 'docker/*release-pin*.yml')"
+./scripts/install-cosign-pinned.sh             # the deployment wrapper checks the signature of every image with it
 IFS= read -r -s -p "GHCR read token: " token   # typed or pasted from the secrets store; never an argument, never in history
 printf '%s' "$token" | docker login ghcr.io -u '<user>' --password-stdin
 unset token
 scripts/registry-recovery-images.sh pull       # every pin pulled, digest and linux/amd64 verified
-docker logout ghcr.io                          # the deployment wrapper does its own login if it needs one
 ```
+
+Stay signed in until the last `up`: the deployment wrapper reads the signatures of the images from the registry with this
+sign-in and has none of its own. Then `docker logout ghcr.io`.
 
 `pull` prints one line per image (and the registry's reason when one fails) and a final `N/N images
 pulled with the pinned digest on linux/amd64` line; any failure makes it exit non-zero. It never
