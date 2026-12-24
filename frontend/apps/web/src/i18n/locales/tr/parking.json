@@ -93,7 +93,7 @@
     "refreshFailed": "Sayfa yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
     "reviewFailedTitle": "İnceleme tamamlanamadı",
     "reviewFailedBody": "Bu paylaşım süresi içinde incelenemediği için yayınlanmadı. Puanınız etkilenmedi; yeniden paylaşabilirsiniz.",
-    "parkingContext": "Park bağlamı",
+    "parkingContext": "Park yerinin türü",
     "lastUpdated": "Son güncelleme",
     "created": "Oluşturulma",
     "updatedAgo": "{{time}} güncellendi",

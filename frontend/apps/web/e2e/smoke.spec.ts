@@ -232,7 +232,7 @@ async function fillCreateSpotWizard(page: Page) {
   await page.getByLabel('Longitude').fill('28.97');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }
@@ -338,7 +338,7 @@ test('parking: a pasted link in the description keeps the review step within the
     .getByLabel('Description (optional)')
     .fill(`See https://maps.example.test/place/${'Kemeralti-Konak-'.repeat(6)}@38.4189452,27.1287345,17z`);
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 

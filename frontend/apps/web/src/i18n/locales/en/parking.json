@@ -93,7 +93,7 @@
     "refreshFailed": "Couldn't refresh this page. It may be out of date.",
     "reviewFailedTitle": "Review could not be completed",
     "reviewFailedBody": "This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.",
-    "parkingContext": "Parking context",
+    "parkingContext": "Kind of place",
     "lastUpdated": "Last updated",
     "created": "Created",
     "updatedAgo": "updated {{time}}",

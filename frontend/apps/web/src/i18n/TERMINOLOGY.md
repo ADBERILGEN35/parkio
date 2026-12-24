@@ -138,6 +138,8 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 
 ### Parking context
 
+The apps call this "Park yerinin türü" / "Kind of place", never "Park bağlamı" / "Parking context".
+
 | Value | Turkish | English |
 |---|---|---|
 | `STREET_PARKING` | Cadde parkı | Street parking |
