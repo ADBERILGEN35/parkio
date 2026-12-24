@@ -62,6 +62,11 @@ query). The `parkio.outbox.publish.success` / `parkio.outbox.publish.failed` /
 suffix rule above; `parkio.outbox.publish.duration` and `parkio.outbox.batch.size`
 are recorded once per published row / per poll in the relay (no extra query).
 
+notification- and user-service read four counts that no alert needs within the minute from the
+database at most once a minute, however often they are scraped: `parkio.inbox.processed.count`,
+`parkio.outbox.deadlettered.acknowledged.count`, `parkio.outbox.recovery.retry.count` and
+`parkio.outbox.recovery.acknowledged.count`.
+
 > **notification-service** and **analytics-service** relay their U05 erasure ACKs (and, for
 > notification, its own events) through an outbox. Since B11 they export the same backlog and
 > dead-letter gauges as the other relay-owning services, and their relays emit the counters
