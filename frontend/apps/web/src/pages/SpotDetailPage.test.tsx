@@ -4,6 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
 import i18n from '@/i18n';
@@ -973,6 +974,22 @@ describe('SpotDetailPage', () => {
       'noopener,noreferrer',
     );
     open.mockRestore();
+  });
+
+  it('says so when the browser opens no map for the way (PG-1)', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    useSpotHandlers();
+    serveSpotWith({ viewerOwnsSpot: false });
+    renderSpotDetail();
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Directions/ }));
+
+    expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't open maps. Try again.");
+    open.mockRestore();
+    showError.mockRestore();
   });
 
   it.each([

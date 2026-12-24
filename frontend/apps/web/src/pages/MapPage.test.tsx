@@ -4354,7 +4354,8 @@ describe('MapPage keeps discovery results current (#669)', () => {
       expect(screen.queryByRole('button', { name: 'Show' })).not.toBeInTheDocument();
     });
 
-    it('names the nearest other spot, never the driver\'s own, and opens it (PG-24)', async () => {
+    /** The chosen spot leaves the results, and three others stay: a far one, an own one and the nearest. */
+    async function loseTheChosenSpot() {
       const at = (id: number, metresNorth: number, addressText: string, own = false): PublicSpot => ({
         ...spot,
         id: `0b8f6c3a-0000-0000-0000-0000000001${id}`,
@@ -4382,9 +4383,25 @@ describe('MapPage keeps discovery results current (#669)', () => {
       await advance(30_000);
 
       await expectSaidOnce();
+      return user;
+    }
+
+    it('names the nearest other spot, never the driver\'s own, and opens it (PG-24)', async () => {
+      const user = await loseTheChosenSpot();
       expect(screen.getByText('Nearest other spot: 240 m')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Show' }));
-      expect(await screen.findByTestId('selected-spot-preview')).toHaveTextContent('Next Street');
+      const preview = await screen.findByTestId('selected-spot-preview');
+      expect(preview).toHaveTextContent('Next Street');
+      expect(preview).not.toHaveFocus();
+    });
+
+    it('leads the keyboard from its button into the card of that spot (PG-24)', async () => {
+      const user = await loseTheChosenSpot();
+      screen.getByRole('button', { name: 'Show' }).focus();
+      await user.keyboard('{Enter}');
+      const preview = await screen.findByTestId('selected-spot-preview');
+      expect(preview).toHaveTextContent('Next Street');
+      expect(preview).toHaveFocus();
     });
 
     it('is not announced when the user searches somewhere that does not hold it', async () => {

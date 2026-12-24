@@ -977,10 +977,10 @@ function MapView({
   const keyboardPressRef = useRef<HTMLElement | null>(null);
   const previewTriggerRef = useRef<HTMLElement | null>(null);
   const [previewFocusRequest, setPreviewFocusRequest] = useState(0);
-  const rememberKeyboardPress = (event: MouseEvent) => {
+  const rememberKeyboardPress = useCallback((event: MouseEvent) => {
     keyboardPressRef.current =
       event.detail === 0 ? (event.target as Element).closest<HTMLElement>('button, a') : null;
-  };
+  }, []);
   /** A place chosen with the keyboard: its preview is next, not every marker or result after it. */
   const moveFocusToPreview = useCallback(() => {
     previewTriggerRef.current = keyboardPressRef.current;
@@ -1243,10 +1243,11 @@ function MapView({
                 action: {
                   label: t('common:actions.show'),
                   onClick: (event) => {
+                    // The page itself notes only the presses inside it, and the toast lies outside.
+                    rememberKeyboardPress(event);
                     selectSpot(nearest.id);
                     showResultOnMap(nearest);
-                    // Pressed with the keyboard or by a screen reader: the preview is next.
-                    if (event.detail === 0) setPreviewFocusRequest((request) => request + 1);
+                    moveFocusToPreview();
                   },
                 },
               }
@@ -1257,6 +1258,8 @@ function MapView({
     }
   }, [
     isDesktop,
+    moveFocusToPreview,
+    rememberKeyboardPress,
     selectSpot,
     selectedId,
     showResultOnMap,

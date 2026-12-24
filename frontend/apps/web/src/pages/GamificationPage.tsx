@@ -202,7 +202,7 @@ function EarnPointsCard() {
         {REWARDS.map(({ action, points }) => (
           <li
             key={action}
-            className="flex items-center justify-between gap-sm rounded-xl border border-outline-variant/40 bg-surface-container-low p-md"
+            className="flex items-center justify-between gap-sm tight:flex-col tight:items-start rounded-xl border border-outline-variant/40 bg-surface-container-low p-md"
           >
             <span className="min-w-0 text-body-md text-on-surface">{t(action)}</span>
             <SoftBadge tone="success">+{points}</SoftBadge>
