@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""A new migration does not hold a whole table without a limit and a word about the table's size.
+
+A migration runs when a service starts, while people use the app. Some statements read or rewrite the whole
+table and let nobody else write, or even read, until they are done. While such a statement waits for its own
+lock, everything that comes after it waits as well. This check reads the migrations that a branch adds and
+refuses these statements on a table that exists already:
+
+  - CREATE INDEX without CONCURRENTLY
+  - ALTER COLUMN ... TYPE and SET NOT NULL
+  - ADD CHECK and ADD FOREIGN KEY without NOT VALID, and VALIDATE CONSTRAINT in the migration that adds the
+    constraint: the lock of the first statement stays until the migration ends
+  - ADD UNIQUE, PRIMARY KEY and EXCLUDE without USING INDEX
+  - ADD COLUMN with CHECK, UNIQUE, with REFERENCES and a default, or with a value that differs from row to row
+
+They pass when a lock_timeout other than 0 is set before the statement and a comment names the table together
+with its size, or with the time that the statement takes. A table that the branch creates itself is empty and
+needs neither. Migrations that the base has are not read, because an applied migration never changes.
+
+Not seen: SQL that EXECUTE puts together at run time, and an UPDATE or DELETE of many rows, which holds the rows
+and not the table.
+
+Usage: check_migration_locks.py [BASE]   (default origin/api; exit 1 lists every finding, 2: it could not look)
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS = ":(glob)services/*/src/main/resources/db/migration/*.sql"
+HELP = """\
+Each of them reads or rewrites a whole table and keeps other transactions waiting meanwhile. Set a limit before it:
+    SELECT set_config('lock_timeout', '5s', true);
+and name the table in a comment, with its size or the time the statement takes; V53 and V62 of parking-service are
+examples. Or take a form that does not hold the table, such as NOT VALID and VALIDATE CONSTRAINT in a later migration.
+See docs/operations/database-migration-policy.md."""
+
+FLAGS = re.IGNORECASE | re.DOTALL
+NAME = r'(?:"[^"]+"|\w+)'
+TABLE = rf"(?:{NAME}\s*\.\s*)?(?P<table>{NAME})"
+
+# A comment, a string, a quoted name or the start of a dollar-quoted text.
+LEXEME = re.compile(r"""--[^\n]*|/\*|(?<!\w)E'(?:[^'\\]|\\.|'')*'|'(?:[^']|'')*'|"[^"]*"|(?<![\w$])\$(?:[a-z_]\w*)?\$""",
+                    FLAGS)
+CREATED = re.compile(rf"\bCREATE\s+(?:(?:GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED)\s+)*(?:TABLE|MATERIALIZED\s+VIEW)\s+"
+                     rf"(?:IF\s+NOT\s+EXISTS\s+)?{TABLE}", FLAGS)
+INDEX = re.compile(rf"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)(?:IF\s+NOT\s+EXISTS\s+)?(?:{NAME}\s+)?ON\s+"
+                   rf"(?:ONLY\s+)?{TABLE}", FLAGS)
+ALTER = re.compile(rf"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?{TABLE}\s+(?P<actions>.*)", FLAGS)
+
+CONSTRAINT = rf"ADD\s+(?:CONSTRAINT\s+(?P<added>{NAME})\s+)?"
+ALTER_COLUMN = rf"ALTER\s+(?:COLUMN\s+)?(?!COLUMN\b){NAME}\s+"
+ADD_COLUMN = (rf"ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"
+              rf"(?!(?:COLUMN|IF|CONSTRAINT|CHECK|FOREIGN|UNIQUE|PRIMARY|EXCLUDE)\b){NAME}\s.*")
+VALUE_PER_ROW = (r"(?:\bSTORED\b|\bAS\s+IDENTITY\b|\b(?:big|small)?serial\d?\b"
+                 r"|\bDEFAULT\b.*\b(?:gen_random_uuid|uuid_generate_v\w+|random|clock_timestamp|timeofday|nextval)\s*\()")
+NOT_VALID = r"\bNOT\s+VALID\b"
+# The first form that fits an action of ALTER TABLE names it. PostgreSQL 16 reads or rewrites the table for each.
+FORMS = tuple((re.compile(pattern, FLAGS), form) for pattern, form in (
+    (ALTER_COLUMN + r"(?:SET\s+DATA\s+)?TYPE\b", "ALTER COLUMN ... TYPE"),
+    (ALTER_COLUMN + r"SET\s+NOT\s+NULL\b", "SET NOT NULL"),
+    (CONSTRAINT + rf"CHECK\b(?!.*{NOT_VALID})", "CHECK"),
+    (CONSTRAINT + rf"FOREIGN\s+KEY\b(?!.*{NOT_VALID})", "FOREIGN KEY"),
+    (CONSTRAINT + r"UNIQUE\b(?!\s+USING\s+INDEX\b)", "UNIQUE"),
+    (CONSTRAINT + r"PRIMARY\s+KEY\b(?!\s+USING\s+INDEX\b)", "PRIMARY KEY"),
+    (CONSTRAINT + r"EXCLUDE\b", "EXCLUDE"),
+    (ADD_COLUMN + r"\bCHECK\s*\(", "ADD COLUMN with CHECK"),
+    (ADD_COLUMN + r"\b(?:UNIQUE|PRIMARY\s+KEY)\b", "ADD COLUMN with UNIQUE"),
+    (ADD_COLUMN + VALUE_PER_ROW, "ADD COLUMN with a new value"),
+    (rf"(?=.*\bREFERENCES\b){ADD_COLUMN}\bDEFAULT\b", "ADD COLUMN with REFERENCES and DEFAULT"),
+))
+ADDED_NOT_VALID = re.compile(rf"{CONSTRAINT}(?:CHECK|FOREIGN)\b.*{NOT_VALID}", FLAGS)
+VALIDATE = re.compile(rf"VALIDATE\s+CONSTRAINT\s+(?P<name>{NAME})", FLAGS)
+
+LIMIT = re.compile(r"""set_config\s*\(\s*'lock_timeout'\s*,\s*'([^']*)'|SET\s+(?:SESSION\s+|LOCAL\s+)?lock_timeout\s*"""
+                   r"""(?:=|TO\b)\s*'?([\w.]+)|RESET\s+(?:lock_timeout|ALL)\b""", FLAGS)
+# What a comment can say about the size of a table, or about what reading it costs.
+SIZE = re.compile("|".join((
+    r"\b(?:empty|small|large|sizes?|few|hundreds?|thousands?|millions?|(?:milli)?seconds|minutes)\b",
+    r"\bone\s+row\b|\ba\s+row\s+(?:per|for)\b",
+    r"\d\s*(?:k\s+)?(?:\w+\s+){0,2}rows?\b",
+    r"\d\s*(?:days|hours|weeks|months|kB|MB|GB|ms|s|second)\b",
+    r"\b(?:than|under|within|about|half)\s+a\s+second\b",
+    r"\breads?\s+(?:\w+\s+){0,3}once\b",
+    r"\bcatalog(?:ue)?\b|\breads?\s+no(?:thing|\s+rows?)\b|\b(?:not|without)\s+read(?:ing)?\b",
+)), FLAGS)
+
+
+def blank(text: str) -> str:
+    """Spaces in the place of a text, on the same lines."""
+    return re.sub(r"[^\n]", " ", text)
+
+
+def comment_end(sql: str, start: int) -> int:
+    """Where the block comment ends that starts here; PostgreSQL nests them."""
+    depth = 0
+    for mark in re.compile(r"/\*|\*/").finditer(sql, start):
+        depth += 1 if mark[0] == "/*" else -1
+        if depth == 0:
+            return mark.end()
+    return len(sql)
+
+
+def split(sql: str) -> tuple[str, str]:
+    """The statements and the comments, as two texts in which every character keeps its place.
+
+    Strings and the bodies of functions are in neither. The body of a DO block runs with the migration, so it is read.
+    """
+    code, notes, pos = "", "", 0
+    while found := LEXEME.search(sql, pos):
+        start, end, token = found.start(), found.end(), found[0]
+        code += sql[pos:start]
+        notes += blank(sql[pos:start])
+        if token.startswith("--"):
+            code += blank(token)
+            notes += "  " + token[2:]
+        elif token == "/*":
+            end = comment_end(sql, start)
+            code += blank(sql[start:end])
+            notes += re.sub(r"/\*|\*/", "  ", sql[start:end])
+        elif token.startswith("$"):
+            close = sql.find(token, end)
+            body = sql[end:close] if close >= 0 else sql[end:]
+            runs = re.search(r"\bDO(?:\s+LANGUAGE\s+\w+)?\s*$", code, FLAGS)
+            inner = split(body) if runs else (blank(body), blank(body))
+            end = min(len(sql), end + len(body) + len(token))
+            code += blank(token) + inner[0] + blank(token)
+            notes += blank(token) + inner[1] + blank(token)
+        else:
+            code += token if token.startswith('"') else blank(token)
+            notes += blank(token)
+        pos = end
+    return code + sql[pos:], notes + blank(sql[pos:])
+
+
+def plain(name: str) -> str:
+    return name[1:-1] if name.startswith('"') else name.lower()
+
+
+def actions(text: str) -> Iterator[tuple[int, str]]:
+    """The actions of one ALTER TABLE with their places: what stands between the commas outside brackets."""
+    depth, start = 0, 0
+    for i, char in enumerate(text + ","):
+        depth += (char == "(") - (char == ")")
+        if char == "," and depth == 0:
+            action = text[start:i]
+            yield start + len(action) - len(action.lstrip()), action.strip()
+            start = i + 1
+
+
+def whole_table_statements(code: str) -> Iterator[tuple[int, str, str]]:
+    """(place, table, form) of every statement that reads or rewrites a whole table."""
+    not_valid = set()
+    for statement in re.finditer(r"[^;]+", code):
+        if index := INDEX.search(statement[0]):
+            yield statement.start() + index.start(), plain(index["table"]), "CREATE INDEX"
+        if not (alter := ALTER.search(statement[0])):
+            continue
+        table = plain(alter["table"])
+        for offset, action in actions(alter["actions"]):
+            place = statement.start() + alter.start("actions") + offset
+            form = next((name for pattern, name in FORMS if pattern.match(action)), None)
+            if (added := ADDED_NOT_VALID.match(action)) and added["added"]:
+                not_valid.add((table, plain(added["added"])))
+            elif (validate := VALIDATE.match(action)) and (table, plain(validate["name"])) in not_valid:
+                form = "VALIDATE CONSTRAINT"
+            if form:
+                yield place, table, form
+
+
+def limit_before(sql: str, code: str, place: int) -> bool:
+    """Whether the last change of lock_timeout before this place set one."""
+    limited = False
+    for word in re.finditer(r"\b(?:set_config|SET|RESET)\b", code[:place], FLAGS):
+        if change := LIMIT.match(sql, word.start()):
+            limited = bool(re.search("[1-9]", change[1] or change[2] or ""))
+    return limited
+
+
+def names_size(notes: str, names: set[str]) -> bool:
+    """Whether a paragraph of the comments names the table (any of these names) together with a size or a time.
+
+    What is said about lock_timeout is left out: the limit is a time as well, but not that of the statement.
+    """
+    wanted = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)", FLAGS)
+    paragraphs = (re.sub(r"[^.;]*\block_timeout\b[^.;]*", " ", " ".join(paragraph.split()), flags=FLAGS)
+                  for paragraph in re.split(r"\n\s*\n", notes))
+    return any(wanted.search(paragraph) and SIZE.search(paragraph) for paragraph in paragraphs)
+
+
+def findings(files: dict[str, str]) -> list[str]:
+    """What is wrong with these new migrations (path and text)."""
+    read = {path: split(sql) for path, sql in files.items()}
+    created: dict[str, set[str]] = {}
+    for path, (code, _) in read.items():
+        created.setdefault(path.split("/")[1], set()).update(plain(new["table"]) for new in CREATED.finditer(code))
+    problems = []
+    for path, (code, notes) in read.items():
+        held = [found for found in whole_table_statements(code) if found[1] not in created[path.split("/")[1]]]
+        only_one = {"the table", "this table"} if len({table for _, table, _ in held}) == 1 else set()
+        for place, table, form in held:
+            missing = []
+            if not limit_before(files[path], code, place):
+                missing.append("no lock_timeout is set before it")
+            if not names_size(notes, {table} | only_one):
+                missing.append(f"no comment names {table} with its size")
+            if missing:
+                line = code.count("\n", 0, place) + 1
+                problems.append(f"{path}:{line}: {form} on {table}: {' and '.join(missing)}")
+    return problems
+
+
+def added_migrations(root: Path, base: str) -> dict[str, str]:
+    """The migrations of the working tree that the base does not have, committed or not."""
+    def git(*args: str) -> list[str]:
+        out = subprocess.run(["git", "-C", str(root), *args, "-z", "--", MIGRATIONS], check=True, capture_output=True)
+        return out.stdout.decode("utf-8").split("\0")[:-1]
+
+    names = git("diff", base, "--name-only", "--no-renames", "--diff-filter=A")
+    names += git("ls-files", "--others", "--exclude-standard")
+    return {name: (root / name).read_text(encoding="utf-8") for name in sorted(names)}
+
+
+def main(argv: list[str], root: Path = ROOT) -> int:
+    if len(argv) > 1:
+        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+        return 2
+    base = argv[0] if argv else "origin/api"
+    try:
+        files = added_migrations(root, base)
+    except subprocess.CalledProcessError as error:
+        print(f"Cannot compare with {base}: {error.stderr.decode(errors='replace').strip()}", file=sys.stderr)
+        return 2
+    problems = findings(files)
+    if problems:
+        print("Migration lock check FAILED:\n  " + "\n  ".join(problems) + "\n" + HELP)
+        return 1
+    print(f"Migration lock check passed: {len(files)} new migration(s) since {base}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

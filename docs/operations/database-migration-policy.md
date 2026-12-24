@@ -7,3 +7,25 @@ Expand/contract: nullable columns first; destructive changes require PRR.
 Tests: Testcontainers upgrade path. Monotonicity: OperationalReadinessGovernanceTest.
 
 Managed PostgreSQL: `parkio_parking` begins at V2 behind an explicit Flyway baseline — the migration role may not run `CREATE EXTENSION`. See [managed-parking-flyway-baseline.md](managed-parking-flyway-baseline.md).
+
+## Locks
+
+A migration runs while people use the app. A statement that reads or rewrites a whole table keeps others from writing to
+it, some also from reading. While it waits for its lock, every later statement on that table waits behind it.
+
+- Set a limit first, also for a statement that needs its lock only for a moment, such as `DROP INDEX` or `ADD COLUMN`:
+  `SELECT set_config('lock_timeout', '5s', true);`. Without its lock the migration then fails, and the service tries again
+  at its next start.
+- Name the table in a comment, with its size or the time the statement takes. V53 and V62 of parking-service are examples.
+- Add a `CHECK` or `FOREIGN KEY` to an existing table as `NOT VALID` and run `VALIDATE CONSTRAINT` in a later migration.
+  In the same migration the lock of the first statement stays during the check.
+- For `NOT NULL` on an existing column, do the same with `CHECK (column IS NOT NULL)`. `SET NOT NULL` in the migration
+  after that does not read the table any more.
+- A new column without a default, or with a constant one, changes only the catalogue. `gen_random_uuid()`, an identity and
+  a generated column rewrite the table.
+- `CREATE INDEX CONCURRENTLY` cannot run in Flyway's transaction. For a large table an operator creates the index that way
+  before the release, and the migration uses `IF NOT EXISTS` (notification-service V21).
+
+`scripts/ci/check_migration_locks.py` refuses a new migration that holds a whole existing table without the limit and the
+comment. The CI gate runs it for each pull request; before a push, `python3 scripts/ci/check_migration_locks.py` compares
+with `origin/api`.
