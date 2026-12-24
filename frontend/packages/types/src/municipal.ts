@@ -37,6 +37,11 @@ export const MUNICIPAL_OCCUPANCY_FRESHNESS = [
 
 export type MunicipalOccupancyFreshness = (typeof MUNICIPAL_OCCUPANCY_FRESHNESS)[number];
 
+/** What the city's feed says about a car park now — mirrors `MunicipalOpenState`. */
+export const MUNICIPAL_OPEN_STATES = ['OPEN', 'CLOSED'] as const;
+
+export type MunicipalOpenState = (typeof MUNICIPAL_OPEN_STATES)[number];
+
 /** `GET /parking/facilities/nearby` query params. Canonical radius is {@code radiusMeters}. */
 export interface MunicipalFacilityNearbyParams {
   lat: number;
@@ -80,6 +85,11 @@ export interface MunicipalFacility {
   availabilityObservationTimestamp: string | null;
   /** Access restriction — prefer showing before the user chooses a facility. */
   accessClassification?: MunicipalAccessClassification | null;
+  /**
+   * The city's word on a reading that is not stale. Null when nothing is known about now, which is
+   * not "open"; absent from an older server.
+   */
+  openState?: MunicipalOpenState | null;
 }
 
 export type MunicipalFacilityResponse = MunicipalFacility;

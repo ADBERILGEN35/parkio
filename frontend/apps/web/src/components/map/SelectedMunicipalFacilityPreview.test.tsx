@@ -323,6 +323,52 @@ describe('SelectedMunicipalFacilityPreview', () => {
       );
     });
 
+    describe('of a car park that the city calls closed (DQ-1)', () => {
+      const closed = {
+        ...liveIzum,
+        capacityTotal: 120,
+        openState: 'CLOSED' as const,
+        availableSpaces: null,
+        freshness: 'UNAVAILABLE' as const,
+        availabilityFreshness: 'UNAVAILABLE' as const,
+      };
+
+      it.each([
+        ['en', 'OFF_STREET', 'Closed now', 'Capacity: 120'],
+        ['tr', 'OFF_STREET', 'Şu anda kapalı', '120 kapasite'],
+        ['en', 'ON_STREET', 'Not in service now', 'Capacity: 120'],
+        ['tr', 'ON_STREET', 'Şu anda hizmet vermiyor', '120 kapasite'],
+      ] as const)('says so in place of the access and the occupancy, %s %s', async (locale, facilityType, says, capacity) => {
+        await withLocale(locale);
+        renderWithProviders(
+          <SelectedMunicipalFacilityPreview
+            facility={{ ...closed, facilityType }}
+            freshnessClock={clockAt(60_000)}
+            onClose={() => undefined}
+          />,
+        );
+        expect(screen.getByTestId('municipal-closed')).toHaveTextContent(says);
+        expect(screen.queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('municipal-occupancy-status')).not.toBeInTheDocument();
+        expect(screen.getByTestId('municipal-availability-copy').textContent).toBe(capacity);
+      });
+
+      it('does not say so on the word of an old reading', () => {
+        renderWithProviders(
+          <SelectedMunicipalFacilityPreview
+            facility={closed}
+            freshnessClock={clockAt(16 * 60_000)}
+            onClose={() => undefined}
+          />,
+        );
+        expect(screen.queryByTestId('municipal-closed')).not.toBeInTheDocument();
+        expect(screen.getByTestId('municipal-access-restriction')).toHaveTextContent('Public access');
+        expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(
+          'Live data temporarily out of date · 16m ago',
+        );
+      });
+    });
+
     it('stops presenting live numbers once the observation is older than the bound', () => {
       renderWithProviders(
         <SelectedMunicipalFacilityPreview

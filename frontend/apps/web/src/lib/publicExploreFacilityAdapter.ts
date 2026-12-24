@@ -47,5 +47,6 @@ export function toMunicipalFacilityFromPublicExplore(
     availabilityObservationTimestamp: facility.dataUpdatedAt,
     accessClassification:
       (facility.accessClassification as MunicipalFacility['accessClassification']) ?? 'UNKNOWN',
+    openState: facility.openState,
   };
 }

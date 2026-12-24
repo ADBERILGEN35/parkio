@@ -380,6 +380,27 @@ describe('MunicipalFacilityResults', () => {
       expect(rows[3]).not.toHaveTextContent('30');
       expect((await axe(container)).violations).toEqual([]);
     });
+
+    it('says that a car park is closed in place of its access, and counts it as closed (DQ-1)', () => {
+      const facilities: MunicipalFacility[] = [
+        live('Free', 57, 1),
+        { ...live('Shut', 0, 1), openState: 'CLOSED', availableSpaces: null, availabilityFreshness: 'UNAVAILABLE' },
+      ];
+      renderResults({
+        search: queryResult({ isSuccess: true, status: 'success', data: facilities }),
+        facilities,
+        totalCount: facilities.length,
+        freshnessClock: { nowMs: observedMs, receivedAtMs: observedMs },
+      });
+
+      const [, row] = screen.getAllByTestId('municipal-facility-result');
+      expect(row.getAttribute('aria-label')).toMatch(/^Car park: Shut, .*, Closed now$/);
+      expect(within(row).getByTestId('municipal-result-occupancy')).toHaveTextContent('Closed now');
+      expect(within(row).queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
+      expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
+        'Facilities: 2 · 1 live occupancy · 0 static info only · 1 closed now',
+      );
+    });
   });
 
   it('offers to ask again when the first load fails (E2E-WB-38)', () => {

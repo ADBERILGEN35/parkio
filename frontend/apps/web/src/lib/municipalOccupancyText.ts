@@ -1,5 +1,6 @@
 import {
   municipalAvailabilityCopyKey,
+  municipalClosedNow,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
@@ -12,6 +13,8 @@ import { municipalOccupancyAgeLabel, municipalReadingsEnded } from './municipalO
 
 export interface MunicipalOccupancyText {
   kind: MunicipalOccupancyPresentationKind;
+  /** The city calls the car park closed now: who may park there on other days says nothing then. */
+  closed?: boolean;
   /** A reading that still holds says there is no free place. */
   full: boolean;
   /** One line for a list row or an accessible name. */
@@ -49,18 +52,27 @@ export function municipalStatusText(
 
 /**
  * The "Müsaitlik" line of the card and the detail page: the free places, or why there is no number of
- * them. The capacity stands beside that whenever it is known.
+ * them. The capacity stands beside that whenever it is known, and alone while the car park is closed.
  */
 export function municipalAvailabilityText(
   facility: MunicipalFacility,
   clock: MunicipalFreshnessClock | undefined,
   t: TFunction,
-): string {
+): string | null {
   const kind = municipalOccupancyPresentationKind(facility, clock);
   if (kind === 'live' || kind === 'aging') return municipalSpacesText(facility, t);
+  const capacity =
+    facility.capacityTotal == null
+      ? null
+      : t('municipal.capacityOnly', { ns: 'map', capacity: formatNumber(facility.capacityTotal) });
+  if (municipalClosedNow(facility, clock)) return capacity;
   const why = t(`municipal.${municipalAvailabilityCopyKey(kind)}`, { ns: 'map' });
-  if (facility.capacityTotal == null) return why;
-  return `${why} · ${t('municipal.capacityOnly', { ns: 'map', capacity: formatNumber(facility.capacityTotal) })}`;
+  return capacity === null ? why : `${why} · ${capacity}`;
+}
+
+/** A street is not closed: nobody runs the parking there now. */
+export function municipalClosedText(facility: MunicipalFacility, t: TFunction): string {
+  return t(facility.facilityType === 'ON_STREET' ? 'municipal.closedStreet' : 'municipal.closed', { ns: 'map' });
 }
 
 /**
@@ -74,6 +86,9 @@ export function municipalOccupancyText(
   t: TFunction,
 ): MunicipalOccupancyText {
   const kind = municipalOccupancyPresentationKind(facility, clock);
+  if (municipalClosedNow(facility, clock)) {
+    return { kind, closed: true, full: false, text: municipalClosedText(facility, t), short: null };
+  }
   if (kind !== 'live' && kind !== 'aging') {
     const key = kind === 'stale_live' ? 'municipal.occupancyStale' : 'municipal.occupancyUnknown';
     return { kind, full: false, text: t(key, { ns: 'map' }), short: null };

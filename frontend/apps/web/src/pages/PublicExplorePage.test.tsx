@@ -306,6 +306,32 @@ describe('PublicExplorePage', () => {
     expect(screen.getByRole('banner')).toBeInTheDocument();
   });
 
+  it('says that a car park is closed, on its card and in the list without a map (DQ-1)', async () => {
+    const closed = {
+      ...facility,
+      accessClassification: 'PUBLIC',
+      openState: 'CLOSED',
+      availableSpaces: null,
+      availabilityFreshness: 'UNAVAILABLE',
+    };
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse({ facilities: [closed] })),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId('municipal-facility-marker'));
+    expect(screen.getByTestId('municipal-closed')).toHaveTextContent('Closed now');
+    expect(screen.queryByText('Public access')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('fail-map-style'));
+    expect(await screen.findByTestId('public-explore-list-item')).toHaveAccessibleName(
+      'Konak Katli Otoparki Closed now',
+    );
+  });
+
   it.each([
     ['keeps', 'desktop', true],
     ['hides', 'phone', false],

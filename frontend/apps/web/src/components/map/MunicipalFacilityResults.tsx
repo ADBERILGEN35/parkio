@@ -5,6 +5,7 @@ import type {
 } from '@parkio/types';
 import {
   displaySourceLabelForFilter,
+  municipalClosedNow,
   summarizeMunicipalOccupancy,
   type MunicipalFreshnessClock,
 } from '@parkio/geo';
@@ -116,6 +117,10 @@ export function MunicipalFacilityResults({
   // included, so the summary counts what the count line counts.
   const occupancySummary = useMemo(
     () => summarizeMunicipalOccupancy(facilities, freshnessClock),
+    [facilities, freshnessClock],
+  );
+  const closedCount = useMemo(
+    () => facilities.filter((facility) => municipalClosedNow(facility, freshnessClock)).length,
     [facilities, freshnessClock],
   );
   // A failed background refetch keeps the cached facilities (TanStack keeps `data`):
@@ -317,14 +322,15 @@ export function MunicipalFacilityResults({
                 ? t('municipal.summaryBreakdownWithStale', {
                     total: occupancySummary.total,
                     live: occupancySummary.live + occupancySummary.aging,
-                    staticOnly: occupancySummary.staticOnly,
+                    staticOnly: occupancySummary.staticOnly - closedCount,
                     staleLive: occupancySummary.staleLive,
                   })
                 : t('municipal.summaryBreakdown', {
                     total: occupancySummary.total,
                     live: occupancySummary.live + occupancySummary.aging,
-                    staticOnly: occupancySummary.staticOnly,
+                    staticOnly: occupancySummary.staticOnly - closedCount,
                   })}
+              {closedCount > 0 ? ` · ${t('municipal.summaryClosed', { closed: closedCount })}` : null}
             </p>
           ) : null}
 
@@ -371,7 +377,8 @@ export function MunicipalFacilityResults({
   );
 }
 
-function occupancyTextClass({ kind, full }: MunicipalOccupancyText): string {
+function occupancyTextClass({ kind, closed, full }: MunicipalOccupancyText): string {
+  if (closed) return 'font-semibold text-error';
   if (kind === 'aging') return 'font-semibold text-tertiary';
   if (kind === 'live') return full ? 'font-semibold text-error' : 'font-semibold text-secondary';
   return '';
@@ -409,6 +416,10 @@ function MunicipalFacilityListItem({
     [facility.latitude, facility.longitude, params.lat, params.lng],
   );
   const source = municipalSourceTexts(facility, t).join(' · ');
+  const access =
+    facility.accessClassification && !occupancy.closed
+      ? t(`municipal.access.${facility.accessClassification}`)
+      : null;
 
   useEffect(() => {
     if (selected && selectionFromMap) scrollIntoList(ref.current);
@@ -450,13 +461,13 @@ function MunicipalFacilityListItem({
               </span>
             </span>
           </span>
-          {source || facility.accessClassification ? (
+          {source || access ? (
             <span className="mt-xs block text-label-sm text-on-surface-variant">
               {source ? <span title={source}>{source}</span> : null}
-              {source && facility.accessClassification ? ' · ' : null}
-              {facility.accessClassification ? (
-                <span data-testid="municipal-access-restriction" title={t(`municipal.access.${facility.accessClassification}`)}>
-                  {t(`municipal.access.${facility.accessClassification}`)}
+              {source && access ? ' · ' : null}
+              {access ? (
+                <span data-testid="municipal-access-restriction" title={access}>
+                  {access}
                 </span>
               ) : null}
             </span>

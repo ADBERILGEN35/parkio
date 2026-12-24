@@ -43,8 +43,8 @@ const PIN_TONE_CLASS: Record<PinTone, string> = {
   static: 'bg-secondary text-on-secondary',
 };
 
-function pinTone({ kind, full }: MunicipalOccupancyText): PinTone {
-  if (kind === 'stale_live' || kind === 'invalid') return 'muted';
+function pinTone({ kind, closed, full }: MunicipalOccupancyText): PinTone {
+  if (closed || kind === 'stale_live' || kind === 'invalid') return 'muted';
   // An ageing "full" is no longer certain, so it keeps the ageing colour.
   if (kind === 'live' && full) return 'full';
   return kind;
@@ -112,7 +112,7 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
         )}
       >
         <Icon
-          name={occupancy.kind === 'stale_live' ? 'schedule' : 'local_parking'}
+          name={occupancy.closed ? 'block' : occupancy.kind === 'stale_live' ? 'schedule' : 'local_parking'}
           className="text-[min(0.875rem,14px)] leading-none"
           filled
         />

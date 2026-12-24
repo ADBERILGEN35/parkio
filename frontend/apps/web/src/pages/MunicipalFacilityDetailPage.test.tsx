@@ -433,6 +433,21 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 43d ago');
   });
 
+  it('says that a car park is closed in place of its access and occupancy (DQ-1)', async () => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+      openState: 'CLOSED',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-closed')).toHaveTextContent('Closed now');
+    expect(screen.queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('municipal-occupancy-status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-availability-copy').textContent).toBe('Capacity: 120');
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

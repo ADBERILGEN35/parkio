@@ -1,6 +1,7 @@
 import { isParkioApiError } from '@parkio/api-client';
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
 import {
+  municipalClosedNow,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
@@ -22,7 +23,11 @@ import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
-import { municipalAvailabilityText, municipalStatusText } from '@/lib/municipalOccupancyText';
+import {
+  municipalAvailabilityText,
+  municipalClosedText,
+  municipalStatusText,
+} from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -110,6 +115,8 @@ function FacilityOccupancySection({
   const { t } = useTranslation('map');
   const isLive = occupancyKind === 'live' || occupancyKind === 'aging';
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
+  const closed = municipalClosedNow(facility, freshnessClock);
+  const availability = municipalAvailabilityText(facility, freshnessClock, t);
 
   return (
     <DetailSection
@@ -118,14 +125,21 @@ function FacilityOccupancySection({
       headingId="municipal-facility-occupancy-heading"
     >
       <div className="flex flex-col gap-md">
-        <SoftBadge
-          tone={isLive ? 'success' : occupancyKind === 'stale_live' ? 'warning' : 'neutral'}
-          icon={isLive ? 'sensors' : 'info'}
-          className="w-fit"
-          data-testid="municipal-occupancy-status"
-        >
-          {municipalStatusText(facility, freshnessClock, t)}
-        </SoftBadge>
+        {/* Closed now: neither how fresh the count is nor who may park there says anything then. */}
+        {closed ? (
+          <SoftBadge tone="danger" icon="block" className="w-fit" data-testid="municipal-closed">
+            {municipalClosedText(facility, t)}
+          </SoftBadge>
+        ) : (
+          <SoftBadge
+            tone={isLive ? 'success' : occupancyKind === 'stale_live' ? 'warning' : 'neutral'}
+            icon={isLive ? 'sensors' : 'info'}
+            className="w-fit"
+            data-testid="municipal-occupancy-status"
+          >
+            {municipalStatusText(facility, freshnessClock, t)}
+          </SoftBadge>
+        )}
 
         {isLive && facility.availableSpaces === 0 ? (
           <SoftBadge
@@ -137,7 +151,7 @@ function FacilityOccupancySection({
           </SoftBadge>
         ) : null}
 
-        {facility.accessClassification ? (
+        {facility.accessClassification && !closed ? (
           <SoftBadge
             tone={
               facility.accessClassification === 'PUBLIC' || facility.accessClassification === 'PERMISSIVE'
@@ -180,14 +194,14 @@ function FacilityOccupancySection({
               />
             ) : null}
           </div>
-        ) : (
+        ) : availability ? (
           <p
             className="m-0 text-body-md text-on-surface"
             data-testid="municipal-availability-copy"
           >
-            {municipalAvailabilityText(facility, freshnessClock, t)}
+            {availability}
           </p>
-        )}
+        ) : null}
 
         {occupancyAge ? (
           <p

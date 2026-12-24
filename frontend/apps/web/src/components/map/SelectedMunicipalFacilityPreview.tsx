@@ -1,6 +1,7 @@
 import type { MunicipalFacility } from '@parkio/types';
 import {
   type MunicipalFreshnessClock,
+  municipalClosedNow,
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import { Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
@@ -12,7 +13,11 @@ import { hasMunicipalSource } from '@/lib/carParkKind';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel, municipalReadingsEnded } from '@/lib/municipalOccupancyAge';
-import { municipalAvailabilityText, municipalStatusText } from '@/lib/municipalOccupancyText';
+import {
+  municipalAvailabilityText,
+  municipalClosedText,
+  municipalStatusText,
+} from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -62,6 +67,8 @@ export function SelectedMunicipalFacilityPreview({
     t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
+  const closed = municipalClosedNow(facility, freshnessClock);
+  const availability = municipalAvailabilityText(facility, freshnessClock, t);
   const dataSources = municipalSourceTexts(facility, t);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
   const showParkHere = isAuthenticated && parkHereEnabled;
@@ -113,7 +120,13 @@ export function SelectedMunicipalFacilityPreview({
                 {formatDistance(distanceMeters)}
               </span>
             ) : null}
-            {facility.accessClassification ? (
+            {/* Closed now: neither who may park there nor how fresh the count is says anything then. */}
+            {closed ? (
+              <SoftBadge tone="danger" icon="block" data-testid="municipal-closed">
+                {municipalClosedText(facility, t)}
+              </SoftBadge>
+            ) : null}
+            {facility.accessClassification && !closed ? (
               <span
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
                 data-testid="municipal-access-restriction"
@@ -127,20 +140,22 @@ export function SelectedMunicipalFacilityPreview({
                 {t('municipal.full')}
               </SoftBadge>
             ) : null}
-            <span
-              className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
-              data-testid="municipal-occupancy-status"
-            >
-              <Icon name="schedule" className="text-[0.875rem] leading-none" />
-              {municipalStatusText(facility, freshnessClock, t)}
-              {occupancyAge
-                ? ` · ${
-                    municipalReadingsEnded(facility, occupancyKind, freshnessClock)
-                      ? t('municipal.detail.updatedAgo', { time: occupancyAge })
-                      : occupancyAge
-                  }`
-                : null}
-            </span>
+            {closed ? null : (
+              <span
+                className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
+                data-testid="municipal-occupancy-status"
+              >
+                <Icon name="schedule" className="text-[0.875rem] leading-none" />
+                {municipalStatusText(facility, freshnessClock, t)}
+                {occupancyAge
+                  ? ` · ${
+                      municipalReadingsEnded(facility, occupancyKind, freshnessClock)
+                        ? t('municipal.detail.updatedAgo', { time: occupancyAge })
+                        : occupancyAge
+                    }`
+                  : null}
+              </span>
+            )}
           </div>
 
           {facility.addressText && facility.displayName ? (
@@ -156,14 +171,16 @@ export function SelectedMunicipalFacilityPreview({
                 <dd className="m-0 min-w-0">{dataSources.join(' · ')}</dd>
               </div>
             ) : null}
-            <div className="flex gap-sm tight:flex-col tight:gap-0">
-              <dt className="shrink-0 font-medium text-on-surface-variant">
-                {t('municipal.availability')}
-              </dt>
-              <dd className="m-0" data-testid="municipal-availability-copy">
-                {municipalAvailabilityText(facility, freshnessClock, t)}
-              </dd>
-            </div>
+            {availability ? (
+              <div className="flex gap-sm tight:flex-col tight:gap-0">
+                <dt className="shrink-0 font-medium text-on-surface-variant">
+                  {t('municipal.availability')}
+                </dt>
+                <dd className="m-0" data-testid="municipal-availability-copy">
+                  {availability}
+                </dd>
+              </div>
+            ) : null}
             {facility.operatorName ? (
               <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
