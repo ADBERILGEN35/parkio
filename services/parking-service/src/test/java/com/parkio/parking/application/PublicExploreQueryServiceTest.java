@@ -421,6 +421,19 @@ class PublicExploreQueryServiceTest {
                 new MunicipalOpeningHours("07:00", "23:00"), false, null, 15));
     }
 
+    /** "Closed" leaves the answer when the reading is 900 s old, and "24 hours" must not stay there without it. */
+    @ParameterizedTest
+    @ValueSource(longs = {60, 840, 960})
+    void aCarParkThatTheCityLastCalledClosedIsNotOpenAroundTheClock(long readSecondsAgo) {
+        var view = discoverIspark(
+                liveFacility(UUID.randomUUID(), MunicipalSourceIdentity.ISPARK,
+                        "{\"isOpen\":0,\"workHours\":\"24 Saat\",\"freeTimeMinutes\":15}"),
+                new MunicipalOccupancySnapshotRepository.Snapshot(
+                        270, 7, 263, NOW.minusSeconds(readSecondsAgo), null, true));
+
+        assertThat(view.facts().hoursAndFees()).isEqualTo(new MunicipalHoursAndFees(null, null, null, 15));
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "IZUM    | izmir-izum-otoparklar             | {\"nonstop\":true,\"isPaid\":true}                  | true | true",

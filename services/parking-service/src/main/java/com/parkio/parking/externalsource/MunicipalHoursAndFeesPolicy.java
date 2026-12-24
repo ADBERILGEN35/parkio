@@ -38,12 +38,14 @@ public final class MunicipalHoursAndFeesPolicy {
         if (MunicipalSourceIdentity.isIspark(sourceKey)) {
             JsonNode metadata = read(sourceMetadataJson);
             JsonNode minutes = metadata.path("freeTimeMinutes");
-            return answer(isparkHours(metadata.path("workHours").asText("")), null,
+            Hours hours = isparkHours(metadata.path("workHours").asText(""));
+            return answer(unlessClosed(hours, sourceKey, sourceMetadataJson), null,
                     minutes.isInt() && minutes.intValue() >= 0 ? minutes.intValue() : null);
         }
         if (MunicipalSourceIdentity.isIzum(sourceKey)) {
             JsonNode metadata = read(sourceMetadataJson);
-            return answer(izumHours(metadata), yesOrNo(metadata.path("isPaid")), null);
+            return answer(unlessClosed(izumHours(metadata), sourceKey, sourceMetadataJson),
+                    yesOrNo(metadata.path("isPaid")), null);
         }
         if (MunicipalSourceIdentity.isIzelmanFacilityInventory(sourceKey)) {
             JsonNode metadata = read(sourceMetadataJson);
@@ -60,6 +62,16 @@ public final class MunicipalHoursAndFeesPolicy {
     public static MunicipalHoursAndFees ofStreet(String openingHoursJson) {
         JsonNode stored = read(openingHoursJson);
         return answer(hours(stored.path("opens").asText("") + "-" + stored.path("closes").asText("")), null, null);
+    }
+
+    /**
+     * "24 hours" of a car park that the same record calls closed says nothing, however old the record is: the answer
+     * sends "closed" only with a young reading, and "24 hours" would stand there alone after it.
+     */
+    private static Hours unlessClosed(Hours hours, String sourceKey, String sourceMetadataJson) {
+        return Hours.AROUND_THE_CLOCK.equals(hours)
+                        && MunicipalOpenStatePolicy.stated(sourceKey, sourceMetadataJson) == MunicipalOpenState.CLOSED
+                ? Hours.UNKNOWN : hours;
     }
 
     private static Hours isparkHours(String text) {
