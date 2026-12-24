@@ -97,10 +97,18 @@ describe('RegisterPage', () => {
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Explore live Parkio' })).toHaveAttribute('href', '/explore');
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
-    const learnMore = screen.getByRole('link', { name: 'Learn more about Parkio' });
-    expect(learnMore).toHaveAttribute('href', 'https://parkio.dev/');
-    expect(learnMore).toHaveAttribute('target', '_blank');
-    expect(learnMore).toHaveAttribute('rel', expect.stringContaining('noopener'));
+  });
+
+  it('leads to the waitlist while registration is closed (PG-4)', async () => {
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+    );
+    renderRegister();
+
+    const waitlist = await screen.findByRole('link', { name: 'Join the waitlist' });
+    expect(waitlist).toHaveAttribute('href', 'https://parkio.dev/#waitlist');
+    expect(waitlist).toHaveAttribute('target', '_blank');
+    expect(waitlist).toHaveAttribute('rel', expect.stringContaining('noopener'));
   });
 
   it('offers a retry, not "closed", when the registration mode check fails', async () => {

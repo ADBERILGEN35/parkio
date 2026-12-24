@@ -75,6 +75,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|---|
 | Sign in | Giriş yap | Sign in | |
 | Register (link) | Kayıt ol | Create account | The form's button is "Hesap oluştur". |
+| Waitlist | Bekleme listesi | Waitlist | The landing page's list, while registration is closed. The link is "Bekleme listesine katıl" / "Join the waitlist", as there. |
 | Sign out | Çıkış yap | Sign out | |
 | Email | E-posta | Email | |
 | Password | Şifre | Password | |
