@@ -95,6 +95,8 @@ export function MapFloatingControls({
               aria-label={t('zoomIn')}
               title={t('zoomIn')}
               data-testid="map-floating-zoom-in"
+              // A held Enter goes on zooming (app/heldEnter.ts).
+              data-hold-enter
               // The press goes with the move, as MapLibre's own zoom buttons do: the page counts a move
               // that carries a browser event as the user's.
               onClick={(event) => map?.zoomIn(undefined, { originalEvent: event.nativeEvent })}
@@ -108,6 +110,7 @@ export function MapFloatingControls({
               aria-label={t('zoomOut')}
               title={t('zoomOut')}
               data-testid="map-floating-zoom-out"
+              data-hold-enter
               onClick={(event) => map?.zoomOut(undefined, { originalEvent: event.nativeEvent })}
               className={railButtonClass}
             >
