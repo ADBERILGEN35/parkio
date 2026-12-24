@@ -57,9 +57,10 @@ jobs:
       BASE_REF: ${{ github.base_ref }}
       # ManagedParkingPublicCensusIT runs scripts/azure/sql/managed-parking-public-census.sql (CI audit N6).
       # NotificationsSwitchResyncPostgresIT runs scripts/notifications-switch-resync.sh (#721).
-      # Two Izelman tests read CSV files under agent-tools/. No integration test reads what IGNORE_REGEX
-      # names (Backend CI's unit tests read docker/prometheus): scripts/ci/test_workflow_path_filters.py.
-      PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew(\.bat)?$|build\.gradle|settings\.gradle|gradle\.properties$|scripts/azure/sql/|scripts/notifications-switch-resync\.sh|docker/|agent-tools/parkio-izmir-coverage-expansion-01/sources/izelman/|scripts/ci/check-integration-test-not-reused\.sh|scripts/ci/integration_shards\.py|scripts/ci/junit_summary\.py|\.github/workflows/backend-integration\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
+      # Two Izelman tests read CSV files under agent-tools/, two of the notifications switch an event fixture
+      # under docs/. No integration test reads what IGNORE_REGEX names (Backend CI's unit tests read
+      # docker/prometheus): scripts/ci/test_workflow_path_filters.py.
+      PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew(\.bat)?$|build\.gradle|settings\.gradle|gradle\.properties$|scripts/azure/sql/|scripts/notifications-switch-resync\.sh|docker/|docs/architecture/event-fixtures/|agent-tools/parkio-izmir-coverage-expansion-01/sources/izelman/|scripts/ci/check-integration-test-not-reused\.sh|scripts/ci/integration_shards\.py|scripts/ci/junit_summary\.py|\.github/workflows/backend-integration\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
     steps:
       - name: Checkout
         uses: actions/checkout@v7

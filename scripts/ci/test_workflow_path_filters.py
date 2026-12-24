@@ -248,6 +248,10 @@ class IntegrationScope(PathFilterTest):
                        if {posixpath.basename(parent)[:-5] for parent in tagged}
                        & set(re.findall(r"\bextends\s+(\w+)", sources[file]))}:
             tagged |= more
+        classes = {(file.split("/src/")[0], posixpath.basename(file)[:-5]): file for file in sources}
+        tagged |= {classes[name] for file in tagged  # it may borrow from a unit test of its module
+                   for name in ((file.split("/src/")[0], word) for word in re.findall(r"\b[A-Z]\w+", sources[file]))
+                   if name in classes}
         missed, seen = {}, set()
         for file, text in sources.items():
             if re.search(r"@(Parameterized)?Test\b", text) and file not in tagged:
@@ -257,7 +261,8 @@ class IntegrationScope(PathFilterTest):
                 if not self.IN_SCOPE(name):
                     missed.setdefault(name, []).append(file)
         self.assertLessEqual({"docker/docker-compose.yml", "scripts/notifications-switch-resync.sh",
-                              "scripts/azure/sql/managed-parking-public-census.sql"}, seen)
+                              "scripts/azure/sql/managed-parking-public-census.sql",
+                              "docs/architecture/event-fixtures/NotificationsSwitchChanged.json"}, seen)
         self.assertEqual(missed, {}, "read by integration tests: PATH_REGEX in backend-integration.yml must match it")
 
     def test_only_other_services_and_docker_leave_the_timing_class_out(self):
