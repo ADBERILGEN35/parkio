@@ -119,7 +119,9 @@ back. A scheduled job expires unaccessed `ACTIVE`, `VERIFIED`, and `SUSPICIOUS`
 spots whose `expiresAt` has elapsed. Each bounded database batch uses row
 locking, transitions each spot once, writes an `EXPIRED` status-history row,
 and appends `ParkingSpotExpiredEvent` in the same transaction. Terminal spots
-are never selected again.
+are never selected again. A run goes on batch after batch while spots expire,
+for at most `max-run`; the gauge `parkio.parking.expiry.overdue.count` shows
+the spots that ended more than five minutes ago and are still open.
 
 Configuration:
 
@@ -128,6 +130,7 @@ Configuration:
 | `parkio.lifecycle.parking-expiry.enabled` | `PARKIO_PARKING_EXPIRY_ENABLED` | `true` |
 | `parkio.lifecycle.parking-expiry.fixed-delay-ms` | `PARKIO_PARKING_EXPIRY_FIXED_DELAY_MS` | `60000` |
 | `parkio.lifecycle.parking-expiry.batch-size` | `PARKIO_PARKING_EXPIRY_BATCH_SIZE` | `100` |
+| `parkio.lifecycle.parking-expiry.max-run` | `PARKIO_PARKING_EXPIRY_MAX_RUN` | `PT30S` |
 | `parkio.lifecycle.parking-session-stale.enabled` | `PARKIO_PARKING_SESSION_STALE_ENABLED` | `true` |
 | `parkio.parking.session.confirm-after` | `PARKIO_PARKING_SESSION_CONFIRM_AFTER` | `PT24H` |
 | `parkio.parking.session.reminder-2-after` | `PARKIO_PARKING_SESSION_REMINDER_2_AFTER` | `PT48H` |
@@ -397,7 +400,7 @@ From the repository root:
 ```
 
 The normal build uses H2 and does not require Docker. The opt-in infrastructure
-test starts `postgis/postgis:16-3.4`, runs all Flyway migrations with Hibernate
+test starts the pinned `postgis/postgis:16-3.7`, runs all Flyway migrations with Hibernate
 validation enabled, and verifies the PostGIS extension, location trigger, GiST
 index, and production nearby query:
 

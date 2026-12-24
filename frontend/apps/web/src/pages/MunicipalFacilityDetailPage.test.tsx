@@ -110,7 +110,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
-    expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Off-street');
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent('Car park');
     expect(screen.getByTestId('municipal-facility-operator')).toHaveTextContent('İBB');
     expect(screen.getAllByText('OpenStreetMap').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Data source')).toBeInTheDocument();
@@ -206,7 +206,8 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent('1,240');
     for (const [name, value] of Object.entries(tiles ?? {})) {
-      expect(screen.getByTestId(`municipal-occupancy-${name}`)).toHaveTextContent(value);
+      const numbers = screen.getByRole('group', { name: 'Live occupancy metrics' });
+      expect(within(numbers).getByTestId(`municipal-occupancy-${name}`)).toHaveTextContent(value);
     }
   });
 
@@ -398,6 +399,68 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
   });
 
+  it.each([
+    ['UNKNOWN', 'help'],
+    ['PERMISSIVE', 'lock_open'],
+    ['CUSTOMERS', 'lock'],
+  ] as const)('puts no padlock beside an access that nobody knows: %s (DQ-14)', async (accessClassification, icon) => {
+    stubFacility({ accessClassification });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    const access = await screen.findByTestId('municipal-access-restriction');
+    expect(access.querySelector('[aria-hidden]')?.textContent).toBe(icon);
+  });
+
+  it('says how many places a car park has without a reading (DQ-8)', async () => {
+    stubFacility({ capacityTotal: 888 });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent(
+      'Live occupancy is not shared · Capacity: 888',
+    );
+  });
+
+  it('calls a gap of weeks no longer temporary (DQ-12)', async () => {
+    const observedAt = new Date(Date.now() - 43 * 24 * 60 * 60_000).toISOString();
+    stubFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+      freshness: 'STALE',
+      availabilityFreshness: 'STALE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'The city is not sending data for this car park',
+    );
+    expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 43d ago');
+  });
+
+  it('says that a car park is closed in place of its access and occupancy (DQ-1)', async () => {
+    const observedAt = new Date(Date.now() - 60_000).toISOString();
+    stubFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+      openState: 'CLOSED',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-closed')).toHaveTextContent('Closed now');
+    expect(screen.queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('municipal-occupancy-status')).not.toBeInTheDocument();
+    expect(screen.getByTestId('municipal-availability-copy').textContent).toBe('Capacity: 120');
+  });
+
+  it('says how old the list of the city is (DQ-4)', async () => {
+    stubFacility({ sourceListDate: '2022-11-28' });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent('City list, November 2022');
+  });
+
+  it('gives the credits of the data beside its sources (DQ-13)', async () => {
+    stubFacility();
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-facility-source')).toHaveTextContent('Data sources and licences');
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',
@@ -417,6 +480,14 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('Pricing')).not.toBeInTheDocument();
   });
 
+  it('names the kind only of a car park along a street: the badge says the rest', async () => {
+    stubFacility({ facilityType: 'ON_STREET' });
+
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-facility-type')).toHaveTextContent('Facility type: On-street');
+  });
+
   it('shows the distance the map handed over, and links back to the map as it was left', async () => {
     stubFacility({ addressText: 'Konak, İzmir', displayName: 'Konak Otopark' });
 
@@ -426,12 +497,11 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     });
 
     expect(await screen.findByTestId('municipal-facility-distance')).toHaveTextContent('Distance: 650 m');
-    expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Facility type: Off-street');
     expect(screen.getByTestId('municipal-facility-address')).toHaveTextContent('Konak, İzmir');
     // Once each on the page, in its header (LK-33).
     expect(screen.getAllByText(/650/)).toHaveLength(1);
-    expect(screen.getAllByText('Off-street')).toHaveLength(1);
-    expect(within(screen.getByTestId('municipal-facility-header')).getByText('Off-street')).toBeInTheDocument();
+    expect(screen.getAllByText('Car park')).toHaveLength(1);
+    expect(within(screen.getByTestId('municipal-facility-header')).getByText('Car park')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute(
       'href',
       '/map?lat=38.46&lng=27.21&place=Bornova',

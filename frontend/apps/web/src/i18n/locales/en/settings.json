@@ -23,10 +23,10 @@
   },
   "preferences": {
     "title": "Preferences",
-    "description": "Set your notification and analytics preferences.",
+    "description": "Set your notification and statistics preferences.",
     "notificationsEnabled": "Push notifications",
     "notificationsHint": "When off, no push notification is sent to your phone, and Smart Return reminders stop too. It has no effect in the browser; your notifications always appear on the Notifications page.",
-    "analyticsConsent": "Anonymous product analytics (optional)",
+    "analyticsConsent": "Anonymous usage statistics (optional)",
     "save": "Save preferences",
     "saving": "Saving…",
     "savedToast": "Preferences saved.",
@@ -117,7 +117,7 @@
     "description": "Checks for free parking near your saved home shortly before you get back, and lets you know if a spot is open.",
     "distanceTitle": "Smart Return search distance",
     "distanceHelp": "Near your return time, we look for free spots within this distance of your home.",
-    "setupHeadline": "Never circle the block again",
+    "setupHeadline": "Know about free spots before you get home",
     "setupDescription": "It looks around your home once, shortly before you get back. If no spot is free at that moment, you get no notification.",
     "benefits": {
       "check": "One automatic parking check before you head home.",

@@ -11,6 +11,7 @@ import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { RefreshFailed } from './RefreshFailed';
+import { WaitlistRemovalCard } from './WaitlistRemovalCard';
 import { isReadRefused } from './adminPageHelpers';
 
 const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
@@ -159,12 +160,14 @@ export function AdminWaitlistPage() {
         )}
       </Card>
 
+      <WaitlistRemovalCard />
+
       <Card title={t('waitlist.filters')}>
         <div className="flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('waitlist.statusLabel')}</span>
             <select
-              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-control-border bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >
@@ -223,7 +226,8 @@ export function AdminWaitlistPage() {
           <Button
             type="button"
             onClick={() => void onExportConfirmed()}
-            disabled={exporting || confirmedRangeInvalid}
+            disabled={confirmedRangeInvalid}
+            busy={exporting}
           >
             {exporting ? t('waitlist.exporting') : t('waitlist.exportConfirmed')}
           </Button>

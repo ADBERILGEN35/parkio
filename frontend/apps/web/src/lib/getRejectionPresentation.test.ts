@@ -15,9 +15,9 @@ describe('getRejectionPresentation', () => {
     });
 
     expect(result.variant).toBe('AI_POLICY');
-    expect(result.title).toMatch(/AI decision/i);
-    expect(result.sourceLabel).toMatch(/AI validation/i);
-    expect(result.message).toMatch(/parking space or road context/i);
+    expect(result.title).toBe('Automatic check result');
+    expect(result.sourceLabel).toBe('Automatic check');
+    expect(result.message).toBe('The photo does not seem to show a parking spot or a road.');
     expect(result.message).not.toContain('Raw server text');
     expect(result.displayStatus).toBeNull();
   });

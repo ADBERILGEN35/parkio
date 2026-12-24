@@ -203,7 +203,7 @@ class EmailDeliveryTransactionalPostgresIT {
                 .sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
 
         assertThatThrownBy(() -> authService.resendVerification(
-                        new ResendVerificationCommand(email, EmailLocale.EN)))
+                        new ResendVerificationCommand(email, EmailLocale.EN), Runnable::run))
                 .isInstanceOf(EmailDeliveryException.class);
 
         // The mail may have gone out, so the cooldown stays.
@@ -225,7 +225,7 @@ class EmailDeliveryTransactionalPostgresIT {
         authService.register(new RegisterCommand(email, PASSWORD));
         authService.verifyEmail(new VerifyEmailCommand(lastVerificationToken.get()));
 
-        authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN));
+        authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN), Runnable::run);
         String firstRaw = lastResetToken.get();
         assertThat(firstRaw).isNotBlank();
         PasswordResetToken first = passwordResetTokens
@@ -237,7 +237,7 @@ class EmailDeliveryTransactionalPostgresIT {
                 .when(passwordResetEmailSender)
                 .sendResetLink(anyString(), anyString(), any(EmailLocale.class));
 
-        assertThatThrownBy(() -> authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN)))
+        assertThatThrownBy(() -> authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN), Runnable::run))
                 .isInstanceOf(EmailDeliveryException.class);
 
         verify(passwordResetLimiter).release(email);
@@ -288,12 +288,12 @@ class EmailDeliveryTransactionalPostgresIT {
         String email = "tx-pool-" + UUID.randomUUID() + "@example.com";
         String client = "198.51.100.7";
         authService.register(new RegisterCommand(email, PASSWORD));
-        authService.resendVerification(new ResendVerificationCommand(email, EmailLocale.EN));
+        authService.resendVerification(new ResendVerificationCommand(email, EmailLocale.EN), Runnable::run);
         AuthUser user = authService.verifyEmail(new VerifyEmailCommand(lastVerificationToken.get()));
         AuthResult session = authService.login(new LoginCommand(email, PASSWORD, client));
         authService.refresh(new RefreshTokenCommand(session.refreshToken(), client));
         authService.changePassword(new ChangePasswordCommand(user.id(), PASSWORD, "Testtest-testtest-2B", client));
-        authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN));
+        authService.forgotPassword(new ForgotPasswordCommand(email, EmailLocale.EN), Runnable::run);
         authService.resetPassword(new ResetPasswordCommand(lastResetToken.get(), "Testtest-testtest-3C", client));
 
         assertThat(heldDuring).isEmpty();
@@ -371,7 +371,7 @@ class EmailDeliveryTransactionalPostgresIT {
         }).when(emailVerificationSender).sendVerificationLink(anyString(), anyString(), any(EmailLocale.class));
 
         assertThatThrownBy(() -> authService.resendVerification(
-                        new ResendVerificationCommand(email, EmailLocale.TR)))
+                        new ResendVerificationCommand(email, EmailLocale.TR), Runnable::run))
                 .isInstanceOf(EmailDeliveryException.class);
 
         assertThat(attemptedNewToken.get()).isNotBlank().isNotEqualTo(originalToken);

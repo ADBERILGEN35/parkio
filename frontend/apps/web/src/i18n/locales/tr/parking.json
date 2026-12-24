@@ -2,7 +2,7 @@
   "rejection": {
     "title": "Reddedilme nedeni",
     "titleByVariant": {
-      "AI_POLICY": "AI kararı",
+      "AI_POLICY": "Otomatik kontrol sonucu",
       "MODERATOR": "Moderatör kararı",
       "SYSTEM_MIGRATION": "Sistem politika geçişi",
       "UNKNOWN": "Reddedilme nedeni"
@@ -16,33 +16,33 @@
     "rejectedBy": "Reddeden",
     "policyVersion": "Politika sürümü",
     "source": {
-      "AI_POLICY": "AI doğrulama",
+      "AI_POLICY": "Otomatik kontrol",
       "MODERATOR": "Moderatör",
       "SYSTEM_MIGRATION": "Sistem geçişi"
     },
     "sourceByVariant": {
-      "AI_POLICY": "AI doğrulama",
+      "AI_POLICY": "Otomatik kontrol",
       "MODERATOR": "Moderatör",
       "SYSTEM_MIGRATION": "Sistem geçişi",
       "UNKNOWN": "Bilinmiyor"
     },
     "codes": {
       "LEGACY_POLICY_RESET": "Bu kayıt, eski doğrulama politikasından yeni politikaya geçiş sırasında kapatıldı. Bu işlem, fotoğrafın AI tarafından uygunsuz bulunduğu anlamına gelmez.",
-      "CLEARLY_UNRELATED_CONTENT": "Fotoğraf park yeri veya yol bağlamıyla ilgili görünmüyor.",
+      "CLEARLY_UNRELATED_CONTENT": "Fotoğraf bir park yeriyle ya da yolla ilgili görünmüyor.",
       "INDOOR_SCENE": "Fotoğraf bir iç mekân görüntüsü olduğu için reddedildi.",
       "SELFIE_OR_PERSONAL_PHOTO": "Fotoğraf park alanı yerine kişisel bir görüntü içeriyor.",
       "FOOD_OR_RANDOM_OBJECT": "Fotoğraf park yeri yerine yiyecek veya rastgele bir nesne içeriyor.",
       "SCREENSHOT_OR_DOCUMENT": "Fotoğraf ekran görüntüsü veya belge olduğu için reddedildi.",
-      "NO_ROAD_OR_PARKING_CONTEXT": "Görüntüde yol veya park bağlamı tespit edilemedi.",
-      "UNUSABLE_IMAGE": "Görüntü doğrulama için yeterince kullanılabilir değil.",
+      "NO_ROAD_OR_PARKING_CONTEXT": "Fotoğrafta yol ya da park yeri görünmüyor.",
+      "UNUSABLE_IMAGE": "Fotoğraf park yerini değerlendirecek kadar net değil.",
       "IMAGE_TOO_DARK": "Fotoğraf aşırı karanlık olduğu için değerlendirilemedi.",
       "IMAGE_TOO_BLURRY": "Fotoğraf aşırı bulanık olduğu için değerlendirilemedi.",
       "IMAGE_CORRUPTED": "Görüntü bozuk veya okunamaz olduğu için reddedildi.",
-      "LEGALITY_CONCERN": "Görüntü yasal/erişim kaygısı nedeniyle reddedildi.",
+      "LEGALITY_CONCERN": "Burada park etmek yasak ya da riskli göründüğü için paylaşım yayınlanmadı.",
       "DUPLICATE_SUBMISSION": "Kayıt yinelenen bir gönderim olduğu için reddedildi.",
-      "MANUAL_MODERATOR_REJECTION": "Kayıt bir moderatör tarafından reddedildi.",
-      "OTHER": "Kayıt doğrulama politikası kapsamında reddedildi.",
-      "UNKNOWN": "Kayıt doğrulama politikası kapsamında reddedildi."
+      "MANUAL_MODERATOR_REJECTION": "Paylaşımınızı bir moderatör reddetti.",
+      "OTHER": "Paylaşımınız kontrolden geçmedi.",
+      "UNKNOWN": "Paylaşımınız kontrolden geçmedi."
     }
   },
   "decision": {
@@ -93,7 +93,7 @@
     "refreshFailed": "Sayfa yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
     "reviewFailedTitle": "İnceleme tamamlanamadı",
     "reviewFailedBody": "Bu paylaşım süresi içinde incelenemediği için yayınlanmadı. Puanınız etkilenmedi; yeniden paylaşabilirsiniz.",
-    "parkingContext": "Park bağlamı",
+    "parkingContext": "Park yerinin türü",
     "lastUpdated": "Son güncelleme",
     "created": "Oluşturulma",
     "updatedAgo": "{{time}} güncellendi",
@@ -114,18 +114,19 @@
     "photoUnavailable": "Fotoğraf kullanılamıyor",
     "photoUnavailableDesc": "Fotoğraf geçici olarak kullanılamıyor.",
     "retrying": "Yeniden deneniyor…",
-    "retry": "Yeniden dene",
+    "retry": "Tekrar dene",
     "photoAlt": "Park yeri",
     "address": "Adres",
     "description": "Açıklama",
     "parkingAttributes": "Park özellikleri",
     "locationAdjusted": "Konum manuel olarak ayarlandı",
+    "legalAdvisory": "Topluluk bildirimi — garanti değildir.",
     "vehicleSuitability": "Araç uygunluğu",
     "communitySignal": "Topluluk sinyali",
     "location": "Konum",
     "mapAria": "{{address}} konumunun haritası",
     "actionsHint": "Bu park yerinin doğru kalmasına yardımcı olun.",
-    "terminalStatus": "Durum: {{status}}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.",
+    "terminalStatus": "Durum: {{status}}. Bu park yeri artık doğrulanamaz veya “Buraya park ettim” ile alınamaz.",
     "ownSpotTitle": "Bu park yerini siz paylaştınız",
     "ownSpotBody": "Kendi paylaştığınız yeri doğrulayamaz veya alamazsınız. Bunu diğer sürücüler yapar.",
     "verifyObserve": "Doğrula — ne gördünüz?",
@@ -197,7 +198,7 @@
     "cardTitle": "Gönderdiğiniz raporlar",
     "footnote": "Raporların kendi başına bir durumu yoktur — vaka açıldığında kimliği burada gösterilir.",
     "appealTitle": "Moderasyon kararına itiraz",
-    "appealDescription": "Katılmadığınız bir moderasyon vakası için itiraz gönderin.",
+    "appealDescription": "Katılmadığınız bir karara itiraz edin.",
     "target": "Hedef:",
     "reportedSpot": "Bildirdiğiniz park yeri",
     "caseOpened": "Vaka açıldı",
@@ -252,7 +253,7 @@
   },
   "gamification": {
     "title": "Katkılarım",
-    "description": "Katkılarınızı takip edin ve topluluğa daha fazla yardımcı olacak yollar açın.",
+    "description": "Puanlarınızı, seviyenizi ve nasıl puan kazanacağınızı burada görürsünüz.",
     "loading": "Katkılarınız yükleniyor…",
     "eyebrow": "Topluluk",
     "loadingProgress": "İlerlemeniz yükleniyor…",
@@ -261,7 +262,7 @@
     "totalPointsValue_one": "Toplam {{points}} puan",
     "totalPointsValue_other": "Toplam {{points}} puan",
     "maxLevelReached": "En yüksek seviye",
-    "ptsToLevel": "Sonraki seviyeye {{points}} puan ({{level}})",
+    "ptsToLevel": "{{level}}. seviyeye {{points}} puan kaldı",
     "totalPoints": "Toplam puan",
     "status": "Durum",
     "pointsToNext": "Sonraki seviyeye kalan puan",
@@ -304,7 +305,7 @@
   },
   "leaderboard": {
     "title": "Sıralama",
-    "description": "Park yeri bulmaya yardımcı olan en aktif katkıcılar.",
+    "description": "Park yeri bulunmasına en çok katkı sağlayan sürücüler.",
     "rank": "Sıra",
     "points": "Puan",
     "loading": "Sıralama yükleniyor…",
@@ -312,7 +313,7 @@
     "emptyTitle": "Henüz katkı sağlayan yok",
     "emptyDescription": "Sıralamada yer almak için park yeri paylaşın ve doğrulayın.",
     "yourStanding": "Sizin durumunuz",
-    "podium": "Önde gelen katkıcılar",
+    "podium": "En çok katkı sağlayanlar",
     "level": "Seviye",
     "notRanked": "Henüz güncel ilk {{limit}} içinde değilsiniz. Sıralamada yükselmek için park yeri paylaşın ve doğrulayın.",
     "showingTop": "İlk {{limit}} gösteriliyor",
@@ -367,19 +368,19 @@
       },
       "smartReturnPrompt": {
         "title": "Bugün araç kullanacak mısınız?",
-        "body": "Dönmeden önce park kontrolü istiyorsanız Parkio’ya bildirin."
+        "body": "Araçla çıkıyorsanız dönüş saatinizi seçin; o saatten kısa süre önce evinizin çevresine bakalım."
       },
       "smartReturnAvailable": {
         "title": "Park yeri müsait olabilir",
-        "body": "Kayıtlı ev alanınız yakınında park yeri şu an müsait olabilir."
+        "body": "Kayıtlı ev alanınızın yakınında park yeri şu an müsait olabilir."
       },
       "warnings": {
         "pointsDeducted": {
-          "title": "Dikkat",
-          "body": "{{points}} puan kaybettiniz (ceza)."
+          "title": "Puanınız düştü",
+          "body": "{{points}} puan düşüldü. Nedeni puan geçmişinizde yazar."
         },
         "trustChanged": {
-          "title": "Dikkat",
+          "title": "Güven puanınız düştü",
           "body": "Güven puanınız {{previousScore}} değerinden {{newScore}} değerine {{directionLabel}}.",
           "direction": {
             "increased": "yükseldi",
@@ -391,8 +392,7 @@
           "body": "Park yeriniz yasal olmadığı veya riskli olduğu için reddedildi."
         },
         "accountSuspended": {
-          "title": "Uyarı",
-          "body": "Hesabınız moderasyon tarafından askıya alındı."
+          "title": "Hesabınız askıya alındı"
         },
         "spotRejectedByModerator": {
           "title": "Uyarı",
@@ -410,7 +410,7 @@
       },
       "system": {
         "accountRestored": {
-          "title": "Güncelleme",
+          "title": "Hesabınız yeniden açık",
           "body": "Hesabınız yeniden etkinleştirildi."
         },
         "appealResolved": {
@@ -430,8 +430,8 @@
           "laterSuspension": "Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor."
         },
         "moderationCaseResolved": {
-          "title": "Güncelleme",
-          "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
+          "title": "Hesabınızla ilgili inceleme bitti",
+          "body": "Kararı Raporlarım sayfasında görebilirsiniz."
         },
         "spotPublished": {
           "title": "Paylaşımınız yayında",

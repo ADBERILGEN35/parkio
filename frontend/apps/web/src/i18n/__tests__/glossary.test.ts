@@ -97,8 +97,17 @@ describe('Turkish voice and glossary (#680)', () => {
     ['analytics:title', 'Analitik'],
     ['settings:impact.trustScore', 'Güven puanı'],
     ['settings:trust.trustScore', 'Güven puanı'],
+    ['common:enums.UNTRUSTED', 'Çok düşük güven'],
     ['common:spotStatus.PENDING_VALIDATION', 'Doğrulanıyor'],
     ['common:spotStatus.FILLED', 'Dolu'],
+    ['common:spotStatus.REVIEW_FAILED', 'Zamanında incelenemedi'],
+    ['common:verificationResult.INVALID', 'Burada park yeri yok'],
+    ['media:upload.submit', 'Paylaş'],
+    ['media:upload.parkingContext', 'Park yerinin türü'],
+    ['parking:spotDetail.parkingContext', 'Park yerinin türü'],
+    ['parking:rejection.source.AI_POLICY', 'Otomatik kontrol'],
+    ['map:municipal.facilityType.offStreet', 'Otopark'],
+    ['map:municipal.freshness.static', 'Boş yer sayısı bilinmiyor'],
     ['common:freshness.recent', 'Az önce'],
     ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Ceza: reddedilen paylaşım'],
     ['common:legalStatus.LEGAL', 'Yasal görünüyor'],
@@ -122,7 +131,15 @@ describe('Turkish voice and glossary (#680)', () => {
     ['auth:authGate.contributeTitle', 'Share a spot'],
     ['auth:login.registerLink', 'Create account'],
     ['auth:authGate.register', 'Create account'],
+    ['common:enums.UNTRUSTED', 'Very low trust'],
     ['common:enums.SUPER_ADMIN', 'Super admin'],
+    ['common:spotStatus.REVIEW_FAILED', 'Not reviewed in time'],
+    ['common:verificationResult.INVALID', 'No parking spot here'],
+    ['media:upload.parkingContext', 'Kind of place'],
+    ['parking:spotDetail.parkingContext', 'Kind of place'],
+    ['parking:rejection.source.AI_POLICY', 'Automatic check'],
+    ['map:municipal.facilityType.offStreet', 'Car park'],
+    ['map:municipal.freshness.static', 'Free spaces not known'],
     ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
     ['admin:roles.SUPER_ADMIN', 'Super admin'],
     ['map:preview.directions', 'Directions'],
@@ -135,9 +152,9 @@ describe('Turkish voice and glossary (#680)', () => {
 
   it('uses none of the retired names or typos', () => {
     const retired =
-      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)|[Aa]rabayla/u;
+      /Bildirimlerim|Liderlik|Platform özeti|park noktas|Güven skor|Akıllı Dönüşü|Oyunlaştırma|promptu|bildirmediğiniz|Mevuut|Kayededildi|^Talepler$|[Pp]ark tale[pb]|[Kk]aldırım (?:park|alan)|[Aa]rabayla|[İi]nceleme başarısız|[Pp]ark bağlam|AI (?:kararı|doğrulama)|[Kk]atkıcı|Cadde dışı|[Ss]tatik (?:tesis|bilgi)|[Rr]esmi envanter|kaynak bulunamad|^Yeniden dene$|Güvenilmez|^Yasak$/u;
     expect(strings('tr').filter(([, value]) => retired.test(value))).toEqual([]);
-    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|\b[Ll]og(?:ged|ging)? out\b/u;
+    const retiredEn = /Report a parking spot|reported by other users|curb space|Super Admin|\b[Ll]og(?:ged|ging)? out\b|[Rr]eview failed|[Pp]arking context|AI (?:decision|validation)|\bneighbors?\b|Off-street|[Ss]tatic (?:facility|info)|[Oo]fficial inventory|that resource|Untrusted|^Forbidden$/u;
     expect(strings('en').filter(([, value]) => retiredEn.test(value))).toEqual([]);
   });
 

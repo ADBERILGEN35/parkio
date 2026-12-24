@@ -114,6 +114,15 @@ public final class ModerationCase {
                 decidedAt, decidedAt, decidedAt, null);
     }
 
+    /**
+     * Opens the case an administrator asks for about the account that shared a spot (PG-18). No report fed it, so its
+     * report count is zero.
+     */
+    public static ModerationCase openAboutSharer(UUID userId, ModerationReason reason, Instant now) {
+        return new ModerationCase(UUID.randomUUID(), ModerationTargetType.USER, userId, null, reason,
+                reason.defaultSeverity(), ModerationStatus.OPEN, null, 0, null, null, now, now, null, null);
+    }
+
     /** Records that another report fed into this still-open case. */
     public void registerAdditionalReport(Instant now) {
         this.reportCount++;

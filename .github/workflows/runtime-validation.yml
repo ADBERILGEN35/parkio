@@ -10,6 +10,7 @@ on:
       - "!docker/docker-compose.*-release-pin*.yml"
       - "services/**/Dockerfile"
       - "gradle/image-build.sh"
+      - "gradle/maven-central-mirror*"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/runtime-validation.yml"
       - "scripts/ci/compose-caddy-free-ports.yml"
@@ -175,6 +176,9 @@ jobs:
           key: gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
+
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
 
       - name: Build the service jars
         run: bash gradle/image-build.sh bootJar --no-daemon
@@ -443,6 +447,24 @@ jobs:
           test "$(grep -ic '^content-security-policy:' "$headers")" -eq 1
           grep -i '^content-security-policy:' "$headers" | grep -qF "$expected"
           grep -i '^content-security-policy:' "$headers" | grep -qF "$expected_img"
+
+      - name: Verify that no proxied answer names the software behind it
+        run: |
+          set -euo pipefail
+          edge="$(docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES port caddy 443)"
+          names=runtime-validation-artifacts/edge-software-headers.txt
+          # Caddy adds Via to every proxied answer since 2.10, and Server unless the site removes it.
+          for url in app.runtime-validation.localhost/login app.runtime-validation.localhost/api/v1/edge-check \
+            api.runtime-validation.localhost/api/v1/edge-check media.runtime-validation.localhost/parkio-media/none.jpg; do
+            echo "== $url"
+            curl -sS -k --retry 10 --retry-all-errors --retry-delay 2 --connect-to "${url%%/*}:443:$edge" \
+              -o /dev/null -D - "https://$url" | tr -d '\r'
+          done > "$names"
+          test "$(grep -c '^HTTP/' "$names")" -eq 4
+          if grep -i -E '^(server|via):' "$names"; then
+            echo "::error::an answer through Caddy carries Server or Via (docker/caddy/Caddyfile, header blocks)" >&2
+            exit 1
+          fi
 
       - name: Verify the media host is read-only at the edge
         run: |

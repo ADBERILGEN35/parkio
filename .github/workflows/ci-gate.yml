@@ -49,9 +49,20 @@ jobs:
       - name: The dead-letter redrive reaches Kafka from inside the stack
         run: python3 -m unittest scripts/ci/test_kafka_dlt_redrive.py
 
+      # The wrapper checks the Gradle it downloads. CI's builds ask a copy of Maven Central first, published images never.
+      # An image builds from every file that a service's jar is made of.
+      - name: What the Gradle builds get
+        run: python3 -m unittest scripts/ci/test_gradle_supply.py
+
       # A fresh clone runs these by path; the mode git recorded must allow it (H-14, #549).
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
+
+      # HEAD^1 is the base commit, so only the migrations that this pull request adds are read.
+      - name: New migrations do not hold a whole table without a limit
+        run: |
+          python3 -m unittest scripts/ci/test_check_migration_locks.py
+          python3 scripts/ci/check_migration_locks.py HEAD^1
 
       # HEAD is GitHub's merge of the pull request into its base, so HEAD^1 is the base commit. Only the
       # two gate files come from there. The workflows are those of the merge, read as data: they say

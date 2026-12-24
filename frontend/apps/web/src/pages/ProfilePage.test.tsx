@@ -1165,7 +1165,7 @@ describe('ProfilePage', () => {
     await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
 
     await waitFor(() => expect(screen.getByLabelText('Phone number (optional)')).toHaveValue('+905550000099'));
-    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save profile' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('refuses a changed plate that breaks the rule and sends a valid one in its stored form', async () => {
@@ -1350,7 +1350,9 @@ describe('ProfilePage', () => {
 
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(screen.getByLabelText('Display name')).toHaveValue('Ada');
-    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save profile' })).toHaveAttribute('aria-disabled', 'true');
+    // Not `disabled`: the pressed button keeps the keyboard.
+    expect(screen.getByRole('button', { name: 'Save profile' })).toHaveFocus();
   });
 
   it('keeps an edit made after a slow save as unsaved', async () => {
@@ -1373,15 +1375,14 @@ describe('ProfilePage', () => {
     await user.clear(city);
     await user.type(city, 'Ankara');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
-    // The form is disabled while the save runs.
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled());
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-busy', 'true');
     release();
     await screen.findByText('Saved.');
     await user.type(screen.getByLabelText('City (optional)'), ' Merkez');
 
     expect(screen.getByLabelText('City (optional)')).toHaveValue('Ankara Merkez');
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save profile' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save profile' })).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('keeps a shown field message through a background refresh', async () => {
@@ -1505,7 +1506,7 @@ describe('ProfilePage', () => {
     renderProfile();
 
     await screen.findByLabelText('Phone number (optional)');
-    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save profile' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('offers the language in the first profile section, once, and saves only the language', async () => {

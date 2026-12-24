@@ -2,6 +2,7 @@ package com.parkio.parking.application.port;
 
 import com.parkio.parking.externalsource.registry.FieldProvenanceSelection;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -84,6 +85,9 @@ public interface RegistryPersistencePort {
             long version) {}
 
     Optional<ProvenanceRow> findProvenance(UUID facilityId, String fieldName);
+
+    /** Every provenance row of these facilities, in one statement. */
+    List<ProvenanceRow> findProvenance(Collection<UUID> facilityIds);
 
     /**
      * DATA-WP-14: hard-delete a provenance row only when owned by {@code sourceKey}.

@@ -20,7 +20,9 @@ with actions/cache/restore (only Backend CI saves it, on api) and then runs:
       Hard-links ${GRADLE_USER_HOME:-~/.gradle}/caches/modules-2 to DEST/modules-2, without the lock
       files and gc.properties that a read-only cache must not carry, and the unpacked distribution that
       gradle/wrapper/gradle-wrapper.properties names to DEST/wrapper/dists. After a cache miss there is no
-      modules-2: DEST stays empty and the image builds download every dependency, as before. DEST must
+      modules-2 and the image builds download every dependency, as before. If Google's copy of Maven
+      Central answers, the script that lets Gradle ask it first goes to DEST/init.d
+      (gradle/maven-central-mirror.sh); the runner that filled the cache used the same one. DEST must
       be outside the repository, so that no `COPY . .` can copy it. Because DEST is replaced, stage
       refuses the repository, the Gradle cache, any directory inside or above either, and an existing
       directory that holds anything but a previous staging.
@@ -143,8 +145,8 @@ def stage(source: Path, dest: Path, repository: Path = ROOT, unpacked: list = ()
     `unpacked` (see distributions) to DEST/wrapper/dists.
 
     DEST is replaced, so it must be a directory of its own: not the repository, the Gradle cache or a
-    directory inside or above either, and, if it exists, nothing but a previous staging (a modules-2 and a
-    wrapper directory). Returns (artifacts, bytes) staged, (0, 0) when `source` does not exist."""
+    directory inside or above either, and, if it exists, nothing but a previous staging (a modules-2, a
+    wrapper and an init.d directory). Returns (artifacts, bytes) staged, (0, 0) when `source` does not exist."""
     dest = Path(os.path.realpath(dest))
     repository = Path(os.path.realpath(repository))
     if _overlaps(dest, repository):
@@ -158,7 +160,7 @@ def stage(source: Path, dest: Path, repository: Path = ROOT, unpacked: list = ()
         raise ValueError(f"{dest} is not a directory")
     if dest.exists():
         others = sorted(path.name for path in dest.iterdir()
-                        if path.name not in ("modules-2", "wrapper") or not path.is_dir())
+                        if path.name not in ("modules-2", "wrapper", "init.d") or not path.is_dir())
         if others:
             raise ValueError(f"{dest} holds more than a staged cache ({', '.join(others[:3])}); refusing to delete it")
         shutil.rmtree(dest)
@@ -170,6 +172,11 @@ def stage(source: Path, dest: Path, repository: Path = ROOT, unpacked: list = ()
         return 0, 0
     shutil.copytree(source, dest / "modules-2", ignore=_not_in_a_read_only_cache, copy_function=_link_or_copy)
     return artifacts(dest / "modules-2")
+
+
+def add_mirror(dest: str) -> None:
+    """Lets the image builds ask Google's copy of Maven Central first, as the runner that filled the cache did."""
+    subprocess.run(["bash", str(ROOT / "gradle" / "maven-central-mirror.sh"), dest], check=True)
 
 
 # --- compose-jars ----------------------------------------------------------------------------------
@@ -448,7 +455,8 @@ def main(argv: list) -> int:
         try:
             unpacked = distributions(home)
             files, size = stage(source, Path(args.dest), unpacked=unpacked)
-        except (OSError, ValueError) as error:
+            add_mirror(args.dest)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(f"{PREFIX}: FAIL: {error}", file=sys.stderr)
             return 2
         if files:

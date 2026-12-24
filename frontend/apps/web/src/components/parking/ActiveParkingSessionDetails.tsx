@@ -1,8 +1,9 @@
 import type { ParkingSessionResponse, ParkingSource } from '@parkio/types';
 import { Button, Icon, cn } from '@parkio/ui';
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { isFocusLost } from '@/components/routeFocus';
 import { claimUndoTime } from '@/data/parking/claimUndo';
 import '@/i18n/onDemandTexts';
 import { elapsedText } from '@/lib/parkingSessionElapsed';
@@ -83,6 +84,15 @@ export function ActiveParkingSessionDetails({
     actions.phase === 'confirming-stale-leave' ||
     actions.phase === 'completing';
 
+  // "Still parked" goes away with its question: the keyboard goes on from the action below it.
+  const findMyCarRef = useRef<HTMLButtonElement>(null);
+  const pressedStillParked = useRef(false);
+  useEffect(() => {
+    if (!pressedStillParked.current) return;
+    pressedStillParked.current = false;
+    if (isFocusLost()) findMyCarRef.current?.focus();
+  }, [showStaleConfirm]);
+
   return (
     <div
       role="region"
@@ -115,7 +125,6 @@ export function ActiveParkingSessionDetails({
           <p
             className="m-0 mt-xs text-label-sm font-medium tabular-nums text-on-surface-variant"
             data-testid="active-parking-elapsed"
-            aria-label={t('parkingSession.elapsedAria', { duration: elapsed })}
           >
             {t('parkingSession.elapsed', { duration: elapsed })}
           </p>
@@ -155,9 +164,11 @@ export function ActiveParkingSessionDetails({
               <Button
                 type="button"
                 className="min-w-0 flex-1 tight:basis-full"
-                onClick={() => void actions.confirmStillParked()}
-                disabled={staleConfirmBusy}
-                aria-busy={actions.phase === 'confirming-active'}
+                onClick={() => {
+                  pressedStillParked.current = true;
+                  void actions.confirmStillParked();
+                }}
+                busy={actions.phase === 'confirming-active'}
                 data-testid="active-parking-still-parked"
               >
                 {actions.phase === 'confirming-active'
@@ -198,8 +209,7 @@ export function ActiveParkingSessionDetails({
                 type="button"
                 className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmComplete()}
-                disabled={busy}
-                aria-busy={busy}
+                busy={busy}
                 data-testid="active-parking-confirm-stale-leave"
               >
                 {busy
@@ -221,6 +231,7 @@ export function ActiveParkingSessionDetails({
           </InlineConfirmPanel>
         ) : (
           <Button
+            ref={findMyCarRef}
             type="button"
             className="w-full"
             onClick={actions.findMyCar}
@@ -280,8 +291,7 @@ export function ActiveParkingSessionDetails({
                 type="button"
                 className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmComplete()}
-                disabled={busy}
-                aria-busy={busy}
+                busy={busy}
                 data-testid="active-parking-confirm-leave"
               >
                 {busy ? t('parkingSession.complete.busy') : t('parkingSession.complete.confirmCta')}
@@ -347,8 +357,7 @@ export function ActiveParkingSessionDetails({
                 variant="secondary"
                 className="min-w-0 flex-1 tight:basis-full"
                 onClick={() => void actions.confirmCancel()}
-                disabled={busy}
-                aria-busy={busy}
+                busy={busy}
                 data-testid="active-parking-confirm-cancel"
               >
                 {busy ? t('parkingSession.cancel.busy') : t('parkingSession.cancel.confirmCta')}

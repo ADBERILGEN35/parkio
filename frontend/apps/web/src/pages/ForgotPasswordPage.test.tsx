@@ -67,7 +67,7 @@ describe('ForgotPasswordPage', () => {
     [
       'tr',
       'E-posta',
-      /Talimatları gönder/,
+      /Bağlantı gönder/,
       'Bağlantı 1 saat geçerlidir. Birkaç dakika içinde gelmezse spam klasörüne bakın.',
     ],
     [

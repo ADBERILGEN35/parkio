@@ -2,13 +2,14 @@ import { isParkioApiError } from '@parkio/api-client';
 import type { AdminRoleName } from '@parkio/types';
 import { hasSuperAdminRole, isErasureLockedUserStatus } from '@parkio/types';
 import { Button, Card, EmptyState, LoadingState, PageShell, SoftBadge } from '@parkio/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { adminKeys } from '@/data/keys';
 import { withRetryWait } from '@/i18n/map-api-error';
 import { formatInstant, formatInstantWithSeconds } from '@/lib/format';
@@ -55,7 +56,7 @@ export function AdminUserDetailPage() {
     enabled: idValid,
   });
 
-  const mutate = useMutation({
+  const mutate = useAccountMutation(adminKeys.all, {
     mutationFn: async (reason: string) => {
       if (!pending) return;
       switch (pending.type) {

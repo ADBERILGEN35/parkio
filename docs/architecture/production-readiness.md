@@ -155,8 +155,8 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
     weekly + on PRs touching the backup scripts / compose / parking migrations + on demand): it
     seeds a canary row into every service DB, runs the real backup, restores each dump into a
     disposable `*_drill_*` DB, and **asserts the canary survives** — and for `parking` asserts the
-    real PostGIS objects restore (the `postgis` extension, the `idx_parking_spots_location` GiST
-    index, the `trg_parking_spots_sync_location` trigger) and that a live spatial query still works
+    real PostGIS objects restore (the `postgis` extension, the `idx_parking_spots_location_live`
+    GiST index, the `trg_parking_spots_sync_location` trigger) and that a live spatial query still works
     (applying the real `V*.sql` migrations first when the schema is absent). This proves
     restorability on real postgres/postgis images on every run. **Still recommended before relying
     on it in production:** run the drill once **on the actual VPS host** against the live data path,
@@ -217,7 +217,7 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
   (Multi-AZ). Not needed for beta; **required** for public production.
 - **PostGIS** continuity: verify the extension version, GiST index, and the location trigger
   migrate cleanly on the managed instance (the existing `ParkingPostgisIntegrationTest` validates
-  this against `postgis/postgis:16-3.4` — keep the managed version aligned).
+  this against `postgis/postgis:16-3.7` — keep the managed version aligned).
 
 ---
 
@@ -317,7 +317,7 @@ Today: secrets live only in git-ignored `.env`. Good hygiene, but not a producti
 |--------|----------------|----------|
 | **JWT RSA private key** (`PARKIO_JWT_PRIVATE_KEY_PEM`) | Secrets manager (e.g. AWS Secrets Manager / GCP Secret Manager / Doppler / SOPS-encrypted) | **Implemented — key-id rollover.** auth signs with the active `PARKIO_JWT_KEY_ID`; previous public keys go in `PARKIO_JWT_ADDITIONAL_PUBLIC_KEYS_JSON` so the JWKS (and auth's own verifier) accept old tokens until they expire. Gateway picks up the new `kid` via JWKS cache TTL. Runbook in `docker/README.md`. |
 | **Gateway internal secret** (`PARKIO_GATEWAY_INTERNAL_SECRET`) | Secrets manager | **Implemented — dual-accept window** via `PARKIO_GATEWAY_INTERNAL_ACCEPTED_SECRETS` (see §7). |
-| **DB credentials** (per-service roles) | Secrets manager; injected as `SPRING_DATASOURCE_*` | Rotate per provider; update secret + rolling restart. |
+| **DB credentials** (per-service roles) | Secrets manager; injected as `SPRING_DATASOURCE_*` | First in the database, then in the env file, then recreate the service: [secret-expiration.md](../operations/runbooks/secret-expiration.md#database-password). |
 | **S3/MinIO credentials** | Secrets manager | Rotate access keys; scope to one bucket. |
 | **Grafana admin / Redis (if AUTH) / broker SASL creds** | Secrets manager | Periodic. |
 
@@ -500,10 +500,22 @@ When Resend is selected, missing API key or from address fails startup. With the
 logging also fails startup. Delivery is observable through
 `email_sent_total`, `email_failed_total`, and `email_verification_sent_total`.
 
+auth-service limits its mails of all kinds together to 5 in 24 hours per address
+(`PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS`) and to 60 an hour over all addresses
+(`PARKIO_AUTH_MAIL_HOURLY_LIMIT`), and registrations to 20 an hour per client address
+(`PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT`). `email_withheld_total` (tag `limit`:
+`address` or `all`) and `registration_client_limited_total` count what they refuse. The
+hourly limit must fit the plan of the mail provider: 60 an hour is more than a plan with
+100 mails a day allows, so it slows a flood down but does not keep such a plan from
+running out. An address that has used up its five keeps a link that works
+(`services/auth-service/README.md`, "Limits of mails and registrations").
+
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.
-`POST /api/v1/auth/forgot-password` always returns `200 OK`. A one-hour reset link goes
+`POST /api/v1/auth/forgot-password` returns `200 OK` whatever the account (`503`, also for
+every address, while Redis cannot answer the request cooldown). A reset link (one hour, or
+until the next mail can go out when it is the last one the address gets for now) goes
 to an active account, to one whose address is not verified yet, and to a verified
 suspended one, which stays suspended: its owner needs the password for the appeal. All
 other states get the same client response. Reset tokens are generated from 256 bits of randomness, stored only as
@@ -624,11 +636,12 @@ Security CI runs on PRs, pushes to `master`, weekly, and on demand:
 > Details: **[`docs/operations/supply-chain-security.md`](../operations/supply-chain-security.md)**.
 
 All scan reports are uploaded as workflow artifacts on every run. Trivy steps authenticate to
-`ghcr.io` with the workflow `GITHUB_TOKEN`, run the official pinned Trivy Docker image
-(`TRIVY_IMAGE`), and cache `.cache/trivy` with `actions/cache` to avoid anonymous vulnerability-DB
-rate limits (`TOOMANYREQUESTS`) and scanner-version drift. Trivy is not installed on the GitHub
-runner. To update Trivy, change `TRIVY_IMAGE` in `.github/workflows/security-ci.yml` and rerun
-Security CI. Dependency artifacts are uploaded as `trivy-dependencies-reports`; image artifacts
+`ghcr.io` with the workflow `GITHUB_TOKEN`, run the official Trivy Docker image pinned by digest in
+`.github/actions/trivy-image/Dockerfile` (`TRIVY_IMAGE`), and cache `.cache/trivy` with
+`actions/cache` to avoid anonymous vulnerability-DB rate limits (`TOOMANYREQUESTS`) and
+scanner-version drift. Trivy is not installed on the GitHub runner. Dependabot updates it in that
+Dockerfile, for every workflow at once ([`workflow-security.md`](../operations/workflow-security.md)).
+Dependency artifacts are uploaded as `trivy-dependencies-reports`; image artifacts
 are uploaded per service as `trivy-image-<service>-reports`. A final `summary` job prints the
 policy and per-gate result (including whether CodeQL ran or was skipped) to the run summary.
 
@@ -920,6 +933,13 @@ parking-search/notification decision is persisted. Expired in-progress claims ca
 retried, while completed checks and sent notifications remain single-day idempotency
 guards.
 
+A check is handed out until the end of the return's day, so after an outage it can have its turn
+hours after the planned return. When that is more than `PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE`
+(60m) ago, the check ends without a search and without a notice: the user is home. It counts in
+`parkio_smart_return_return_checks_too_late_total`. The plan is completed as after a check that
+found nothing, so the apps tell the two apart by the time: `todayReturnCheckCompletedAt` is then
+more than 60 minutes after `todayExpectedReturnAt`.
+
 A completion applies only to its own claim (#787). Each claimed check carries its claim's
 instant (`claimedAt`, as stored, to the microsecond), and the scheduler sends it back with
 the completion. user-service applies the completion only while that claim is still the
@@ -955,11 +975,13 @@ equivalent database encryption controls.
 notification-service's `SmartReturnScheduler` sends each Smart Return user one morning prompt a
 day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDULER_ZONE`:
 - **Batches.** Each run claims due users from user-service in batches until a batch comes back
-  short. It claims no more after `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
+  short. A claim names the last user of the batch before (`after`), and user-service goes on behind
+  them instead of passing over everyone it handed out already (DB-14). A run's first claim names no
+  one: a user who became due since the last run can stand anywhere. The run claims no more after
+  `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
   users with the defaults), or once it has run for `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`
-  (60s). The next run goes on with the rest. The bounds exist because a run holds
-  notification-service's default scheduler thread, which the outbox relay, the retention cleanup
-  and the return checks share.
+  (60s). The next run goes on with the rest. The bounds exist because a run holds the one thread of
+  the Smart Return scheduler, which the return checks share.
 - **The batch in progress.** A run always finishes the batch it claimed, so a run can last up to
   the budget plus one batch. A slow user-service stretches a batch: each prompt's locale lookup can
   wait out its 2s read timeout, so a batch of 100 can take about 200s.
@@ -992,9 +1014,10 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
 | `parkio.smart-return.scheduler.batch-size` | `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` | `100` | Users per claim, for the prompt and the return checks; 1 to 500 |
 | `parkio.smart-return.scheduler.morning-prompt-max-batches` | `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` | `10` | Claims per morning run; 1 to 100 |
 | `parkio.smart-return.scheduler.morning-prompt-run-budget` | `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET` | `60s` | Time after which a run claims no more; above 0 and at most 5m |
+| `parkio.smart-return.scheduler.return-check-max-late` | `PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE` | `60m` | How long after the planned return a return check still looks for spots; above 0 |
 
 notification-service refuses to start with a value out of these bounds. `docker/docker-compose.apps.yml`
-maps the four variables from the host `.env` into the container, with the same defaults;
+maps these variables from the host `.env` into the container, with the same defaults;
 `scripts/slack_biz/deploy/civo/validate-compose-integration.sh` fails if the two drift apart.
 
 `parkio_smart_return_morning_prompt_runs_capped_total` counts the runs that stopped with users

@@ -341,7 +341,7 @@ configured so the contracts above hold and evolve safely:
 | `mediaId` | UUID (string) | yes | The stored media object's id (the external reference other services hold). |
 | `ownerUserId` | UUID (string) | yes | Uploading user (authUserId). |
 | `bucketName` | string | yes | Storage bucket (internal). |
-| `objectKey` | string | yes | Generated storage object key (internal; never user-derived). |
+| `objectKey` | string | yes | Generated storage object key (internal; random, never user-derived). Photos stored by earlier versions have the uploader's id in it. |
 | `contentType` | string | yes | Normalized stored MIME type. Uploads are currently re-encoded to `image/jpeg`. |
 | `fileSize` | integer | yes | Normalized stored size in bytes (> 0). |
 | `checksum` | string | yes | SHA-256 hex of the normalized stored content (duplicate-detection key). |
@@ -452,8 +452,8 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | Publication time. |
 
 - **Version:** 1. **Compatibility:** append-only.
-- **Consumer behavior: `notification-service`.** It reads `eventId`, `parkingSpotId` and
-  `ownerUserId` and ignores the other fields.
+- **Consumer behavior: `notification-service`.** It reads `eventId`, `parkingSpotId`,
+  `ownerUserId` and `occurredAt`, the time the notice carries, and ignores the other fields.
   - **Notice:** one in-app notification (plus one push attempt per active device token, as for
     every notification) of type `SYSTEM`, metadata `messageKey=spotPublished`, `parkingSpotId`,
     `deeplink=/spots/{parkingSpotId}`. The title and body are rendered in the owner's language.
@@ -463,8 +463,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   - **One notice per publication:** the upload reward gamification-service pays for the same
     activation (`PointsEarned`, `sourceType=PARKING_UPLOAD`, `relatedEventId` = this `eventId`)
     gets no notice of its own. Its `points` and `totalPoints` are added to the publication
-    notice in place: same row, read state and creation time, no second push and no second
-    `NotificationCreated`. The text then says that the share is live and what it earned. Both
+    notice in place: same row and read state, the time of the earlier of the two events, no
+    second push and no second `NotificationCreated`. The text then says that the share is live
+    and what it earned. Both
     handlers claim the inbox key `nameUUIDFromBytes("SpotPublishedNotice|" + eventId)` (event
     type `SpotPublishedNotice`) in the transaction that creates the notice, and the notice's id
     is `nameUUIDFromBytes("SpotPublishedNotice|notification|" + eventId)`, so the second event
@@ -476,7 +477,8 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
   - **Push:** one push attempt per notice and device token, queued by the event that creates
     the notice; the event that rewrites it queues none. The delivery worker reads the notice
     when it sends, so the push normally carries the final text; one sent between the two
-    events carries what the notice said then.
+    events carries what the notice said then. A publication handled more than an hour late
+    queues none ("Late events" under "Decision notices: notification-service consumer").
   - **Order:** the activation is normally handled first. The two events come from different
     topics, so the reward can be handled first; it is then announced as any reward
     (`POINT_EARNED`, `pointEarned`) under the derived id, and the activation rewrites that
@@ -489,7 +491,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     attempt, no key.
   - **Key lifetime:** the key lives as long as inbox rows
     (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
-    retention removes it: 90 days after it was created by default, never less than 38 days (a
+    retention removes it: 90 days after its `createdAt` by default, never less than 38 days (a
     shorter setting removes nothing; see the service README). Both handlers therefore also look
     for the notice itself. An activation replayed after the key is gone (a dead-letter replay, a
     consumer offset reset) finds its notice and leaves it as it is, and a reward that arrives
@@ -497,10 +499,11 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
     that finds its own `points` and `totalPoints` in the notice and adds nothing. An activation
     or a reward replayed after the notice is gone would announce it again. The topics give an
     event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
-    every notice for as long as an event of it can come back. The floor counts from the notice, the
-    37 days from each event's append: it holds while a reward is appended within about a day of
-    the activation. A later one, or a dead-letter re-drive (14 days and a 7-day roll after the
-    record was dead-lettered), can come back later; the default 90 days leave 52 days for that.
+    every notice for as long as an event of it can come back. The floor counts from the notice's
+    `createdAt`, the time of its first event, the 37 days from each event's append: it holds while
+    both events are appended within about a day of the publication. A later one, or a dead-letter
+    re-drive (14 days and a 7-day roll after the record was dead-lettered), can come back later;
+    the default 90 days leave 52 days for that.
   - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, or an unreadable
     payload, throws before the inbox claim. The listener's error handler retries the record
     twice and then publishes it to `parkio.dlt.notification` and moves on.
@@ -790,11 +793,16 @@ how `notification-service` consumes it.
 - **Notice:** the owner's one notice of the rejection (D-B8; see "Decision notices:
   notification-service consumer"), with one push attempt per active device token, as for every
   notification. Metadata: `source` (`AI` or `MODERATOR`), `reasonCode`, `parkingSpotId`,
-  `deeplink=/my-spots`, and `appliedAfterEnd=true` when the event says so (C5). Without a charge
+  `deeplink=/my-spots`, and `appliedAfterEnd=true` (C5) and `wasPublished=true` (PG-11) when the
+  event says so; each key is there only with the value `true`. Without a charge
   it is a `SYSTEM` notice, `messageKey=spotRejected`; once the points or trust the rejection cost
   join it, a `WARNING`, `messageKey=spotRejectedPenalty`, that names them. A rejection that cost
   nothing names nothing (C17). The title and body are rendered in the owner's language and differ
-  by `source`. A `reasonCode` the service does not know is stored as `OTHER`.
+  by `source`. After an automatic refusal the body says that the place can be shared again with a
+  new photo (PG-3). After the rejection of a published spot (`wasPublished=true`, and every
+  `spotRejectedPenalty`) it says that the reason and the appeal are in "My reports"
+  (PG-11); a refusal in the review queue cannot be appealed, and its body leads to "My spots". A
+  `reasonCode` the service does not know is stored as `OTHER`.
 - **One notice per rejection:** the notice's id is derived from this event's `eventId`
   (`nameUUIDFromBytes("DecisionNotice|notification|" + eventId)`), which gamification-service
   names as the `relatedEventId` of the owner's penalty, whichever of this event and the
@@ -804,14 +812,14 @@ how `notification-service` consumes it.
   + parkingSpotId)` (event type `SpotRejectionNotice`), so the legacy event adds nothing after it.
   When the owner already has a notice an earlier image wrote under the per-spot id
   (`nameUUIDFromBytes("SpotRejectionNotice|notification|" + parkingSpotId)`), this event rewrites
-  that notice in place (same row, read state and creation time, no second push) instead of adding
-  a second one.
+  that notice in place (same row and read state, the time of the earlier event, no second push)
+  instead of adding a second one.
 - **Order:** the applied rejection and the penalty's `PointsDeducted` and `TrustScoreUpdated`
   arrive on different topics in either order. Whichever comes first creates the notice; the
   others join it in place under a row lock.
 - **Key lifetime:** the key lives as long as inbox rows
   (`parkio.lifecycle.retention.inbox-retention`, 30 days). The notice lives until notification
-  retention removes it: 90 days after it was created by default, never less than 38 days (a
+  retention removes it: 90 days after its `createdAt` by default, never less than 38 days (a
   shorter setting removes nothing; see the service README). The handlers therefore also look for
   the notice itself, by its id. An event replayed after the key is gone (a dead-letter replay, a
   consumer offset reset) finds its notice and adds nothing it already says, so the owner is not
@@ -820,10 +828,11 @@ how `notification-service` consumes it.
   the owner again, which the one notice per decision of D-B8 does not allow. The topics give an
   event back for at most 37 days (30 days and a 7-day segment roll), so the 38-day floor keeps
   every notice for as long as an event of its decision can come back. The floor counts from the
-  notice, the 37 days from each event's append: it holds while a decision's events are appended
-  within about a day of the first, as gamification-service appends the points and trust a
-  decision moves. A later event, or a dead-letter re-drive (14 days and a 7-day roll after the
-  record was dead-lettered), can come back later; the default 90 days leave 52 days for that.
+  notice's `createdAt`, the time of its first event, the 37 days from each event's append: it
+  holds while a decision's events are appended within about a day of the first, as
+  gamification-service appends the points and trust a decision moves. A later event, or a
+  dead-letter re-drive (14 days and a 7-day roll after the record was dead-lettered), can come
+  back later; the default 90 days leave 52 days for that.
 - **Contract breaks:** a missing `eventId`, `parkingSpotId` or `ownerUserId`, a `source` other
   than `AI` or `MODERATOR`, or an unreadable payload throws before the inbox claim. The
   listener's error handler retries the record twice and then publishes it to
@@ -836,9 +845,9 @@ One decision, one notice (owner decision D-B8, 2026-12-10). The events of a deci
 decision's notice or joins it. The notice's id is derived from the decision's id
 (`nameUUIDFromBytes("DecisionNotice|notification|" + decisionId)`). The first event creates the
 notice, with one push attempt per active device token; every later one rewrites it in place under
-a row lock (same row, read state and creation time, no second push), adding only what it does not
-say yet, so a redelivery or a replay changes nothing (how long a notice stays: "Key lifetime"
-under "ParkingSpotRejectionApplied: notification-service consumer"). The owner fence runs first:
+a row lock (same row and read state, no second push), adding only what it does not say yet, so a
+redelivery or a replay changes nothing (how long a notice stays: "Key lifetime" under
+"ParkingSpotRejectionApplied: notification-service consumer"). The owner fence runs first:
 an erased user gets nothing. A level change (`UserLevelChanged`, `LEVEL_UP`) is never folded into
 a decision's notice: it stays a notification of its own on every path. Points and trust changes
 that belong to no decision are notices of their own, as before.
@@ -854,20 +863,31 @@ that belong to no decision are notices of their own, as before.
   `UserSuspended` and `UserRestored` that carry a case (the decision or the appeal tells them),
   auth-service's re-emission of an old suspension, and `PointsDeducted` / `TrustScoreUpdated`
   with `refund = true` that name no decision. The admin panel's suspension and restoration
-  (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
+  (`origin = ADMIN_PANEL`, or no case) and auth-service's correction of a decision it refused (no
+  case) belong to no decision and are still told by those events.
 - **Account status, once per change:** a `UserSuspended`, a `UserRestored` or a `RESTORE_USER`
-  decision tells nothing while the user's newest notice about the account's status
-  (`accountSuspended`, `accountRestored`, or an appeal that restored the account) already says
-  that status. So a re-emitted suspension (any id) or an event replayed after its inbox row
-  expired adds no second notice, and a moderator's restore, which since #993 (D-A5) sends
-  `UserRestored` without a case beside its decision, is one notice whichever comes first. A
-  user's status changes wait for each other (a transaction-scoped lock per user), so of two
-  events of the same change handled at once the second reads the first's notice and tells
-  nothing. Each change also claims an inbox key (`AccountStatusNotice`) derived from the notice
-  it follows, or from its own event when no status notice is there. Notification retention
-  never removes a user's newest account-status notice (review of #987). A `UserSuspended` still
+  decision tells nothing when the user's notice about the account's status (`accountSuspended`,
+  `accountRestored`, or an appeal that restored the account) next before or next after the
+  event's `occurredAt` already says that status. So a re-emitted suspension (any id) or an event
+  replayed after its inbox row expired adds no second notice, and a moderator's restore, which
+  since #993 (D-A5) sends `UserRestored` without a case beside its decision, is one notice
+  whichever comes first. The time decides and not the order of arrival: a suspension handled
+  after the restoration that ended it is told below that restoration, and the next suspension is
+  news again. A user's status changes wait for each other (a transaction-scoped lock per user),
+  so of two events of the same change handled at once the second reads the first's notice and
+  tells nothing. Each change also claims an inbox key (`AccountStatusNotice`) derived from the
+  notice it follows, or from its own event when no status notice is before it. Notification
+  retention never removes a user's newest account-status notice (review of #987). A `UserSuspended` still
   deactivates the user's device tokens. A moderator's `SUSPEND_USER` decision is always told:
   it names the case to appeal.
+- **Late events (every notice, a decision's or not):** a notice's `createdAt`, which orders the
+  list and is its cursor, is the `occurredAt` of its event, and the earliest one when several
+  events make one notice, whichever is handled first. An event without a time (auth-service sends
+  the epoch for one it does not know), or with one in the future, is told as of now. An event
+  older than `parkio.notification.delivery.push.max-age` (60 minutes) when it is handled, because
+  notification-service was away or an operator redrove a dead letter, still becomes a notice: it
+  stands at its own time in the list, counts as unread and queues no push, whatever its type.
+  `NotificationCreated` keeps the time the notice was written.
 - **Held facts:** a fact held for a decision whose notice never comes (the undo was lost, or
   its owner was erased) is removed by notification retention (`held_at` older than the
   notification retention, counted in its gauge) or, with the user's other data, by account
@@ -1572,8 +1592,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 ## UserSuspendedEvent / UserRestoredEvent
 
 - **Producers:** `moderation-service`, for its case decisions, and `auth-service`, for the admin
-  panel's suspensions and restorations and for re-emitted suspensions (topic
-  `parkio.moderation.action`, `aggregateType=User`, auth-service `AuthUser`, `aggregateId=userId`).
+  panel's suspensions and restorations, for re-emitted suspensions and for the correction of a
+  decision it refused (topic `parkio.moderation.action`, `aggregateType=User`, auth-service
+  `AuthUser`, `aggregateId=userId`).
 - **Consumers:** `user-service` (profile account status; events arriving before the
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
@@ -1581,8 +1602,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   resurrecting old tokens; a decision of moderation-service is also a row in the admin audit
   log, with `caseId`, `caseReason` and `moderatorId`; for a SUPER_ADMIN account it applies only
   an active SUPER_ADMIN's decision, and never one that suspends the last SUPER_ADMIN who can
-  sign in), `notification-service` (inform the user; a suspension also
-  deactivates the user's active device tokens registered no later than its `occurredAt`),
+  sign in; it corrects a decision it refuses, see below), `notification-service` (inform the user;
+  a suspension also deactivates the user's active device tokens registered no later than its
+  `occurredAt`),
   `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
   suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on
   restore, without touching points or level; skips an erased user),
@@ -1619,6 +1641,16 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /
   `leaderboard_exclusions.changed_at`), so a stale
   out-of-order restore never overrides a newer suspension (and vice versa).
+- **Correction of a refused decision (auth-service):** no other consumer knows that the account is a
+  SUPER_ADMIN's, so they apply the decision auth-service refuses. In the transaction that refuses
+  it, auth-service sends the status the account keeps: `UserRestored` after a refused suspension
+  (nothing when the account is suspended or banned already), `UserSuspended` after a refused
+  restore. Its `occurredAt` is the refused event's plus one millisecond. Both events have the same
+  key and so the same partition, and a consumer that still reads them the other way round, because
+  the refused one was dead-lettered and sent again, ends with the same status; a decision made
+  since is later than the correction and wins over it. The correction names no case, no moderator
+  and no origin, like a re-emission. An older consumer applies it as any other restoration or
+  suspension; an older auth-service sends none, and the account stays locked out.
 - **Which suspension a restoration lifts (auth-service, D-A5):** auth-service keeps the `caseId` of
   the suspension in place (`auth_users.suspension_case_id`; none when the event names the all-zero
   id, and none for suspensions recorded before the column). A `UserRestored` naming the all-zero
@@ -1631,10 +1663,10 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
-| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). moderation-service: the decided case's id (the appealed case's for a restore after an accepted appeal), and the all-zero id for a moderator's `RESTORE_USER` decision, an explicit restore of the account (D-A5, see above). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
+| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). moderation-service: the decided case's id (the appealed case's for a restore after an accepted appeal), and the all-zero id for a moderator's `RESTORE_USER` decision, an explicit restore of the account (D-A5, see above). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration, a re-emission and the correction of a refused decision. |
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
-| `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know. |
-| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. |
+| `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know, and on the correction of a refused decision. |
+| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. The correction of a refused decision: the refused event's time plus one millisecond. |
 | `origin` | string or null | no | `UserSuspended` only: `"ADMIN_PANEL"` on auth-service's admin-panel suspensions; null or absent otherwise. |
 | `caseReason` | string | no | Additive: the reason code of that case (`ModerationReason`, e.g. `ABUSE_REPORT`; for a restore after an accepted appeal, the reversed case's), so a consumer can record why without the free text. moderation-service sets it on every event it writes from this release; absent in older events and in auth-service's `ADMIN_PANEL` suspensions. Consumers ignore unknown fields. |
 

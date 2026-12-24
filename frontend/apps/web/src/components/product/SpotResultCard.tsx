@@ -257,7 +257,7 @@ function SpotResultCardImpl({
           <Link
             to={`/spots/${spot.id}`}
             state={detailState}
-            className="inline-flex flex-1 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+            className="inline-flex flex-1 items-center justify-center gap-xs rounded-full bg-primary px-md py-sm text-label-md font-semibold text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             <Icon name="arrow_forward" className="text-[1rem] leading-none" />
             {t('preview.viewDetails')}
@@ -293,11 +293,10 @@ function getVehicleCompatibility(
 ): { compatible: boolean; label: string } | null {
   if (!userVehicleType) return null;
   const compatible = spotFitsVehicle(spotTypes, userVehicleType);
-  const vehicle = enumLabel(userVehicleType, t);
   return {
     compatible,
     label: compatible
-      ? t('preview.fitsYour', { vehicle })
-      : t('preview.notListedFor', { vehicle }),
+      ? t('preview.fitsYour')
+      : t('preview.notListedFor', { vehicle: enumLabel(userVehicleType, t) }),
   };
 }

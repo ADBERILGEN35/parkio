@@ -286,7 +286,7 @@ export function RegisterPage() {
               href="https://parkio.dev/"
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-xs self-center text-center text-label-sm font-medium text-on-surface-variant underline-offset-2 hover:text-on-surface hover:underline focus:outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="mt-xs self-center text-center text-label-sm font-medium text-on-surface-variant underline-offset-2 hover:text-on-surface hover:underline focus:outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-primary"
             >
               {t('auth:register.learnMoreAboutParkio')}
             </a>
@@ -387,7 +387,7 @@ export function RegisterPage() {
 
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
 
-        <Button type="submit" disabled={isSubmitting} className="w-full">
+        <Button type="submit" busy={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:register.submitting') : t('auth:register.submit')}
           {isSubmitting ? null : <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />}
         </Button>

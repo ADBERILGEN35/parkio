@@ -101,9 +101,7 @@ describe('ActiveParkingSessionDetails', () => {
     expect(screen.getByTestId('active-parking-session-card')).toBeInTheDocument();
     expect(screen.getByText('Parked')).toBeInTheDocument();
     expect(screen.getByTestId('active-parking-source')).toHaveTextContent('Saved by you');
-    const elapsed = screen.getByTestId('active-parking-elapsed');
-    expect(elapsed).toHaveTextContent(/^Parked for \d+ (hr|min)/);
-    expect(elapsed).toHaveAccessibleName(/^Elapsed parking time \d+ (hr|min)/);
+    expect(screen.getByTestId('active-parking-elapsed')).toHaveTextContent(/^Parked for \d+ (hr|min)/);
     expect(screen.queryByText(session.id)).not.toBeInTheDocument();
     expect(screen.queryByText(/38\.42/)).not.toBeInTheDocument();
 
@@ -485,8 +483,24 @@ describe('ActiveParkingSessionDetails', () => {
     });
     expect(await screen.findByTestId('active-parking-leave')).toBeInTheDocument();
     expect(screen.queryByTestId('active-parking-stale-confirm')).not.toBeInTheDocument();
+    // The question took the pressed button with it.
+    expect(screen.getByTestId('active-parking-find-my-car')).toHaveFocus();
     await user.click(screen.getByTestId('active-parking-find-my-car'));
     expect(onFocusCar).toHaveBeenCalledOnce();
+  });
+
+  // The parking history keeps the place of an ended session, with "Open in maps" and "Share" (AY-11).
+  it.each([
+    ['en', 'Leave parking?', 'The session will be completed. This cannot be undone.'],
+    ['tr', 'Park yerinden ayrılıyor musunuz?', 'Oturum tamamlanacak. Bu işlem geri alınamaz.'],
+  ] as const)('warns only of what ending a forgotten session really does (%s)', async (locale, title, warning) => {
+    await withLocale(locale);
+    const confirmedAt = '2026-07-20T10:00:00.000Z';
+    renderCard({ ...session, startedAt: confirmedAt, lastConfirmedAt: confirmedAt });
+
+    await userEvent.setup().click(await screen.findByTestId('active-parking-already-left'));
+
+    expect(await screen.findByRole('dialog', { name: title })).toHaveAccessibleDescription(warning);
   });
 
   it('asks for a second confirmation before completing after I already left', async () => {
@@ -541,8 +555,10 @@ describe('ActiveParkingSessionDetails', () => {
       lastConfirmedAt: '2026-07-20T10:00:00.000Z',
     };
     let answer: () => void = () => undefined;
+    let requests = 0;
     server.use(
       http.post(`${API_BASE}/parking/sessions/${stale.id}/complete`, async () => {
+        requests += 1;
         await new Promise<void>((resolve) => {
           answer = resolve;
         });
@@ -567,7 +583,12 @@ describe('ActiveParkingSessionDetails', () => {
     await user.click(await screen.findByTestId('active-parking-confirm-stale-leave'));
 
     // While the request runs the card does not flip back to "still parked here?".
-    await waitFor(() => expect(screen.getByTestId('active-parking-confirm-stale-leave')).toBeDisabled());
+    await waitFor(() =>
+      expect(screen.getByTestId('active-parking-confirm-stale-leave')).toHaveAttribute('aria-busy', 'true'),
+    );
+    // A second press sends nothing: there is one answer to give below.
+    await user.click(screen.getByTestId('active-parking-confirm-stale-leave'));
+    expect(requests).toBe(1);
     expect(screen.getByTestId('active-parking-stale-leave-confirm')).toBeInTheDocument();
     expect(screen.queryByTestId('active-parking-stale-confirm')).not.toBeInTheDocument();
 

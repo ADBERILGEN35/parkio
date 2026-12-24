@@ -61,12 +61,14 @@ Full local stack:
 
 ```bash
 cd docker
-cp .env.example .env
+cp .env.example .env          # then set PARKIO_JWT_PRIVATE_KEY_PEM in it
 docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build
 ```
 
-See [docker/README.md](docker/README.md) before running hosted-beta overlays or
-operator scripts.
+[How to make that key](docker/BETA_RUNBOOK.md#generate-the-jwt-signing-key-required). With Docker Desktop add `--scale node-exporter=0` to the last line.
+
+See [docker/README.md](docker/README.md) for the local stack, and
+[HOSTED-BETA-RUNBOOK.md](HOSTED-BETA-RUNBOOK.md) before running hosted-beta overlays or operator scripts.
 
 ## Pull Request Expectations
 

@@ -154,8 +154,8 @@ public class TrustShadowApplicationService {
     private record Update(TrustEvaluation evaluation, TrustSnapshot next) {}
 
     /**
-     * Whether the update can start from the locked snapshot (the normal case, as outcomes are claimed in
-     * evaluation order): the snapshot is of this policy version, no ledger row of that version is later
+     * Whether the update can start from the locked snapshot (the normal case, as outcomes are claimed in the
+     * order they were stored): the snapshot is of this policy version, no ledger row of that version is later
      * than it, and the evidence is. Anything else refolds the ledger. The snapshot may be later than the
      * newest ledger row, or have none left: the outcome retention deletes the rows and keeps the snapshot.
      */

@@ -1,32 +1,34 @@
 import type { MunicipalFacility } from '@parkio/types';
 import {
-  formatMunicipalDataSourcesLine,
   type MunicipalFreshnessClock,
-  municipalAvailabilityCopyKey,
-  municipalDataSourceLabels,
-  municipalFreshnessCopyKey,
+  municipalClosedNow,
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import { Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuthStore } from '@/auth/store';
-import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { hasMunicipalSource } from '@/lib/carParkKind';
-import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
-import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
-import { municipalSpacesText } from '@/lib/municipalOccupancyText';
+import { accessIcon } from '@/lib/municipalAccess';
+import { municipalOccupancyAgeLabel, municipalReadingsEnded } from '@/lib/municipalOccupancyAge';
+import {
+  municipalAvailabilityText,
+  municipalClosedText,
+  municipalStatusText,
+} from '@/lib/municipalOccupancyText';
+import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { DataSourceCredits } from './DataSourceCredits';
 
 export interface SelectedMunicipalFacilityPreviewProps {
   facility: MunicipalFacility;
   distanceMeters?: number | null;
   onClose: () => void;
   className?: string;
-  /** Hide Park Here while an ACTIVE session already exists. */
-  parkHereEnabled?: boolean;
+  /** "Park here" for a signed-in driver. A slot, so that the public page does not load the code of it. */
+  parkHere?: ReactNode;
   /**
    * When set, "View details" invokes this instead of navigating to the
    * facility detail route (anonymous auth-gate / custom owners).
@@ -50,14 +52,13 @@ export function SelectedMunicipalFacilityPreview({
   distanceMeters = null,
   onClose,
   className,
-  parkHereEnabled = true,
+  parkHere,
   onViewDetails,
   showViewDetails = true,
   freshnessClock,
 }: SelectedMunicipalFacilityPreviewProps) {
   const { t } = useTranslation('map');
   const { search: mapSearch } = useLocation();
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const municipal = hasMunicipalSource(facility);
   const title =
     facility.displayName?.trim() ||
@@ -65,13 +66,10 @@ export function SelectedMunicipalFacilityPreview({
     t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
-  const dataSourceLabels = municipalDataSourceLabels(facility);
-  const dataSourceLine = formatMunicipalDataSourcesLine(facility);
-  const dataSourceHeadingKey =
-    dataSourceLabels.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource';
-  const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
+  const closed = municipalClosedNow(facility, freshnessClock);
+  const availability = municipalAvailabilityText(facility, freshnessClock, t);
+  const dataSources = municipalSourceTexts(facility, t);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
-  const showParkHere = isAuthenticated && parkHereEnabled;
 
   return (
     <div
@@ -120,20 +118,18 @@ export function SelectedMunicipalFacilityPreview({
                 {formatDistance(distanceMeters)}
               </span>
             ) : null}
-            {facility.accessClassification ? (
+            {/* Closed now: neither who may park there nor how fresh the count is says anything then. */}
+            {closed ? (
+              <SoftBadge tone="danger" icon="block" data-testid="municipal-closed">
+                {municipalClosedText(facility, t)}
+              </SoftBadge>
+            ) : null}
+            {facility.accessClassification && !closed ? (
               <span
                 className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
                 data-testid="municipal-access-restriction"
               >
-                <Icon
-                  name={
-                    facility.accessClassification === 'PUBLIC'
-                    || facility.accessClassification === 'PERMISSIVE'
-                      ? 'lock_open'
-                      : 'lock'
-                  }
-                  className="text-[0.875rem] leading-none"
-                />
+                <Icon name={accessIcon(facility.accessClassification)} className="text-[0.875rem] leading-none" />
                 {t(`municipal.access.${facility.accessClassification}`)}
               </span>
             ) : null}
@@ -142,14 +138,22 @@ export function SelectedMunicipalFacilityPreview({
                 {t('municipal.full')}
               </SoftBadge>
             ) : null}
-            <span
-              className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
-              data-testid="municipal-occupancy-status"
-            >
-              <Icon name="schedule" className="text-[0.875rem] leading-none" />
-              {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
-              {occupancyAge ? ` · ${occupancyAge}` : null}
-            </span>
+            {closed ? null : (
+              <span
+                className="inline-flex items-center gap-xs rounded-full bg-surface-container px-sm py-xs font-semibold"
+                data-testid="municipal-occupancy-status"
+              >
+                <Icon name="schedule" className="text-[0.875rem] leading-none" />
+                {municipalStatusText(facility, freshnessClock, t)}
+                {occupancyAge
+                  ? ` · ${
+                      municipalReadingsEnded(facility, occupancyKind, freshnessClock)
+                        ? t('municipal.detail.updatedAgo', { time: occupancyAge })
+                        : occupancyAge
+                    }`
+                  : null}
+              </span>
+            )}
           </div>
 
           {facility.addressText && facility.displayName ? (
@@ -157,28 +161,27 @@ export function SelectedMunicipalFacilityPreview({
           ) : null}
 
           <dl className="m-0 mt-sm grid gap-xs text-label-sm text-on-surface">
-            {dataSourceLine ? (
+            {dataSources.length > 0 ? (
               <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
-                  {t(dataSourceHeadingKey)}
+                  {t(dataSources.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource')}
                 </dt>
-                <dd className="m-0 min-w-0">{dataSourceLine}</dd>
+                <dd className="m-0 min-w-0">
+                  <span className="block">{dataSources.join(' · ')}</span>
+                  <DataSourceCredits />
+                </dd>
               </div>
             ) : null}
-            <div className="flex gap-sm tight:flex-col tight:gap-0">
-              <dt className="shrink-0 font-medium text-on-surface-variant">
-                {t('municipal.availability')}
-              </dt>
-              <dd className="m-0" data-testid="municipal-availability-copy">
-                {hasReading
-                  ? municipalSpacesText(facility, t)
-                  : occupancyKind === 'stale_live' && facility.capacityTotal != null
-                    ? `${t(`municipal.${availabilityCopyKey}`)} · ${t('municipal.capacityOnly', {
-                        capacity: formatNumber(facility.capacityTotal),
-                      })}`
-                    : t(`municipal.${availabilityCopyKey}`)}
-              </dd>
-            </div>
+            {availability ? (
+              <div className="flex gap-sm tight:flex-col tight:gap-0">
+                <dt className="shrink-0 font-medium text-on-surface-variant">
+                  {t('municipal.availability')}
+                </dt>
+                <dd className="m-0" data-testid="municipal-availability-copy">
+                  {availability}
+                </dd>
+              </div>
+            ) : null}
             {facility.operatorName ? (
               <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
@@ -191,16 +194,7 @@ export function SelectedMunicipalFacilityPreview({
         </div>
       </div>
 
-      {showParkHere ? (
-        <ParkHereAtFacilityButton
-          facilityId={facility.id}
-          latitude={facility.latitude}
-          longitude={facility.longitude}
-          displayLabel={title}
-          className="mt-md"
-          originSurface="municipal_preview"
-        />
-      ) : null}
+      {parkHere}
 
       {showViewDetails ? (
         onViewDetails ? (
@@ -211,7 +205,7 @@ export function SelectedMunicipalFacilityPreview({
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
               onViewDetails();
             }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
           >
             <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             {t('municipal.viewFacilityDetails')}
@@ -226,7 +220,7 @@ export function SelectedMunicipalFacilityPreview({
             onClick={() => {
               trackProductEvent('facility_detail_opened', { selectionOrigin: 'map' });
             }}
-            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
+            className="mt-sm inline-flex w-full items-center justify-center gap-xs rounded-full bg-secondary px-lg py-md text-label-md font-semibold text-on-secondary no-underline shadow-md transition-colors hover:bg-secondary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
           >
             <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
             {t('municipal.viewFacilityDetails')}

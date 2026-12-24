@@ -71,7 +71,8 @@ not change label selection.
 
 ## 7. Transaction / failure safety
 
-- İZUM: `@Transactional` per facility in `MunicipalFacilityIngestWriter`.
+- İZUM: `@Transactional` per facility in `MunicipalFacilityIngestWriter`; the records whose car park shows their
+  values already are one transaction together.
 - OSM: `REQUIRES_NEW` per facility in the same writer.
 - Failure rolls back facility/link/value and any provenance withdrawal together.
 - Failed upstream İZUM fetch / failed OSM parse before the facility loop creates no

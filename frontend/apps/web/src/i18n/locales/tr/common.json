@@ -14,6 +14,7 @@
   "lazyMap": {
     "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
     "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz.",
+    "pinAtCentre": "Pini haritanın ortasına koy",
     "pickerReloadNote": "Sayfayı yenilemek haritayı geri getirebilir, ancak burada girilen fotoğraf ve bilgiler silinir."
   },
   "relative": {
@@ -58,11 +59,11 @@
   "errorBoundary": {
     "reloading": "Uygulama yenileniyor…",
     "title": "Bir şeyler ters gitti",
-    "description": "Uygulamayı güvenli şekilde çalıştıramadık. Uygulamayı yenileyin veya kararlı bir başlangıç noktasına dönüp tekrar deneyin.",
+    "description": "Beklenmeyen bir hata oluştu. Sayfayı yenileyip yeniden deneyin.",
     "reload": "Yenile",
     "goToMap": "Haritaya git",
     "goToLogin": "Giriş yap",
-    "shareTrace": "Destek ile iletişime geçerken bu tanılama kimliğini paylaşın."
+    "shareTrace": "Bize yazarsanız ({{email}}) bu kodu da ekleyin."
   },
   "enums": {
     "ACTIVE": "Aktif",
@@ -84,7 +85,7 @@
     "HIGH_TRUST": "Yüksek güven",
     "MEDIUM_TRUST": "Orta güven",
     "LOW_TRUST": "Düşük güven",
-    "UNTRUSTED": "Güvenilmez",
+    "UNTRUSTED": "Çok düşük güven",
     "HATCHBACK": "Hatchback",
     "ANY": "Tüm araçlar"
   },
@@ -139,7 +140,7 @@
   },
   "accessDenied": {
     "title": "Erişim reddedildi",
-    "forbidden": "Yasak",
+    "forbidden": "Bu sayfa hesabınıza açık değil",
     "adminRequired": "Bu alan için yönetici rolü gerekir.",
     "privilegedRequired": "Bu alan için moderatör veya yönetici rolü gerekir.",
     "goToMap": "Haritaya git"
@@ -153,7 +154,7 @@
     "FILLED": "Dolu",
     "EXPIRED": "Süresi doldu",
     "REJECTED": "Reddedildi",
-    "REVIEW_FAILED": "İnceleme başarısız",
+    "REVIEW_FAILED": "Zamanında incelenemedi",
     "UNKNOWN": "Bilinmiyor"
   },
   "freshness": {
@@ -190,7 +191,7 @@
   "verificationResult": {
     "AVAILABLE": "Müsait",
     "FILLED": "Dolu",
-    "INVALID": "Geçersiz",
+    "INVALID": "Burada park yeri yok",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
     "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor"
   },

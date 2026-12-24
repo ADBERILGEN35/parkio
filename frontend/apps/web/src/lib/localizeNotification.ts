@@ -99,7 +99,11 @@ function localizeWarning(
         return null;
       }
       return {
-        title: t('parking:notifications.content.warnings.trustChanged.title'),
+        title: t(
+          meta.direction === 'increased'
+            ? 'parking:notifications.content.trustIncreased.title'
+            : 'parking:notifications.content.warnings.trustChanged.title',
+        ),
         body: t('parking:notifications.content.warnings.trustChanged.body', {
           previousScore: meta.previousScore,
           newScore: meta.newScore,
@@ -116,7 +120,7 @@ function localizeWarning(
     case 'accountSuspended':
       return {
         title: t('parking:notifications.content.warnings.accountSuspended.title'),
-        body: t('parking:notifications.content.warnings.accountSuspended.body'),
+        body: t(`${CONTENT}.system.moderationCaseResolved.body`),
       };
     case 'spotRejectedByModerator':
       return {
@@ -148,7 +152,7 @@ function localizeWarning(
       if (points === null || trust === null) return null;
       return {
         title: t(`${CONTENT}.warnings.moderationPenalty.title`),
-        body: sentences(t(`${CONTENT}.system.moderationCaseResolved.body`), points, trust),
+        body: sentences(points, trust, t(`${CONTENT}.system.moderationCaseResolved.body`)),
       };
     }
     default:
@@ -316,14 +320,13 @@ function localizeSpotRejected(
 }
 
 /**
- * Why a share was rejected: '' for a moderator's code that says no more than the lead sentence, and
- * null for a code this build does not know.
+ * Why a share was rejected: '' for a code that says no more than the lead sentence, and null for a
+ * code this build does not know.
  */
 function rejectionReason(meta: Record<string, string>, t: typeof i18n.t): string | null {
   const reasonKey = `parking:rejection.codes.${meta.reasonCode ?? ''}`;
   if (!meta.reasonCode || !i18n.exists(reasonKey)) return null;
-  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION') return '';
-  if (meta.reasonCode === 'OTHER' && meta.source !== 'AI') return '';
+  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION' || meta.reasonCode === 'OTHER') return '';
   return t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) });
 }
 

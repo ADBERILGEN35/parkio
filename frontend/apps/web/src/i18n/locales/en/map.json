@@ -80,6 +80,8 @@
     "emptyDescription": "No spots found in this area. Try a larger radius or a different search center.",
     "emptyWithMunicipalTitle": "No community spots nearby",
     "emptyWithMunicipalDescription": "No community spots in this area. Municipal facilities above remain available.",
+    "searchWider": "Search wider ({{radius}})",
+    "shareSpot": "Share a spot",
     "resultsOf": "Spots: {{visible}} of {{total}}",
     "resultsCount_one": "{{count}} spot",
     "resultsCount_other": "{{count}} spots",
@@ -99,7 +101,7 @@
     "viewDetails": "View details",
     "showOnMap": "Show on map",
     "showOnMapAria": "Show {{address}} on map",
-    "fitsYour": "Fits your {{vehicle}}",
+    "fitsYour": "Fits your vehicle",
     "notListedFor": "Not listed for {{vehicle}}",
     "closeAria": "Close preview",
     "selectedAria": "Selected spot: {{address}}",
@@ -136,8 +138,7 @@
     "summaryMunicipal_other": "{{count}} municipal facilities nearby",
     "summaryBoth": "Community spots: {{community}} · Municipal facilities: {{municipal}}",
     "summaryNoVisibleResults": "No visible results nearby",
-    "summaryMunicipalFilteredEmpty": "No municipal facilities match filters",
-    "summaryLiveRegionAria": "Discovery results summary"
+    "summaryMunicipalFilteredEmpty": "No municipal facilities match filters"
   },
   "placeSearchAria": "Search by place",
   "placeSearchSubmit": "Search",
@@ -146,13 +147,14 @@
   "placeSearchError": "Could not load suggestions",
   "placeSearchRateLimited": "Please wait a moment and try again.",
   "placeSearchBusy": "Search is busy right now. Try again in a moment.",
+  "placeSearchTooShort": "Type at least {{min}} characters",
   "placeSearchEmpty": "No places found",
+  "placeSearchEmptyHint": "Check the spelling.",
   "placeSearchCount_one": "{{count}} place found",
   "placeSearchCount_other": "{{count}} places found",
   "marker": {
     "parkingSpot": "Community parking spot, {{status}}",
     "parkingSpotNear": "Community parking spot near {{address}}, {{status}}",
-    "warned": "{{label}}. {{warning}}",
     "recentlyUpdated": "Recently updated",
     "freshness": "Freshness {{freshness}}"
   },
@@ -166,7 +168,7 @@
   "municipal": {
     "inventoryLabel": "Municipal parking",
     "sectionTitle": "Municipal parking facilities",
-    "sectionSubtitle": "Official inventory — separate from community spots",
+    "sectionSubtitle": "Car parks from the cities and the open map",
     "sectionAria": "Municipal parking facilities",
     "unnamedFacility": "Municipal parking facility",
     "markerAria": "{{kind}}: {{name}}, {{occupancy}}",
@@ -174,6 +176,8 @@
     "searchingAria": "Searching municipal parking facilities",
     "emptyTitle": "No municipal facilities nearby",
     "emptyDescriptionWithRadius": "No official parking facilities found within {{radius}}.",
+    "coverage": "Car park information covers Izmir and Istanbul for now.",
+    "showCoveredCity": "Show Izmir",
     "radiusLabel": "Search radius",
     "radiusSelectAria": "Municipal facility search radius",
     "radiusActive": "Searching within {{radius}}",
@@ -184,7 +188,7 @@
     "resultsOf": "Facilities: {{visible}} of {{total}}",
     "resultsCount_one": "{{count}} facility",
     "resultsCount_other": "{{count}} facilities",
-    "resultsCapped": "Showing the nearest {{limit}} facilities — change the search radius (or Tighten search) to reach the ones not shown. Map zoom alone does not change the search.",
+    "resultsCapped": "Showing the nearest {{limit}} car parks. Search closer to the others to see them.",
     "roadsideCapped": "Showing the nearest {{limit}} roadside parking areas. Search closer to the others to see them.",
     "roadsideRadius": "Roadside parking areas are shown within {{radius}} only.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}, {{occupancy}}",
@@ -192,6 +196,15 @@
     "filterStateAria_one": "{{count}} municipal facility shown after filters",
     "filterStateAria_other": "{{count}} municipal facilities shown after filters",
     "clearFilters": "Clear",
+    "roadsideSource": "street parking",
+    "credits": {
+      "title": "Data sources and licences",
+      "izmir": "Izmir Metropolitan Municipality Open Data Licence (CC BY 4.0)",
+      "istanbul": "Istanbul Metropolitan Municipality Open Data Licence",
+      "openStreetMap": "© OpenStreetMap contributors (ODbL)",
+      "note": "The data shown here has been edited. Parkio is not affiliated with these institutions."
+    },
+    "cityList": "City list, {{month}}",
     "dataSource": "Data source",
     "dataSources": "Data sources",
     "operator": "Operator",
@@ -203,10 +216,13 @@
     "capacityOnly": "Capacity: {{capacity}}",
     "spacesOnly": "{{available}} open",
     "full": "Full",
+    "closed": "Closed now",
+    "closedStreet": "Not in service now",
     "occupancyStale": "Occupancy out of date",
     "occupancyUnknown": "Occupancy unknown",
-    "summaryBreakdown": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only",
-    "summaryBreakdownWithStale": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only · {{staleLive}} live data out of date",
+    "summaryBreakdown": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} without live data",
+    "summaryClosed": "{{closed}} closed now",
+    "summaryBreakdownWithStale": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} without live data · {{staleLive}} live data out of date",
     "refreshFailed": "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
     "provenanceOnly": "Has source information",
     "viewFacilityDetails": "View facility details",
@@ -214,7 +230,7 @@
     "access": {
       "PUBLIC": "Public access",
       "CUSTOMERS": "Customers only",
-      "PERMISSIVE": "Permissive access",
+      "PERMISSIVE": "Open to the public",
       "PRIVATE": "Private",
       "RESIDENTS": "Residents only",
       "RESTRICTED": "Restricted / subscribers",
@@ -228,7 +244,7 @@
     },
     "facilityType": {
       "onStreet": "On-street",
-      "offStreet": "Off-street",
+      "offStreet": "Car park",
       "unknown": "Unknown"
     },
     "detail": {
@@ -260,7 +276,8 @@
       "live": "Live occupancy",
       "aging": "Live occupancy (aging)",
       "staleLive": "Live data temporarily out of date",
-      "static": "Static facility information",
+      "ended": "The city is not sending data for this car park",
+      "static": "Free spaces not known",
       "invalid": "Live occupancy could not be validated"
     }
   },
@@ -269,7 +286,6 @@
     "activeStatus": "Active",
     "activeAria": "Active parking session, parked for {{duration}}",
     "elapsed": "Parked for {{duration}}",
-    "elapsedAria": "Elapsed parking time {{duration}}",
     "duration": {
       "underMinute": "under 1 min",
       "minutes": "{{minutes}} min",
@@ -294,7 +310,7 @@
       "confirmBusy": "Confirming…",
       "confirmSuccess": "Thanks — your parking session stays active.",
       "leaveTitle": "Leave parking?",
-      "leaveBody": "You won't be able to navigate back to this parking location after leaving.",
+      "leaveBody": "The session will be completed. This cannot be undone.",
       "leaveConfirmCta": "Leave Parking",
       "leaveCancel": "Cancel"
     },

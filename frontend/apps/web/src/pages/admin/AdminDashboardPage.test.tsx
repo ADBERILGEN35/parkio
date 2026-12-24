@@ -1,9 +1,11 @@
 import type { AdminDashboard } from '@parkio/types';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { API_BASE, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
+import { answerWaitingWork } from '@/test/waitingWork';
 import { AdminDashboardPage } from './AdminDashboardPage';
 
 // The live test's numbers (#809): nine accounts, six of them erased, none waiting for verification.
@@ -25,6 +27,7 @@ function useDashboardHandlers() {
     http.get(`${API_BASE}/admin/dashboard`, () => HttpResponse.json(dashboard)),
     http.get(`${API_BASE}/analytics/overview`, () => HttpResponse.json({}, { status: 503 })),
   );
+  answerWaitingWork();
 }
 
 function renderPage() {
@@ -36,6 +39,7 @@ function renderPage() {
 
 describe('AdminDashboardPage numbers', () => {
   function useLargeNumbers() {
+    answerWaitingWork();
     server.use(
       http.get(`${API_BASE}/notifications/me`, () => HttpResponse.json([])),
       http.get(`${API_BASE}/admin/dashboard`, () =>
@@ -117,5 +121,88 @@ describe('AdminDashboardPage card labels', () => {
     expect(label).toHaveClass('break-words');
     expect(label).not.toHaveClass('truncate');
     expect(screen.getByText('Son 24 saatte kayıt olan')).toHaveClass('break-words');
+  });
+});
+
+// PG-19: a spot has 30 minutes for a person's decision, and an appeal is a suspended driver's only way back.
+describe('AdminDashboardPage work that waits for a decision', () => {
+  const PLUS_NOTE = '“+” means that more may be waiting than was counted here.';
+
+  /** The number of one kind of work, with the link that leads to it. */
+  const tile = (name: string) => screen.findByRole('link', { name: new RegExp(`^${name}`) });
+
+  it('shows one open appeal, and leads to the appeals', async () => {
+    useDashboardHandlers();
+    answerWaitingWork({ openAppeals: 1, decidedAppeals: 3 });
+    renderPage();
+
+    const appeals = await tile('Appeals');
+    await waitFor(() => expect(appeals).toHaveAccessibleName('Appeals 1'));
+    expect(appeals).toHaveAttribute('href', '/admin/moderation#appeals');
+    expect(await tile('Spots waiting for review')).toHaveAccessibleName('Spots waiting for review 0');
+    expect(await tile('Cases')).toHaveAccessibleName('Cases 0');
+  });
+
+  it('counts the cases that have no decision yet, taken by somebody or not', async () => {
+    useDashboardHandlers();
+    answerWaitingWork({ spots: 4, openCases: 2, casesInReview: 1, decidedCases: 5 });
+    renderPage();
+
+    const cases = await tile('Cases');
+    await waitFor(() => expect(cases).toHaveAccessibleName('Cases 3'));
+    expect(cases).toHaveAttribute('href', '/admin/moderation#cases');
+    const spots = await tile('Spots waiting for review');
+    expect(spots).toHaveAccessibleName('Spots waiting for review 4');
+    expect(spots).toHaveAttribute('href', '/admin/moderation#spot-reviews');
+    expect(screen.queryByText(PLUS_NOTE)).not.toBeInTheDocument();
+  });
+
+  it('says that a full list may go on, and not that its length is the number', async () => {
+    useDashboardHandlers();
+    answerWaitingWork({ spots: 130, openCases: 60, openAppeals: 49 });
+    renderPage();
+
+    await waitFor(async () => expect(await tile('Cases')).toHaveAccessibleName('Cases 50+'));
+    expect(await tile('Spots waiting for review')).toHaveAccessibleName('Spots waiting for review 100+');
+    expect(await tile('Appeals')).toHaveAccessibleName('Appeals 49');
+    expect(screen.getByText(PLUS_NOTE)).toBeInTheDocument();
+  });
+
+  it('does not show a list that could not be read as no work, and asks again', async () => {
+    useDashboardHandlers();
+    answerWaitingWork({ openAppeals: 2 });
+    let failing = true;
+    server.use(
+      http.get(`${API_BASE}/parking/review-queue`, () =>
+        failing ? HttpResponse.json({}, { status: 503 }) : HttpResponse.json([{ id: 'spot-1' }]),
+      ),
+    );
+    renderPage();
+
+    const spots = await tile('Spots waiting for review');
+    await waitFor(() => expect(spots).toHaveAccessibleName('Spots waiting for review Could not be read'));
+    expect(await tile('Appeals')).toHaveAccessibleName('Appeals 2');
+    const card = screen.getByRole('heading', { name: 'Waiting for a decision' }).parentElement!;
+    expect(within(card).getByRole('alert')).toHaveTextContent('Some of these numbers could not be read.');
+
+    failing = false;
+    await userEvent.setup().click(within(card).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(spots).toHaveAccessibleName('Spots waiting for review 1'));
+    expect(within(card).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says it in Turkish', async () => {
+    await withLocale('tr');
+    useDashboardHandlers();
+    answerWaitingWork({ spots: 1, openCases: 50, openAppeals: 2 });
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Karar bekleyenler' })).toBeInTheDocument();
+    await waitFor(async () =>
+      expect(await tile('İnceleme bekleyen yerler')).toHaveAccessibleName('İnceleme bekleyen yerler 1'),
+    );
+    expect(await tile('Vakalar')).toHaveAccessibleName('Vakalar 50+');
+    expect(await tile('İtirazlar')).toHaveAccessibleName('İtirazlar 2');
+    expect(screen.getByText('“+”: burada sayılandan fazlası bekliyor olabilir.')).toBeInTheDocument();
   });
 });

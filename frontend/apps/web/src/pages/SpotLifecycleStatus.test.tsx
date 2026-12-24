@@ -155,7 +155,7 @@ describe('SpotDetailPage lifecycle states', () => {
 
     renderDetail();
 
-    expect(await screen.findByText('Review failed')).toBeInTheDocument();
+    expect(await screen.findByText('Not reviewed in time')).toBeInTheDocument();
     expect(screen.queryByText('Under review')).not.toBeInTheDocument();
   });
 
@@ -187,7 +187,7 @@ describe('SpotDetailPage lifecycle states', () => {
     expect(screen.getAllByText('Not published')).not.toHaveLength(0);
     // The terminal note names the status the way the badge does, never the raw code.
     expect(
-      screen.getByText('Status: Review failed. This spot can no longer be verified or claimed.'),
+      screen.getByText('Status: Not reviewed in time. This spot can no longer be verified or claimed.'),
     ).toBeInTheDocument();
     expect(screen.queryByText(/review_failed/i)).not.toBeInTheDocument();
   });
@@ -242,7 +242,7 @@ describe('SpotDetailPage lifecycle states', () => {
 
     renderDetail();
 
-    expect(await screen.findByText('Review failed')).toBeInTheDocument();
+    expect(await screen.findByText('Not reviewed in time')).toBeInTheDocument();
     expect(screen.getByText(/submitted 73d ago/)).toBeInTheDocument();
     expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
     expect(screen.queryByText(/updated 1m ago/)).not.toBeInTheDocument();
@@ -341,8 +341,8 @@ describe('SpotDetailPage terminal note', () => {
     {
       name: 'REVIEW_FAILED',
       spot: pendingSpot('REVIEW_FAILED'),
-      en: 'Review failed',
-      tr: 'İnceleme başarısız',
+      en: 'Not reviewed in time',
+      tr: 'Zamanında incelenemedi',
     },
   ];
 
@@ -364,7 +364,7 @@ describe('SpotDetailPage terminal note', () => {
 
     expect(
       await screen.findByText(
-        `Durum: ${tr}. Bu park yeri artık doğrulanamaz veya dolu işaretlenemez.`,
+        `Durum: ${tr}. Bu park yeri artık doğrulanamaz veya “Buraya park ettim” ile alınamaz.`,
       ),
     ).toBeInTheDocument();
   });
@@ -382,7 +382,7 @@ describe('MySpotsPage lifecycle consistency', () => {
 
     // Same label the detail page renders for the same status — list and detail can never
     // disagree because both read the single status → visual map.
-    expect(await screen.findByText('Review failed')).toBeInTheDocument();
+    expect(await screen.findByText('Not reviewed in time')).toBeInTheDocument();
   });
 
   // #808: the live test saw a months-old spot in review shown as "Yeni", then as the next age.

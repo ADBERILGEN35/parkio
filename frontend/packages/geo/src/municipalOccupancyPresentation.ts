@@ -15,7 +15,12 @@ export type MunicipalOccupancyPresentationKind =
  */
 export type MunicipalOccupancyFields = Pick<
   MunicipalFacility,
-  'freshness' | 'availabilityFreshness' | 'availableSpaces' | 'lastUpdatedAt' | 'availabilityObservationTimestamp'
+  | 'freshness'
+  | 'availabilityFreshness'
+  | 'availableSpaces'
+  | 'lastUpdatedAt'
+  | 'availabilityObservationTimestamp'
+  | 'openState'
 >;
 
 export interface MunicipalOccupancySummary {
@@ -102,6 +107,25 @@ export function municipalObservationAgeMs(
   return Math.min(Math.max(deviceAgeMs, lowMs), highMs - 1);
 }
 
+/**
+ * Whether the city calls the car park closed now. The server says so on a reading younger than
+ * {@link MUNICIPAL_LIVE_STALE_AFTER_MS}; with a clock that word ends when the reading reaches that age,
+ * so an open tab does not keep a car park closed that opened in the meantime.
+ */
+export function municipalClosedNow(
+  facility: MunicipalOccupancyFields,
+  clock?: MunicipalFreshnessClock,
+): boolean {
+  if (facility.openState !== 'CLOSED') return false;
+  if (clock === undefined) return true;
+  const observedMs = Date.parse(municipalObservationTimestamp(facility) ?? '');
+  const ageOnReceiptMs = clock.receivedAtMs - observedMs;
+  // A device clock that gives the reading another age than the server can have is off: count from the receipt.
+  const clockFits = ageOnReceiptMs >= 0 && ageOnReceiptMs < MUNICIPAL_LIVE_STALE_AFTER_MS;
+  const sinceMs = clock.receivedAtMs > 0 && !clockFits ? clock.receivedAtMs : observedMs;
+  return clock.nowMs - sinceMs < MUNICIPAL_LIVE_STALE_AFTER_MS;
+}
+
 function agedLiveKind(
   kind: 'live' | 'aging',
   facility: MunicipalOccupancyFields,
@@ -129,7 +153,8 @@ export function municipalOccupancyPresentationKind(
   clock?: MunicipalFreshnessClock,
 ): MunicipalOccupancyPresentationKind {
   const freshness = effectiveFreshness(facility);
-  if (freshness === 'STALE') {
+  // "Closed" on a reading that has become too old is an old reading like any other.
+  if (freshness === 'STALE' || (facility.openState === 'CLOSED' && !municipalClosedNow(facility, clock))) {
     return 'stale_live';
   }
   if (freshness === 'INVALID') {
