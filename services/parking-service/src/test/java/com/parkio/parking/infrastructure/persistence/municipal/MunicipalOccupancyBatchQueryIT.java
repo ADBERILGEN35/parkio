@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,6 +72,11 @@ class MunicipalOccupancyBatchQueryIT {
         public boolean insertIfAbsent(UUID facilityId, UUID sourceId, UUID sourceLinkId,
                 UUID syncRunId, NormalizedMunicipalOccupancy occupancy) {
             return delegate.insertIfAbsent(facilityId, sourceId, sourceLinkId, syncRunId, occupancy);
+        }
+
+        @Override
+        public Set<UUID> insertAllIfAbsent(UUID sourceId, UUID syncRunId, Collection<Reading> readings) {
+            return delegate.insertAllIfAbsent(sourceId, syncRunId, readings);
         }
 
         @Override

@@ -76,6 +76,10 @@ No attestation mechanism is implemented. The cutoff is never lowered.
   against ticket-bound auth identities
 - restore-hosted-beta.sh --only minio: refused in production; isolated fixture
   applies only to the ticket MinIO identity, never `parkio-minio` / `http://minio:9000`
+- restore-hosted-beta.sh all: leaves out every object of the bucket's copy that the restored
+  media database does not name. The databases are dumped before the bucket is copied, so an upload
+  in between is in the copy only; its key does not tell whose it is, and no erasure would remove it.
+  `--only minio` restores the copy as it is: never expose a target restored that way
 - restore-database.sh: refused in production; isolated apply uses ticket
   container IDs, never production `parkio-postgres-*` defaults
 - Restore drill 01: separate path; proves helper replay + ACTIVE=0 on synthetic isolated Postgres

@@ -68,12 +68,18 @@ public class InternalUserController {
         }
     }
 
+    /**
+     * Claims users for the morning prompt. {@code after} is the last user of the claim before in the same run: this
+     * one goes on behind them (DB-14). An older notification-service sends none, and each claim then begins at the
+     * front as before.
+     */
     @PostMapping("/smart-return/due-prompts")
     public List<SmartReturnPromptCandidateResponse> claimDueSmartReturnPrompts(
             @RequestParam("promptDate") LocalDate promptDate,
+            @RequestParam(value = "after", required = false) UUID after,
             @RequestParam(value = "limit", defaultValue = "100") int limit) {
         requireSmartReturnEnabled();
-        return userService.claimDueSmartReturnPrompts(promptDate, limit).stream()
+        return userService.claimDueSmartReturnPrompts(promptDate, after, limit).stream()
                 .map(SmartReturnPromptCandidateResponse::from)
                 .toList();
     }

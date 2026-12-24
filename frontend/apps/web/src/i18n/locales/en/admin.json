@@ -260,6 +260,18 @@
       "CONFIRMED": "Confirmed",
       "WITHDRAWN": "Withdrawn"
     },
+    "removal": {
+      "title": "Take someone off the list",
+      "description": "For someone who asks by email or has lost the link in their message. Enter the full address.",
+      "addressLabel": "Email address",
+      "search": "Find",
+      "searching": "Searching…",
+      "notFound": "Nobody on the list has the address {{email}}. Anyone who left the list is not found either: their address was deleted.",
+      "remove": "Take off the list",
+      "confirmTitle": "Take this person off the list?",
+      "confirmDescription": "{{email}} is taken off the list. The address and the name are deleted at once and cannot be restored; the entry stays in the counts as withdrawn. The person gets no message about it.",
+      "done": "Taken off the list. The address and the name were deleted here; files exported before may still hold them."
+    },
     "table": {
       "fullName": "Full name",
       "nameNotProvided": "Name not provided",

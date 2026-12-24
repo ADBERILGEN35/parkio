@@ -78,12 +78,12 @@ state needed to avoid duplicates or budget resets · **S** = configuration/secre
 | Component | Where | Class | In backup | Notes |
 |---|---|---|---|---|
 | `parkio_auth` | `postgres-auth-data` | A | yes | Accounts, roles, `erased_user_tombstones` (append-only: no delete path in code), auth outbox |
-| `parkio_gateway` | `postgres-gateway-data` | A + O | yes | Waitlist (V1–V5). `waitlist_ops_notification_outbox` status (`PENDING/EXPORTED/FAILED`) is what prevents re-export |
+| `parkio_gateway` | `postgres-gateway-data` | A + O | yes | Waitlist (V1–V10). `waitlist_ops_notification_outbox` status (`PENDING/EXPORTED/FAILED`) is what prevents re-export |
 | `parkio_user`, `_media`, `_gamification`, `_notification`, `_moderation`, `_analytics`, `_aivalidation` | per-service volumes | A + O | yes | `outbox_events.published`, plus consumer dedup in `inbox_events` / `idempotency_records` |
 | `parkio_parking` (PostGIS) | `postgres-parking-data` | A + O | yes | Intended image `postgis/postgis:16-3.4` **[REPO]**. Live parking server and PostGIS versions **UNKNOWN** (see the version table). CI target-server 16.4 / PostGIS 3.4.3 **[CI]** |
 | Erasure ledger | `erasure-tombstones.json` in each stamp | A (privacy) | yes, export failure tolerated (FU-1) | A ledger only knows erasures up to its own stamp. See §5 |
 | MinIO media | `minio-data` | A | yes (`minio.tar.gz.enc`) | User photos |
-| Kafka log / offsets | `kafka-data` | R | no | Outboxes are the republish source |
+| Kafka log / offsets | `kafka-data` | R | no | The relays send the outbox rows that are not published yet. A published event that no consumer had read is lost |
 | Redis | `redis-data` | R | no | Losing it loses the request-idempotency window |
 | ClamAV, Prometheus, Loki, Tempo, Grafana | volumes | R | no | Rules and dashboards are in git |
 | Alertmanager silences | `alertmanager-data` | O (minor) | no | Muted alerts may page again |
@@ -114,7 +114,7 @@ evidence reviewed or produced here used synthetic data.
 
 The two synthetic drills prove different things and must not be conflated:
 
-- **Canary drill** (`restore-drill.sh`, unchanged): proves the backup scripts round-trip data
+- **Canary drill** (`restore-drill.sh`, in CI): proves the backup scripts round-trip data
   by asserting a drill-seeded canary row. `--from-dir` inherits that assertion, so it
   **cannot validate a real production stamp**, which has no canary row.
 - **Drill 01 procedure** (`restore-drill-01.sh`): proves the real-stamp procedure without any

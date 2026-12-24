@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
@@ -369,7 +370,7 @@ class IzelmanImportPostgresIT {
     }
 
     private List<String> listedRoadside() {
-        return roadsideDiscovery.nearby(38.435, 27.143, 5_000, 20).stream()
+        return roadsideDiscovery.nearby(38.435, 27.143, 5_000, 20, Set.of()).stream()
                 .map(segment -> segment.displayName()).toList();
     }
 

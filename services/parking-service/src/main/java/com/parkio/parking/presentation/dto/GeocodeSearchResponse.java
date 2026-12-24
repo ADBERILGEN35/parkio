@@ -8,8 +8,8 @@ import java.util.List;
  * provider metadata later) without breaking the client.
  *
  * <p>{@code degraded} is true when the provider was not asked or did not answer (outbound limit,
- * open circuit, timeout, provider error): {@code results} is then empty without meaning that nothing
- * matched, and the same search may succeed a moment later.
+ * open circuit, timeout, provider error): {@code results} then holds only car parks that Parkio lists. When it is
+ * empty, that does not mean that nothing matched, and the same search may succeed a moment later.
  */
 public record GeocodeSearchResponse(List<GeocodeResultResponse> results, boolean degraded) {
 }

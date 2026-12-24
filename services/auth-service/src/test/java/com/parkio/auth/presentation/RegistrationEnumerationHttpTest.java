@@ -152,7 +152,7 @@ class RegistrationEnumerationHttpTest {
     @Test
     void theResetLinkCheckIsPublicAndUsesNoLink() throws Exception {
         String member = registerAndVerify(email("check"));
-        auth.forgotPassword(new ForgotPasswordCommand(member));
+        auth.forgotPassword(new ForgotPasswordCommand(member), Runnable::run);
         ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
         verify(passwordResetEmailSender).sendResetLink(eq(member), link.capture(), any());
 

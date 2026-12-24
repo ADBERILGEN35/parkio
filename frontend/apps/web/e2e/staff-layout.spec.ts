@@ -345,6 +345,47 @@ test.describe('Staff pages on phones and tablets', () => {
     });
   }
 
+  test('someone is taken off the waitlist with the keyboard alone, at 360 px', async ({ page }) => {
+    const entry = {
+      ...(ANSWERS['/waitlist/admin'] as { content: object[] }).content[0],
+      id: '0b8f6c3a-0000-4000-8000-0000000000f3',
+      email: 'firstsecondlastname.withaverylongsurname@subdomain.example.test',
+    };
+    const addresses: string[] = [];
+    page.on('request', (request) => addresses.push(request.url()));
+    await openStaffPage(page, '/admin/waitlist', 360, 'tr', {
+      '/waitlist/admin/search': { entry },
+      [`/waitlist/admin/${entry.id}/withdraw`]: { status: 'withdrawn' },
+    });
+    await page.getByLabel('E-posta adresi').focus();
+    await page.keyboard.type(entry.email);
+    await page.keyboard.press('Enter');
+    const remove = page.getByRole('button', { name: 'Listeden çıkar' });
+    await expect(remove).toBeVisible();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(remove).toBeFocused();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Bu kişi listeden çıkarılsın mı?' });
+    await expect(dialog.getByRole('button', { name: 'İptal' })).toBeFocused();
+    await expect(dialog.getByRole('button')).toHaveCount(2);
+    for (const button of await dialog.getByRole('button').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    const done = page.getByText(/^Listeden çıkarıldı\./);
+    await expect(done).toBeInViewport();
+    await expect(done.locator('..')).toBeFocused();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    expect([...addresses, page.url()].filter((url) => /firstsecond/i.test(url))).toEqual([]);
+  });
+
   test('the search for users has room for its hint on a tablet', async ({ page }) => {
     await openStaffPage(page, '/admin/users', 768, 'tr');
     const search = page.locator('main input').first();

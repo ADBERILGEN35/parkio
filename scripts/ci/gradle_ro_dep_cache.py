@@ -9,11 +9,12 @@ as before, and never writes to it. A dependency that no repository has still fai
 not find"). A bind mount is in no layer. A build that does not pass the context (local, release,
 deploy) gets the Dockerfile's empty stage and downloads everything, as before.
 
-CI fills the context from Backend CI's Gradle dependency cache in the image builds that only test or
-scan: Security CI's container scans and the Compose jobs. The images that get published (the candidate
-builds and release.yml) never read it: any job on api can save a cache entry, and nothing verifies the
-jars, so they resolve every dependency themselves (#638 review). The job restores the entry with
-actions/cache/restore (only Backend CI saves it, on api) and then runs:
+CI fills the context from Backend CI's Gradle dependency cache in the image builds that only scan:
+Security CI's container scans. The jobs that start a stack need nine or ten service images each, so they
+run Gradle once on the runner and hand every image its jar (compose-jars). The images that get published
+(the candidate builds and release.yml) do neither: any job on api can save a cache entry, and nothing
+verifies the jars, so they resolve every dependency themselves (#638 review). The job restores the entry
+with actions/cache/restore (only Backend CI saves it, on api) and then runs:
 
   stage DEST
       Hard-links ${GRADLE_USER_HOME:-~/.gradle}/caches/modules-2 to DEST/modules-2, without the lock
@@ -24,10 +25,16 @@ actions/cache/restore (only Backend CI saves it, on api) and then runs:
       refuses the repository, the Gradle cache, any directory inside or above either, and an existing
       directory that holds anything but a previous staging.
 
-  compose-override MODEL.json DEST --out OVERRIDE.json
-      MODEL.json is `docker compose config --format json`. OVERRIDE.json makes DEST the
-      gradle-ro-dep-cache build context (`additional_contexts`) of every service that the model builds
-      from a Dockerfile with that stage. Pass it to `docker compose ... build` with -f.
+  compose-jars MODEL.json DEST --out OVERRIDE.json
+      For a job that has just built all jars with one Gradle run. Ten image builds would run Gradle ten
+      times, each for 100 to 125 s, and the first 90 s are the same in all of them (buildSrc and the
+      configuration). MODEL.json is `docker compose config --format json`. For every service that the model
+      builds from a Dockerfile with the stage above, it links the service's jar to the path below
+      DEST/SERVICE where the Dockerfile's `build` stage would have left it, and OVERRIDE.json makes
+      DEST/SERVICE the build context `build` (`additional_contexts`). Docker takes a context instead of the
+      stage with its name: the image build then runs no Gradle, and the runtime stage stays as it is. Pass
+      OVERRIDE.json to `docker compose ... build` with -f. It fails unless each of these services has
+      exactly one jar. DEST must not exist yet.
 
   probe --dockerfile PATH --out REPORT.json [--context DIR] [--revision SHA]
       Builds one service Dockerfile twice on the job's own daemon, both times without the layer cache:
@@ -65,6 +72,8 @@ PREFIX = "gradle-ro-dep-cache"
 STAGE = "gradle-ro-dep-cache"
 STAGE_LINE = re.compile(r"^\s*FROM\s+scratch\s+AS\s+" + re.escape(STAGE) + r"\s*$", re.I | re.M)
 BUILD_STAGE = "build"
+# The jar directory in the line that takes the jar out of that stage, whose /workspace is the repository.
+BUILD_LIBS = re.compile(r"^COPY --from=build /workspace/(\S+/build/libs)/\*\.jar \S+\s*$", re.M)
 BUILD_GRADLE_HOME = "/root/.gradle"
 APP_JAR = "/app/app.jar"
 SBOM_PREFIX = "META-INF/sbom/"
@@ -163,7 +172,7 @@ def stage(source: Path, dest: Path, repository: Path = ROOT, unpacked: list = ()
     return artifacts(dest / "modules-2")
 
 
-# --- compose-override ------------------------------------------------------------------------------
+# --- compose-jars ----------------------------------------------------------------------------------
 
 def declares_stage(dockerfile: Path) -> bool:
     try:
@@ -172,17 +181,34 @@ def declares_stage(dockerfile: Path) -> bool:
         return False
 
 
-def compose_override(model: dict, dest: str) -> dict:
-    """A Compose file that gives every service the model builds with the stage `dest` as that context."""
+def compose_jars(model: dict, dest: Path) -> dict:
+    """Links the jars of the services that the model builds below `dest`, and returns the Compose file that puts each
+    in the place of its image's build stage."""
+    if dest.exists():
+        raise ValueError(f"{dest} exists already")
     services = {}
     for name, service in sorted((model.get("services") or {}).items()):
         build = service.get("build") if isinstance(service, dict) else None
         if not isinstance(build, dict):
             continue
         context = Path(build.get("context") or ".")
-        dockerfile = Path(build.get("dockerfile") or "Dockerfile")
-        if declares_stage(dockerfile if dockerfile.is_absolute() else context / dockerfile):
-            services[name] = {"build": {"additional_contexts": {STAGE: dest}}}
+        dockerfile = context / (build.get("dockerfile") or "Dockerfile")
+        if not declares_stage(dockerfile):
+            continue
+        text = dockerfile.read_text(encoding="utf-8")
+        libs = BUILD_LIBS.findall(text)
+        if len(libs) != 1 or text.count(f"--from={BUILD_STAGE}") != 1:
+            raise ValueError(f"{dockerfile} must copy one jar and nothing else from its {BUILD_STAGE} stage")
+        # `gradlew build` leaves a second jar beside it, without the dependencies: <name>-plain.jar.
+        jars = [jar for jar in (context / libs[0]).glob("*.jar") if not jar.name.endswith("-plain.jar")]
+        if len(jars) != 1:
+            raise ValueError(f"{context / libs[0]} holds {len(jars)} service jars, not the one of `gradlew bootJar`")
+        target = dest / name / "workspace" / libs[0]
+        target.mkdir(parents=True)
+        _link_or_copy(jars[0], target / jars[0].name)
+        services[name] = {"build": {"additional_contexts": {BUILD_STAGE: str(dest / name)}}}
+    if not services:
+        raise ValueError(f"the model builds no image with a {STAGE} stage")
     return {"services": services}
 
 
@@ -405,7 +431,7 @@ def main(argv: list) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     staging = sub.add_parser("stage")
     staging.add_argument("dest")
-    override = sub.add_parser("compose-override")
+    override = sub.add_parser("compose-jars")
     override.add_argument("model")
     override.add_argument("dest")
     override.add_argument("--out", required=True)
@@ -434,15 +460,15 @@ def main(argv: list) -> int:
               f"{', '.join(path.parent.name for path in unpacked) or 'none, so each image build downloads it'}")
         return 0
 
-    if args.command == "compose-override":
+    if args.command == "compose-jars":
         try:
-            model = json.loads(Path(args.model).read_text(encoding="utf-8"))
+            override_file = compose_jars(json.loads(Path(args.model).read_text(encoding="utf-8")),
+                                         Path(os.path.abspath(args.dest)))
         except (OSError, ValueError) as error:
-            print(f"{PREFIX}: FAIL: cannot read {args.model}: {error}", file=sys.stderr)
+            print(f"{PREFIX}: FAIL: {error}", file=sys.stderr)
             return 2
-        override_file = compose_override(model, os.path.abspath(args.dest))
         Path(args.out).write_text(json.dumps(override_file, indent=2) + "\n", encoding="utf-8")
-        print(f"{PREFIX}: {args.out} gives {len(override_file['services'])} service build(s) the {STAGE} context: "
+        print(f"{PREFIX}: {args.out} gives {len(override_file['services'])} image build(s) their jar: "
               f"{' '.join(override_file['services'])}")
         return 0
 

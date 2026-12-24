@@ -89,10 +89,13 @@ public class MunicipalFacilityController {
                 .toList();
     }
 
+    /** A car park, or a street with parking places: every row of the lists has a detail. */
     @GetMapping("/{id}")
     public ResponseEntity<MunicipalFacilityResponse> byId(@PathVariable UUID id) {
         return service.findById(id).map(view -> MunicipalFacilityResponse.from(
                         view, registryPublication.forFacility(view.id())))
+                .or(() -> service.findStreet(id).map(view -> MunicipalFacilityResponse.from(
+                        view, registryPublication.forStreet())))
                 .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
     }
 

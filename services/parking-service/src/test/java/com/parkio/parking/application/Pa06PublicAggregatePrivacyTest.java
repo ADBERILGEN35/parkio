@@ -12,9 +12,11 @@ import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.time.Clock;
 import java.time.Instant;
@@ -98,15 +100,16 @@ class Pa06PublicAggregatePrivacyTest {
     void correctedDiscoverWithholdsCommunityAcrossRadiusAndCenterVariants() {
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any()))
+        when(facilities.countPublicExploreNearby(anyDouble(), anyDouble(), anyInt(), any(), any()))
                 .thenReturn(5L);
-        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any()))
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(List.of(facility(UUID.randomUUID(), 38.42, 27.14)));
 
         PublicExploreQueryService svc = new PublicExploreQueryService(
                 facilities,
                 snapshots,
                 mock(com.parkio.parking.application.port.RoadsideDiscoveryQueryPort.class),
+                new MunicipalTwins(mock(MunicipalTwinRepository.class), new MunicipalSourceProperties().getDiscovery()),
                 enabledIzum(),
                 Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -135,20 +138,21 @@ class Pa06PublicAggregatePrivacyTest {
         // Municipal path still executes.
         var facilities = mock(MunicipalFacilityRepository.class);
         var snapshots = mock(MunicipalOccupancySnapshotRepository.class);
-        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS)).thenReturn(2L);
-        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS))
+        when(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, Set.of())).thenReturn(2L);
+        when(facilities.publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of()))
                 .thenReturn(List.of(facility(UUID.randomUUID(), 38.4237, 27.1428)));
 
         var result = new PublicExploreQueryService(
                         facilities,
                         snapshots,
                         mock(com.parkio.parking.application.port.RoadsideDiscoveryQueryPort.class),
+                        new MunicipalTwins(mock(MunicipalTwinRepository.class), new MunicipalSourceProperties().getDiscovery()),
                         enabledIzum(),
                         Clock.fixed(NOW, ZoneOffset.UTC))
                 .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null));
 
         assertThat(result.communitySpotCountInScope()).isNull();
-        verify(facilities).publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS);
+        verify(facilities).publicExploreNearby(38.4237, 27.1428, 5_000, 6, IZUM_KEYS, Set.of());
         verify(facilities, never()).nearby(anyDouble(), anyDouble(), anyInt(), anyInt(), anySet());
     }
 

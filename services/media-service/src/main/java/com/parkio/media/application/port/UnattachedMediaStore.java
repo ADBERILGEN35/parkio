@@ -71,6 +71,9 @@ public interface UnattachedMediaStore {
     /** Leaves a withdrawn photo deleted, with its objects, and outside the clean-up for good. */
     void keepWithdrawn(UUID mediaId);
 
-    /** Deletes a withdrawn photo's row and its validation rows, once its objects are gone. */
+    /**
+     * Deletes a withdrawn photo's row, its validation rows and the record of its small copy's write,
+     * once its objects are gone.
+     */
     boolean removeRow(UUID mediaId);
 }

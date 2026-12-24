@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.imageio.ImageIO;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -95,7 +96,15 @@ abstract class DelayedObjectWriteITSupport {
 
     final MinioClient direct = MediaErasureFixture.minioClient(minioEndpoint(), ACCESS_KEY, SECRET_KEY);
 
+    /** What this test's uploads stored. */
+    BucketWatch stored;
+
     abstract String bucket();
+
+    @BeforeEach
+    void watchBucket() throws Exception {
+        stored = BucketWatch.start(direct, bucket());
+    }
 
     static synchronized DelayingStorageRelay relay() {
         if (relay == null || relay.upstreamPort() != MINIO.getMappedPort(9000)) {
@@ -108,8 +117,9 @@ abstract class DelayedObjectWriteITSupport {
         return relay;
     }
 
-    String namespaceFragment(UUID owner) {
-        return "/" + bucket() + "/" + MediaApplicationService.objectKeyPrefix(owner);
+    /** In the path of every photo request to this class's bucket: an upload's key is not known before it. */
+    String photoFragment() {
+        return "/" + bucket() + "/media/";
     }
 
     /** The production upload transaction; returns its failure, or null if it committed. */
@@ -182,9 +192,8 @@ abstract class DelayedObjectWriteITSupport {
                 .stream(new ByteArrayInputStream(body), body.length, -1).contentType("image/png").build());
     }
 
-    /** A fresh key in a fresh owner's namespace, as an upload generates it. */
     static String freshKey() {
-        return MediaApplicationService.objectKeyPrefix(UUID.randomUUID()) + UUID.randomUUID() + ".png";
+        return "media/" + UUID.randomUUID() + "/" + UUID.randomUUID() + ".png";
     }
 
     long count(String sql, Object... args) {
@@ -192,7 +201,10 @@ abstract class DelayedObjectWriteITSupport {
         return n == null ? 0 : n;
     }
 
-    /** Every stored version and delete marker under the owner's key namespace, read directly from MinIO. */
+    /**
+     * Every stored version and delete marker under the owner's folder ({@code media/<owner>/}, where the keys of
+     * earlier uploads are), read directly from MinIO. What this test's own uploads stored: {@link #stored}.
+     */
     List<String> storedVersions(UUID owner) throws Exception {
         List<String> versions = new ArrayList<>();
         for (Result<Item> result : direct.listObjects(ListObjectsArgs.builder().bucket(bucket())

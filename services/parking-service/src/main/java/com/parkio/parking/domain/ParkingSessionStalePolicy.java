@@ -10,7 +10,9 @@ import java.util.Optional;
  *
  * <p>After confirmAfter without a fresh confirmation the client asks whether the user is
  * still parked (and reminder stage FIRST may fire). After reminder2After reminder stage
- * SECOND may fire. After autoCompleteAfter the scheduler completes the session.
+ * SECOND may fire. After autoCompleteAfter the scheduler completes the session; while
+ * reminders are on it also waits until the second one is {@link #noticeBeforeEnd()} old,
+ * because an outage can leave every window overdue before anybody has been asked.
  */
 public final class ParkingSessionStalePolicy {
 
@@ -49,6 +51,11 @@ public final class ParkingSessionStalePolicy {
         return autoCompleteAfter;
     }
 
+    /** How long before the end the second reminder must have gone out: the time between the last two windows. */
+    public Duration noticeBeforeEnd() {
+        return autoCompleteAfter.minus(reminder2After);
+    }
+
     public Instant confirmationAnchor(ParkingSession session) {
         Objects.requireNonNull(session, "session");
         Instant confirmed = session.getLastConfirmedAt();
@@ -65,7 +72,8 @@ public final class ParkingSessionStalePolicy {
         return !confirmationAnchor(session).isAfter(threshold);
     }
 
-    public boolean isEligibleForAutoComplete(ParkingSession session, Instant now) {
+    /** @param remindersOn whether the owner is reminded, and so has to have had notice of the end */
+    public boolean isEligibleForAutoComplete(ParkingSession session, boolean remindersOn, Instant now) {
         Objects.requireNonNull(session, "session");
         Objects.requireNonNull(now, "now");
         if (!session.isActive()) {
@@ -73,13 +81,19 @@ public final class ParkingSessionStalePolicy {
         }
         Instant threshold = now.minus(autoCompleteAfter);
         return !session.getStartedAt().isAfter(threshold)
-                && !confirmationAnchor(session).isAfter(threshold);
+                && !confirmationAnchor(session).isAfter(threshold)
+                && (!remindersOn || hasHadNotice(session, now));
+    }
+
+    private boolean hasHadNotice(ParkingSession session, Instant now) {
+        Instant secondReminderAt = session.getSecondReminderAt();
+        return secondReminderAt != null && !secondReminderAt.isAfter(now.minus(noticeBeforeEnd()));
     }
 
     /**
      * Next reminder stage to send, or empty if none is due / already sent.
-     * Stages advance one at a time so FIRST is never skipped silently when both
-     * thresholds are overdue in a single evaluation.
+     * When both windows have passed only SECOND is due: FIRST beside it would ask a question
+     * that the second reminder has already answered with a date.
      */
     public Optional<ParkingSessionReminderStage> nextReminderStage(
             ParkingSession session, Instant now) {
@@ -90,14 +104,14 @@ public final class ParkingSessionStalePolicy {
         }
         Instant anchor = confirmationAnchor(session);
         ParkingSessionReminderStage current = session.getReminderStage();
-        if (!current.hasReached(ParkingSessionReminderStage.FIRST)
-                && !anchor.isAfter(now.minus(confirmAfter))) {
-            return Optional.of(ParkingSessionReminderStage.FIRST);
-        }
         if (!current.hasReached(ParkingSessionReminderStage.SECOND)
                 && !anchor.isAfter(now.minus(reminder2After))
                 && !session.getStartedAt().isAfter(now.minus(reminder2After))) {
             return Optional.of(ParkingSessionReminderStage.SECOND);
+        }
+        if (!current.hasReached(ParkingSessionReminderStage.FIRST)
+                && !anchor.isAfter(now.minus(confirmAfter))) {
+            return Optional.of(ParkingSessionReminderStage.FIRST);
         }
         return Optional.empty();
     }

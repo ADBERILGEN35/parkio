@@ -48,11 +48,11 @@ This is a cost architecture, not an HA architecture. VM or disk failure stops th
 | Simplification | Risk | Reversibility | Configuration / validation |
 |---|---|---|---|
 | Disable Tempo | no traces | start container again | set `PARKIO_TRACING_ENABLED=false`; verify logs have no exporter errors |
-| Disable Loki/Promtail | no centralized logs; Docker rotation retains limited logs | start both again with volumes | retain 50-MiB/container JSON logs; test incident workflow with `docker compose logs` |
+| Disable Loki/Promtail | no centralized logs; Docker rotation retains limited logs | start both again with volumes | retain 50-MiB/container JSON logs; test incident workflow with `docker logs` |
 | Disable Alertmanager without receiver | no proactive alert delivery | start and configure receiver | operator must review Prometheus/daily health; never claim alerting is active |
 | Retain Prometheus/Grafana/exporters | about 1.66 GiB ceilings | can later externalize | use SSH tunnels; reduce retention only in an implementation phase |
 | Keep local MinIO | same-host object-loss risk | S3-compatible export/import | nightly mirror off-VM; test one object restore |
-| Keep Kafka | RF=1 event-loss risk | later managed Kafka migration | keep 7d/2-GiB bounds, monitor lag, use outbox replay procedures |
+| Keep Kafka | RF=1 event-loss risk | later managed Kafka migration | keep 7d/2-GiB bounds, monitor lag |
 | Ten DB containers unchanged | memory overhead | later consolidate to one server with 10 DB/users | current backup/restore scripts remain valid; consolidation requires separate proof |
 | Turn off optional AI/analytics | user-visible/API/event gaps may occur | restart services | **not approved by this audit** until a dedicated reduced-stack overlay and E2E tests exist |
 

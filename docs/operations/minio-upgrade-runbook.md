@@ -1,12 +1,12 @@
 # MinIO upgrade runbook: September 2024 to the Chainguard fork
 
-**Status (2026-12-24):** published as `2026-12-21-2` (run 51446533677), and every pin of the repository names the pair. The production host still runs the September 2024 images until step 3.
+**Status:** done. Published as `2026-12-21-2` (run 51446533677), pinned in #1145, and on the production host since 2026-12-23, 23:18Z. The next version takes the same steps.
 
 | Step | Where | Interruption |
 |---|---|---|
 | [1. Publish the images](#1-publish-the-images) | GitHub Actions, with the owner's approval | none |
 | [2. Move the pins](#2-move-the-pins) | pull request into `api` | none |
-| [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads |
+| [3. Upgrade the host](#3-upgrade-the-host) | production host | about 5 minutes for photos and uploads (2 min 46 s on 2026-12-23) |
 | [4. Going back](#4-going-back) | production host | about the same again |
 
 ## Why

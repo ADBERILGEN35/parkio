@@ -38,7 +38,7 @@
 | Public Compose ports | Caddy `80/tcp`, `443/tcp`, `443/udp`; all admin binds are loopback |
 | API | `https://app.parkio.dev/api/v1` for web (same origin), `https://api.parkio.dev/api/v1` for mobile |
 | Architecture | `linux/amd64` enforced on every targeted service |
-| Configured memory | 14,336 MiB including one-shot setup; 2,048 MiB below a 16-GiB host |
+| Configured memory | 16,096 MiB including one-shot setup; 288 MiB below a 16-GiB host |
 
 ## Deterministic mechanism
 
@@ -65,7 +65,7 @@ export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
 ./scripts/validate-hosted-beta-compose.sh
 ./scripts/deploy-hosted-beta.sh --dry-run
 ./scripts/deploy-hosted-beta.sh --operator <OPERATOR>
-PARKIO_REAL_USER_PASSWORD='<from the secret store>' ./scripts/smoke-hosted-beta.sh
+./scripts/smoke-hosted-beta.sh --no-account
 ./scripts/backup-hosted-beta.sh --dry-run
 ./scripts/backup-hosted-beta.sh
 ./scripts/restore-hosted-beta.sh --manifest backup-artifacts/backup-current.json --dry-run
@@ -113,7 +113,7 @@ The template uses quoted placeholders so shell sourcing is valid. It intentional
 | Service | Hosted-beta | Azure | Rationale / risk |
 |---|---:|---:|---|
 | web | 128 MiB | 64 MiB | static nginx only; verify under asset concurrency |
-| Caddy | 256 MiB | 96 MiB | three low-traffic hosts; TLS issuance spike must be observed |
+| Caddy | 256 MiB | 256 MiB | unchanged since December 2026: a burst of parallel requests stopped it at the former 96 MiB |
 | Kafka | 1280 MiB, heap 768 | 1024 MiB, heap 640 | closed-beta event rate and bounded retention; RF=1 remains a risk |
 | MinIO setup | no limit | 128 MiB | one-shot bucket and media-service account job (measured peak 76 MiB); fails deploy if cap is insufficient |
 | Prometheus | 1024 MiB, 15d | 576 MiB, 7d | reduced retention and beta cardinality; monitor RSS/TSDB |

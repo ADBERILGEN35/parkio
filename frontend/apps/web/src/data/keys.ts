@@ -195,7 +195,8 @@ export const adminKeys = {
   userDetail: (id: string) => [...adminKeys.all, 'users', id] as const,
   audit: (page: number, result: string, correlationId: string) =>
     [...adminKeys.all, 'audit', page, result, correlationId] as const,
-  waitlistSummary: () => [...adminKeys.all, 'waitlist', 'summary'] as const,
+  waitlistRoot: () => [...adminKeys.all, 'waitlist'] as const,
+  waitlistSummary: () => [...adminKeys.waitlistRoot(), 'summary'] as const,
   waitlist: (status: string, createdFrom: string, createdTo: string, page: number) =>
-    [...adminKeys.all, 'waitlist', status, createdFrom, createdTo, page] as const,
+    [...adminKeys.waitlistRoot(), status, createdFrom, createdTo, page] as const,
 };
