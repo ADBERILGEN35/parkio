@@ -45,6 +45,12 @@ class KnownPlacesTest {
         assertThat(KnownPlaces.meant(typed)).isEmpty();
     }
 
+    /** One slip lies between Bostancı in İstanbul and Bostanlı in İzmir. */
+    @Test
+    void aPlaceThatIsWrittenRightIsNotPutRightToAnother() {
+        assertThat(KnownPlaces.all()).allSatisfy(place -> assertThat(KnownPlaces.meant(place)).isEmpty());
+    }
+
     @Test
     void theListHoldsEveryDistrictOfBothCitiesOnceAndOnlySingleWords() {
         List<String> places = KnownPlaces.all();

@@ -211,6 +211,11 @@ Penalized/suspended users are excluded from public ranking.
   still load, are listed and stay appealable.
 - A report case about a spot that ended while published (expired, filled, claimed) stays
   open and decidable, and shows that the spot has ended (D-B6).
+- A case about a spot decides about the spot; what a rejection costs its owner is fixed (D-B2,
+  above). To suspend that account, or to take more points or trust from it, an **administrator**
+  opens a case about the account, from the spot's case or review and with a reason; every such
+  step is recorded. The staff's answers about the spot never say whose account it is: only the
+  new case names it (PG-18, 2026-12-24).
 
 ### Spot review deadline
 

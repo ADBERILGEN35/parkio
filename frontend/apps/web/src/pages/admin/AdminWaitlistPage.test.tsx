@@ -8,6 +8,8 @@ import { AdminWaitlistPage } from './AdminWaitlistPage';
 const adminList = vi.fn();
 const adminSummary = vi.fn();
 const exportConfirmedCsv = vi.fn();
+const adminFindByAddress = vi.fn();
+const adminWithdraw = vi.fn();
 
 vi.mock('@/app/AppRuntimeContext', async () => {
   const actual = await vi.importActual<typeof import('@/app/AppRuntimeContext')>(
@@ -20,6 +22,8 @@ vi.mock('@/app/AppRuntimeContext', async () => {
         adminSummary,
         adminList,
         exportConfirmedCsv,
+        adminFindByAddress,
+        adminWithdraw,
       },
     }),
   };
@@ -252,5 +256,232 @@ describe('AdminWaitlistPage dead ends', () => {
 
     expect(await screen.findByText('No subscriptions match')).toBeInTheDocument();
     expect(adminList).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AdminWaitlistPage taking someone off the list', () => {
+  const ENTRY = {
+    id: '33333333-3333-4333-8333-333333333333',
+    email: 'leaving.person@example.test',
+    fullName: 'Leaving Person',
+    status: 'CONFIRMED',
+    locale: 'en',
+    source: 'parkio.dev-landing',
+    createdAt: '2026-12-01T10:00:00Z',
+    confirmedAt: '2026-12-01T11:00:00Z',
+    withdrawnAt: null,
+  };
+  const refusal = (status: number, code: string) =>
+    toParkioError(status, {
+      code,
+      message: 'Backend text that is never shown.',
+      traceId: 'trace-removal',
+      timestamp: '2026-12-24T10:00:00Z',
+    });
+
+  /** The card's own part of the page: the table below it can hold the same address. */
+  const card = () => screen.getByRole('heading', { name: 'Take someone off the list' }).closest('div')!;
+
+  async function find(address: string) {
+    fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: address } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+  }
+
+  async function openConfirmation() {
+    await find(ENTRY.email);
+    const remove = await screen.findByRole('button', { name: 'Take off the list' });
+    remove.focus();
+    fireEvent.click(remove);
+    return screen.getByRole('dialog', { name: 'Take this person off the list?' });
+  }
+
+  beforeEach(async () => {
+    adminSummary.mockReset().mockResolvedValue({ pending: 0, confirmed: 1, withdrawn: 0, total: 1 });
+    adminList.mockReset().mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 });
+    adminFindByAddress.mockReset().mockResolvedValue(ENTRY);
+    adminWithdraw.mockReset().mockResolvedValue(undefined);
+    await withLocale('en');
+  });
+
+  it('finds the entry by its address and takes it off after a confirmation', async () => {
+    const { runtime } = renderPage('/admin/waitlist?status=PENDING');
+    await waitFor(() => expect(adminList).toHaveBeenCalledTimes(1));
+
+    const dialog = await openConfirmation();
+
+    expect(adminFindByAddress).toHaveBeenCalledExactlyOnceWith(ENTRY.email);
+    expect(within(card()).getByText('Leaving Person')).toBeInTheDocument();
+    expect(within(card()).getByText('Confirmed')).toBeInTheDocument();
+    // What cannot be undone is said before it happens, for this address.
+    expect(dialog).toHaveAccessibleDescription(/leaving\.person@example\.test .*cannot be restored/);
+    expect(adminWithdraw).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off the list' }));
+
+    const done = await screen.findByText(/^Taken off the list\./);
+    expect(adminWithdraw).toHaveBeenCalledExactlyOnceWith(ENTRY.id);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(done.closest('[tabindex="-1"]')).toHaveFocus());
+    // Nothing of the person stays on the page, and the counts and the table are read again.
+    expect(document.body).not.toHaveTextContent(ENTRY.email);
+    expect(screen.getByLabelText('Email address')).toHaveValue('');
+    await waitFor(() => expect(adminList).toHaveBeenCalledTimes(2));
+    expect(adminSummary).toHaveBeenCalledTimes(2);
+    // The address is in no link that a browser would keep.
+    expect(runtime.router.state.location.search).toBe('?status=PENDING');
+
+    await find('next.person@example.test');
+    expect(screen.queryByText(/^Taken off the list\./)).not.toBeInTheDocument();
+  });
+
+  it('sends nothing when the confirmation is cancelled', async () => {
+    renderPage();
+    const dialog = await openConfirmation();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(adminWithdraw).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Take off the list' })).toHaveFocus();
+  });
+
+  it('says that nobody has the address, and why someone who left is not found', async () => {
+    adminFindByAddress.mockResolvedValue(null);
+    renderPage();
+
+    await find('  nobody@example.test ');
+
+    const answer = await screen.findByText(/^Nobody on the list has the address nobody@example\.test\./);
+    expect(answer).toHaveTextContent('their address was deleted');
+    expect(answer.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(adminFindByAddress).toHaveBeenCalledExactlyOnceWith('nobody@example.test');
+    expect(screen.queryByRole('button', { name: 'Take off the list' })).not.toBeInTheDocument();
+  });
+
+  it('asks nothing for something that is not an address', async () => {
+    renderPage();
+    await find(ENTRY.email);
+    await screen.findByRole('button', { name: 'Take off the list' });
+
+    await find('leaving.person');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid email');
+    expect(screen.getByLabelText(/^Email address/)).toHaveAttribute('aria-invalid', 'true');
+    expect(adminFindByAddress).toHaveBeenCalledExactlyOnceWith(ENTRY.email);
+    // The entry of the search before does not stay as the answer to this one.
+    expect(screen.queryByRole('button', { name: 'Take off the list' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the keyboard on the button while it searches', async () => {
+    let answer: (entry: unknown) => void = () => undefined;
+    adminFindByAddress.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: ENTRY.email } });
+    const button = screen.getByRole('button', { name: 'Find' });
+    button.focus();
+    fireEvent.click(button);
+
+    const searching = await screen.findByRole('button', { name: 'Searching…' });
+    fireEvent.click(searching);
+    expect(searching).toHaveFocus();
+    expect(searching).toBeEnabled();
+
+    answer(ENTRY);
+    expect(await screen.findByRole('button', { name: 'Find' })).toHaveFocus();
+    // Counted at the end: a second search would start only after the press.
+    expect(adminFindByAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [409, 'WAITLIST_ENTRY_ALREADY_WITHDRAWN', 'This entry has already left the list.'],
+    [404, 'WAITLIST_ENTRY_NOT_FOUND', 'There is no such entry on the waitlist.'],
+  ])('shows the list as it is now when the entry has gone meanwhile (%i)', async (status, code, text) => {
+    adminWithdraw.mockRejectedValue(refusal(status, code));
+    renderPage();
+    await waitFor(() => expect(adminList).toHaveBeenCalledTimes(1));
+    const dialog = await openConfirmation();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off the list' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take off the list' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Taken off the list\./)).not.toBeInTheDocument();
+    await waitFor(() => expect(alert.closest('[tabindex="-1"]')).toHaveFocus());
+    await waitFor(() => expect(adminList).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the question open after a failure, and sends it again', async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    adminWithdraw.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    renderPage();
+    const dialog = await openConfirmation();
+    const confirm = within(dialog).getByRole('button', { name: 'Take off the list' });
+
+    fireEvent.click(confirm);
+    // Like a request, it fails after the page has shown that it waits.
+    await waitFor(() => expect(confirm).toBeDisabled());
+    fail(refusal(503, 'SERVICE_UNAVAILABLE'));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('trace-removal');
+    fireEvent.click(confirm);
+    expect(await screen.findByText(/^Taken off the list\./)).toBeInTheDocument();
+    expect(adminWithdraw).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again later without the failure of the last time', async () => {
+    adminWithdraw.mockRejectedValueOnce(refusal(503, 'SERVICE_UNAVAILABLE'));
+    renderPage();
+    const dialog = await openConfirmation();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Take off the list' }));
+    await within(dialog).findByRole('alert');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Take off the list' }));
+
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('waits for the answer with both buttons locked', async () => {
+    let answer: (result: unknown) => void = () => undefined;
+    adminWithdraw.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderPage();
+    const dialog = await openConfirmation();
+    const confirm = within(dialog).getByRole('button', { name: 'Take off the list' });
+
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(confirm).toBeDisabled());
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    answer({ status: 'withdrawn' });
+    expect(await screen.findByText(/^Taken off the list\./)).toBeInTheDocument();
+    expect(adminWithdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the failure of a search and offers no removal from the search before', async () => {
+    renderPage();
+    await find(ENTRY.email);
+    await screen.findByRole('button', { name: 'Take off the list' });
+
+    adminFindByAddress.mockRejectedValue(refusal(503, 'SERVICE_UNAVAILABLE'));
+    await find('other.person@example.test');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('SERVICE_UNAVAILABLE');
+    expect(screen.queryByRole('button', { name: 'Take off the list' })).not.toBeInTheDocument();
+  });
+
+  it('speaks Turkish', async () => {
+    await withLocale('tr');
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('E-posta adresi'), { target: { value: ENTRY.email } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bul' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Listeden çıkar' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Bu kişi listeden çıkarılsın mı?' });
+    expect(dialog).toHaveAccessibleDescription(/geri getirilemez/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Listeden çıkar' }));
+
+    expect(await screen.findByText(/^Listeden çıkarıldı\./)).toBeInTheDocument();
   });
 });

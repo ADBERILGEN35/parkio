@@ -52,6 +52,7 @@ class WaitlistApplicationServiceTest {
                 new WaitlistHasher(properties),
                 rateLimiter,
                 emailSender,
+                () -> java.util.Optional.of(() -> { }),
                 properties,
                 mock(WaitlistOpsNotifier.class),
                 TransactionOperations.withoutTransaction(),
@@ -60,7 +61,7 @@ class WaitlistApplicationServiceTest {
 
     @Test
     void markVerificationSentFailureDoesNotReleaseClaimOrReportDeliveryFailure() {
-        when(repository.insertPendingIfAbsent(any())).thenReturn(true);
+        when(repository.insertPendingIfAbsent(any(), any())).thenReturn(true);
         doNothing().when(emailSender).sendConfirmation(anyString(), anyString(), anyString(), anyString());
         when(repository.markVerificationSent(anyString(), anyLong(), any(), anyInt()))
                 .thenThrow(new RuntimeException("mark failed"));
@@ -75,7 +76,7 @@ class WaitlistApplicationServiceTest {
 
     @Test
     void releaseFailureIsSuppressedAndDeliveryFailureCodeIsPreserved() {
-        when(repository.insertPendingIfAbsent(any())).thenReturn(true);
+        when(repository.insertPendingIfAbsent(any(), any())).thenReturn(true);
         doThrow(new RuntimeException("provider down"))
                 .when(emailSender)
                 .sendConfirmation(anyString(), anyString(), anyString(), anyString());

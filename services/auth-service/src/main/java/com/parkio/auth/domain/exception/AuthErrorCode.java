@@ -31,6 +31,7 @@ public enum AuthErrorCode {
     ACCOUNT_ERASURE_DISABLED("Account deletion is not available."),
     ACCOUNT_ERASURE_IN_PROGRESS("Account deletion is already in progress."),
     DURABLE_RECORDING_UNAVAILABLE("Durable erasure recording is unavailable."),
+    EMAIL_DELIVERY_UNAVAILABLE("Email delivery is temporarily unavailable. Please try again later."),
     REGISTRATION_CLOSED("Registration is currently closed."),
     REGISTRATION_INVITE_REQUIRED("A valid registration invite is required."),
     REGISTRATION_INVITE_INVALID("Registration invite is invalid or expired.");

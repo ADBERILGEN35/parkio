@@ -17,6 +17,9 @@ import org.springframework.stereotype.Component;
  * also re-keys token digests — so a dedicated {@code hash-token-secret} is required before
  * {@code hash-secret-previous} may be set. Email stale checks page by id so the guard never
  * materializes the full interest table in the JVM.
+ *
+ * <p>The settings are checked at every start; the rows as soon as the database can be read, see
+ * {@code WaitlistAvailability}.
  */
 @Component
 public class WaitlistKeyRetirementGuard {
@@ -36,7 +39,6 @@ public class WaitlistKeyRetirementGuard {
         this.properties = properties;
     }
 
-    @PostConstruct
     public void assertEmailKeyRetirementSafe() {
         assertDedicatedTokenSecretWhenEmailPreviousConfigured();
 
@@ -68,7 +70,8 @@ public class WaitlistKeyRetirementGuard {
      * {@code hash-secret-previous} would leave outstanding confirm/unsubscribe digests
      * depending on that previous key even after every {@code email_hash} is rehashed.
      */
-    private void assertDedicatedTokenSecretWhenEmailPreviousConfigured() {
+    @PostConstruct
+    void assertDedicatedTokenSecretWhenEmailPreviousConfigured() {
         String emailPrevious = properties.getHashSecretPrevious();
         if (emailPrevious == null || emailPrevious.isBlank()) {
             return;

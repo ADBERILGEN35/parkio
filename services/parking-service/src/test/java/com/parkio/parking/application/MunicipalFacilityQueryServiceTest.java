@@ -452,19 +452,33 @@ class MunicipalFacilityQueryServiceTest {
                 .isEqualTo(MunicipalHoursAndFees.NONE);
     }
 
+    /** The hours of one list are not those of another. */
+    @Test
+    void hoursAreOnlyThoseOfTheAskedSource() {
+        var row = rowOf(Set.of(IzelmanSourceKeys.CLOSED, IzelmanSourceKeys.OPEN), IzelmanSourceKeys.CLOSED,
+                CITY_LIST_HOURS);
+
+        assertThat(row.hoursAndFeesOf(IzelmanSourceKeys.CLOSED).openingHours()).isNotNull();
+        assertThat(row.hoursAndFeesOf(IzelmanSourceKeys.OPEN)).isEqualTo(MunicipalHoursAndFees.NONE);
+    }
+
     private static final String CITY_LIST_HOURS = "{\"openingTime\":\"07:00\",\"closingTime\":\"23:00\"}";
 
-    private MunicipalHoursAndFees hoursAndFeesOf(
-            Set<String> linked, String recordKey, String metadata, IzelmanProperties izelman) {
-        UUID id = UUID.randomUUID();
-        var facilities = mock(MunicipalFacilityRepository.class);
-        MunicipalSourceProperties municipal = new MunicipalSourceProperties();
-        municipal.getOsm().setPublicationEnabled(true);
-        var row = new MunicipalFacilityRepository.Facility(
-                id, "BOSTANLI KATLI", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, "", 38.4, 27.1,
+    private static MunicipalFacilityRepository.Facility rowOf(Set<String> linked, String recordKey, String metadata) {
+        return new MunicipalFacilityRepository.Facility(
+                UUID.randomUUID(), "BOSTANLI KATLI", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, "", 38.4, 27.1,
                 254, false, false, "label", "attribution", 300, 900, recordKey, linked,
                 MunicipalAccessClassification.PUBLIC, null,
                 new MunicipalFacilityRepository.SourceRecord(recordKey, "id", metadata, null));
+    }
+
+    private MunicipalHoursAndFees hoursAndFeesOf(
+            Set<String> linked, String recordKey, String metadata, IzelmanProperties izelman) {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        MunicipalSourceProperties municipal = new MunicipalSourceProperties();
+        municipal.getOsm().setPublicationEnabled(true);
+        var row = rowOf(linked, recordKey, metadata);
+        UUID id = row.id();
         when(facilities.findById(id)).thenReturn(Optional.of(row));
         when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
         var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), municipal, izelman);
@@ -496,6 +510,42 @@ class MunicipalFacilityQueryServiceTest {
                 .containsExactly("Plevne Bul. Yol Kenarı Otopark");
     }
 
+    /** An earlier import stored every car park of this list as open to everybody, also the one for subscribers. */
+    @ParameterizedTest
+    @CsvSource({
+        "izelman-closed-parking-facilities, SUSUZDEDE PARKI ALTI — ABONE OTOPARKI, PUBLIC,     RESTRICTED",
+        "izelman-closed-parking-facilities, SUSUZDEDE PARKI ALTI,                  PUBLIC,     PUBLIC",
+        "izelman-closed-parking-facilities, ABONE OTOPARKI,                        RESIDENTS,  RESIDENTS",
+        "izelman-closed-parking-facilities, ABONE OTOPARKI,                        ,           UNKNOWN",
+        "izmir-izum-otoparklar,             ABONE OTOPARKI,                        PUBLIC,     PUBLIC",
+    })
+    void aCarParkForSubscribersIsNotShownAsOpenToEverybody(
+            String sourceKey, String address, MunicipalAccessClassification stored,
+            MunicipalAccessClassification shown) {
+        UUID id = UUID.randomUUID();
+        var facilities = mock(MunicipalFacilityRepository.class);
+        IzelmanProperties published = new IzelmanProperties();
+        published.setFacilityPublicationEnabled(true);
+        // The source of the row's values decides; a caller that does not load it leaves the first source.
+        for (boolean recordLoaded : new boolean[] {true, false}) {
+            var row = new MunicipalFacilityRepository.Facility(
+                    id, "GÖZTEPE KATLI", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, address, 38.4, 27.1,
+                    191, false, false, "label", "attribution", 300, 900,
+                    recordLoaded ? MunicipalSourceIdentity.OSM : sourceKey,
+                    Set.of(sourceKey, MunicipalSourceIdentity.OSM), stored, null,
+                    recordLoaded ? new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", "{}", null) : null);
+            when(facilities.findById(id)).thenReturn(Optional.of(row));
+            when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
+            var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class),
+                    new MunicipalSourceProperties(), published);
+
+            assertThat(service.findById(id).orElseThrow().accessClassification()).isEqualTo(shown);
+            assertThat(service.nearby(38.4, 27.1, 1000, 10))
+                    .extracting(MunicipalFacilityQueryService.FacilityView::accessClassification)
+                    .containsExactly(shown);
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({
         "Closed,  60, false, CLOSED, UNAVAILABLE",
@@ -509,6 +559,26 @@ class MunicipalFacilityQueryServiceTest {
             MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
         assertOpenState(MunicipalSourceIdentity.IZUM, "{\"status\":\"" + status + "\"}",
                 readSecondsAgo, available, state, freshness);
+    }
+
+    /** Nobody knows how old the city's word is then. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "istanbul-ispark-parks | {\"isOpen\":0}",
+        "istanbul-ispark-parks | {\"isOpen\":1}",
+        "izmir-izum-otoparklar | {\"status\":\"Closed\"}",
+        "izmir-izum-otoparklar | {\"status\":\"Opened\"}",
+    })
+    void aCarParkWithoutAReadingHasNoOpenState(String sourceKey, String metadata) {
+        var row = rowOf(Set.of(sourceKey), sourceKey, metadata);
+        var facilities = mock(MunicipalFacilityRepository.class);
+        when(facilities.findById(row.id())).thenReturn(Optional.of(row));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
+        var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class),
+                new MunicipalSourceProperties(), new IzelmanProperties());
+
+        assertThat(service.findById(row.id()).orElseThrow().facts().openState()).isNull();
+        assertThat(service.nearby(38.4, 27.1, 1000, 10).getFirst().facts().openState()).isNull();
     }
 
     private void assertOpenState(

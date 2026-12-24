@@ -305,7 +305,7 @@ class GeocodingServiceTest {
     void theWholeNameOfACarParkIsAnsweredWithoutTheProvider() {
         when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), true));
 
-        assertThat(service().search("Eski Salı Pazarı Otoparkı", 5, null, ANONYMOUS))
+        assertThat(service().search("Eski Salı Pazarı Otoparkı", 5, new GeocodeNear(40.99, 29.03), ANONYMOUS))
                 .isEqualTo(GeocodeSearchOutcome.answered(List.of(CAR_PARK)));
 
         verifyNoInteractions(provider, cache, anonymousShare);
@@ -361,6 +361,19 @@ class GeocodingServiceTest {
         when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), false));
         assertThat(service().search("Kadıköt pazarı", 5, null, SIGNED_IN).results()).containsExactly(CAR_PARK);
         verify(provider, times(2)).search(anyString(), anyInt(), isNull());
+    }
+
+    @Test
+    void notAskedAgainWhenSomethingWasFoundOrNobodyAnswered() {
+        GeocodeResult shop = place("1", "Alsncak Büfe", 38.43, 27.14);
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search("Alsncak", 5, null)).thenReturn(List.of(shop))
+                .thenThrow(new GeocodingUnavailableException("down", null));
+
+        assertThat(service().search("Alsncak", 5, null, SIGNED_IN))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(shop)));
+        assertThat(service().search("Alsncak", 5, null, SIGNED_IN)).isEqualTo(GeocodeSearchOutcome.unanswered());
+        verify(provider, never()).search("Alsancak", 5, null);
     }
 
     /** The second question costs a visitor another place of the share; the first one is in the cache by then. */

@@ -336,6 +336,25 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         assertThat(everything().municipalTotalInScope()).isEqualTo(listed - 9 + 8);
     }
 
+    /** Without either rule the car park would be in no list. */
+    @Test
+    void aRowOfTheCityListStaysWhereNoOtherRowTakesItsPlace() {
+        assumeOfficialPresent();
+        assertThat(importService.importConfigured(IzelmanSourceKeys.CLOSED, false).status())
+                .isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        // İZUM gives the car park a place 37 m further north, outside the smaller circle.
+        UUID served = insertServed("CPS-TR-IZM-M1-01", "Konak Katlı Otopark", "OFF_STREET", 38.415959, 27.129392);
+
+        List<FacilityView> smallCircle = municipal.nearby(38.4150, 27.1294, 90, 10);
+        assertThat(smallCircle).extracting(FacilityView::displayName).containsExactly("Konak Katlı");
+        assertThat(municipal.nearby(38.4150, 27.1294, 200, 10)).extracting(FacilityView::id).containsExactly(served);
+
+        // Both records belong to one car park.
+        UUID listed = smallCircle.getFirst().id();
+        jdbc.update("UPDATE municipal_facility_source_links SET facility_id=? WHERE facility_id=?", listed, served);
+        assertThat(municipal.nearby(38.4150, 27.1294, 200, 10)).extracting(FacilityView::id).containsExactly(listed);
+    }
+
     /** OpenStreetMap has the car parks of the city once more, with the municipality as their operator. */
     @Test
     void aCarParkOfTheCityListHidesItsRowOnTheMapInBothLists() {
@@ -380,6 +399,39 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         });
     }
 
+    /** The list of car parks behind a barrier, and one row of the others that says it in its note. */
+    @Test
+    void theCarParksForSubscribersAreShownAsRestricted() {
+        assumeOfficialPresent();
+        for (String key : FACILITY_KEYS) {
+            assertThat(importService.importConfigured(key, false).status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        }
+        assertThat(jdbc.queryForList("""
+                SELECT f.display_name FROM municipal_parking_facilities f
+                JOIN municipal_facility_source_links l ON l.facility_id=f.id
+                JOIN municipal_data_sources d ON d.id=l.source_id
+                WHERE f.access_classification='RESTRICTED' AND d.source_key<>?
+                """, String.class, IzelmanSourceKeys.BARRIER)).containsExactly("GÖZTEPE KATLI");
+
+        // As the import before this rule left it: an operator starts the next one.
+        assertThat(jdbc.update("UPDATE municipal_parking_facilities SET access_classification='PUBLIC'"
+                + " WHERE display_name='GÖZTEPE KATLI'")).isEqualTo(1);
+
+        List<FacilityView> carParks = jdbc.queryForList(
+                        "SELECT facility_id FROM municipal_facility_source_links WHERE active", UUID.class).stream()
+                .map(id -> municipal.findById(id).orElseThrow()).toList();
+        assertThat(carParks).filteredOn(row -> row.accessClassification() == MunicipalAccessClassification.RESTRICTED)
+                .hasSize(18).filteredOn(row -> !row.displayName().endsWith(" bloğu"))
+                .extracting(FacilityView::displayName).containsExactly("Göztepe Katlı");
+        assertThat(carParks).filteredOn(row -> row.accessClassification() == MunicipalAccessClassification.PUBLIC)
+                .hasSize(33);
+        assertThat(municipal.nearby(38.40047, 27.0943, 5, 10)).extracting(FacilityView::accessClassification)
+                .containsOnly(MunicipalAccessClassification.RESTRICTED);
+        assertThat(explore.discover(new PublicExploreQueryService.DiscoveryQuery(38.40047, 27.0943, 5, 6))
+                .facilities()).extracting(PublicExploreQueryService.FacilityView::accessClassification)
+                .containsOnly(MunicipalAccessClassification.RESTRICTED);
+    }
+
     private PublicExploreQueryService.DiscoveryResult everything() {
         return explore.discover(new PublicExploreQueryService.DiscoveryQuery(38.4320, 27.1200, 5_000, 6));
     }
@@ -388,8 +440,8 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         return rows.stream().map(id).collect(Collectors.toSet());
     }
 
-    private void insertServed(String externalId, String name, String type, double lat, double lng) {
-        insert(MunicipalSourceIdentity.IZUM, externalId, name, "İZELMAN A.Ş", type, lat, lng);
+    private UUID insertServed(String externalId, String name, String type, double lat, double lng) {
+        return insert(MunicipalSourceIdentity.IZUM, externalId, name, "İZELMAN A.Ş", type, lat, lng);
     }
 
     private UUID insert(

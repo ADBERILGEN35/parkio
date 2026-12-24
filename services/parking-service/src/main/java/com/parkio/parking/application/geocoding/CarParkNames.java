@@ -85,7 +85,8 @@ public class CarParkNames {
 
     /**
      * At most three car parks in whose name every word of the text stands, whole or as a beginning, with one slip
-     * forgiven in a word of five letters or more; the best first. {@code near} stays in this process.
+     * forgiven in a word of five letters or more; the best first. {@code near} stays in this process; without it nobody
+     * knows which city is meant, and no name is {@code whole}.
      */
     public Found find(String text, GeocodeNear near, GeocodeCaller caller) {
         List<String> typed = words(text);
@@ -100,7 +101,7 @@ public class CarParkNames {
                 .sorted(BEST_FIRST).limit(MAX_FOUND).toList();
         return best.isEmpty() ? Found.NOTHING : new Found(
                 best.stream().map(hit -> result(hit.carPark())).toList(),
-                best.getFirst().whole() && !best.getFirst().farAway()
+                near != null && best.getFirst().whole() && !best.getFirst().farAway()
                         && typed.stream().anyMatch(CarParkNames::saysCarPark));
     }
 
