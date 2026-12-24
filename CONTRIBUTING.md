@@ -1,12 +1,12 @@
 # Contributing to Parkio
 
 Thank you for taking the time to look at Parkio. This repository is a Gradle +
-pnpm monorepo with strict service boundaries, a documented hosted-beta target,
-and a strong preference for evidence over broad rewrites.
+pnpm monorepo with strict service boundaries and a strong preference for
+evidence over broad rewrites.
 
 ## Current Contribution Status
 
-Parkio is preparing for hosted beta and does not yet have a final open-source
+Parkio runs at <https://app.parkio.dev> and does not yet have a final open-source
 license. Public contribution intake should stay conservative until the maintainer
 selects a license and opens the project for broader reuse.
 
@@ -29,15 +29,18 @@ Avoid:
 Read these before changing code:
 
 - [README](README.md)
-- [Architecture Overview](docs/architecture/README.md)
-- [Service Boundaries](docs/ai-context/03-service-boundaries.md)
-- [API Guidelines](docs/ai-context/04-api-guidelines.md)
-- [Database Guidelines](docs/ai-context/05-database-guidelines.md)
-- [Event Guidelines](docs/ai-context/06-event-guidelines.md)
-- [Security Guidelines](docs/ai-context/07-security-guidelines.md)
-- [Coding Standards](docs/ai-context/08-coding-standards.md)
+- [Architecture Overview](https://github.com/ADBERILGEN35/parkio/blob/api/docs/architecture/README.md)
+- [Service Boundaries](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/03-service-boundaries.md)
+- [API Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/04-api-guidelines.md)
+- [Database Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/05-database-guidelines.md)
+- [Event Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/06-event-guidelines.md)
+- [Security Guidelines](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/07-security-guidelines.md)
+- [Coding Standards](https://github.com/ADBERILGEN35/parkio/blob/api/docs/ai-context/08-coding-standards.md)
 
 ## Development Setup
+
+Start from the branch `api` (`git clone -b api https://github.com/ADBERILGEN35/parkio.git`), and open pull requests into
+`api`. `master` is only the default branch for scheduled workflows.
 
 Backend:
 
@@ -61,12 +64,14 @@ Full local stack:
 
 ```bash
 cd docker
-cp .env.example .env
+cp .env.example .env          # then set PARKIO_JWT_PRIVATE_KEY_PEM in it
 docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build
 ```
 
-See [docker/README.md](docker/README.md) before running hosted-beta overlays or
-operator scripts.
+[How to make that key](https://github.com/ADBERILGEN35/parkio/blob/api/docker/BETA_RUNBOOK.md#generate-the-jwt-signing-key-required). With Docker Desktop add `--scale node-exporter=0` to the last line.
+
+See [docker/README.md](https://github.com/ADBERILGEN35/parkio/blob/api/docker/README.md) for the local stack, and
+[HOSTED-BETA-RUNBOOK.md](https://github.com/ADBERILGEN35/parkio/blob/api/HOSTED-BETA-RUNBOOK.md) before running hosted-beta overlays or operator scripts.
 
 ## Pull Request Expectations
 
@@ -94,11 +99,11 @@ Run the smallest relevant checks first, then broaden based on risk.
 
 | Change type | Minimum checks |
 |-------------|----------------|
-| Docs only | `git diff --check` |
+| Docs only | `git diff --check`, `python3 -m unittest scripts/ci/test_operator_documents.py scripts/ci/test_runbook_settings.py scripts/ci/test_prometheus_metric_names.py`, `python3 scripts/ci/check_public_host_details.py` |
 | Backend service | `./gradlew :services:<service>:test` |
 | Backend contract/integration | `./gradlew integrationTest` |
 | Web app/package | `cd frontend && corepack pnpm --filter @parkio/web test` |
-| Mobile app | `cd frontend && corepack pnpm --filter @parkio/mobile test -- --runInBand` |
+| Phone app | `cd frontend && corepack pnpm --filter @parkio/mobile-v2 test` |
 | Shared frontend package | `cd frontend && corepack pnpm --filter <package> test` |
 | Frontend workspace | `cd frontend && corepack pnpm -r typecheck && corepack pnpm -r lint && corepack pnpm -r build` |
 
