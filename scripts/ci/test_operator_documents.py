@@ -286,12 +286,15 @@ class OperatorDocumentsTest(unittest.TestCase):
 
     def test_a_forward_fix_fetches_the_images_and_stays_signed_in(self):
         guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md").replace("\r", "")
-        steps = re.search(r"^## Rollback Checklist\n(.*?)^## ", guide, re.MULTILINE | re.DOTALL)[1]
+        checklist = re.search(r"^## Rollback Checklist\n(.*?)^## ", guide, re.MULTILINE | re.DOTALL)[1]
+        for step in ("5-bring-the-files", "6-fetch-the-images", "7-roll-out"):
+            self.assertIn(f"docs/operations/production-release-runbook.md#{step}", checklist)
+        steps = read(OPERATIONS / "production-release-runbook.md").replace("\r", "")
         # The wrapper refuses every `up` while one image of the model is missing, a database's or the proxy's as well.
-        every_image = r"parkio-prod-compose\.sh config --images[^`]*docker pull"
+        every_image = r"(?:parkio-prod-compose\.sh|\$w) config --images[^`]*docker pull"
         # git skips the files of a folder that belongs to root and still ends with exit 0, so the folders go to its user first.
         files = r"g fetch.*chown \"\$owner\".*g checkout.*echo \"\$line\" >> docker/compose\.production\.files"
-        self.assertRegex(steps, rf"(?s){files}.*{every_image}.*--dry-run up -d.*sh up -d --no-build")
+        self.assertRegex(steps, rf"(?s){files}.* DOCKER_CONFIG=.*{every_image}.*--dry-run up -d.*\$w up -d --no-build")
         self.assertRegex(read(OPERATIONS / "registry-pull-recovery.md"), every_image)
         for name in documents():
             text = read(ROOT / name).replace("\r", "")

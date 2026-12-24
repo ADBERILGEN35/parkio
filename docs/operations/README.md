@@ -36,6 +36,9 @@ How urgent it is and who decides: [incident-management.md](incident-management.m
 
 ## Work on the machine
 
+Before any command that starts or makes a container: a root shell, the env file, the sign-in at the registry and a rehearsal, all in
+[Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
+
 | Page | For |
 |---|---|
 | [production-release-runbook.md](production-release-runbook.md) | A new version of the services and the web app |

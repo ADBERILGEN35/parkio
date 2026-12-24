@@ -111,6 +111,8 @@ grep -qx "$line" docker/compose.production.files || echo "$line" >> docker/compo
 systemctl start $units; sleep 20; systemctl is-active $units                              # active, three times
 ```
 
+- Some folders belong to root, `docker/prometheus` for one. They are handed over **before** the checkout: otherwise git leaves
+  their old files in place, moves to the new commit all the same and ends with exit 0. A second checkout then changes nothing.
 - A new setting goes into `docker/.env.azure-hosted-beta` by hand before the preflight. The file stays `600 root:root`.
 - From now on every start of Prometheus loads the alert rules of this commit, a restart of the machine too. They change what
   the team's channel receives. Is the owner's yes for them still missing, note that nobody may start it before (step 8).
