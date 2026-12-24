@@ -61,6 +61,11 @@ jobs:
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
 
+      # Maven Central's 429 outlasts Gradle's retries. Every job that reads this cache entry asks the copy first,
+      # or it would find none of the entry's metadata (gradle/maven-central-mirror.sh). Published images never do.
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       # Supply-chain: fail the build if the committed Gradle wrapper jar is not an
       # unmodified official Gradle distribution (cheap, runs on every PR).
       - name: Validate Gradle wrapper
@@ -119,6 +124,13 @@ jobs:
       # requires its summary line (.github/ci-gate-policy.json).
       - name: Enum label coverage
         run: node frontend/scripts/contracts/enum-labels.mjs
+
+      # Each operation of the client that both apps share (frontend/packages/api-client) has to be mapped by a
+      # controller. The services' tests change with a renamed path and the apps' tests are mocked, so no other
+      # test sees one. It must fail on a backend-only change as well, and the CI gate requires its summary line
+      # (.github/ci-gate-policy.json).
+      - name: Client operation coverage
+        run: node frontend/scripts/contracts/client-operations.mjs
 
       - name: Upload test reports on failure
         if: failure()

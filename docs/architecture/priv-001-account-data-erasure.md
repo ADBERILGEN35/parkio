@@ -194,6 +194,16 @@ Some copies still remain after `SUCCESS`:
 The contract's "What remains after SUCCESS" lists them and how each IT checks
 them.
 
+`ErasedPersonColumnsPostgresIT` in each participant and in auth-service watches
+the columns that a later migration adds. It writes the account into every column
+whose name says that it holds a person (`…user_id`, `…_by`, `email`, `reviewer`),
+runs the erasure and lists the columns that still have the account
+(`PersonColumns` in the test fixtures of `platform/parkio-platform`). A new one
+makes it red, until the erasure reaches the column or the test and this document
+say why it stays. A person under another kind of name is not found this way, for
+example the `target_id` of a moderation case; the other erasure ITs check those
+that exist.
+
 | Service | Group | Local action |
 |---------|-------|----------------|
 | user | `parkio.user.erasure` | Hard-delete profile, places, favourites, recents, prefs, vehicle, trust projection |

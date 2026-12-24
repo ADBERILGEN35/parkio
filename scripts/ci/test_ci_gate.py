@@ -256,14 +256,21 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count(
             "Error catalogue coverage passed: 124 codes, each with a tr and an en message.",
             pattern["error catalogue codes"]), 124)
+        # The summary line of frontend/scripts/contracts/client-operations.mjs.
+        self.assertEqual(ci_gate.evidence_count(
+            "Client operation coverage passed: 130 operations of the shared client, each mapped by a controller (177 mappings read).",
+            pattern["client operations compared"]), 130)
         # The summary line of frontend/scripts/contracts/enum-labels.mjs (#809).
         self.assertEqual(ci_gate.evidence_count(
             "Enum label coverage passed: 19 constants in 2 enums, each with a tr and an en label.",
             pattern["labelled enum constants"]), 19)
+        # The summary line of frontend/apps/web/scripts/validate-i18n-parity.mjs.
+        self.assertEqual(ci_gate.evidence_count(
+            "i18n parity OK: 2058 texts in each language", pattern["texts compared in both languages"]), 2058)
 
     def test_a_handful_of_tests_is_no_evidence_for_the_repository_policy(self):
         # What a wrong include, tag or --filter leaves of a job that stays green. In the web job the focused
-        # suites of the phone and the web app run before the whole one, and match its pattern.
+        # suites of the web app run before the whole one, and match its pattern.
         few = {"unit tests": "Unit test evidence: 12 tests ran in 12 modules (0 failures, 0 errors; 0 skipped, not counted)",
                "vitest tests": "      Tests  96 passed (96)\n      Tests  61 passed (61)\n      Tests  114 passed (114)",
                "jest tests": "Tests:       11 passed, 11 total\nTests:       7 passed, 7 total"}
