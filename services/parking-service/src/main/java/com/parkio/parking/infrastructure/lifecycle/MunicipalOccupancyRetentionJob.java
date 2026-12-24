@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Fail-closed municipal occupancy retention scheduler. Default disabled.
- * When enabled, runs after the daily backup window (cron default 04:00 UTC).
+ * When enabled, runs after the daily backup window (cron default 04:00 UTC), until nothing is left to
+ * delete or for at most {@code max-run}.
  */
 @Component
 public class MunicipalOccupancyRetentionJob {
@@ -27,6 +28,7 @@ public class MunicipalOccupancyRetentionJob {
 
     private final boolean enabled;
     private final boolean runOnStartup;
+    private final Duration maxRun;
     private final MunicipalOccupancyRetentionService service;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
@@ -38,8 +40,7 @@ public class MunicipalOccupancyRetentionJob {
             @Value("${parkio.lifecycle.municipal-occupancy-retention.run-on-startup:false}") boolean runOnStartup,
             @Value("${parkio.lifecycle.municipal-occupancy-retention.retention:P7D}") Duration retention,
             @Value("${parkio.lifecycle.municipal-occupancy-retention.batch-size:1000}") int batchSize,
-            @Value("${parkio.lifecycle.municipal-occupancy-retention.max-batches-per-run:500}")
-                    int maxBatchesPerRun,
+            @Value("${parkio.lifecycle.municipal-occupancy-retention.max-run:PT30M}") Duration maxRun,
             @Value("${parkio.lifecycle.municipal-occupancy-retention.require-backup-gate:true}")
                     boolean requireBackupGate,
             @Value("${parkio.lifecycle.municipal-occupancy-retention.backup-stamp-dir:/var/backups/parkio}")
@@ -48,6 +49,7 @@ public class MunicipalOccupancyRetentionJob {
                     Duration backupMaxAge) {
         this.enabled = enabled;
         this.runOnStartup = runOnStartup;
+        this.maxRun = maxRun;
         MunicipalOccupancyRetentionService.BackupGate gate = requireBackupGate
                 ? new MunicipalOccupancyRetentionBackupGate(Path.of(backupStampDir), backupMaxAge, clock)
                 : () -> null;
@@ -56,14 +58,15 @@ public class MunicipalOccupancyRetentionJob {
                 clock,
                 retention,
                 batchSize,
-                maxBatchesPerRun,
+                maxRun,
                 requireBackupGate,
                 gate,
                 metrics);
     }
 
-    @jakarta.annotation.PostConstruct
-    void maybeRunOnStartup() {
+    /** Once after a start, on the job's own thread: a run of {@code max-run} must not hold up the start. */
+    @Scheduled(initialDelay = 0, scheduler = MunicipalSyncSchedulingConfig.MUNICIPAL_RETENTION_SCHEDULER)
+    public void runOnStartup() {
         if (enabled && runOnStartup) {
             runRetention("startup");
         }
@@ -89,14 +92,14 @@ public class MunicipalOccupancyRetentionJob {
     private Result runRetention(String trigger) {
         if (!enabled) {
             log.debug("municipal occupancy retention skipped (disabled) trigger={}", trigger);
-            return new Result(false, true, "disabled", null, 0, 0, 0);
+            return Result.skippedBecause("disabled");
         }
         if (!running.compareAndSet(false, true)) {
             log.warn("municipal occupancy retention skipped (overlap) trigger={}", trigger);
-            return new Result(false, true, "overlap", null, 0, 0, 0);
+            return Result.skippedBecause("overlap");
         }
         try {
-            // No preview here: counting the eligible snapshots reads all of them; the batches are bounded.
+            // No preview here: counting the eligible snapshots reads all of them before the first delete.
             log.info("municipal occupancy retention start trigger={}", trigger);
             Result result = service.cleanup();
             if (result.skipped()) {
@@ -104,6 +107,17 @@ public class MunicipalOccupancyRetentionJob {
                         "municipal occupancy retention skipped trigger={} reason={}",
                         trigger,
                         result.skipReason());
+            } else if (!result.finished()) {
+                log.warn(
+                        "municipal occupancy retention stopped with rows left trigger={} cutoff={} deleted={}"
+                                + " batches={} durationMs={} maxRun={} stoppedInSource={}",
+                        trigger,
+                        result.cutoff(),
+                        result.deletedRows(),
+                        result.batches(),
+                        result.durationMs(),
+                        maxRun,
+                        result.stoppedInSource());
             } else {
                 log.info(
                         "municipal occupancy retention done trigger={} cutoff={} deleted={} batches={} durationMs={}",
@@ -116,7 +130,7 @@ public class MunicipalOccupancyRetentionJob {
             return result;
         } catch (RuntimeException ex) {
             log.error("municipal occupancy retention failed trigger={}", trigger, ex);
-            return new Result(false, true, "error", null, 0, 0, 0);
+            return Result.skippedBecause("error");
         } finally {
             running.set(false);
         }

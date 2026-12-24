@@ -48,6 +48,8 @@ import com.parkio.auth.domain.event.UserRegisteredEvent;
 import com.parkio.auth.domain.exception.AuthErrorCode;
 import com.parkio.auth.domain.exception.AuthException;
 import com.parkio.auth.domain.exception.LoginLockedException;
+import com.parkio.auth.domain.exception.MailBudgetSpentException;
+import com.parkio.auth.domain.exception.RateLimitedException;
 import com.parkio.auth.infrastructure.config.RegistrationProperties;
 import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import java.net.SocketTimeoutException;
@@ -97,6 +99,9 @@ class AuthApplicationServiceTest {
     private FakePasswordResetRepository passwordResetTokens;
     private InMemoryRegistrationInviteRepository registrationInvites;
     private FakeRegistrationMailLimiter registrationMailLimiter;
+    private FakeMailBudget mailBudget;
+    private Optional<Duration> registrationClientWait;
+    private final List<String> registrationClients = new ArrayList<>();
     private FakeAccountExistsNoticeSender noticeSender;
     private FakeOutboxEventAppender outbox;
     private FakeInboxEventRepository inbox;
@@ -125,6 +130,8 @@ class AuthApplicationServiceTest {
         passwordResetTokens = new FakePasswordResetRepository();
         registrationInvites = new InMemoryRegistrationInviteRepository();
         registrationMailLimiter = new FakeRegistrationMailLimiter();
+        mailBudget = new FakeMailBudget();
+        registrationClientWait = Optional.empty();
         noticeSender = new FakeAccountExistsNoticeSender();
         outbox = new FakeOutboxEventAppender();
         inbox = new FakeInboxEventRepository();
@@ -173,6 +180,10 @@ class AuthApplicationServiceTest {
                 registrationInvites, registrationMailLimiter, noticeSender, LoginThrottleTestKeys.CURRENT,
                 enumerationSafe);
         built.useAdminAudit(org.mockito.Mockito.mock(com.parkio.auth.application.admin.AdminAuditRecorder.class));
+        built.useLimits(mailBudget, client -> {
+            registrationClients.add(client);
+            return registrationClientWait;
+        });
         return built;
     }
 
@@ -212,6 +223,7 @@ class AuthApplicationServiceTest {
                 .isInstanceOf(AuthException.class)
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.EMAIL_ALREADY_EXISTS);
+        assertThat(mailBudget.counted).as("only the first registration sent a mail").containsExactly("dup@example.com");
     }
 
     /**
@@ -281,6 +293,7 @@ class AuthApplicationServiceTest {
         assertThat(result.user().id()).isNotEqualTo(erasing.id());
         assertThat(noticeSender.sendCount("erasing@example.com")).isZero();
         assertThat(emailVerificationSender.sendCount("erasing@example.com")).isZero();
+        assertThat(mailBudget.counted).as("no mail went out, so none counts").isEmpty();
         assertThat(authUsers.findById(erasing.id()).orElseThrow().status())
                 .isEqualTo(AuthUserStatus.ERASURE_IN_PROGRESS);
     }
@@ -435,7 +448,7 @@ class AuthApplicationServiceTest {
         assertThat(emailVerificationSender.sendCount("cooling@example.com")).isEqualTo(1);
         assertSignInRefused("cooling@example.com", VALID_PASSWORD);
 
-        service.forgotPassword(new ForgotPasswordCommand("cooling@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("cooling@example.com"), Runnable::run);
         service.resetPassword(new ResetPasswordCommand(
                 passwordResetEmailSender.tokenFor("cooling@example.com"), THIRD_PASSWORD));
 
@@ -491,7 +504,7 @@ class AuthApplicationServiceTest {
         registrationMailLimiter.blocked.add("resend-cleared@example.com");
         service.register(new RegisterCommand("resend-cleared@example.com", NEW_PASSWORD));
 
-        service.resendVerification(new ResendVerificationCommand("resend-cleared@example.com"));
+        service.resendVerification(new ResendVerificationCommand("resend-cleared@example.com"), Runnable::run);
 
         String finishLink = passwordResetEmailSender.finishTokenFor("resend-cleared@example.com");
         assertThat(finishLink).isNotBlank();
@@ -735,10 +748,10 @@ class AuthApplicationServiceTest {
         service.register(new RegisterCommand("x-own-s1@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-s1"));
 
         service.checkResetToken(finish);
-        service.resendVerification(new ResendVerificationCommand("owner-s1@example.com"));
+        service.resendVerification(new ResendVerificationCommand("owner-s1@example.com"), Runnable::run);
         assertThat(passwordResetEmailSender.finishTokenFor("owner-s1@example.com")).isNotEqualTo(finish);
         service.resendVerificationForUser(authUsers.findByEmail("owner-s1@example.com").orElseThrow());
-        service.forgotPassword(new ForgotPasswordCommand("owner-s1@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("owner-s1@example.com"), Runnable::run);
         String reset = passwordResetEmailSender.tokenFor("owner-s1@example.com");
         assertThat(reset).isNotBlank();
         service.resetPassword(new ResetPasswordCommand(reset, THIRD_PASSWORD));
@@ -791,7 +804,7 @@ class AuthApplicationServiceTest {
         service.register(new RegisterCommand("open-strip@example.com", NEW_PASSWORD, EmailLocale.TR, "invite-x-strip"));
 
         service.checkResetToken(finish);
-        service.forgotPassword(new ForgotPasswordCommand("open-strip@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("open-strip@example.com"), Runnable::run);
         assertThat(passwordResetEmailSender.tokenFor("open-strip@example.com")).isNotBlank();
         AuthUser cleared = authUsers.findByEmail("open-strip@example.com").orElseThrow();
         service.resendVerificationForUser(cleared);
@@ -916,7 +929,7 @@ class AuthApplicationServiceTest {
         assertThat(registrationInvites.lockLog).containsSubsequence("invite", "user");
         assertThat(registrationInvites.lockLog.indexOf("invite")).isLessThan(registrationInvites.lockLog.indexOf("user"));
 
-        service.forgotPassword(new ForgotPasswordCommand("order@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("order@example.com"), Runnable::run);
         registrationInvites.lockLog.clear();
         service.resetPassword(new ResetPasswordCommand(
                 passwordResetEmailSender.tokenFor("order@example.com"), THIRD_PASSWORD));
@@ -1125,7 +1138,7 @@ class AuthApplicationServiceTest {
         assertThatThrownBy(() -> service.login(new LoginCommand("owner@example.com", VALID_PASSWORD, newDevice)))
                 .isInstanceOf(LoginLockedException.class);
 
-        service.forgotPassword(new ForgotPasswordCommand("owner@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("owner@example.com"), Runnable::run);
         service.resetPassword(new ResetPasswordCommand(
                 passwordResetEmailSender.tokenFor("owner@example.com"), "FreshStrong123", newDevice));
         // The attack goes on and keeps the account wait set for unknown clients.
@@ -1148,7 +1161,7 @@ class AuthApplicationServiceTest {
         }
         assertThat(loginFailures.retryAfter("reset@example.com", OTHER_CLIENT, NOW)).isEqualTo(Duration.ofSeconds(30));
 
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("reset@example.com");
         service.resetPassword(new ResetPasswordCommand(rawToken, "FreshStrong123"));
 
@@ -1210,7 +1223,7 @@ class AuthApplicationServiceTest {
         registerVerified("reset@example.com");
         assertThatThrownBy(() -> service.login(new LoginCommand("reset@example.com", "wrong-password", OTHER_CLIENT)))
                 .isInstanceOf(AuthException.class);
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         ResetPasswordCommand reset =
                 new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"), NEW_PASSWORD);
 
@@ -1231,7 +1244,7 @@ class AuthApplicationServiceTest {
                 .isInstanceOf(AuthException.class);
         throttleStore.failing = true;
 
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"), "FreshStrong123"));
 
         throttleStore.failing = false;
@@ -1348,7 +1361,7 @@ class AuthApplicationServiceTest {
 
         verificationResendLimiter.allow("already-verified@example.com");
         service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
-                "already-verified@example.com", EmailLocale.EN));
+                "already-verified@example.com", EmailLocale.EN), Runnable::run);
 
         assertThat(emailVerificationSender.sendCount("already-verified@example.com")).isEqualTo(sendsBefore);
         assertThat(emailVerificationSender.tokenFor("already-verified@example.com")).isEqualTo(first);
@@ -1361,19 +1374,19 @@ class AuthApplicationServiceTest {
         verificationResendLimiter.allow("resend@example.com");
 
         service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
-                "resend@example.com"));
+                "resend@example.com"), Runnable::run);
         String second = emailVerificationSender.tokenFor("resend@example.com");
 
         assertThat(second).isNotEqualTo(first);
         int sendsAfterRotate = emailVerificationSender.sendCount("resend@example.com");
         verificationResendLimiter.deny("resend@example.com");
         service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
-                "resend@example.com"));
+                "resend@example.com"), Runnable::run);
         assertThat(emailVerificationSender.tokenFor("resend@example.com")).isEqualTo(second);
         assertThat(emailVerificationSender.sendCount("resend@example.com")).isEqualTo(sendsAfterRotate);
 
         service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
-                "unknown@example.com"));
+                "unknown@example.com"), Runnable::run);
         // No exception and no observable unknown-email signal.
     }
 
@@ -1386,7 +1399,7 @@ class AuthApplicationServiceTest {
         authUsers.save(user);
 
         service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
-                "leaving@example.com"));
+                "leaving@example.com"), Runnable::run);
 
         assertThat(emailVerificationSender.sendCount("leaving@example.com")).isEqualTo(sendsAtRegistration);
         assertThat(user.emailVerificationTokenHash()).isNull();
@@ -1396,7 +1409,8 @@ class AuthApplicationServiceTest {
         user.finishErasure(tombstone, "replacement-hash", clock.instant());
         authUsers.save(user);
 
-        service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(tombstone));
+        service.resendVerification(
+                new com.parkio.auth.application.command.ResendVerificationCommand(tombstone), Runnable::run);
 
         assertThat(emailVerificationSender.sendCount(tombstone)).isZero();
         assertThat(user.emailVerificationTokenHash()).isNull();
@@ -1415,7 +1429,7 @@ class AuthApplicationServiceTest {
         verificationResendLimiter.allow("locale@example.com");
         // Client asks for TR, but registration locale EN must be preserved for resend.
         service.resendVerification(new com.parkio.auth.application.command.ResendVerificationCommand(
-                "locale@example.com", EmailLocale.TR));
+                "locale@example.com", EmailLocale.TR), Runnable::run);
         assertThat(emailVerificationSender.localeFor("locale@example.com")).isEqualTo(EmailLocale.EN);
     }
 
@@ -1425,7 +1439,7 @@ class AuthApplicationServiceTest {
         service.register(new RegisterCommand("reset-locale@example.com", VALID_PASSWORD, EmailLocale.EN));
         service.verifyEmail(new VerifyEmailCommand(emailVerificationSender.tokenFor("reset-locale@example.com")));
 
-        service.forgotPassword(new ForgotPasswordCommand("reset-locale@example.com", EmailLocale.TR));
+        service.forgotPassword(new ForgotPasswordCommand("reset-locale@example.com", EmailLocale.TR), Runnable::run);
 
         assertThat(passwordResetEmailSender.localeFor("reset-locale@example.com")).isEqualTo(EmailLocale.EN);
     }
@@ -1434,8 +1448,8 @@ class AuthApplicationServiceTest {
     void forgotPasswordIsEnumerationSafeAndStoresOnlyResetTokenHash() {
         registerVerified("reset@example.com");
 
-        service.forgotPassword(new ForgotPasswordCommand("RESET@example.com"));
-        service.forgotPassword(new ForgotPasswordCommand("unknown@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("RESET@example.com"), Runnable::run);
+        service.forgotPassword(new ForgotPasswordCommand("unknown@example.com"), Runnable::run);
 
         String rawToken = passwordResetEmailSender.tokenFor("reset@example.com");
         assertThat(rawToken).isNotBlank();
@@ -1448,11 +1462,11 @@ class AuthApplicationServiceTest {
     @Test
     void forgotPasswordInvalidatesPreviousActiveResetTokens() {
         registerVerified("reset@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         String first = passwordResetEmailSender.tokenFor("reset@example.com");
         clock.advance(Duration.ofMinutes(6));
 
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
 
         PasswordResetToken firstToken = passwordResetTokens.findByTokenHash(refreshTokenHasher.hash(first))
                 .orElseThrow();
@@ -1463,7 +1477,7 @@ class AuthApplicationServiceTest {
     void pendingVerificationAccountReceivesAPasswordResetLink() {
         service.register(new RegisterCommand("pending-reset@example.com", VALID_PASSWORD));
 
-        service.forgotPassword(new ForgotPasswordCommand("pending-reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("pending-reset@example.com"), Runnable::run);
 
         // D-D3 (AUTHAPI-07): an unverified account is no longer a dead end for "forgot password".
         assertThat(passwordResetEmailSender.sentEmails()).containsExactly("pending-reset@example.com");
@@ -1475,7 +1489,7 @@ class AuthApplicationServiceTest {
         registerVerified("reset@example.com");
         passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
 
-        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run))
                 .isSameAs(passwordResetEmailSender.failure);
 
         assertThat(passwordResetLimiter.released).containsExactly("reset@example.com");
@@ -1489,7 +1503,7 @@ class AuthApplicationServiceTest {
         emailVerificationSender.failure = EmailDeliveryException.refused("provider 429 (rate_limited)");
 
         assertThatThrownBy(() -> service.resendVerification(
-                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
+                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com"), Runnable::run))
                 .isSameAs(emailVerificationSender.failure);
 
         assertThat(verificationResendLimiter.released).containsExactly("resend@example.com");
@@ -1503,7 +1517,7 @@ class AuthApplicationServiceTest {
         passwordResetEmailSender.failure = new EmailDeliveryException(
                 "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
 
-        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run))
                 .isSameAs(passwordResetEmailSender.failure);
 
         assertThat(passwordResetLimiter.released).isEmpty();
@@ -1517,7 +1531,7 @@ class AuthApplicationServiceTest {
                 "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
 
         assertThatThrownBy(() -> service.resendVerification(
-                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com")))
+                new com.parkio.auth.application.command.ResendVerificationCommand("resend@example.com"), Runnable::run))
                 .isSameAs(emailVerificationSender.failure);
 
         assertThat(verificationResendLimiter.released).isEmpty();
@@ -1529,10 +1543,303 @@ class AuthApplicationServiceTest {
         registerVerified("reset@example.com");
         passwordResetEmailSender.failure = new IllegalStateException("connection pool exhausted");
 
-        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com")))
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run))
                 .isSameAs(passwordResetEmailSender.failure);
 
         assertThat(passwordResetLimiter.released).isEmpty();
+    }
+
+    /**
+     * The cooldown is asked before anything about the account, so while its store is away or refuses writes the
+     * refusal is the same with an account and without one, and nothing is left to run afterwards.
+     */
+    @Test
+    void withoutTheCooldownStoreEveryAddressIsRefusedAndNothingIsSent() {
+        registerVerified("known@example.com");
+        service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        passwordResetLimiter.failure = new IllegalStateException("store away");
+        verificationResendLimiter.failure = new IllegalStateException("store away");
+        List<Runnable> afterwards = new ArrayList<>();
+
+        for (String email : List.of("known@example.com", "pending@example.com", "unknown@example.com")) {
+            assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand(email), afterwards::add))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.EMAIL_DELIVERY_UNAVAILABLE);
+            assertThatThrownBy(() -> service.resendVerification(
+                    new com.parkio.auth.application.command.ResendVerificationCommand(email), afterwards::add))
+                    .isInstanceOf(AuthException.class)
+                    .extracting(e -> ((AuthException) e).errorCode())
+                    .isEqualTo(AuthErrorCode.EMAIL_DELIVERY_UNAVAILABLE);
+        }
+
+        assertThat(afterwards).isEmpty();
+        assertThat(passwordResetEmailSender.sentEmails()).isEmpty();
+        assertThat(emailVerificationSender.sendCount("pending@example.com")).isEqualTo(1);
+    }
+
+    /** Nothing goes out above the mail limits: the link the person has stays valid and the next request is not dropped. */
+    @Test
+    void aWithheldLinkKeepsTheEarlierOneAndGivesTheWaitingTimeBack() {
+        registerVerified("reset@example.com");
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
+        String resetLink = passwordResetEmailSender.tokenFor("reset@example.com");
+        service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        String verificationLink = emailVerificationSender.tokenFor("pending@example.com");
+        mailBudget.spent = true;
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run))
+                .isInstanceOf(MailBudgetSpentException.class);
+        assertThatThrownBy(() -> service.resendVerification(
+                new ResendVerificationCommand("pending@example.com"), Runnable::run))
+                .isInstanceOf(MailBudgetSpentException.class);
+
+        assertThat(passwordResetEmailSender.tokenFor("reset@example.com")).isEqualTo(resetLink);
+        assertThat(emailVerificationSender.sendCount("pending@example.com")).isEqualTo(1);
+        assertThat(passwordResetLimiter.released).containsExactly("reset@example.com");
+        assertThat(verificationResendLimiter.released).containsExactly("pending@example.com");
+        service.checkResetToken(resetLink);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(verificationLink)).emailVerified()).isTrue();
+    }
+
+    /** An admin may know about the account, so they hear that nothing went out and how long to wait. */
+    @Test
+    void anAdminHearsThatTheMailLimitIsReached() {
+        service.register(new RegisterCommand("support@example.com", VALID_PASSWORD));
+        mailBudget.spent = true;
+
+        assertThatThrownBy(() -> service.resendVerificationForUser(
+                authUsers.findByEmail("support@example.com").orElseThrow()))
+                .isInstanceOfSatisfying(RateLimitedException.class, refused -> {
+                    assertThat(refused.errorCode()).isEqualTo(AuthErrorCode.RATE_LIMITED);
+                    assertThat(refused.retryAfter()).isEqualTo(FakeMailBudget.WAIT);
+                });
+
+        assertThat(verificationResendLimiter.released).containsExactly("support@example.com");
+    }
+
+    @Test
+    void aRegistrationAboveTheMailLimitsIsStoredAndTheNextOneMailsItsLink() {
+        registrationMailLimiter.oneMailAnHour = true;
+        mailBudget.spent = true;
+
+        RegisterResult result = service.register(new RegisterCommand("later@example.com", VALID_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+        assertThat(emailVerificationSender.sendCount("later@example.com")).isZero();
+        mailBudget.spent = false;
+        service.register(new RegisterCommand("later@example.com", VALID_PASSWORD));
+        assertThat(service.verifyEmail(new VerifyEmailCommand(
+                emailVerificationSender.tokenFor("later@example.com"))).emailVerified()).isTrue();
+    }
+
+    @Test
+    void aRepeatedRegistrationAboveTheMailLimitsKeepsTheEarlierLink() {
+        service.register(new RegisterCommand("again-spent@example.com", VALID_PASSWORD));
+        String link = emailVerificationSender.tokenFor("again-spent@example.com");
+        mailBudget.spent = true;
+
+        service.register(new RegisterCommand("again-spent@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("again-spent@example.com")).isEqualTo(1);
+        assertThat(service.verifyEmail(new VerifyEmailCommand(link)).emailVerified()).isTrue();
+    }
+
+    /** The limits keep a place of the address for a mail with a link and hold back no link that is the only one. */
+    @Test
+    void aRegistrationTellsTheLimitsWhatItsMailIs() {
+        service.register(new RegisterCommand("kinds@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("kinds@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("kinds@example.com", NEW_PASSWORD));
+        service.register(new RegisterCommand("kinds@example.com", THIRD_PASSWORD));
+        registerVerified("known@example.com");
+        service.register(new RegisterCommand("known@example.com", NEW_PASSWORD));
+
+        assertThat(mailBudget.asked).containsExactly(
+                MailBudget.Mail.LINK, MailBudget.Mail.LINK,
+                MailBudget.Mail.ONLY_LINK,  // another password ended the links before
+                MailBudget.Mail.LINK,
+                MailBudget.Mail.LINK, MailBudget.Mail.NOTICE);
+    }
+
+    /** Somebody else may have used up the mails of the address, so its limit holds back only what would be a second link. */
+    @Test
+    void theAddressLimitHoldsBackNoResetWhileNoLinkWorks() {
+        registerVerified("owner@example.com");
+        mailBudget.spentForTheAddress = true;
+
+        service.forgotPassword(new ForgotPasswordCommand("owner@example.com"), Runnable::run);
+        String link = passwordResetEmailSender.tokenFor("owner@example.com");
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("owner@example.com"), Runnable::run))
+                .isInstanceOf(MailBudgetSpentException.class);
+        service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
+    }
+
+    /** Inside the cooldown of registrations another password ends the links without a mail. */
+    @Test
+    void whoLostTheLinksWithoutAMailGetsOneAboveTheAddressLimit() {
+        service.register(new RegisterCommand("lost@example.com", VALID_PASSWORD));
+        registrationMailLimiter.blocked.add("lost@example.com");
+        mailBudget.spentForTheAddress = true;
+        service.register(new RegisterCommand("lost@example.com", NEW_PASSWORD));
+        assertThat(passwordResetEmailSender.finishTokenFor("lost@example.com")).isNull();
+
+        service.resendVerification(new ResendVerificationCommand("lost@example.com"), Runnable::run);
+
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("lost@example.com"), THIRD_PASSWORD));
+        assertThat(authUsers.findByEmail("lost@example.com").orElseThrow().emailVerified()).isTrue();
+    }
+
+    /** Nobody has the link of a mail that failed, so it must not count as the one that works and hold back the next. */
+    @Test
+    void aClearingWhoseMailFailedHoldsBackNoReset() {
+        for (RuntimeException failure : List.of(EmailDeliveryException.refused("provider 429 (rate_limited)"),
+                new EmailDeliveryException("Resend transactional email delivery failed",
+                        new SocketTimeoutException("Read timed out")))) {
+            String email = "lost" + mailBudget.asked.size() + "@example.com";
+            service.register(new RegisterCommand(email, VALID_PASSWORD));
+            passwordResetEmailSender.failure = failure;
+            service.register(new RegisterCommand(email, NEW_PASSWORD));
+            passwordResetEmailSender.failure = null;
+            mailBudget.spentForTheAddress = true;
+
+            service.forgotPassword(new ForgotPasswordCommand(email), Runnable::run);
+
+            service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor(email), THIRD_PASSWORD));
+            assertThat(authUsers.findByEmail(email).orElseThrow().emailVerified()).isTrue();
+            mailBudget.spentForTheAddress = false;
+        }
+    }
+
+    /** Only the link of the failed mail ends; the one that arrived before keeps working. */
+    @Test
+    void aFailedMailOfARepeatedRegistrationKeepsTheEarlierLink() {
+        service.register(new RegisterCommand("twice@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("twice@example.com", NEW_PASSWORD));
+        String delivered = passwordResetEmailSender.finishTokenFor("twice@example.com");
+        passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
+        service.register(new RegisterCommand("twice@example.com", THIRD_PASSWORD));
+
+        service.resetPassword(new ResetPasswordCommand(delivered, NEW_PASSWORD));
+
+        assertThat(authUsers.findByEmail("twice@example.com").orElseThrow().emailVerified()).isTrue();
+    }
+
+    /** The registration is stored by then, and with a full mail queue its own request ends the link. */
+    @Test
+    void aLinkThatCannotBeEndedDoesNotFailTheRegistration() {
+        service.register(new RegisterCommand("stored@example.com", VALID_PASSWORD));
+        passwordResetEmailSender.failure = EmailDeliveryException.refused("provider 503 (provider_5xx)");
+        passwordResetTokens.failure = new IllegalStateException("database away");
+
+        RegisterResult result = service.register(new RegisterCommand("stored@example.com", NEW_PASSWORD));
+
+        assertThat(result.user().status()).isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
+    }
+
+    /** No further mail can bring another link until then: whoever knows the address may have used them up. */
+    @Test
+    void theLinkOfTheLastMailForNowWorksUntilTheNextOneCanGoOut() {
+        registerVerified("reset@example.com");
+        service.register(new RegisterCommand("finish@example.com", VALID_PASSWORD));
+        mailBudget.untilNextMail = Duration.ofHours(17);
+
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
+        assertResetLinkLives(passwordResetEmailSender.tokenFor("reset@example.com"), Duration.ofHours(17));
+        for (String anotherPassword : List.of(NEW_PASSWORD, THIRD_PASSWORD)) {
+            service.register(new RegisterCommand("finish@example.com", anotherPassword));
+            assertResetLinkLives(passwordResetEmailSender.finishTokenFor("finish@example.com"), Duration.ofHours(17));
+        }
+
+        assertThat(passwordResetEmailSender.namedLives).containsOnly(
+                Map.entry("reset@example.com", Duration.ofHours(17)),
+                Map.entry("finish@example.com", Duration.ofHours(17)));
+    }
+
+    @Test
+    void aLinkNeverLivesShorterThanUsual() {
+        registerVerified("reset@example.com");
+        mailBudget.untilNextMail = Duration.ofMinutes(59);
+
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
+
+        assertResetLinkLives(passwordResetEmailSender.tokenFor("reset@example.com"), Duration.ofHours(1));
+        assertThat(passwordResetEmailSender.namedLives).isEmpty();
+    }
+
+    private void assertResetLinkLives(String rawToken, Duration life) {
+        assertThat(passwordResetTokens.findByTokenHash(refreshTokenHasher.hash(rawToken)).orElseThrow().expiresAt())
+                .isEqualTo(NOW.plus(life));
+    }
+
+    /** Only the provider's own refusal proves that a mail did not go out; anything else stays counted. */
+    @Test
+    void aMailCountsUnlessTheProviderRefusedIt() {
+        registerVerified("reset@example.com");
+        service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        mailBudget.counted.clear();
+        RuntimeException refused = EmailDeliveryException.refused("provider 429 (rate_limited)");
+        RuntimeException unclear = new EmailDeliveryException(
+                "Resend transactional email delivery failed", new SocketTimeoutException("Read timed out"));
+
+        for (RuntimeException failure : List.of(refused, unclear)) {
+            passwordResetEmailSender.failure = failure;
+            emailVerificationSender.failure = failure;
+            assertThatThrownBy(() -> service.forgotPassword(
+                    new ForgotPasswordCommand("reset@example.com"), Runnable::run)).isSameAs(failure);
+            assertThatThrownBy(() -> service.resendVerification(
+                    new ResendVerificationCommand("pending@example.com"), Runnable::run)).isSameAs(failure);
+            service.register(new RegisterCommand("new@example.com", VALID_PASSWORD));
+
+            assertThat(mailBudget.counted).containsExactlyElementsOf(failure == refused
+                    ? List.of() : List.of("reset@example.com", "pending@example.com", "new@example.com"));
+        }
+    }
+
+    /** The cooldown and the limits share one store, so one failed call says enough and the mail goes out. */
+    @Test
+    void aRegistrationWithoutTheCooldownStoreMailsWithoutAskingTheLimits() {
+        registrationMailLimiter.failure = new IllegalStateException("store away");
+        mailBudget.spent = true;
+
+        service.register(new RegisterCommand("no-store@example.com", VALID_PASSWORD));
+
+        assertThat(emailVerificationSender.sendCount("no-store@example.com")).isEqualTo(1);
+    }
+
+    @Test
+    void aClientThatRegistersTooOftenIsRefusedBeforeTheAddressIsLookedAt() {
+        service.register(new RegisterCommand("known@example.com", VALID_PASSWORD));
+        int comparisons = passwordHasher.comparisons();
+        registrationClientWait = Optional.of(Duration.ofMinutes(20));
+
+        for (String email : List.of("known@example.com", "new@example.com")) {
+            assertThatThrownBy(() -> service.register(
+                    new RegisterCommand(email, VALID_PASSWORD, EmailLocale.TR, null, null, CLIENT)))
+                    .isInstanceOfSatisfying(RateLimitedException.class,
+                            refused -> assertThat(refused.retryAfter()).isEqualTo(Duration.ofMinutes(20)));
+        }
+
+        assertThat(registrationClients).endsWith(CLIENT, CLIENT);
+        assertThat(passwordHasher.comparisons()).isEqualTo(comparisons);
+        assertThat(authUsers.findByEmail("new@example.com")).isEmpty();
+        assertThat(registrationMailLimiter.asked).containsOnlyKeys("known@example.com");
+    }
+
+    /** What is refused before any work, such as a password that is too short, is no registration of the client yet. */
+    @Test
+    void aRegistrationThatIsRefusedAtOnceDoesNotCountForTheClient() {
+        service = buildService(RegistrationMode.INVITE, false);
+
+        assertThatThrownBy(() -> service.register(
+                new RegisterCommand("typo@example.com", "short", EmailLocale.TR, "any-invite")))
+                .isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> service.register(new RegisterCommand("uninvited@example.com", VALID_PASSWORD)))
+                .isInstanceOf(AuthException.class);
+
+        assertThat(registrationClients).isEmpty();
     }
 
     /** The account commits before its e-mail goes out, so a failed delivery leaves it to be verified later. */
@@ -1546,7 +1853,7 @@ class AuthApplicationServiceTest {
         assertThat(outbox.events).hasSize(1);
         emailVerificationSender.failure = null;
         service.resendVerification(
-                new com.parkio.auth.application.command.ResendVerificationCommand("late-mail@example.com"));
+                new com.parkio.auth.application.command.ResendVerificationCommand("late-mail@example.com"), Runnable::run);
         String resent = emailVerificationSender.tokenFor("late-mail@example.com");
         assertThat(service.verifyEmail(new VerifyEmailCommand(resent)).emailVerified()).isTrue();
     }
@@ -1585,7 +1892,7 @@ class AuthApplicationServiceTest {
         AuthResult session = registerVerifiedAndLogin("reset@example.com");
         UUID userId = session.user().id();
         long before = service.sessionEpoch(userId);
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("reset@example.com");
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, "password123")))
@@ -1612,7 +1919,7 @@ class AuthApplicationServiceTest {
     void aResetOfAnUnverifiedAccountVerifiesItsAddress() {
         RegisterResult registered = service.register(new RegisterCommand("unverified@example.com", VALID_PASSWORD));
 
-        service.forgotPassword(new ForgotPasswordCommand("unverified@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("unverified@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("unverified@example.com");
         service.checkResetToken(rawToken);
         service.resetPassword(new ResetPasswordCommand(rawToken, NEW_PASSWORD));
@@ -1630,7 +1937,7 @@ class AuthApplicationServiceTest {
         seedInvite("invite-reset");
         service.register(new RegisterCommand("invited@example.com", VALID_PASSWORD, EmailLocale.TR, "invite-reset"));
 
-        service.forgotPassword(new ForgotPasswordCommand("invited@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("invited@example.com"), Runnable::run);
         service.resetPassword(new ResetPasswordCommand(
                 passwordResetEmailSender.tokenFor("invited@example.com"), NEW_PASSWORD));
 
@@ -1642,7 +1949,7 @@ class AuthApplicationServiceTest {
     @Test
     void aResetToTheCurrentPasswordIsRefusedAndKeepsTheLink() {
         registerVerified("same@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("same@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("same@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("same@example.com");
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
@@ -1658,7 +1965,7 @@ class AuthApplicationServiceTest {
     @Test
     void aResetLinkAnswersPasswordUnchangedAtMostThreeTimes() {
         registerVerified("probe@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("probe@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("probe@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("probe@example.com");
 
         for (int answer = 1; answer <= 3; answer++) {
@@ -1687,7 +1994,7 @@ class AuthApplicationServiceTest {
     @Test
     void aResetAfterTwoUnchangedAnswersStillSucceeds() {
         registerVerified("second-try@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("second-try@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("second-try@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("second-try@example.com");
         for (int answer = 1; answer <= 2; answer++) {
             assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
@@ -1706,7 +2013,7 @@ class AuthApplicationServiceTest {
         assertThatThrownBy(() -> service.configureResetLinks(0)).isInstanceOf(IllegalArgumentException.class);
         service.configureResetLinks(1);
         registerVerified("once@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("once@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("once@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("once@example.com");
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(rawToken, VALID_PASSWORD)))
@@ -1727,7 +2034,7 @@ class AuthApplicationServiceTest {
         UUID userId = authUsers.findByEmail("suspended@example.com").orElseThrow().id();
         service.handleUserSuspended(suspendedEvent(userId, NOW));
 
-        service.forgotPassword(new ForgotPasswordCommand("suspended@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("suspended@example.com"), Runnable::run);
         String link = passwordResetEmailSender.tokenFor("suspended@example.com");
         assertThat(link).isNotNull();
         service.checkResetToken(link);
@@ -1769,7 +2076,7 @@ class AuthApplicationServiceTest {
         passwordResetTokens.save(PasswordResetToken.issue(
                 user.id(), refreshTokenHasher.hash(earlierLink), NOW.plus(Duration.ofHours(1)), NOW));
 
-        service.forgotPassword(new ForgotPasswordCommand(user.email()));
+        service.forgotPassword(new ForgotPasswordCommand(user.email()), Runnable::run);
 
         assertThat(passwordResetEmailSender.sentEmails()).as("%s", user.status()).isEmpty();
         assertThatThrownBy(() -> service.checkResetToken(earlierLink))
@@ -1790,7 +2097,7 @@ class AuthApplicationServiceTest {
         seedInvite("invite-moved");
         service.register(new RegisterCommand("first-holder@example.com", VALID_PASSWORD, EmailLocale.TR,
                 "invite-moved"));
-        service.forgotPassword(new ForgotPasswordCommand("first-holder@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("first-holder@example.com"), Runnable::run);
         String earlierLink = passwordResetEmailSender.tokenFor("first-holder@example.com");
         service.checkResetToken(earlierLink);
 
@@ -1803,7 +2110,7 @@ class AuthApplicationServiceTest {
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(earlierLink, NEW_PASSWORD)))
                 .extracting(e -> ((AuthException) e).errorCode())
                 .isEqualTo(AuthErrorCode.INVALID_RESET_TOKEN);
-        service.forgotPassword(new ForgotPasswordCommand("first-holder@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("first-holder@example.com"), Runnable::run);
         assertThat(passwordResetEmailSender.tokenFor("first-holder@example.com")).isEqualTo(earlierLink);
     }
 
@@ -1855,7 +2162,7 @@ class AuthApplicationServiceTest {
     @Test
     void theResetLinkCheckAcceptsOnlyAUsableLink() {
         registerVerified("check@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("check@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("check@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("check@example.com");
 
         service.checkResetToken(rawToken);
@@ -1876,7 +2183,7 @@ class AuthApplicationServiceTest {
     @Test
     void resetPasswordRejectsExpiredAndReusedTokensGenerically() {
         registerVerified("reset@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         String rawToken = passwordResetEmailSender.tokenFor("reset@example.com");
 
         clock.advance(Duration.ofMinutes(61));
@@ -1888,7 +2195,7 @@ class AuthApplicationServiceTest {
         clock = new MutableClock(NOW);
         setUp();
         registerVerified("reset2@example.com");
-        service.forgotPassword(new ForgotPasswordCommand("reset2@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset2@example.com"), Runnable::run);
         String second = passwordResetEmailSender.tokenFor("reset2@example.com");
         service.resetPassword(new ResetPasswordCommand(second, "FreshStrong123"));
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordCommand(second, "AnotherStrong123")))
@@ -2660,7 +2967,7 @@ class AuthApplicationServiceTest {
     void resettingThePasswordRecordsThatEverySessionEndedAlsoWithoutOne() {
         registerVerified("reset@example.com");
 
-        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
         service.resetPassword(new ResetPasswordCommand(passwordResetEmailSender.tokenFor("reset@example.com"),
                 "Testtest-testtest-2B"));
 
@@ -2910,7 +3217,7 @@ class AuthApplicationServiceTest {
         assertThat(authUsers.findById(userId).orElseThrow().status())
                 .isEqualTo(AuthUserStatus.PENDING_VERIFICATION);
         // "Forgot password" is a way out again: its link proves the address (D-D3).
-        service.forgotPassword(new ForgotPasswordCommand("pending-restored@example.com"));
+        service.forgotPassword(new ForgotPasswordCommand("pending-restored@example.com"), Runnable::run);
         String link = passwordResetEmailSender.tokenFor("pending-restored@example.com");
         assertThat(link).isNotNull();
         service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
@@ -3261,6 +3568,7 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetRepository implements PasswordResetRepository {
         private final Map<String, PasswordResetToken> byHash = new HashMap<>();
+        private RuntimeException failure;
 
         @Override
         public PasswordResetToken save(PasswordResetToken token) {
@@ -3270,6 +3578,9 @@ class AuthApplicationServiceTest {
 
         @Override
         public Optional<PasswordResetToken> findByTokenHash(String tokenHash) {
+            if (failure != null) {
+                throw failure;
+            }
             return Optional.ofNullable(byHash.get(tokenHash));
         }
 
@@ -3283,6 +3594,11 @@ class AuthApplicationServiceTest {
                 }
             }
             return consumed;
+        }
+
+        @Override
+        public boolean hasActiveForUser(UUID userId, Instant now) {
+            return byHash.values().stream().anyMatch(token -> token.userId().equals(userId) && token.isActive(now));
         }
 
         private final Map<String, Integer> unchangedAnswers = new HashMap<>();
@@ -3415,16 +3731,41 @@ class AuthApplicationServiceTest {
         private final java.util.Set<String> running = new java.util.HashSet<>();
         /** The real rule: a second mail to an address waits until the first one's hour is over or given back. */
         private boolean oneMailAnHour;
+        private RuntimeException failure;
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
             asked.merge(normalizedEmail, 1, Integer::sum);
+            if (failure != null) {
+                throw failure;
+            }
             return !blocked.contains(normalizedEmail) && (!oneMailAnHour || running.add(normalizedEmail));
         }
 
         @Override
         public void release(String normalizedEmail) {
             running.remove(normalizedEmail);
+        }
+    }
+
+    /** Room for every mail until {@link #spent}; {@link #counted} holds the mails that were not given back. */
+    private static final class FakeMailBudget implements MailBudget {
+        private static final Duration WAIT = Duration.ofHours(3);
+        private final List<String> counted = new ArrayList<>();
+        /** What each mail was to the limits, in the order in which they were asked. */
+        private final List<Mail> asked = new ArrayList<>();
+        private boolean spent;
+        private boolean spentForTheAddress;
+        private Duration untilNextMail = Duration.ZERO;
+
+        @Override
+        public Place take(String normalizedEmail, Mail mail) {
+            asked.add(mail);
+            if (spent || spentForTheAddress && mail != Mail.ONLY_LINK) {
+                throw new MailBudgetSpentException(WAIT);
+            }
+            counted.add(normalizedEmail);
+            return new Place(untilNextMail, () -> counted.remove(normalizedEmail));
         }
     }
 
@@ -3490,6 +3831,17 @@ class AuthApplicationServiceTest {
         String finishTokenFor(String email) {
             return finishTokens.get(email);
         }
+
+        /** The life of the link as the last mail for now names it. */
+        private final Map<String, Duration> namedLives = new HashMap<>();
+
+        @Override
+        public void sendLastLinkForNow(String email, String rawToken, EmailLocale locale, boolean finishRegistration,
+                                       Duration validFor) {
+            PasswordResetEmailSender.super.sendLastLinkForNow(email, rawToken, locale, finishRegistration, validFor);
+            namedLives.put(email, validFor);
+        }
+
         private final Map<String, EmailLocale> locales = new HashMap<>();
         private RuntimeException failure;
 
@@ -3518,9 +3870,13 @@ class AuthApplicationServiceTest {
     private static final class FakeVerificationResendLimiter implements VerificationResendLimiter {
         private final Map<String, Boolean> allowed = new HashMap<>();
         private final List<String> released = new ArrayList<>();
+        private RuntimeException failure;
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
+            if (failure != null) {
+                throw failure;
+            }
             return allowed.getOrDefault(normalizedEmail, true);
         }
 
@@ -3545,9 +3901,13 @@ class AuthApplicationServiceTest {
 
     private static final class FakePasswordResetLimiter implements PasswordResetLimiter {
         private final List<String> released = new ArrayList<>();
+        private RuntimeException failure;
 
         @Override
         public boolean tryAcquire(String normalizedEmail) {
+            if (failure != null) {
+                throw failure;
+            }
             return true;
         }
 

@@ -42,8 +42,8 @@ For comparison, the same specs ran on the default Vite dev server (`playwright.c
 - 360 px (`galaxy-360`) for the specs the default config runs at that width;
 - `wp03-routing` and `pending-profile-ownership` run on desktop only in the default config.
 
-Frontend CI (`.github/workflows/frontend-ci.yml`) runs these browser checks, all on local servers (Vite dev servers, the static marketing server, or the spec's own server), with mocked or synthetic data:
-- job `frontend-build`:
+Frontend CI (`.github/workflows/frontend-ci.yml`) runs these browser checks in the three parts of its job `e2e-regression`, all on local servers (Vite dev servers, the static marketing server, or the spec's own server), with mocked or synthetic data:
+- part `acceptance`:
   - the marketing site's static and responsive validation (`test:marketing`);
   - the accessibility measurement (`e2e:a11y`);
   - `wp03-routing`;
@@ -51,10 +51,10 @@ Frontend CI (`.github/workflows/frontend-ci.yml`) runs these browser checks, all
   - the CX-F11 acceptance scenarios (`e2e:cxf11`, project `cxf11-acceptance`, with the bake flags);
   - the service-worker upgrade (`e2e:sw-upgrade`);
   - `auth-link-locale` (`e2e:link-locale`);
-- job `e2e-regression` (since #231):
+- parts `desktop` and `360px`:
   - every default-server spec on desktop and at 360 px (`e2e:regression:desktop`, `e2e:regression:360`);
   - the municipal discovery specs on desktop and at 360 px (`e2e:muni09:*`);
-  - the product analytics specs (`e2e:y04a`).
+  - the product analytics specs (`e2e:y04a`) and the map-unavailable alerts (`e2e:map-unavailable`), on desktop.
 
 No automatic workflow runs these mocked specs against a built web image; the candidate-image projects above (`cxf11-existing-*`) were run locally only. These workflows run a browser against a built or deployed frontend, with different checks:
 - `release.yml` (on `v*` tags) builds the web image and runs the image smoke `scripts/smoke-image.mjs` against it: the SPA mounts, and the served bundle carries the expected public build values;

@@ -5,6 +5,7 @@ import {
   isModerationAction,
   isModerationCaseReason,
   isReportCaseClosed,
+  isWithdrawnByOwner,
 } from '@parkio/types';
 import { describe, expect, it } from 'vitest';
 import { activeParkingSessionFixture, cancelledParkingSessionFixture } from './contract-fixtures';
@@ -207,6 +208,17 @@ describe('community warning on a public spot', () => {
       communityWarning: 'MAYBE_TAKEN',
     });
     expect(spotResponseSchema.parse(own)).toEqual(own);
+  });
+
+  it('keeps why an own spot ended, also a reason this build does not know (PG-2)', () => {
+    for (const endReason of ['WITHDRAWN_BY_OWNER', 'A_REASON_ADDED_LATER', null]) {
+      const ended = { ...spot, status: 'EXPIRED', endReason };
+      const own = { ...ended, ownerUserId: otherId, confidenceScore: 1, verificationCount: 0, filledReportCount: 1 };
+      expect(publicSpotResponseSchema.parse(ended)).toEqual(ended);
+      expect(spotResponseSchema.parse(own)).toEqual(own);
+      expect(isWithdrawnByOwner(ended)).toBe(endReason === 'WITHDRAWN_BY_OWNER');
+    }
+    expect(isWithdrawnByOwner(publicSpotResponseSchema.parse(spot))).toBe(false);
   });
 
   it('keeps a spot whose warning this build does not know; the helper reads it as no warning', () => {

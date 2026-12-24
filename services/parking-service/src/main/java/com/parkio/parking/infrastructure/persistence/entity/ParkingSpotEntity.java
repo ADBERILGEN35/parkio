@@ -131,6 +131,10 @@ public class ParkingSpotEntity {
     @Column(name = "last_ai_policy_version")
     private String lastAiPolicyVersion;
 
+    /** Why the spot ended before its time (V66); null for every other end. */
+    @Column(name = "end_reason")
+    private String endReason;
+
     protected ParkingSpotEntity() {
         // for JPA
     }
@@ -148,7 +152,7 @@ public class ParkingSpotEntity {
                 suitableVehicleTypes, parkingContext, legalStatus, violationReasons, status, confidenceScore,
                 verificationCount, filledReportCount, expiresAt, createdAt, updatedAt, version, activatedAt,
                 moderationDeadlineAt, moderationAttempts, moderationDecidedAt, moderationRequestId,
-                reviewSlaBreachedAt, null, null, null, null, null, null, null);
+                reviewSlaBreachedAt, null, null, null, null, null, null, null, null);
     }
 
     public ParkingSpotEntity(UUID id, UUID ownerUserId, UUID mediaId, double latitude, double longitude,
@@ -162,7 +166,7 @@ public class ParkingSpotEntity {
                              Instant reviewSlaBreachedAt,
                              String rejectionReasonCode, String rejectionReasonText, String rejectionSource,
                              Instant rejectedAt, UUID rejectedBy, String rejectionPolicyVersion,
-                             String lastAiPolicyVersion) {
+                             String lastAiPolicyVersion, String endReason) {
         this.id = id;
         this.ownerUserId = ownerUserId;
         this.mediaId = mediaId;
@@ -196,6 +200,7 @@ public class ParkingSpotEntity {
         this.rejectedBy = rejectedBy;
         this.rejectionPolicyVersion = rejectionPolicyVersion;
         this.lastAiPolicyVersion = lastAiPolicyVersion;
+        this.endReason = endReason;
     }
 
     public UUID getId() {
@@ -328,5 +333,9 @@ public class ParkingSpotEntity {
 
     public String getLastAiPolicyVersion() {
         return lastAiPolicyVersion;
+    }
+
+    public String getEndReason() {
+        return endReason;
     }
 }

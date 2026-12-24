@@ -161,7 +161,7 @@ Dashboard: `docker/grafana/provisioning/dashboards/parkio-decision-authority.jso
 ## 22. Rollback runbook
 
 1. `PARKIO_PARKING_DECISION_AUTHORITY_CANARY_PERCENTAGE=0` **or** `..._AUTHORITY_ENABLED=false`  
-2. Restart only if env not hot-reloaded (Spring Boot requires restart for these properties)  
+2. Recreate parking-service: the properties are read at start, and a restart keeps the old environment.
 3. Committed ParkingSpot states and audits remain  
 4. No DB rollback / audit deletion  
 

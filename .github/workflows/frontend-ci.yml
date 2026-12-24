@@ -32,6 +32,9 @@ on:
       - "docker/web-hosted-beta.release-bake.env"
       - "docker/.env.invite-production.example"
       - "docs/operations/mobile-release-policy.md"
+      # The web's unit tests compare these with the web image.
+      - "docker/caddy/Caddyfile"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -53,6 +56,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      web: ${{ steps.web.outputs.run }}
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_REF: ${{ github.base_ref }}
+      PATH_REGEX: '^(frontend/|web/marketing/|scripts/serve-marketing-site\.mjs|scripts/validate-marketing-site\.mjs|\.github/workflows/frontend-ci\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh|docker/web-hosted-beta\.release-bake\.env$|docker/\.env\.invite-production\.example$|docs/operations/mobile-release-policy\.md$|docker/caddy/Caddyfile$|\.github/workflows/release\.yml$)'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -62,10 +70,15 @@ jobs:
       - name: Detect relevant paths
         id: scope
         working-directory: .
+        run: bash scripts/ci/detect_path_scope.sh
+
+      # No browser suite reads a file of the phone apps (scripts/ci/test_workflow_path_filters.py). The
+      # guardrails, the flag parity check and the unit test of the app links do, so their job keeps `run`.
+      - name: Detect paths of the browser suites
+        id: web
+        working-directory: .
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PATH_REGEX: '^(frontend/|web/marketing/|scripts/serve-marketing-site\.mjs|scripts/validate-marketing-site\.mjs|\.github/workflows/frontend-ci\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh|docker/web-hosted-beta\.release-bake\.env$|docker/\.env\.invite-production\.example$|docs/operations/mobile-release-policy\.md$)'
+          IGNORE_REGEX: '^frontend/apps/mobile(-v2)?/'
         run: bash scripts/ci/detect_path_scope.sh
 
   frontend-build:
@@ -96,15 +109,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install focused browser
-        run: pnpm --filter @parkio/web exec playwright install --with-deps chromium
-
       # The waitlist client's node tests (adapter, error mapping, i18n feedback) under web/marketing.
       - name: Marketing waitlist unit tests
         run: node --test ../web/marketing/*.test.mjs
-
-      - name: Marketing static and responsive validation
-        run: pnpm --filter @parkio/web test:marketing
 
       - name: Architecture guardrails
         run: pnpm guardrails
@@ -182,52 +189,6 @@ jobs:
           pnpm guardrails:wp07
           pnpm --filter @parkio/mobile-v2 test:wp07
 
-      # CL-F30: axe-core WCAG 2.x A/AA measurement, a keyboard walk, page language and footer checks
-      # for the web app and the marketing site in Turkish and English. Every network call is mocked;
-      # the report guards reject skipped or zero-test runs.
-      - name: Accessibility browser measurement
-        run: pnpm --filter @parkio/web e2e:a11y
-
-      # The per-page axe results and the known-issue sightings (mocked data only), kept for review
-      # also when the measurement passes (#247 review N4).
-      - name: Upload accessibility results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: a11y-results-attempt-${{ github.run_attempt }}
-          path: frontend/apps/web/test-results/a11y/
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: WP-03 routing browser acceptance
-        run: pnpm --filter @parkio/web exec playwright test e2e/wp03-routing.spec.ts --project=wp03-chromium --workers=1 --retries=0
-
-      # CX-F04 identity handoff. The report guard fails on skipped, flaky or
-      # zero-discovered tests, so a skipped-green run cannot count as acceptance.
-      # Synthetic accounts; every network call is mocked with page.route.
-      - name: Pending-profile ownership browser acceptance
-        run: |
-          node --test apps/web/scripts/assert-playwright-report.test.mjs
-          pnpm --filter @parkio/web e2e:ownership
-
-      # CX-F11: TR/EN auth flow, retry after a dropped connection, duplicate submit, offline, admin
-      # RBAC and Explore, on a Vite dev server with the release bake's feature flags and app
-      # environment. The CL-F20 Explore failure scenarios are declared known defects; the guard
-      # fails if that count changes.
-      - name: Web candidate acceptance scenarios
-        run: pnpm --filter @parkio/web e2e:cxf11
-
-      # CL-F39.3: the real service worker across two releases in Chromium (local server,
-      # synthetic releases); the report guard rejects skipped or zero-test runs.
-      - name: Service-worker upgrade browser acceptance
-        run: pnpm --filter @parkio/web e2e:sw-upgrade
-
-      # CL-F21: an auth link's lang decides the page language over a stored preference
-      # (reset-password and login; register and verify as unchanged controls). Every
-      # network call is mocked; the report guard rejects skipped or zero-test runs.
-      - name: Auth link language browser acceptance
-        run: pnpm --filter @parkio/web e2e:link-locale
-
       # `pnpm -r` runs each script only in the workspace packages that define it,
       # so packages without a given script are skipped rather than failing.
       #
@@ -250,16 +211,22 @@ jobs:
       - name: Production build
         run: pnpm -r --filter='!@parkio/mobile' --filter='!@parkio/mobile-v2' build
 
-  # The mocked e2e specs that the job above does not run, each on the server it needs, so a spec
-  # cannot go stale unnoticed. The report guard fails on skipped, flaky or missing tests. Each suite
-  # runs even when an earlier one failed; the job then fails, and its traces are uploaded.
+  # Every mocked browser suite, each on the server it needs, so a spec cannot go stale unnoticed. The
+  # report guard fails on skipped, flaky or missing tests. The three parts take about as long as each
+  # other. In a part each suite runs even when an earlier one failed; the part then fails, and its
+  # results are uploaded, so each suite writes to a folder of its own (Playwright empties it first).
   e2e-regression:
-    name: Browser regression (e2e)
+    name: Browser regression (e2e, ${{ matrix.suite }})
     needs: detect
-    if: needs.detect.outputs.run == 'true'
+    if: needs.detect.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    # A normal run takes 12 to 14 minutes; a slow package mirror has added eight to the browser installation.
+    # A part takes 7 to 9 minutes; a slow package mirror has added eight to the browser installation.
     timeout-minutes: 30
+    strategy:
+      # A red part does not cancel the others, and a re-run of the failed jobs repeats only that part.
+      fail-fast: false
+      matrix:
+        suite: [desktop, 360px, acceptance]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -287,38 +254,94 @@ jobs:
       # Default dev server (municipal discovery off): home, locale, mobile layout, smoke, unsaved
       # changes, WEB-MUNI-01 to -08, the WEB-MUNI-09 flag-off check, WP-SPA-08.
       - name: Default-server specs, desktop
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'desktop' }}
         run: pnpm --filter @parkio/web e2e:regression:desktop
 
       - name: Default-server specs, 360 px
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == '360px' }}
         run: pnpm --filter @parkio/web e2e:regression:360
 
       # WEB-MUNI-09 on its own dev server with municipal discovery on.
       - name: Municipal discovery accessibility specs, desktop
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'desktop' }}
         run: pnpm --filter @parkio/web e2e:muni09:desktop
 
       - name: Municipal discovery accessibility specs, 360 px
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == '360px' }}
         run: pnpm --filter @parkio/web e2e:muni09:360
 
       # N-11 on its own dev server: MapTiler key + public explore so style/tile 403s are mockable.
       - name: Map style/tile unavailable alerts (N-11)
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'desktop' }}
         run: pnpm --filter @parkio/web e2e:map-unavailable
 
       # Y04A on its own dev server: municipal discovery on and a test-only analytics sink.
       - name: Product analytics specs
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'desktop' }}
         run: pnpm --filter @parkio/web e2e:y04a
+
+      - name: Marketing static and responsive validation
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: pnpm --filter @parkio/web test:marketing
+
+      # CL-F30: axe-core WCAG 2.x A/AA measurement, a keyboard walk, page language and footer checks
+      # for the web app and the marketing site in Turkish and English. Every network call is mocked;
+      # the report guards reject skipped or zero-test runs.
+      - name: Accessibility browser measurement
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: pnpm --filter @parkio/web e2e:a11y
+
+      # The per-page axe results and the known-issue sightings (mocked data only), kept for review
+      # also when the measurement passes (#247 review N4).
+      - name: Upload accessibility results
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: a11y-results-attempt-${{ github.run_attempt }}
+          path: frontend/apps/web/test-results/a11y/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: WP-03 routing browser acceptance
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: pnpm --filter @parkio/web exec playwright test e2e/wp03-routing.spec.ts --project=wp03-chromium --workers=1 --retries=0 --output=test-results/wp03-routing
+
+      # CX-F04 identity handoff. The report guard fails on skipped, flaky or
+      # zero-discovered tests, so a skipped-green run cannot count as acceptance.
+      # Synthetic accounts; every network call is mocked with page.route.
+      - name: Pending-profile ownership browser acceptance
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: |
+          node --test apps/web/scripts/assert-playwright-report.test.mjs
+          pnpm --filter @parkio/web e2e:ownership
+
+      # CX-F11: TR/EN auth flow, retry after a dropped connection, duplicate submit, offline, admin
+      # RBAC and Explore, on a Vite dev server with the release bake's feature flags and app
+      # environment. The CL-F20 Explore failure scenarios are declared known defects; the guard
+      # fails if that count changes.
+      - name: Web candidate acceptance scenarios
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: pnpm --filter @parkio/web e2e:cxf11
+
+      # CL-F39.3: the real service worker across two releases in Chromium (local server,
+      # synthetic releases); the report guard rejects skipped or zero-test runs.
+      - name: Service-worker upgrade browser acceptance
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: pnpm --filter @parkio/web e2e:sw-upgrade
+
+      # CL-F21: an auth link's lang decides the page language over a stored preference
+      # (reset-password and login; register and verify as unchanged controls). Every
+      # network call is mocked; the report guard rejects skipped or zero-test runs.
+      - name: Auth link language browser acceptance
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' && matrix.suite == 'acceptance' }}
+        run: pnpm --filter @parkio/web e2e:link-locale
 
       # Traces, screenshots, error contexts and JSON reports of every suite (mocked data only).
       - name: Upload Playwright results
         if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-regression-results-attempt-${{ github.run_attempt }}
+          name: e2e-regression-results-${{ matrix.suite }}-attempt-${{ github.run_attempt }}
           path: frontend/apps/web/test-results/
           retention-days: 7
           if-no-files-found: ignore
@@ -341,5 +364,15 @@ jobs:
         env:
           DETECT_RESULT: ${{ needs.detect.result }}
           RUN: ${{ needs.detect.outputs.run }}
-          WORK_RESULTS: ${{ needs.frontend-build.result }} ${{ needs.e2e-regression.result }}
+          WORK_RESULTS: ${{ needs.frontend-build.result }}
+        run: bash scripts/ci/path_filtered_summary_gate.sh
+
+      # Only this job is skipped by design when a pull request changes nothing but phone files.
+      - name: Fail summary if a browser suite failed
+        if: ${{ !cancelled() }}
+        working-directory: .
+        env:
+          DETECT_RESULT: ${{ needs.detect.result }}
+          RUN: ${{ needs.detect.outputs.web }}
+          WORK_RESULTS: ${{ needs.e2e-regression.result }}
         run: bash scripts/ci/path_filtered_summary_gate.sh

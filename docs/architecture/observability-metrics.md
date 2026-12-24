@@ -56,11 +56,20 @@ Prometheus rendering replaces dots with underscores and suffixes counters with
 | `parkio.inbox.processed.count` | gauge | auth, user, parking, gamification, notification, moderation, ai-validation, analytics | Inbox dedup rows currently retained. A flat line while events flow ⇒ the consumer stopped processing. Retention cleanup makes this dip periodically — that is expected. |
 
 Gauges are backed by one cheap COUNT/MIN repository query per scrape; they never run
-on a request path. The two outbox counters are incremented in the relay (no extra
+on a request path. In parking, moderation, gamification, analytics and ai-validation four
+counts that no alert needs within the minute are read from the database at most once a
+minute: `parkio.inbox.processed.count`, `parkio.outbox.deadlettered.acknowledged.count`,
+`parkio.outbox.recovery.retry.count` and `parkio.outbox.recovery.acknowledged.count`
+(in user-service the first of them). The two outbox counters are incremented in the relay (no extra
 query). The `parkio.outbox.publish.success` / `parkio.outbox.publish.failed` /
 `parkio.outbox.deadlettered` counters render in Prometheus as `..._total` per the
 suffix rule above; `parkio.outbox.publish.duration` and `parkio.outbox.batch.size`
 are recorded once per published row / per poll in the relay (no extra query).
+
+notification- and user-service read four counts that no alert needs within the minute from the
+database at most once a minute, however often they are scraped: `parkio.inbox.processed.count`,
+`parkio.outbox.deadlettered.acknowledged.count`, `parkio.outbox.recovery.retry.count` and
+`parkio.outbox.recovery.acknowledged.count`.
 
 > **notification-service** and **analytics-service** relay their U05 erasure ACKs (and, for
 > notification, its own events) through an outbox. Since B11 they export the same backlog and
@@ -91,6 +100,7 @@ due users in batches until a batch comes back short; see the "Smart Return morni
 | `parkio_smart_return_morning_prompt_last_runs_stopped_early_total{reason}` | counter | The day's last runs that stopped at a bound (`batches`, `time`) or on a failure (`failure`) with users possibly left; those users get no prompt that day. `first_claim` (#779): the first claim failed, and as far as notification-service knows no users were still due: no earlier run that day stopped with a full batch, or a later batch came back short. Possibly no one was due. |
 | `parkio_smart_return_morning_prompt_runs_failed_total` | counter | Runs with a failure (a failed claim or prompt, or a user handed out twice), once per run. |
 | `parkio_smart_return_scheduler_failures_total` | counter | Each morning-prompt failure, and each failed return-check run. |
+| `parkio_smart_return_return_checks_too_late_total` | counter | Return checks that had their turn more than `return-check-max-late` (60m) after the planned return, after an outage: ended without a search and without a notice (FL-7). They do not count in `parkio_smart_return_return_checks_no_spots_total`. |
 
 Alerts (`docker/prometheus/alerts.yml` group `parkio-smart-return`):
 
@@ -109,7 +119,8 @@ Ops: [alert-response-runbook.md](../operations/alert-response-runbook.md#smartre
 | `parkio.parking.suspicious.count` | gauge | Spots currently `SUSPICIOUS`. |
 | `parkio.parking.expired.count` | gauge | Spots in the terminal `EXPIRED` state. |
 | `parkio.parking.expiry.job.expired.count` | counter | Spots transitioned to `EXPIRED` by the expiry job since start. |
-| `parkio.parking.expiry.job.skipped.count` | counter | Elapsed spots the expiry job could not load or update. Each runs in its own transaction, so it stays as it was (logged at WARN with its id) while the rest of the batch goes on (#816). Candidates are picked earliest expiry first, so a spot that always fails is counted on every run and takes a batch slot each time; a full batch (100) of them stops expiry. Starts at 0. |
+| `parkio.parking.expiry.job.skipped.count` | counter | Elapsed spots the expiry job could not load or update. Each runs in its own transaction, so it stays as it was (logged at WARN with its id) while the rest of the batch goes on (#816). Candidates are picked earliest expiry first, so a spot that always fails is counted in every batch and takes a slot of it each time; a full batch (100) of them stops expiry. Starts at 0. |
+| `parkio.parking.expiry.overdue.count` | gauge | Spots still `ACTIVE`, `VERIFIED` or `SUSPICIOUS` more than 5m after their end, which the expiry job should already have expired. Counted from the database at most once a minute, so it rises when the job is off, stops, falls behind or cannot expire a spot. |
 | `parkio.parking.moderation.overdue.count` | gauge | Spots still `PENDING_VALIDATION` / `PENDING_REVIEW` more than 5m past `max-publishable-age`, which the moderation timeout job should already have failed. Counted from the database at most once a minute, so it rises when the job stops (`ParkioSpotReviewOverdue`, #807). |
 | `parkio.parking.moderation.timeout.job.skipped.count` | counter | Spots the moderation timeout job could not load or update. Each runs in its own transaction, so it stays pending (logged at WARN with its id) while the rest of the batch goes on; the overdue gauge keeps counting it. Starts at 0. |
 | `parkio.parking.moderation.failed.count` | counter | Spots moved to `REVIEW_FAILED`, tagged `reason` and `path`: `timeout_job` (the moderation timeout job) or `late_verdict` (a verdict after `max-publishable-age`). Every pair starts at 0. `ParkioSpotReviewExpired` watches `STALE_BEFORE_PUBLICATION` from `timeout_job`. |
@@ -140,6 +151,7 @@ Micrometer component: `MunicipalSourceMetrics`. Labels bounded to `source_key`,
 | `parkio.municipal.anpark.rejected_records` | counter | The same for ANPARK (`id_repeated` for a repeated id). Records with `active=false` are not counted. |
 | `parkio.municipal.kayseri.rejected_records` | counter | The same for Kayseri (`id_repeated` for a repeated `CBNO`). |
 | `parkio.municipal.occupancy.retention.batch_timeouts` | counter | Occupancy retention batches cancelled by `statement-timeout` (default 30 s); each also ends its run as a failure (`parkio.municipal.occupancy.retention.failures`). No labels. |
+| `parkio.municipal.occupancy.retention.stopped_with_rows_left` | gauge | 1 after an occupancy retention run that its time limit (`max-run`, default 30 min) ended with expired rows left, until a run finishes; such a run does not move `parkio.municipal.occupancy.retention.last_success_unixtime`. In memory, 0 after a restart. No labels. |
 | `parkio.municipal.source.consecutive_failures` | gauge | Trailing FAILED streak; labels `source_key`, `source_mode` (İZUM + OSM). |
 | `parkio.municipal.source.seconds_since_success` | gauge | Seconds since last SUCCESS/PARTIAL_SUCCESS (`-1` if never); observational for OPERATOR_IMPORTED when mode-aware SLA is on. |
 | `parkio.municipal.source.last_success_unixtime` | gauge | Last success unix epoch (`-1` if never). |
@@ -460,12 +472,14 @@ No email, user id, or other PII is ever used as a tag.
 |---|---|---|
 | `parkio.media.upload.count` | counter | Uploads accepted and stored (idempotent replays are not re-counted). |
 | `parkio.media.rejected.count` | counter | Uploads rejected by validation. |
+| `parkio.media.busy.count` | counter | Uploads answered `503` because every upload slot stayed taken; the photo was not looked at. |
+| `parkio.media.limited.count` | counter | Uploads held back because of the account's own other uploads, by `limit`: `parallel` (`503`, another one in progress) or `hourly` (`429`, no attempt left within the hour). |
 
 ### Gateway (gateway-service)
 
 | Metric | Type | Meaning |
 |---|---|---|
-| `parkio.gateway.rate.limit.rejected.count` | counter | Requests answered `429` at the edge (the Redis `RequestRateLimiter`). Backend services never return 429 themselves. |
+| `parkio.gateway.rate.limit.rejected.count` | counter | Routed requests answered `429`: mostly by the edge limiter (the Redis `RequestRateLimiter`), but a service's own `429` counts too, such as media-service's upload limits. |
 
 Spring Cloud Gateway's built-in `spring.cloud.gateway.requests` timer (per route/status)
 is also exported.
@@ -581,7 +595,7 @@ are sized for a small single-VPS beta — tune as traffic grows.
 | `AiVisionProviderRejectingRequests` | warning | `sum by (service, provider, error_type) (increase(parkio_ai_vision_provider_errors_total{category="http_4xx"}[15m])) > 0` | any non-retryable 4xx from the vision provider, one alert per `error_type`: key, permission, billing or credit, model, spend limit |
 | `AiVisionFailClosedShareHigh` | warning | `increase(parkio_ai_vision_validations_total{outcome="FAIL_CLOSED"}[1d])` over the non-`REUSED` validations > 0.5, with at least 3 validations, one `FAIL_CLOSED` in the last 6h, and the provider exported in the last 1h | most photos of the last day failed closed, for 10m, for a reason the two alerts above miss: refusals, truncated or malformed answers, media fetch failures, provider errors too few to open the breaker |
 | `ParkioSpotReviewOverdue` | warning | `parkio_parking_moderation_overdue_count > 0` | spots still pending more than 5m past `max-publishable-age`, for 10m: the moderation timeout job is not failing them |
-| `ParkioSpotExpiredBeforeApproval` | critical | `increase(parkio_parking_expired_before_approved_count_total[1h]) > 0` | a spot ended without ever having been published |
+| `ParkioSpotExpiredBeforeApproval` | critical | `increase(parkio_parking_expired_before_approved_count_total[1h]) > 0` | a spot's time ran out without it ever having been published (a withdrawal by its owner does not count) |
 | `ParkioSpotReviewExpired` | warning | `increase(parkio_parking_moderation_failed_count_total{reason="STALE_BEFORE_PUBLICATION",path="timeout_job"}[1h]) > 0`, or such a series that appears above 0 | the timeout job failed a spot nobody reviewed in time, in the last hour |
 
 ### Alertmanager routing
@@ -593,7 +607,7 @@ already firing for the same alert/service.
 
 Default local/dev behavior is a safe no-op receiver: alerts are visible in the Alertmanager
 UI but no outbound notification is sent. Hosted beta should set Slack delivery in
-`docker/.env`:
+the host's env file (production: `docker/.env.azure-hosted-beta`):
 
 ```dotenv
 PARKIO_ALERT_SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
@@ -786,7 +800,7 @@ trace propagation, full structured JSON logs) are tracked in `production-readine
 
 1. Confirm the target is down in Prometheus (`Status -> Targets`) and identify the
    `service` label.
-2. On the VPS, run `docker compose ... ps` and inspect the container logs for that service.
+2. On the host, run `docker ps -a --filter name=<service>` and read `docker logs parkio-<service>-1 --tail 200`.
 3. Check dependent infrastructure first: database, Redis, Kafka, MinIO or ClamAV health can
    keep an app from becoming scrapeable.
 4. Restart only after capturing logs if the cause is not obvious.
@@ -819,7 +833,7 @@ you act.
    private operator tool:
 
    ```bash
-   PARKIO_ENV_FILE=docker/.env PARKIO_OPERATOR=<name> \
+   PARKIO_ENV_FILE=docker/.env.azure-hosted-beta PARKIO_OPERATOR=<name> \
      scripts/outbox-deadletter-recovery.sh list --service parking
    ```
 
@@ -888,7 +902,7 @@ you act.
 
 ### Runbook — `KafkaExporterDown`
 
-1. Check `docker compose ... ps kafka-exporter` and `docker logs parkio-kafka-exporter`.
+1. Check `docker ps -a --filter name=parkio-kafka-exporter` and `docker logs parkio-kafka-exporter`.
 2. Confirm the exporter can reach the in-network broker address `kafka:9092`.
 3. Check the Kafka container health and the `parkio-backend` / `parkio-observability` networks.
 4. Until this clears, consumer-lag and DLT-depth alerts are blind.
@@ -956,7 +970,7 @@ you act.
 ### Runbook — `NodeExporterDown`
 
 1. While this fires, every host disk/memory/CPU/inode alert is blind — treat as urgent.
-2. `docker compose ... ps node-exporter` and `docker logs parkio-node-exporter`. Common causes:
+2. `docker ps -a --filter name=parkio-node-exporter` and `docker logs parkio-node-exporter`. Common causes:
    the container was stopped, or `/proc`//`/sys`//`/` bind mounts are unavailable.
 3. Verify the scrape: Prometheus `Status → Targets`, job `node-exporter` (`node-exporter:9100`).
 4. Until restored, inspect the host directly over SSH: `df -h`, `df -ih`, `free -h`, `docker stats`.
@@ -967,24 +981,23 @@ you act.
 the outbox relay, Loki and MinIO simultaneously, so act before the critical (<10%) threshold.
 
 1. Identify the filesystem from the `mountpoint` label, then on the VPS run
-   `df -h` and `du -xh --max-depth=1 /var/lib/docker | sort -h | tail`.
-2. Follow the **disk-cleanup runbook** in `docker/README.md` (Docker container logs → dangling
-   images/build cache → old images → Loki/Tempo retention → old backups already pushed off-box).
+   `df -h` and `du -xh --max-depth=1 /var/lib/containerd /var/lib/docker | sort -h | tail`.
+2. Follow [hosted-beta-disk-cleanup.md](../operations/hosted-beta-disk-cleanup.md): images of older releases,
+   old copies of the checkout, backups, logs.
 3. **Do not** delete `*-data` volumes or run `docker compose down -v` to reclaim space — that
    destroys databases, Kafka, MinIO objects and issued TLS certs.
-4. If the data is legitimately large, resize the VPS disk; tune `PARKIO_LOKI_RETENTION_PERIOD`
-   and `BACKUP_RETENTION_DAYS` down for a smaller steady-state footprint.
+4. If the data is legitimately large, resize the VPS disk.
 
 ### Runbook — `HostInodesLow`
 
 1. Bytes may be free but writes still fail — the filesystem is out of inodes (many small files).
-2. Find the offender: `df -ih`, then `for d in /var/log /tmp /var/lib/docker; do echo $d; find $d -xdev -type f | wc -l; done`.
-3. Usual causes: rotated/uncapped logs or a runaway temp dir. Apply the same Docker-log and image
-   prune steps as the disk runbook; cap container logs in `daemon.json` if not already.
+2. Find the offender: `df -ih`, then `for d in /var/log /tmp /var/lib/docker /var/lib/containerd; do echo $d; find $d -xdev -type f | wc -l; done`.
+3. Usual causes: rotated/uncapped logs or a runaway temp dir. The steps of
+   [hosted-beta-disk-cleanup.md](../operations/hosted-beta-disk-cleanup.md) free inodes too.
 
 ### Runbook — `HostHighMemoryUsage`
 
-(also `HostHighMemoryUsageCritical`) — 10 JVMs + Kafka + 9 Postgres on one VPS are memory-hungry.
+(also `HostHighMemoryUsageCritical`) — 10 JVMs + Kafka + 10 Postgres on one VPS are memory-hungry.
 
 1. `docker stats --no-stream` and `free -h` to find the heaviest container(s).
 2. Check for a leak vs. legitimate load; correlate with `HighJvmMemoryUsage` per service.
@@ -1020,8 +1033,10 @@ the outbox relay, Loki and MinIO simultaneously, so act before the critical (<10
 3. Slack: check that the incoming webhook still exists and its app is still installed (a revoked
    webhook answers 404 or `no_service`). Generic webhook: check the URL and, if one is used, the
    bearer secret.
-4. Restart Alertmanager only if its environment changed: `render-config.sh` reads it at start. The
-   alert resolves 15m after the last failure.
+4. If a value in the env file changed (a new webhook), recreate Alertmanager; a restart keeps the old value. In the shell of
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+   `scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate alertmanager`.
+   The alert resolves 15m after the last failure.
 5. See [alerting.md](../operations/alerting.md#delivery-failures) for why this alert can share the
    failing path.
 

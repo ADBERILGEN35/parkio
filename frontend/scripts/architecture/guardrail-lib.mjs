@@ -2202,13 +2202,15 @@ export function isBackendProtectedPath(filePath) {
 }
 
 /**
- * Release inputs that start Frontend CI only so the mobile and web release checks see them (#679).
- * A change set started solely by these is not a frontend change.
+ * Release inputs that start Frontend CI only so the mobile and web release checks (#679) and the web's
+ * unit tests see them. A change set started solely by these is not a frontend change.
  */
 const FRONTEND_CI_RELEASE_INPUTS = new Set([
   'docker/.env.invite-production.example',
   'docker/web-hosted-beta.release-bake.env',
   'docs/operations/mobile-release-policy.md',
+  'docker/caddy/Caddyfile',
+  '.github/workflows/release.yml',
 ]);
 
 export function isFrontendCiReleaseInputPath(filePath) {

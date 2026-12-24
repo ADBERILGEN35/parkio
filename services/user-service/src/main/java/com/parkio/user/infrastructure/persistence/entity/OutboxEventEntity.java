@@ -3,14 +3,22 @@ package com.parkio.user.infrastructure.persistence.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.data.domain.Persistable;
 
 /** JPA mapping for the transactional {@code outbox_events} table. */
 @Entity
 @Table(name = "outbox_events")
-public class OutboxEventEntity {
+public class OutboxEventEntity implements Persistable<UUID> {
+
+    /** Rows get their id from the code: new until persisted or loaded, so storing one asks for nothing first. */
+    @Transient
+    private boolean newRow = true;
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -95,8 +103,20 @@ public class OutboxEventEntity {
         this.published = published;
     }
 
+    @Override
     public UUID getId() {
         return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return newRow;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markPersisted() {
+        newRow = false;
     }
 
     public UUID getEventId() {

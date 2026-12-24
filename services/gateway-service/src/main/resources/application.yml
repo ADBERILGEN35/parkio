@@ -24,6 +24,14 @@
       validation-timeout: ${SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT:1000}
       idle-timeout: ${SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT:600000}
       max-lifetime: ${SPRING_DATASOURCE_HIKARI_MAX_LIFETIME:1800000}
+      # The pool makes its first connection in the background too. Otherwise the start of the gateway and every
+      # question for the complete health wait for it one after the other, half a minute each with a silent database.
+      initialization-fail-timeout: -1
+      data-source-properties:
+        # Seconds the driver waits for an answer. Without it the pool would wait for ever for a database that fell
+        # silent, and not see that it answers again. It bounds every statement, also of a migration;
+        # ?socketTimeout= in SPRING_DATASOURCE_URL overrides it.
+        socketTimeout: 30
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -449,6 +457,11 @@ parkio:
     token-rate-limit:
       max-attempts: ${PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX:120}
       window: PT1H
+    # Mails a day (UTC) to all addresses together, so that a flood of made-up addresses cannot use up the
+    # provider's quota, which the accounts' mails share. A sign-up above it is stored and gets its mail on a
+    # later day, the longest waiting first. 0 = no limit.
+    mail:
+      daily-limit: ${PARKIO_WAITLIST_MAIL_DAILY_LIMIT:40}
     email:
       provider: ${PARKIO_WAITLIST_EMAIL_PROVIDER:logging}
       allow-logging-provider: ${PARKIO_WAITLIST_ALLOW_LOGGING_PROVIDER:true}

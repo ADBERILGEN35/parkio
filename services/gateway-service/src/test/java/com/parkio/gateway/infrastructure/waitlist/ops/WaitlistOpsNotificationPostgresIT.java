@@ -143,9 +143,9 @@ class WaitlistOpsNotificationPostgresIT {
     void runsOnRealPostgresWithFlywayV8AndJdbcTransactionManager() {
         String version = jdbcTemplate.queryForObject("SHOW server_version", String.class);
         assertThat(version).startsWith("16.");
+        // V8 itself, not "the newest": a later migration changes nothing about this test.
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
-                String.class)).isEqualTo("8");
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '8' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE NOT success", Integer.class)).isZero();
         assertThat(transactionManager).isInstanceOf(JdbcTransactionManager.class);

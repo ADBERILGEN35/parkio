@@ -1,0 +1,100 @@
+# source | name as the city lists it | address (car parks behind a barrier only) | name as people read it
+izelman-open-parking-facilities | BOSTANLI VAPUR İSKELESİ |  | Bostanlı Vapur İskelesi
+izelman-open-parking-facilities | SABANCI OTOPARKI |  | Sabancı Otoparkı
+izelman-open-parking-facilities | PELİKAN |  | Pelikan
+izelman-open-parking-facilities | KARŞIYAKA ANAYASA |  | Karşıyaka Anayasa
+izelman-open-parking-facilities | KARŞIYAKA İSKELE OTOPARKI |  | Karşıyaka İskele Otoparkı
+izelman-open-parking-facilities | İNCİRALTI ÇINAR OTOPARKI |  | İnciraltı Çınar Otoparkı
+izelman-open-parking-facilities | İNCİRALTI TİYATRO OTOPARKI |  | İnciraltı Tiyatro Otoparkı
+izelman-open-parking-facilities | KOCAKAPI OTOPARKI |  | Kocakapı Otoparkı
+izelman-open-parking-facilities | GÜNEŞLİ OTOPARKI |  | Güneşli Otoparkı
+izelman-open-parking-facilities | GAZİEMİR SAKARYA OTOPARKI |  | Gaziemir Sakarya Otoparkı
+izelman-open-parking-facilities | SMYRNA AÇIK ALAN OTOPARKI |  | Smyrna Açık Alan Otoparkı
+izelman-closed-parking-facilities | KONAK KATLI |  | Konak Katlı
+izelman-closed-parking-facilities | ÇANKAYA KATLI |  | Çankaya Katlı
+izelman-closed-parking-facilities | ALSANCAK PUNTA |  | Alsancak Punta
+izelman-closed-parking-facilities | ALSANCAK TAM OTOMATİK |  | Alsancak Tam Otomatik
+izelman-closed-parking-facilities | KÜLTÜRPARK YER ALTI |  | Kültürpark Yer Altı
+izelman-closed-parking-facilities | KAHRAMANLAR KATLI |  | Kahramanlar Katlı
+izelman-closed-parking-facilities | ALSANCAK YER ALTI |  | Alsancak Yer Altı
+izelman-closed-parking-facilities | MİMAR KEMALETTİN KATLI |  | Mimar Kemalettin Katlı
+izelman-closed-parking-facilities | AHMED ADNAN SAYGUN SANAT MERKEZİ |  | Ahmed Adnan Saygun Sanat Merkezi
+izelman-closed-parking-facilities | ALAYBEY KATLI |  | Alaybey Katlı
+izelman-closed-parking-facilities | BAHRİYE ÜÇOK YOL ALTI |  | Bahriye Üçok Yol Altı
+izelman-closed-parking-facilities | BORNOVA KATLI |  | Bornova Katlı
+izelman-closed-parking-facilities | BOSTANLI KATLI |  | Bostanlı Katlı
+izelman-closed-parking-facilities | BUCA KASAPLAR MEYDANI YERALTI |  | Buca Kasaplar Meydanı Yeraltı
+izelman-closed-parking-facilities | EŞREFPAŞA KATLI |  | Eşrefpaşa Katlı
+izelman-closed-parking-facilities | GAZİEMİR KATLI |  | Gaziemir Katlı
+izelman-closed-parking-facilities | HAKİMEVLERİ KATLI |  | Hakimevleri Katlı
+izelman-closed-parking-facilities | HATAY PAZAR YERİ KATLI |  | Hatay Pazar Yeri Katlı
+izelman-closed-parking-facilities | KARABAĞLAR SELVİLİ |  | Karabağlar Selvili
+izelman-closed-parking-facilities | YEŞİLYURT KÜLTÜR MERKEZİ YERALTI |  | Yeşilyurt Kültür Merkezi Yeraltı
+izelman-closed-parking-facilities | GÖZTEPE KATLI |  | Göztepe Katlı
+izelman-closed-parking-facilities | SYMRNA TAM OTOMATİK |  | Symrna Tam Otomatik
+izelman-closed-parking-facilities | YENİŞEHİR GIDA ÇARŞISI |  | Yenişehir Gıda Çarşısı
+izelman-barrier-parking-facilities | A | MUSTAFA KEMAL SAHİL BULVARI (303 SK. İLE 302 SK. ARASINDA) | Mustafa Kemal Sahil Bulvarı, A bloğu
+izelman-barrier-parking-facilities | B | MUSTAFA KEMAL SAHİL BULVARI (302 SK. İLE 270/1 SK. ARASINDA) | Mustafa Kemal Sahil Bulvarı, B bloğu
+izelman-barrier-parking-facilities | C | MUSTAFA KEMAL SAHİL BULVARI (270/1 SK. İLE NAZAR APT. KESİŞİMİNDE ) | Mustafa Kemal Sahil Bulvarı, C bloğu
+izelman-barrier-parking-facilities | D | MUSTAFA KEMAL SAHİL BULVARI (187 SK. İLE KARANTİNA MEYDANI ARASINDA  ) | Mustafa Kemal Sahil Bulvarı, D bloğu
+izelman-barrier-parking-facilities | E | MUSTAFA KEMAL SAHİL BULVARI (KÖPRÜ DURAĞI İLE ŞEHİT CEYSU CEYLAN SOKAK ARASI / KÜÇÜKYALI ) | Mustafa Kemal Sahil Bulvarı, E bloğu
+izelman-barrier-parking-facilities | F | MUSTAFA KEMAL SAHİL BULVARI (128 SK. KÖPRÜ DURAĞI CİVARI ) | Mustafa Kemal Sahil Bulvarı, F bloğu
+izelman-barrier-parking-facilities | H | MUSTAFA KEMAL SAHİL BULVARI (99/1 SK İLE  SADIK BEY DURAĞI CİVARI ) | Mustafa Kemal Sahil Bulvarı, H bloğu
+izelman-barrier-parking-facilities | K | MUSTAFA KEMAL SAHİL BULVARI (98 SK. İLE 99/1 SK ARASINDA ) | Mustafa Kemal Sahil Bulvarı, K bloğu
+izelman-barrier-parking-facilities | L | MUSTAFA KEMAL SAHİL BULVARI (103 SK. İLE 103/2  SK ARASINDA ) | Mustafa Kemal Sahil Bulvarı, L bloğu
+izelman-barrier-parking-facilities | M | MUSTAFA KEMAL SAHİL BULVARI (95 SK. İLE 103 SK.  ARASINDA ) | Mustafa Kemal Sahil Bulvarı, M bloğu
+izelman-barrier-parking-facilities | Nazar | MUSTAFA KEMAL SAHİL BULVARI (MİTHATPAŞA CD. NAZAR APT. NO: 530 YANI ) | Mustafa Kemal Sahil Bulvarı, Nazar bloğu
+izelman-barrier-parking-facilities | N | MUSTAFA KEMAL SAHİL BULVARI (79 SK. İLE 95 SK. ARASINDA ) | Mustafa Kemal Sahil Bulvarı, N bloğu
+izelman-barrier-parking-facilities | O | MUSTAFA KEMAL SAHİL BULVARI (40/1 SK. İLE 79 SK. ARASINDA) | Mustafa Kemal Sahil Bulvarı, O bloğu
+izelman-barrier-parking-facilities | P | MUSTAFA KEMAL SAHİL BULVARI (19/1 SK. İLE 40/1 SK. ARASINDA) | Mustafa Kemal Sahil Bulvarı, P bloğu
+izelman-barrier-parking-facilities | PG | MUSTAFA KEMAL SAHİL BULVARI (ŞEHİT CEYSU CEYLAN SK. / KARANTİNA MEYDANI ARASINDA ) | Mustafa Kemal Sahil Bulvarı, PG bloğu
+izelman-barrier-parking-facilities | R | MUSTAFA KEMAL SAHİL BULVARI (16 SK.) | Mustafa Kemal Sahil Bulvarı, R bloğu
+izelman-barrier-parking-facilities | S | SUSUZDEDE PARKI YANI | Susuzdede Parkı Yanı, S bloğu
+izelman-roadside-parking | 1359 SK. |  | 1359 Sk.
+izelman-roadside-parking | 1362 SK. |  | 1362 Sk.
+izelman-roadside-parking | İZULAŞ YOL |  | İzulaş Yol
+izelman-roadside-parking | 1380 SK. |  | 1380 Sk.
+izelman-roadside-parking | 1393 SK. |  | 1393 Sk.
+izelman-roadside-parking | 1420 SK. |  | 1420 Sk.
+izelman-roadside-parking | 1421 SK. |  | 1421 Sk.
+izelman-roadside-parking | 1486 SK. |  | 1486 Sk.
+izelman-roadside-parking | ALİ ÇETİNKAYA BULVARI |  | Ali Çetinkaya Bulvarı
+izelman-roadside-parking | BEHÇET UZ ÇOCUK HASTANESİ |  | Behçet Uz Çocuk Hastanesi
+izelman-roadside-parking | FUAR 26 AĞUSTOS |  | Fuar 26 Ağustos
+izelman-roadside-parking | KAZIM DİRİK |  | Kazım Dirik
+izelman-roadside-parking | KIZ MESLEK LİSESİ |  | Kız Meslek Lisesi
+izelman-roadside-parking | KONAK DOĞUM HASTANESİ (KARŞISI) |  | Konak Doğum Hastanesi (Karşısı)
+izelman-roadside-parking | GÜNDOĞDU -2 |  | Gündoğdu - 2
+izelman-roadside-parking | MUSTAFA BEY CD. -1 |  | Mustafa Bey Cd. - 1
+izelman-roadside-parking | MUSTAFA BEY CD. -2 |  | Mustafa Bey Cd. - 2
+izelman-roadside-parking | NECATİBEY CD. |  | Necatibey Cd.
+izelman-roadside-parking | HÜRRİYET BULVARI |  | Hürriyet Bulvarı
+izelman-roadside-parking | PLEVNE BULVARI - 1 |  | Plevne Bulvarı - 1
+izelman-roadside-parking | PLEVNE BULVARI - 2 |  | Plevne Bulvarı - 2
+izelman-roadside-parking | LİMAN -1 |  | Liman - 1
+izelman-roadside-parking | LİMAN -2 |  | Liman - 2
+izelman-roadside-parking | LİMAN -3 |  | Liman - 3
+izelman-roadside-parking | ALMAN KONSOLOSLUĞU |  | Alman Konsolosluğu
+izelman-roadside-parking | NATO |  | NATO
+izelman-roadside-parking | İZMİR TİCARET ODASI |  | İzmir Ticaret Odası
+izelman-roadside-parking | İZMİR SİNEMASI |  | İzmir Sineması
+izelman-roadside-parking | REKTÖRLÜK - 1 (CUMHURİYET  BULV. ÜZERİNDE) |  | Rektörlük - 1 (Cumhuriyet Bulv. Üzerinde)
+izelman-roadside-parking | REKTÖRLÜK - 2 (CUMHURİYET  BULV. ÜZERİNDE) |  | Rektörlük - 2 (Cumhuriyet Bulv. Üzerinde)
+izelman-roadside-parking | ŞAİR EŞREF BULVARI |  | Şair Eşref Bulvarı
+izelman-roadside-parking | ŞAİR EŞREF BULVARI - 1 |  | Şair Eşref Bulvarı - 1
+izelman-roadside-parking | ŞAİR EŞREF BULVARI - 2 |  | Şair Eşref Bulvarı - 2
+izelman-roadside-parking | TEKEL - 1 |  | Tekel - 1
+izelman-roadside-parking | TEKEL - 2 |  | Tekel - 2
+izelman-roadside-parking | TRT (1394 SK.) |  | TRT (1394 Sk.)
+izelman-roadside-parking | GÜNDOĞDU -1 |  | Gündoğdu - 1
+izelman-roadside-parking | ZİYA GÖKALP BULVARI -  1 |  | Ziya Gökalp Bulvarı - 1
+izelman-roadside-parking | ALSANCAK DEVLET HASTANESİ |  | Alsancak Devlet Hastanesi
+izelman-roadside-parking | 1434 SK. |  | 1434 Sk.
+izelman-roadside-parking | AKDENİZ CD. |  | Akdeniz Cd.
+izelman-roadside-parking | EFES -1 (GAZİOSMAN PAŞA BULVARI) |  | Efes - 1 (Gaziosman Paşa Bulvarı)
+izelman-roadside-parking | EFES -2 (GAZİOSMAN PAŞA BULVARI) |  | Efes - 2 (Gaziosman Paşa Bulvarı)
+izelman-roadside-parking | HİLTON -1 (GAZİOSMAN PAŞA BULVARI) |  | Hilton - 1 (Gaziosman Paşa Bulvarı)
+izelman-roadside-parking | HİLTON -2 (GAZİOSMAN PAŞA BULVARI) |  | Hilton - 2 (Gaziosman Paşa Bulvarı)
+izelman-roadside-parking | EŞREFPAŞA HASTANESİ |  | Eşrefpaşa Hastanesi
+izelman-roadside-parking | VASIFÇINAR  BULVARI  - 1 |  | Vasıfçınar Bulvarı - 1
+izelman-roadside-parking | VASIFÇINAR  BULVARI  - 2 |  | Vasıfçınar Bulvarı - 2

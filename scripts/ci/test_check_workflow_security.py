@@ -143,7 +143,8 @@ class GradleNeedsSetupJava(unittest.TestCase):
 
     def test_every_form_of_running_the_wrapper_counts(self):
         for script in ("./gradlew build", "gradlew.bat build", "chmod +x gradlew && ./gradlew build",
-                       "set -e\n  ./gradlew :a:test \\\n    --tests X", "(cd x; ../gradlew test)"):
+                       "set -e\n  ./gradlew :a:test \\\n    --tests X", "(cd x; ../gradlew test)",
+                       "bash gradle/image-build.sh bootJar --no-daemon"):
             self.assertEqual(len(check.check_workflow("w.yml", workflow({"run": script}))), 1, script)
 
     def test_making_the_wrapper_executable_is_not_running_it(self):

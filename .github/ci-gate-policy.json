@@ -21,7 +21,7 @@
     {"workflow": "minio-upgrade-drill.yml", "job": "Publish the drilled MinIO images", "reason": "runs only on a workflow_dispatch from api that asks for the publication"},
     {"workflow": "backend-integration.yml", "job": "Integration tests (Testcontainers, ${{ matrix.shard }})", "reason": "path scope: no backend/build/docker paths; Backend integration summary still required and fails closed on in-scope failures (#418) or on shards that did not run every task once"},
     {"workflow": "frontend-ci.yml", "job": "Typecheck, lint, test & build", "reason": "path scope: no frontend/marketing paths; Frontend CI summary still required and fails closed on in-scope failures (#418)"},
-    {"workflow": "frontend-ci.yml", "job": "Browser regression (e2e)", "reason": "path scope: no frontend/marketing paths; Frontend CI summary still required and fails closed on in-scope failures (#418)"}
+    {"workflow": "frontend-ci.yml", "job": "Browser regression (e2e, ${{ matrix.suite }})", "reason": "path scope: no web app or marketing paths, or phone app files only; Frontend CI summary still required and fails closed on in-scope failures (#418)"}
   ],
   "evidence": [
     {"workflow": "image-build-dependency-cache.yml", "job": "Read-only dependency cache tests (no Docker)", "label": "read-only dependency cache tests", "pattern": "Ran (\\d+) tests? in", "min": 36},
