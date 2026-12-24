@@ -824,6 +824,25 @@ describe('PublicExplorePage', () => {
     expect(screen.getByTestId('community-spot-marker-count')).toHaveTextContent('0');
   });
 
+  it('opens a car park on an outside map without asking a visitor to sign in (question c)', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await userEvent.click(await screen.findByRole('button', { name: facility.displayName }));
+
+    await userEvent.click(await screen.findByTestId('municipal-facility-open-in-maps'));
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`mlat=${facility.latitude}&mlon=${facility.longitude}`),
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument();
+    open.mockRestore();
+  });
+
   it('does not show preview distance until geolocation succeeds', async () => {
     server.use(
       http.get(`${API_BASE}/public/explore/facilities`, () =>

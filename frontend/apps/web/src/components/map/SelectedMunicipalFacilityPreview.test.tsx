@@ -1,10 +1,14 @@
 import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SelectedMunicipalFacilityPreview } from './SelectedMunicipalFacilityPreview';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { renderWithProviders, withLocale } from '@/test/utils';
 
 describe('SelectedMunicipalFacilityPreview', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('shows normalized data source without field provenance', () => {
     const onClose = vi.fn();
     renderWithProviders(
@@ -165,6 +169,28 @@ describe('SelectedMunicipalFacilityPreview', () => {
     );
     expect(screen.queryByText('Opening hours')).not.toBeInTheDocument();
     expect(screen.queryByText('Payment')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Open in maps'],
+    ['tr', 'Haritalarda aç'],
+  ] as const)('opens its position on an outside map, without an account, %s (question c)', async (locale, name) => {
+    await withLocale(locale);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility()} onClose={() => undefined} />,
+    );
+    const button = screen.getByTestId('municipal-facility-open-in-maps');
+    expect(button).toHaveTextContent(name);
+    expect(button).toHaveAccessibleName(expect.stringMatching(new RegExp(`^${name}: `)));
+
+    fireEvent.click(button);
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      'https://www.openstreetmap.org/?mlat=38.4237&mlon=27.1428#map=18/38.4237/27.1428',
+      '_blank',
+      'noopener,noreferrer',
+    );
   });
 
   it('leads from the source line to the credits of the data (DQ-13)', () => {
