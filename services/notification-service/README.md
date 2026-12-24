@@ -149,7 +149,8 @@ copies** of the producers' payloads (contracts are duplicated, never shared):
   lifted nothing (D-A5) gives `appealAcceptedNotRestored`, which says a later suspension stays
   in force. Without the field (an older moderation image) a reversed suspension says restored. A
   rejection that cost nothing names nothing (C17); one that reached a share after it had
-  ended says so (`appliedAfterEnd`, C5). moderation-service's `ParkingSpotRejectedByModerator`,
+  ended says so (`appliedAfterEnd`, C5), and one of a published share says where its reason and the
+  appeal are (`wasPublished`, PG-11). moderation-service's `ParkingSpotRejectedByModerator`,
   `ModerationCaseResolved` with `APPROVE`, and its own `UserSuspended` / `UserRestored` of a
   case tell nothing themselves; the admin panel's suspension and restoration, which belong to
   no decision, are still told. The account's status is told once per change: a

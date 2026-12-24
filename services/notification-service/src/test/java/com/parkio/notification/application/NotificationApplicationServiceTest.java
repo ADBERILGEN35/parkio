@@ -1637,7 +1637,35 @@ class NotificationApplicationServiceTest {
                 assertThat(n.body()).isEqualTo(
                         "The parking spot you shared was rejected by a moderator. You can see why in My spots.");
                 assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
-                        .doesNotContainKeys("points", "newScore", "appliedAfterEnd");
+                        .doesNotContainKeys("points", "newScore", "appliedAfterEnd", "wasPublished");
+            });
+        }
+
+        /**
+         * PG-11: a moderator took down a spot that was live. The notice says where the reason and the appeal are, and
+         * tells the apps by a key of its own, because the refusal of a share still in review cannot be appealed.
+         */
+        @Test
+        void theRemovalOfAPublishedSpotNamesTheAppeal() {
+            UUID removed = UUID.randomUUID();
+            UUID unknown = UUID.randomUUID();
+            userLocales.locale = NotificationLocale.EN;
+
+            service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), removed, "MODERATOR", "MANUAL_MODERATOR_REJECTION", NOW, false, true));
+            // As an older parking-service sends it, without the two fields.
+            service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), unknown, "MODERATOR", "MANUAL_MODERATOR_REJECTION", NOW, null, null));
+
+            assertThat(onlyNoticeOf(removed)).satisfies(n -> {
+                assertThat(n.body()).isEqualTo("The parking spot you shared was rejected by a moderator."
+                        + " You can see the reason in My reports and appeal the decision there.");
+                assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
+                        .containsEntry("wasPublished", "true");
+            });
+            assertThat(onlyNoticeOf(unknown)).satisfies(n -> {
+                assertThat(n.body()).endsWith(" You can see why in My spots.");
+                assertThat(n.metadata()).doesNotContainKey("wasPublished");
             });
         }
 

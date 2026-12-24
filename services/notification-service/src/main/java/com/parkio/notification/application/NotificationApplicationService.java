@@ -362,6 +362,9 @@ public class NotificationApplicationService {
         if (event.isAppliedAfterEnd()) {
             rejection.put("appliedAfterEnd", "true");
         }
+        if (event.isOfPublishedSpot()) {
+            rejection.put("wasPublished", "true");
+        }
         UUID earlier = spotRejectionNoticeId(parkingSpotId);
         UUID noticeId = notifications.findByIdForUpdate(earlier).filter(n -> n.isOwnedBy(ownerUserId)).isPresent()
                 ? earlier

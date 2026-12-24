@@ -786,11 +786,16 @@ how `notification-service` consumes it.
 - **Notice:** the owner's one notice of the rejection (D-B8; see "Decision notices:
   notification-service consumer"), with one push attempt per active device token, as for every
   notification. Metadata: `source` (`AI` or `MODERATOR`), `reasonCode`, `parkingSpotId`,
-  `deeplink=/my-spots`, and `appliedAfterEnd=true` when the event says so (C5). Without a charge
+  `deeplink=/my-spots`, and `appliedAfterEnd=true` (C5) and `wasPublished=true` (PG-11) when the
+  event says so; each key is there only with the value `true`. Without a charge
   it is a `SYSTEM` notice, `messageKey=spotRejected`; once the points or trust the rejection cost
   join it, a `WARNING`, `messageKey=spotRejectedPenalty`, that names them. A rejection that cost
   nothing names nothing (C17). The title and body are rendered in the owner's language and differ
-  by `source`. A `reasonCode` the service does not know is stored as `OTHER`.
+  by `source`. After an automatic refusal the body says that the place can be shared again with a
+  new photo (PG-3). After the rejection of a published spot (`wasPublished=true`, and every
+  `spotRejectedPenalty`) it says that the reason and the appeal are in "My reports"
+  (PG-11); a refusal in the review queue cannot be appealed, and its body leads to "My spots". A
+  `reasonCode` the service does not know is stored as `OTHER`.
 - **One notice per rejection:** the notice's id is derived from this event's `eventId`
   (`nameUUIDFromBytes("DecisionNotice|notification|" + eventId)`), which gamification-service
   names as the `relatedEventId` of the owner's penalty, whichever of this event and the
