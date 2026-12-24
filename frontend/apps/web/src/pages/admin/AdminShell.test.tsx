@@ -123,12 +123,34 @@ describe('AdminShell number of waiting decisions', () => {
     );
   });
 
+  it('does not pass off a failed refresh as no work when nothing waited before', async () => {
+    answerWaitingWork({ openCases: 1 });
+    const { queryClient } = renderAdminShell();
+    const refresh = () => queryClient.invalidateQueries({ queryKey: moderationKeys.all });
+    await waitFor(() => expect(moderation()).toHaveAccessibleName('Moderation 1 waiting for a decision'));
+    answerWaitingWork();
+    await refresh();
+    await waitFor(() => expect(moderation()).toHaveAccessibleName('Moderation'));
+
+    // One list is enough, while the others go on to answer that nothing waits.
+    server.use(failing('/moderation/cases'));
+    await refresh();
+    await waitFor(() =>
+      expect(moderation()).toHaveAccessibleName('Moderation ? The number of waiting decisions could not be read'),
+    );
+
+    answerWaitingWork();
+    await refresh();
+    await waitFor(() => expect(moderation()).toHaveAccessibleName('Moderation'));
+  });
+
   it('counts again after a decision', async () => {
     answerWaitingWork({ spots: 1, openCases: 1, openAppeals: 1 });
     const { queryClient } = renderAdminShell();
     await waitFor(() => expect(moderation()).toHaveAccessibleName('Moderation 3 waiting for a decision'));
 
-    // What the moderation page refreshes when an appeal was answered, a case resolved, a spot reviewed.
+    // What the moderation page refreshes when an appeal was answered, a case resolved, a decision on a spot refused.
+    // A decided spot leaves the number with the next read: parking-service applies a decision a moment later.
     for (const [left, refreshed] of [
       [{ spots: 1, openCases: 1 }, moderationKeys.appealsRoot()],
       [{ spots: 1 }, moderationKeys.casesRoot()],

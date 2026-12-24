@@ -75,7 +75,8 @@ export function WaitingWorkBadge() {
   const known = lists.flatMap(({ waiting }) => waiting ?? []);
   const count = known.reduce((sum, waiting) => sum + waiting.count, 0);
   const orMore = known.length < lists.length || known.some((waiting) => waiting.orMore);
-  if (count === 0 && !orMore) return null;
+  // No number means that nothing waits. A 0 from before a failed refresh does not say that.
+  if (count === 0 && !orMore && !lists.some(({ query }) => query.isError)) return null;
   return (
     <>
       {' '}
