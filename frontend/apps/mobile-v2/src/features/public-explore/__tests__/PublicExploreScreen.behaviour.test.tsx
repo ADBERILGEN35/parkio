@@ -1,7 +1,12 @@
 import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
-import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import {
+  IZELMAN_ROADSIDE_SOURCE_LABEL,
+  type GeocodeResult,
+  type PublicExploreDiscovery,
+  type PublicExploreFacility,
+} from '@parkio/types';
 import { tr } from '@/i18n/translations';
 import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -232,6 +237,25 @@ describe('PublicExploreScreen map behaviour', () => {
         expect.stringMatching(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=38\.46/),
       ),
     );
+  });
+
+  // PG-23: an older server answers "not found" for the page of a street, after the visitor signed in.
+  it.each([
+    ['has', '2022-11-25', true],
+    ['has not', undefined, false],
+  ])('leads to the details of a street where the server %s its page', (_, sourceListDate, offered) => {
+    const street = {
+      ...facility,
+      facilityType: 'ON_STREET' as const,
+      sourceLabel: IZELMAN_ROADSIDE_SOURCE_LABEL,
+      ...(sourceListDate ? { sourceListDate } : {}),
+    };
+    mockUseQuery.mockReturnValue(answer([street]));
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onMunicipalTap?.(street.id));
+    expect(screen.getByRole('button', { name: tr['map.municipal.openInMaps'] })).toBeOnTheScreen();
+    const details = screen.queryByRole('button', { name: tr['publicExplore.preview.viewDetails'] });
+    expect(details !== null).toBe(offered);
   });
 
   // PG-7: a visitor who looks for Ankara read "none here", and nowhere that data exists for two cities.

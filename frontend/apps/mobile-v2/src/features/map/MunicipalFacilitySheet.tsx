@@ -13,6 +13,7 @@ import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
 import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
+import { hasFacilityDetailPage } from '@/features/municipal/roadsideInventory';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useParkHereAtTarget } from '@/features/parking/useParkHereAtTarget';
 import { municipalParkTarget } from '@parkio/validation';
@@ -324,7 +325,7 @@ export function MunicipalFacilitySheet({
           accessibilityHint={t('map.municipal.openInMapsHint')}
         />
 
-        {onOpenDetail ? (
+        {onOpenDetail && hasFacilityDetailPage(facility) ? (
           <Button
             label={openDetailLabel ?? t('map.municipal.openDetail')}
             variant="ghost"

@@ -76,6 +76,13 @@ export const parkingKeys = {
       normalizeMunicipalNearbyFilters(filters),
     ] as const,
   municipalNearbyRoot: () => [...parkingKeys.municipalRoot(), 'nearby'] as const,
+  /** İzmir's street car parks: a list of their own beside the car parks. */
+  roadsideNearby: (filters: NearbyMunicipalFilters) =>
+    [
+      ...parkingKeys.municipalRoot(),
+      'roadside-nearby',
+      normalizeMunicipalNearbyFilters(filters),
+    ] as const,
   municipalFacility: (facilityId: string) =>
     [...parkingKeys.municipalRoot(), 'facility', facilityId] as const,
   /** User-scoped ParkingSession hierarchy (precise coordinates — cleared on logout). */

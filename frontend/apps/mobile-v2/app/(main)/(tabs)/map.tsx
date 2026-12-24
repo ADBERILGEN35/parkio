@@ -77,6 +77,8 @@ import {
 } from '@/features/municipal/municipalMapMarker';
 import { municipalOccupancyLabels } from '@/features/municipal/occupancyState';
 import { municipalSourceText } from '@/features/municipal/municipalSourceText';
+import { hasFacilityDetailPage, withRoadside } from '@/features/municipal/roadsideInventory';
+import { useNearbyRoadsideFacilities } from '@/features/municipal/useNearbyRoadsideFacilities';
 import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
@@ -361,13 +363,23 @@ export default function MapScreen() {
     [nearby.data, nearbyReceivedAt, nowMs],
   );
 
-  const municipalNearby = useNearbyMunicipalFacilities(
-    municipalLayerActive ? effectiveSearchCenter : null,
-    assistant.destination
+  const municipalSearch = {
+    center: municipalLayerActive ? effectiveSearchCenter : null,
+    radiusMeters: assistant.destination
       ? ASSISTANT_RECOMMEND_RADIUS_METERS
       : widened
         ? WIDER_SEARCH_RADIUS_METERS
         : municipalRadiusMeters,
+  };
+  const municipalNearby = useNearbyMunicipalFacilities(
+    municipalSearch.center,
+    municipalSearch.radiusMeters,
+    municipalResultLimit,
+    { active: focused },
+  );
+  const roadside = useNearbyRoadsideFacilities(
+    municipalSearch.center,
+    municipalSearch.radiusMeters,
     municipalResultLimit,
     { active: focused },
   );
@@ -379,22 +391,25 @@ export default function MapScreen() {
     [nowMs, municipalReceivedAt],
   );
   const municipalFacilitiesRaw = useMemo(
-    () => (municipalDiscovery ? (municipalNearby.data ?? []) : []),
-    [municipalDiscovery, municipalNearby.data],
+    () => (municipalDiscovery ? withRoadside(municipalNearby.data ?? [], roadside.facilities) : []),
+    [municipalDiscovery, municipalNearby.data, roadside.facilities],
   );
+  // The limit is one of the car park answer: streets do not count against it.
+  const municipalListLimit =
+    municipalResultLimit + municipalFacilitiesRaw.length - (municipalNearby.data?.length ?? 0);
 
   const municipalPipeline = useMemo(
     () =>
       applyMunicipalMapFilters(municipalFacilitiesRaw, municipalFilters, {
         selectedId: selectedMunicipalId,
-        resultLimit: municipalResultLimit,
+        resultLimit: municipalListLimit,
         clock: municipalFreshnessClock,
       }),
     [
       municipalFacilitiesRaw,
       municipalFilters,
       selectedMunicipalId,
-      municipalResultLimit,
+      municipalListLimit,
       municipalFreshnessClock,
     ],
   );
@@ -520,7 +535,10 @@ export default function MapScreen() {
     setSpotGoneIn(null);
   }
   const municipalSettled =
-    municipalNearby.isSuccess && !municipalNearby.isPlaceholderData && !municipalNearby.isFetching;
+    municipalNearby.isSuccess &&
+    !municipalNearby.isPlaceholderData &&
+    !municipalNearby.isFetching &&
+    roadside.settled;
   if (
     selectedMunicipalId &&
     municipalSettled &&
@@ -818,7 +836,11 @@ export default function MapScreen() {
     !viewLimited &&
     communityState !== 'ready' &&
     communityState !== 'loading';
-  const municipalState = discoveryLoadState(municipalNearby);
+  // An empty list says "none here" only once the streets have answered too.
+  const municipalState =
+    municipalFacilitiesRaw.length > 0 || roadside.settled
+      ? discoveryLoadState(municipalNearby)
+      : 'loading';
   // A failed background refetch keeps the cached results (TanStack keeps `data`), so the map
   // still shows them: say they could not be refreshed and offer a retry (#669). With no data
   // the load-failure states above apply instead.
@@ -982,7 +1004,11 @@ export default function MapScreen() {
           onOpenSpot={(spotId) =>
             router.push({ pathname: '/(main)/spots/[id]', params: { id: spotId } })
           }
-          onOpenFacility={(facility, distanceMeters) =>
+          onOpenFacility={(facility, distanceMeters) => {
+            if (!hasFacilityDetailPage(facility)) {
+              selectMunicipal(facility.id);
+              return;
+            }
             router.push({
               pathname: '/(main)/facilities/[id]',
               params: {
@@ -991,8 +1017,8 @@ export default function MapScreen() {
                   ? { distanceMeters: String(Math.round(distanceMeters)) }
                   : {}),
               },
-            })
-          }
+            });
+          }}
         />
       ) : null}
 
