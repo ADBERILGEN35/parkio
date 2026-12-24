@@ -6,7 +6,8 @@ Merging starts no release, and nothing on this page runs by itself. The phone ap
 
 - **The owner decides** that there is a release, that the images are published (step 3) and that the pins are merged (step 4).
 - **Time:** about 40 minutes until the images are published, 5 minutes for the machine's preparation, 35 for the rollout.
-- **Not between 02:50 and 04:30 UTC** (backup and clean-up), and not in the same hour as other work on the machine.
+- **Not between 02:50 and 04:30 UTC**, and not in the same hour as other work on the machine. The backup runs from 03:30 and
+  holds a lock on the tables it copies: a migration that waits for one gives up, and its service starts again until it is done.
 
 ## 1. Choose the commit
 
@@ -151,13 +152,16 @@ done
 
 ## 7. Roll out, one service at a time
 
-In the shell of [step 6](#6-fetch-the-images-and-rehearse), which has the sign-in. First a silence for what the change of a container causes by itself. It ends after an hour:
+In the shell of [step 6](#6-fetch-the-images-and-rehearse), which has the sign-in. First two silences: an hour for what the
+change of a container causes by itself, and six hours for the forecast of the disk. It takes the 2 GB of step 6 for a trend:
+with less than about 17 GB free before, it can fire two to five hours later. The alerts for a disk that is nearly full stay on.
 
 ```bash
 am() { docker exec parkio-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 "$@"; }
 q()  { docker exec parkio-prometheus promtool query instant http://127.0.0.1:9090 "$1"; }
 am silence add --author=operator --duration=60m --comment="release" \
   'alertname=~"GatewayDown|CoreServiceDown|ServiceDown|Municipal.*Recovered"'
+am silence add --author=operator --duration=6h --comment="images of the release" 'alertname=~"HostDiskWillFillSoon"'
 ```
 
 The usual order: gateway-service, user-service, notification-service, analytics-service, gamification-service,
@@ -205,7 +209,12 @@ In the shell of [step 6](#6-fetch-the-images-and-rehearse) again.
 
 **A new image or setting** (on the list of step 6): the same `up` line as in step 7, one name at a time, each healthy before
 the next. Databases, Redis and Kafka go before the services: what depends on them fails for that minute, and events wait in
-their outbox. MinIO has its own page, [minio-upgrade-runbook.md](minio-upgrade-runbook.md).
+their outbox. Not this way:
+
+- **A database with another version of PostGIS, or another main version of PostgreSQL.** The new program would start on data
+  that are not up to date. That needs a copy, a comparison and a page of its own.
+- MinIO: [minio-upgrade-runbook.md](minio-upgrade-runbook.md). The proxy: [edge-proxy-upgrade.md](edge-proxy-upgrade.md), after
+  the services.
 
 **The files of Prometheus, Blackbox and Caddy** are not on that list. The containers keep the old content until they start
 again. Each check runs the new file through the program of the container; nothing restarts when it is not valid:
@@ -228,7 +237,7 @@ docker exec -i parkio-caddy caddy validate --adapter caddyfile --config - < dock
 
 - `q 'up == 0'` prints nothing; `docker ps -a --filter name=parkio` shows every container up, except `parkio-minio-setup`.
 - Sign in to the app, look at the map and open a photo.
-- `am silence query`, then `am silence expire <id>`.
+- `am silence query`, then `am silence expire <id>` for the first of the two. The one for the disk ends by itself.
 - Write the release into the list in [docs/releases/README.md](../releases/README.md).
 - The next morning: the backup of the night is there ([host-restart-runbook.md](host-restart-runbook.md#before), step 1).
 - Old images take about 2 GB for each release. Remove them by name and keep the last two releases:
