@@ -23,7 +23,7 @@ Only **22, 80, 443** from the internet. All data and observability ports stay pr
 
 ## 4. Docker
 
-Docker Engine 24+ and Compose v2.24.4+ (`docker compose version`).
+Docker Engine 25+ and Compose v2.24.4+ (`docker version`, `docker compose version`).
 
 ## 5. Secrets
 
