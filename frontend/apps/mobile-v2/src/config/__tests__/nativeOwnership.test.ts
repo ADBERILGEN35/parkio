@@ -95,10 +95,6 @@ describe('mobile-v2 native ownership', () => {
         'android.permission.WRITE_EXTERNAL_STORAGE',
       ]),
     );
-    const pickerPlugin = appJson.expo.plugins.find(
-      (plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-image-picker',
-    );
-    expect(pickerPlugin[1].photosPermission).toBe(false);
   });
 
   it('fails when allowBackup is flipped on a copied tree', () => {

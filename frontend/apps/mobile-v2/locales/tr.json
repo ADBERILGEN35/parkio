@@ -4,6 +4,9 @@
     "NSPhotoLibraryUsageDescription": "Park yeri için bir fotoğraf seçebilmeniz için Parkio'nun fotoğraflarınıza erişmesi gerekir.",
     "NSLocationWhenInUseUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır.",
     "NSLocationAlwaysAndWhenInUseUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır.",
-    "NSLocationAlwaysUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır."
+    "NSLocationAlwaysUsageDescription": "Parkio size yakın park yerlerini gösterir. Konum yalnızca uygulamayı kullanırken kullanılır.",
+    "NSMicrophoneUsageDescription": "Parkio yalnızca fotoğraf çeker, ses kaydetmez.",
+    "NSMotionUsageDescription": "Parkio hareket ve fitness verilerinizi okumaz.",
+    "NSFaceIDUsageDescription": "Parkio, Face ID'yi kullanmaz."
   }
 }
