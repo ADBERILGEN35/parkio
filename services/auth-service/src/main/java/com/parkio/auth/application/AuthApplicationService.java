@@ -214,7 +214,7 @@ public class AuthApplicationService {
     private AdminAuditRecorder adminAudit;
 
     /** How many mails go out and how many registrations a client sends; no limits in tests built without Spring. */
-    private MailBudget mailBudget = email -> () -> { };
+    private MailBudget mailBudget = (email, mail) -> MailBudget.Place.WITHOUT_LIMITS;
     private RegistrationClientLimiter registrationClients = client -> Optional.empty();
 
     @Autowired
@@ -369,15 +369,15 @@ public class AuthApplicationService {
     private final class MailSlot {
         private final String email;
         private Boolean taken;
-        private Runnable uncount = () -> { };
+        private MailBudget.Place place = MailBudget.Place.WITHOUT_LIMITS;
 
         private MailSlot(String email) {
             this.email = email;
         }
 
-        private boolean take() {
+        private boolean take(MailBudget.Mail mail) {
             if (taken == null) {
-                taken = ask();
+                taken = ask(mail);
             }
             return taken;
         }
@@ -386,7 +386,7 @@ public class AuthApplicationService {
          * Best effort: a store failure lets the mail go, as a registration without its link is worse than a repeat.
          * The mail limits are kept in the same store and are not asked then.
          */
-        private boolean ask() {
+        private boolean ask(MailBudget.Mail mail) {
             boolean cooledDown;
             try {
                 cooledDown = registrationMailLimiter.tryAcquire(email);
@@ -395,13 +395,13 @@ public class AuthApplicationService {
                         emailRef(email), ex.getClass().getSimpleName());
                 return true;
             }
-            return cooledDown && limitsAllow();
+            return cooledDown && limitsAllow(mail);
         }
 
-        private boolean limitsAllow() {
+        private boolean limitsAllow(MailBudget.Mail mail) {
             try {
                 releasingWhenNothingWentOut(() -> registrationMailLimiter.release(email),
-                        () -> uncount = mailBudget.take(email));
+                        () -> place = mailBudget.take(email, mail));
                 return true;
             } catch (MailBudgetSpentException spent) {
                 return false;
@@ -409,7 +409,7 @@ public class AuthApplicationService {
         }
 
         private void giveBack() {
-            uncount.run();
+            place.giveBack();
             registrationMailLimiter.release(email);
         }
     }
@@ -423,8 +423,6 @@ public class AuthApplicationService {
         if (invite.isPresent() && heldByVerifiedAccount(invite.get(), now)) {
             return new Registration(RegistrationPath.INVITE_USED, null, null, false);
         }
-        // Taken on every path once the request is admitted, so a refused invite does not use up the address's mail.
-        boolean mayMail = slot.take();
         Role userRole = roles.findByName(RoleName.USER)
                 .orElseThrow(() -> new IllegalStateException("USER role is not seeded"));
         // B1 (#994): the row lock serialises concurrent registrations of one address, so the second sees the
@@ -435,6 +433,16 @@ public class AuthApplicationService {
         Instant appliedAt = clock.instant();
         UUID target = existing == null ? null : existing.id();
         invite.ifPresent(held -> takeFromEarlierHolder(held, target));
+        boolean pending = existing != null && awaitsFirstVerification(existing);
+        // D-D3 amendment (a): the same person again, only while the account still has the hash that matched.
+        boolean samePassword = pending && samePasswordHash != null && samePasswordHash.equals(existing.passwordHash());
+        boolean clears = pending && !samePassword
+                && (enumerationSafeRegistration || existing.emailVerificationTokenExpired(now));
+        // Taken on every path once the request is admitted, so a refused invite does not use up the address's mail.
+        // The first clearing ends every link that the address has.
+        boolean mayMail = slot.take(existing != null && !pending ? MailBudget.Mail.NOTICE
+                : clears && existing.hasUsablePassword() ? MailBudget.Mail.ONLY_LINK
+                : MailBudget.Mail.LINK);
 
         if (existing == null) {
             AuthUser user = AuthUser.register(email, passwordHash, link.tokenHash(), link.expiresAt(), now,
@@ -446,12 +454,9 @@ public class AuthApplicationService {
                     saved.id(), saved.email(), saved.preferredLocale(), now, command.displayName()));
             return new Registration(RegistrationPath.CREATED, saved, userRole, mayMail);
         }
-        boolean pending = awaitsFirstVerification(existing);
-        // D-D3 amendment (a): the same person again, only while the account still has the hash that matched.
-        boolean samePassword = pending && samePasswordHash != null && samePasswordHash.equals(existing.passwordHash());
         UUID inviteId = invite.map(RegistrationInviteRepository.HeldInvite::id).orElse(null);
-        if (pending && !samePassword && (enumerationSafeRegistration || existing.emailVerificationTokenExpired(now))) {
-            return clearUnprovenRegistration(existing, command, inviteId, link, appliedAt, userRole, mayMail);
+        if (clears) {
+            return clearUnprovenRegistration(existing, command, inviteId, link, appliedAt, userRole, slot);
         }
         if (pending && existing.emailVerificationTokenExpired(now)) {
             // D-D3: the address was never confirmed and its link is gone; the same registrant starts again. The
@@ -475,7 +480,7 @@ public class AuthApplicationService {
             return new Registration(RegistrationPath.TAKEN_OVER, saved, userRole, mayMail);
         }
         if (!enumerationSafeRegistration) {
-            slot.uncount.run();
+            slot.place.giveBack();
             throw new AuthException(AuthErrorCode.EMAIL_ALREADY_EXISTS);
         }
         if (existing.status().isErasureLocked()) {
@@ -504,17 +509,16 @@ public class AuthApplicationService {
      * registered first cannot be told, so neither password is kept: the account keeps no usable password, its
      * verification link, open reset links and sessions end, its name goes back to the default (the event carries
      * none) and its language becomes this registration's. The address gets a "choose a password" mail with a
-     * reset link, which only the mailbox owner can use; completing it verifies the address (D-D3 (1)). Under the
-     * mail cooldown the account is cleared all the same and "Forgot password" finishes it. An account that still
-     * holds its own invite keeps it; one whose invite was moved away takes the caller's, and one that never had an
-     * invite takes none (D-D4, S1, S1b).
+     * reset link, which only the mailbox owner can use; completing it verifies the address (D-D3 (1)). When no mail
+     * may go out (the cooldown, or the hour's limit) the account is cleared all the same and "Forgot password"
+     * finishes it. An account that still holds its own invite keeps it; one whose invite was moved away takes the
+     * caller's, and one that never had an invite takes none (D-D4, S1, S1b).
      */
     private Registration clearUnprovenRegistration(AuthUser existing, RegisterCommand command, UUID inviteId,
-                                                   PendingLink link, Instant appliedAt, Role userRole,
-                                                   boolean mayMail) {
+                                                   PendingLink link, Instant appliedAt, Role userRole, MailSlot slot) {
         Instant now = link.sentAt();
         if (!existing.hasUsablePassword()) {
-            return registerAgainWithoutAPassword(existing, command, inviteId, link, appliedAt, userRole, mayMail);
+            return registerAgainWithoutAPassword(existing, command, inviteId, link, appliedAt, userRole, slot);
         }
         boolean keepsItsInvite = holdsLiveInvite(existing);
         boolean heldAnInvite = existing.registrationInviteId() != null;
@@ -529,13 +533,13 @@ public class AuthApplicationService {
         }
         passwordResetTokens.consumeActiveForUser(saved.id(), now);
         refreshTokens.revokeAllActiveForUser(saved.id(), RefreshTokenRevocationReason.PASSWORD_CHANGED, now);
-        if (mayMail) {
+        if (slot.taken) {
             passwordResetTokens.save(PasswordResetToken.issue(
-                    saved.id(), link.tokenHash(), now.plus(passwordResetTtl), now));
+                    saved.id(), link.tokenHash(), now.plus(resetLinkLife(slot.place)), now));
         }
         outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), appliedAt));
         log.info("Unverified registration cleared for another password; userId={}", saved.id());
-        return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
+        return new Registration(RegistrationPath.CLEARED, saved, userRole, slot.taken);
     }
 
     /**
@@ -546,7 +550,7 @@ public class AuthApplicationService {
      */
     private Registration registerAgainWithoutAPassword(AuthUser existing, RegisterCommand command, UUID inviteId,
                                                        PendingLink link, Instant appliedAt, Role userRole,
-                                                       boolean mayMail) {
+                                                       MailSlot slot) {
         Instant now = link.sentAt();
         boolean keepsItsInvite = holdsLiveInvite(existing);
         boolean heldAnInvite = existing.registrationInviteId() != null;
@@ -559,13 +563,13 @@ public class AuthApplicationService {
         if (takesCallersInvite) {
             attachCallersInvite(saved, inviteId, now);
         }
-        if (mayMail) {
+        if (slot.taken) {
             passwordResetTokens.save(PasswordResetToken.issue(
-                    saved.id(), link.tokenHash(), now.plus(passwordResetTtl), now));
+                    saved.id(), link.tokenHash(), now.plus(resetLinkLife(slot.place)), now));
         }
         outbox.append(UserRegistrationRestartedEvent.of(saved.id(), null, saved.preferredLocale(), appliedAt));
         log.info("Unverified registration without a password registered again; userId={}", saved.id());
-        return new Registration(RegistrationPath.CLEARED, saved, userRole, mayMail);
+        return new Registration(RegistrationPath.CLEARED, saved, userRole, slot.taken);
     }
 
     /**
@@ -641,7 +645,7 @@ public class AuthApplicationService {
             return;
         }
         if (registration.path() == RegistrationPath.NOTHING) {
-            slot.uncount.run();
+            slot.place.giveBack();
             return;
         }
         String email = slot.email;
@@ -651,8 +655,7 @@ public class AuthApplicationService {
                 if (registration.path() == RegistrationPath.NOTICE) {
                     accountExistsNoticeSender.sendAccountExistsNotice(email, account.preferredLocale());
                 } else if (registration.path() == RegistrationPath.CLEARED) {
-                    passwordResetEmailSender.sendFinishRegistrationLink(email, rawVerificationToken,
-                            account.preferredLocale());
+                    mailResetLink(email, rawVerificationToken, account.preferredLocale(), true, slot.place);
                 } else {
                     emailVerificationSender.sendVerificationLink(
                             email, rawVerificationToken, account.preferredLocale());
@@ -816,16 +819,16 @@ public class AuthApplicationService {
     /**
      * Runs work for which a request cooldown or a place in the mail limits was taken. That is given back only when
      * it is certain that nothing went out, so that the next request is not dropped: the mail provider answered that
-     * it did not take the message, or the mail limits kept it back. After any other failure the message may have
-     * been delivered, so the cooldown stays, or repeated requests could each send one. A failing release never
-     * hides the first failure.
+     * it did not take the message or could not be reached, or the mail limits kept it back. After any other failure
+     * the message may have been delivered, so the cooldown stays, or repeated requests could each send one. A
+     * failing release never hides the first failure.
      */
     private static void releasingWhenNothingWentOut(Runnable release, Runnable work) {
         try {
             work.run();
         } catch (RuntimeException ex) {
             if (ex instanceof MailBudgetSpentException
-                    || ex instanceof EmailDeliveryFailure failure && failure.refusedByProvider()) {
+                    || ex instanceof EmailDeliveryFailure failure && failure.nothingWentOut()) {
                 try {
                     release.run();
                 } catch (RuntimeException releaseFailure) {
@@ -867,9 +870,22 @@ public class AuthApplicationService {
         });
     }
 
-    /** The one way a requested link goes out: within the mail limits, or not at all. */
-    private void sendWithinLimits(String email, Runnable send) {
-        releasingWhenNothingWentOut(mailBudget.take(email), send);
+    /** The usual mail says "1 hour"; the last one that an address gets for now names the longer life of its link. */
+    private void mailResetLink(String email, String rawToken, EmailLocale locale, boolean finishRegistration,
+                               MailBudget.Place place) {
+        Duration life = resetLinkLife(place);
+        if (life.compareTo(passwordResetTtl) > 0) {
+            passwordResetEmailSender.sendLastLinkForNow(email, rawToken, locale, finishRegistration, life);
+        } else if (finishRegistration) {
+            passwordResetEmailSender.sendFinishRegistrationLink(email, rawToken, locale);
+        } else {
+            passwordResetEmailSender.sendResetLink(email, rawToken, locale);
+        }
+    }
+
+    /** Whoever knows an address can use up its mails, so the last one keeps its link until the next can go out. */
+    private Duration resetLinkLife(MailBudget.Place place) {
+        return place.untilNextMail().compareTo(passwordResetTtl) > 0 ? place.untilNextMail() : passwordResetTtl;
     }
 
     /**
@@ -890,7 +906,8 @@ public class AuthApplicationService {
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant expiresAt = now.plus(emailVerificationTtl);
-        sendWithinLimits(user.email(), () -> emailVerificationSender.sendVerificationLink(
+        MailBudget.Place place = mailBudget.take(user.email(), MailBudget.Mail.LINK);
+        releasingWhenNothingWentOut(place::giveBack, () -> emailVerificationSender.sendVerificationLink(
                 user.email(), rawVerificationToken, user.preferredLocale()));
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())
                 .filter(AuthApplicationService::awaitsVerification)
@@ -944,17 +961,19 @@ public class AuthApplicationService {
                 || registrationInvites.isReservedUnspentFor(user.registrationInviteId(), user.id());
     }
 
-    /** Sent first and stored afterwards, like the verification link: a failed delivery keeps the earlier link. */
+    /**
+     * Sent first and stored afterwards, like the verification link: a failed delivery keeps the earlier link. Without
+     * a link that works the address's own mail limit holds nothing back: somebody else may have used it up.
+     */
     private void sendThenStoreResetToken(AuthUser user, EmailLocale locale, boolean finishRegistration) {
         Instant now = clock.instant();
         String rawResetToken = tokenGenerator.generate();
-        sendWithinLimits(user.email(), () -> {
-            if (finishRegistration) {
-                passwordResetEmailSender.sendFinishRegistrationLink(user.email(), rawResetToken, locale);
-            } else {
-                passwordResetEmailSender.sendResetLink(user.email(), rawResetToken, locale);
-            }
-        });
+        boolean hasALink = Boolean.TRUE.equals(
+                transactions.execute(status -> passwordResetTokens.hasActiveForUser(user.id(), now)));
+        MailBudget.Place place = mailBudget.take(
+                user.email(), hasALink ? MailBudget.Mail.LINK : MailBudget.Mail.ONLY_LINK);
+        releasingWhenNothingWentOut(place::giveBack,
+                () -> mailResetLink(user.email(), rawResetToken, locale, finishRegistration, place));
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())
                 .filter(this::canReset)
                 .ifPresent(current -> {
@@ -962,7 +981,7 @@ public class AuthApplicationService {
                     PasswordResetToken resetToken = PasswordResetToken.issue(
                             current.id(),
                             refreshTokenHasher.hash(rawResetToken),
-                            now.plus(passwordResetTtl),
+                            now.plus(resetLinkLife(place)),
                             now);
                     passwordResetTokens.save(resetToken);
                 }));

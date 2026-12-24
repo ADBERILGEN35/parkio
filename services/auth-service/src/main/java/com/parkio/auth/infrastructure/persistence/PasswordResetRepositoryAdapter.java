@@ -37,6 +37,11 @@ public class PasswordResetRepositoryAdapter implements PasswordResetRepository {
     }
 
     @Override
+    public boolean hasActiveForUser(UUID userId, Instant now) {
+        return jpa.existsByUserIdAndConsumedAtIsNullAndExpiresAtAfter(userId, now);
+    }
+
+    @Override
     public boolean recordUnchangedPasswordAnswer(String tokenHash, int maxAnswers, Instant now) {
         return jpa.recordUnchangedPasswordAnswer(tokenHash, maxAnswers, now) == 1;
     }

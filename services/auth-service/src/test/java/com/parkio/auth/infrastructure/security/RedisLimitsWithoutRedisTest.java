@@ -1,5 +1,6 @@
 package com.parkio.auth.infrastructure.security;
 
+import static com.parkio.auth.application.MailBudget.Mail.LINK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,14 +30,14 @@ class RedisLimitsWithoutRedisTest {
         when(redis.execute(any(RedisScript.class), anyList(), any(Object[].class)))
                 .thenThrow(new RedisConnectionFailureException("Unable to connect to Redis"));
 
-        new RedisMailBudget(redis, keys, meters, 5, 60).take("person@example.com").run();
+        new RedisMailBudget(redis, keys, meters, 5, 60).take("person@example.com", LINK).giveBack();
 
         assertThat(new RedisRegistrationClientLimiter(redis, keys, meters, 20).take("198.51.100.7")).isEmpty();
     }
 
     @Test
     void zeroIsNoLimitAndAsksNobody() {
-        new RedisMailBudget(redis, keys, meters, 0, 0).take("person@example.com").run();
+        new RedisMailBudget(redis, keys, meters, 0, 0).take("person@example.com", LINK).giveBack();
         assertThat(new RedisRegistrationClientLimiter(redis, keys, meters, 0).take("198.51.100.7")).isEmpty();
 
         verifyNoInteractions(redis);

@@ -142,7 +142,8 @@ Privilege boundaries / enforcement notes:
   says nothing about it.
 - Mails of auth-service are limited: `parkio.auth.mail.daily-limit-per-address` (5) in 24 hours to one
   address, all kinds together, and `parkio.auth.mail.hourly-limit` (60) an hour to all. Above either the
-  answer stays the same, nothing is sent and the earlier link stays valid. Every new kind of mail to an
+  answer stays the same and nothing is sent. Who knows an address must not be able to keep its owner out,
+  so its last mail has a link that works until the next mail can go out. Every new kind of mail to an
   address that anybody can type in goes through `MailBudget`.
 - Invites (D-D4): an invite is checked before anything about the address, reserved
   at registration for the account created or taken over, and spent when that account
@@ -175,7 +176,8 @@ Privilege boundaries / enforcement notes:
   otherwise (C12, C21: one shared test). Expired reset links and never-used invitations
   are cleaned up 30 days after expiry by jobs that start in dry run (D-P21); an
   invitation that admitted an account is kept. Store only a SHA-256 hash of 256-bit random reset tokens, expire them
-  after 1 hour by default, consume them on use, and revoke every refresh family plus
+  after 1 hour by default (at most 24 hours in the last mail an address gets for now),
+  consume them on use, and revoke every refresh family plus
   bump `session_epoch` after a successful reset. Do not auto-login after reset.
 
 ## Secrets & config

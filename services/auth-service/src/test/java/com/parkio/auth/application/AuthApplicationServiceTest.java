@@ -1645,6 +1645,88 @@ class AuthApplicationServiceTest {
         assertThat(service.verifyEmail(new VerifyEmailCommand(link)).emailVerified()).isTrue();
     }
 
+    /** The limits keep a place of the address for a mail with a link and hold back no link that is the only one. */
+    @Test
+    void aRegistrationTellsTheLimitsWhatItsMailIs() {
+        service.register(new RegisterCommand("kinds@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("kinds@example.com", VALID_PASSWORD));
+        service.register(new RegisterCommand("kinds@example.com", NEW_PASSWORD));
+        service.register(new RegisterCommand("kinds@example.com", THIRD_PASSWORD));
+        registerVerified("known@example.com");
+        service.register(new RegisterCommand("known@example.com", NEW_PASSWORD));
+
+        assertThat(mailBudget.asked).containsExactly(
+                MailBudget.Mail.LINK, MailBudget.Mail.LINK,
+                MailBudget.Mail.ONLY_LINK,  // another password ended the links before
+                MailBudget.Mail.LINK,
+                MailBudget.Mail.LINK, MailBudget.Mail.NOTICE);
+    }
+
+    /** Somebody else may have used up the mails of the address, so its limit holds back only what would be a second link. */
+    @Test
+    void theAddressLimitHoldsBackNoResetWhileNoLinkWorks() {
+        registerVerified("owner@example.com");
+        mailBudget.spentForTheAddress = true;
+
+        service.forgotPassword(new ForgotPasswordCommand("owner@example.com"), Runnable::run);
+        String link = passwordResetEmailSender.tokenFor("owner@example.com");
+
+        assertThatThrownBy(() -> service.forgotPassword(new ForgotPasswordCommand("owner@example.com"), Runnable::run))
+                .isInstanceOf(MailBudgetSpentException.class);
+        service.resetPassword(new ResetPasswordCommand(link, NEW_PASSWORD));
+    }
+
+    /** Inside the cooldown of registrations another password ends the links without a mail. */
+    @Test
+    void whoLostTheLinksWithoutAMailGetsOneAboveTheAddressLimit() {
+        service.register(new RegisterCommand("lost@example.com", VALID_PASSWORD));
+        registrationMailLimiter.blocked.add("lost@example.com");
+        mailBudget.spentForTheAddress = true;
+        service.register(new RegisterCommand("lost@example.com", NEW_PASSWORD));
+        assertThat(passwordResetEmailSender.finishTokenFor("lost@example.com")).isNull();
+
+        service.resendVerification(new ResendVerificationCommand("lost@example.com"), Runnable::run);
+
+        service.resetPassword(new ResetPasswordCommand(
+                passwordResetEmailSender.finishTokenFor("lost@example.com"), THIRD_PASSWORD));
+        assertThat(authUsers.findByEmail("lost@example.com").orElseThrow().emailVerified()).isTrue();
+    }
+
+    /** No further mail can bring another link until then: whoever knows the address may have used them up. */
+    @Test
+    void theLinkOfTheLastMailForNowWorksUntilTheNextOneCanGoOut() {
+        registerVerified("reset@example.com");
+        service.register(new RegisterCommand("finish@example.com", VALID_PASSWORD));
+        mailBudget.untilNextMail = Duration.ofHours(17);
+
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
+        assertResetLinkLives(passwordResetEmailSender.tokenFor("reset@example.com"), Duration.ofHours(17));
+        for (String anotherPassword : List.of(NEW_PASSWORD, THIRD_PASSWORD)) {
+            service.register(new RegisterCommand("finish@example.com", anotherPassword));
+            assertResetLinkLives(passwordResetEmailSender.finishTokenFor("finish@example.com"), Duration.ofHours(17));
+        }
+
+        assertThat(passwordResetEmailSender.namedLives).containsOnly(
+                Map.entry("reset@example.com", Duration.ofHours(17)),
+                Map.entry("finish@example.com", Duration.ofHours(17)));
+    }
+
+    @Test
+    void aLinkNeverLivesShorterThanUsual() {
+        registerVerified("reset@example.com");
+        mailBudget.untilNextMail = Duration.ofMinutes(59);
+
+        service.forgotPassword(new ForgotPasswordCommand("reset@example.com"), Runnable::run);
+
+        assertResetLinkLives(passwordResetEmailSender.tokenFor("reset@example.com"), Duration.ofHours(1));
+        assertThat(passwordResetEmailSender.namedLives).isEmpty();
+    }
+
+    private void assertResetLinkLives(String rawToken, Duration life) {
+        assertThat(passwordResetTokens.findByTokenHash(refreshTokenHasher.hash(rawToken)).orElseThrow().expiresAt())
+                .isEqualTo(NOW.plus(life));
+    }
+
     /** Only the provider's own refusal proves that a mail did not go out; anything else stays counted. */
     @Test
     void aMailCountsUnlessTheProviderRefusedIt() {
@@ -3463,6 +3545,11 @@ class AuthApplicationServiceTest {
             return consumed;
         }
 
+        @Override
+        public boolean hasActiveForUser(UUID userId, Instant now) {
+            return byHash.values().stream().anyMatch(token -> token.userId().equals(userId) && token.isActive(now));
+        }
+
         private final Map<String, Integer> unchangedAnswers = new HashMap<>();
 
         @Override
@@ -3614,15 +3701,20 @@ class AuthApplicationServiceTest {
     private static final class FakeMailBudget implements MailBudget {
         private static final Duration WAIT = Duration.ofHours(3);
         private final List<String> counted = new ArrayList<>();
+        /** What each mail was to the limits, in the order in which they were asked. */
+        private final List<Mail> asked = new ArrayList<>();
         private boolean spent;
+        private boolean spentForTheAddress;
+        private Duration untilNextMail = Duration.ZERO;
 
         @Override
-        public Runnable take(String normalizedEmail) {
-            if (spent) {
+        public Place take(String normalizedEmail, Mail mail) {
+            asked.add(mail);
+            if (spent || spentForTheAddress && mail != Mail.ONLY_LINK) {
                 throw new MailBudgetSpentException(WAIT);
             }
             counted.add(normalizedEmail);
-            return () -> counted.remove(normalizedEmail);
+            return new Place(untilNextMail, () -> counted.remove(normalizedEmail));
         }
     }
 
@@ -3688,6 +3780,17 @@ class AuthApplicationServiceTest {
         String finishTokenFor(String email) {
             return finishTokens.get(email);
         }
+
+        /** The life of the link as the last mail for now names it. */
+        private final Map<String, Duration> namedLives = new HashMap<>();
+
+        @Override
+        public void sendLastLinkForNow(String email, String rawToken, EmailLocale locale, boolean finishRegistration,
+                                       Duration validFor) {
+            PasswordResetEmailSender.super.sendLastLinkForNow(email, rawToken, locale, finishRegistration, validFor);
+            namedLives.put(email, validFor);
+        }
+
         private final Map<String, EmailLocale> locales = new HashMap<>();
         private RuntimeException failure;
 

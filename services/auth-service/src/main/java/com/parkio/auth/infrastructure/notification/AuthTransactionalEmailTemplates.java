@@ -3,6 +3,7 @@ package com.parkio.auth.infrastructure.notification;
 import com.parkio.auth.domain.EmailLocale;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 /**
  * Branded TR/EN transactional email bodies for auth-service.
@@ -46,7 +47,8 @@ final class AuthTransactionalEmailTemplates {
                 verifyUrl);
     }
 
-    static Copy passwordReset(EmailLocale locale, String resetUrl) {
+    /** @param untilNextMail zero, or for how long this is the last mail to the address: its link lives until then */
+    static Copy passwordReset(EmailLocale locale, String resetUrl, Duration untilNextMail) {
         // TTL copy must match parkio.security.password-reset.token-ttl default PT1H.
         if (locale == EmailLocale.EN) {
             return new Copy(
@@ -55,7 +57,8 @@ final class AuthTransactionalEmailTemplates {
                     "Reset your Parkio password",
                     "Password reset",
                     "We received a request to reset the password for your Parkio application account.",
-                    "Choose a new password on the page. This link expires in 1 hour for your security.",
+                    "Choose a new password on the page. "
+                            + linkLife(locale, untilNextMail, "This link expires in 1 hour for your security."),
                     "Reset password",
                     "Or open this password reset page:",
                     "If you did not request a password reset, ignore this email.",
@@ -68,7 +71,8 @@ final class AuthTransactionalEmailTemplates {
                 "Parkio şifrenizi sıfırlayın",
                 "Şifre sıfırlama",
                 "Parkio uygulama hesabınız için bir şifre sıfırlama isteği aldık.",
-                "Sayfada yeni bir şifre seçin. Güvenliğiniz için bu bağlantının süresi 1 saat içinde dolar.",
+                "Sayfada yeni bir şifre seçin. "
+                        + linkLife(locale, untilNextMail, "Güvenliğiniz için bu bağlantının süresi 1 saat içinde dolar."),
                 "Şifreyi sıfırla",
                 "Ya da bu şifre sıfırlama sayfasını açın:",
                 "Şifre sıfırlama talebinde bulunmadıysanız bu e-postayı yok sayın.",
@@ -79,8 +83,10 @@ final class AuthTransactionalEmailTemplates {
     /**
      * D-D3 amendment (b, c): an unverified account that was registered again with another password keeps no
      * password; the mailbox owner finishes the registration by choosing one. The link is a password-reset link.
+     *
+     * @param untilNextMail as in {@link #passwordReset}
      */
-    static Copy finishRegistration(EmailLocale locale, String resetUrl) {
+    static Copy finishRegistration(EmailLocale locale, String resetUrl, Duration untilNextMail) {
         // TTL copy must match parkio.security.password-reset.token-ttl default PT1H.
         if (locale == EmailLocale.EN) {
             return new Copy(
@@ -89,7 +95,8 @@ final class AuthTransactionalEmailTemplates {
                     "Finish your registration: choose a password",
                     "Application account registration",
                     "Someone, perhaps you, registered a Parkio application account with this email address. To keep the account safe, it has no password until the owner of this mailbox chooses one.",
-                    "Choose a password on the page to finish your registration and confirm this address. This link expires in 1 hour; you can ask for a new one with \"Forgot password\" on the sign-in page.",
+                    "Choose a password on the page to finish your registration and confirm this address. "
+                            + linkLife(locale, untilNextMail, "This link expires in 1 hour; you can ask for a new one with \"Forgot password\" on the sign-in page."),
                     "Choose a password",
                     "Or open this page:",
                     "If you did not register with Parkio, ignore this email: without a password chosen here, nobody can sign in to this account.",
@@ -102,12 +109,27 @@ final class AuthTransactionalEmailTemplates {
                 "Kaydınızı tamamlayın: bir şifre belirleyin",
                 "Uygulama hesabı kaydı",
                 "Biri, belki siz, bu e-posta adresiyle bir Parkio uygulama hesabı oluşturdu. Hesabın güvenliği için bu e-posta kutusunun sahibi bir şifre belirleyene kadar hesapta şifre yok.",
-                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre belirleyin. Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.",
+                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre belirleyin. "
+                        + linkLife(locale, untilNextMail, "Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz."),
                 "Şifre belirle",
                 "Ya da bu sayfayı açın:",
                 "Parkio'ya kayıt olmadıysanız bu e-postayı yok sayın: burada bir şifre belirlenmeden kimse bu hesaba giriş yapamaz.",
                 "Parkio · parkio.dev · Yanıt: info@parkio.dev",
                 resetUrl);
+    }
+
+    /** The hours are rounded down, so that the mail never promises more than the link keeps. */
+    private static String linkLife(EmailLocale locale, Duration untilNextMail, String usualLife) {
+        long hours = untilNextMail.toHours();
+        if (hours == 0) {
+            return usualLife;
+        }
+        return locale == EmailLocale.EN
+                ? "We cannot send more emails to this address for now, so this link works for " + hours
+                        + (hours == 1 ? " hour" : " hours")
+                        + ". After that you can ask for a new one with \"Forgot password\" on the sign-in page."
+                : "Bu adrese şimdilik başka e-posta gönderemiyoruz; bu yüzden bu bağlantı " + hours
+                        + " saat geçerlidir. Sonra giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.";
     }
 
     /**

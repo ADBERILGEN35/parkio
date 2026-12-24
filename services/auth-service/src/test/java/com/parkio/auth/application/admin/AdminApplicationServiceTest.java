@@ -1228,6 +1228,11 @@ class AdminApplicationServiceTest {
         }
 
         @Override
+        public boolean hasActiveForUser(UUID userId, Instant now) {
+            return false;
+        }
+
+        @Override
         public boolean recordUnchangedPasswordAnswer(String tokenHash, int maxAnswers, Instant now) {
             return false;
         }

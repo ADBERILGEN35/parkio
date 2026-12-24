@@ -507,13 +507,15 @@ auth-service limits its mails of all kinds together to 5 in 24 hours per address
 `address` or `all`) and `registration_client_limited_total` count what they refuse. The
 hourly limit must fit the plan of the mail provider: 60 an hour is more than a plan with
 100 mails a day allows, so it slows a flood down but does not keep such a plan from
-running out.
+running out. An address that has used up its five keeps a link that works
+(`services/auth-service/README.md`, "Limits of mails and registrations").
 
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.
 `POST /api/v1/auth/forgot-password` returns `200 OK` whatever the account (`503`, also for
-every address, while Redis cannot answer the request cooldown). A one-hour reset link goes
+every address, while Redis cannot answer the request cooldown). A reset link (one hour, or
+until the next mail can go out when it is the last one the address gets for now) goes
 to an active account, to one whose address is not verified yet, and to a verified
 suspended one, which stays suspended: its owner needs the password for the appeal. All
 other states get the same client response. Reset tokens are generated from 256 bits of randomness, stored only as

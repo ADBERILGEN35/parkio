@@ -3,7 +3,7 @@ package com.parkio.auth.infrastructure.security;
 import com.parkio.auth.application.LoginFailureTracker;
 import com.parkio.auth.application.LoginThrottleKeys;
 import com.parkio.auth.application.RegistrationClientLimiter;
-import com.parkio.auth.infrastructure.security.RedisRollingWindows.Full;
+import com.parkio.auth.infrastructure.security.RedisRollingWindows.Answer;
 import com.parkio.auth.infrastructure.security.RedisRollingWindows.Limit;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -56,19 +56,20 @@ public class RedisRegistrationClientLimiter implements RegistrationClientLimiter
         List<Limit> limits = hourlyLimit == 0
                 ? List.of()
                 : List.of(new Limit(PREFIX + keys.kid() + ":" + keys.digest(client), hourlyLimit, HOUR));
-        Optional<Full> full;
+        Answer answer;
         try {
-            full = windows.admit(UUID.randomUUID().toString(), limits);
+            answer = windows.admit(UUID.randomUUID().toString(), limits);
         } catch (RuntimeException ex) {
             log.warn("Registration limit per client unavailable, registering anyway; cause={}",
                     ex.getClass().getSimpleName());
             return Optional.empty();
         }
-        full.ifPresent(limit -> {
-            refused.increment();
-            log.warn("Registration refused, its client sent too many; limit={} an hour, clientRef={}, retryAfter={}",
-                    hourlyLimit, keys.logPseudonym(client), limit.retryAfter());
-        });
-        return full.map(Full::retryAfter);
+        if (answer.full() == null) {
+            return Optional.empty();
+        }
+        refused.increment();
+        log.warn("Registration refused, its client sent too many; limit={} an hour, clientRef={}, retryAfter={}",
+                hourlyLimit, keys.logPseudonym(client), answer.roomIn());
+        return Optional.of(answer.roomIn());
     }
 }

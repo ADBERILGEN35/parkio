@@ -16,12 +16,16 @@ import com.parkio.auth.domain.RoleName;
 import com.parkio.auth.infrastructure.config.AuthRecoveryDispatchConfig;
 import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.Answers;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,6 +33,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -76,10 +81,13 @@ class MailLimitsRedisIT {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @MockitoBean
     private EmailVerificationSender verificationSender;
 
-    @MockitoBean
+    @MockitoBean(answers = Answers.CALLS_REAL_METHODS)
     private PasswordResetEmailSender resetSender;
 
     @MockitoBean
@@ -151,6 +159,79 @@ class MailLimitsRedisIT {
         assertThat(mailsTo(someoneElse)).hasSize(1);
     }
 
+    /**
+     * Whoever knows an address can use up its mails, but not keep its owner from a reset: the last of them has a link
+     * that works until the next mail can go out.
+     */
+    @Test
+    void theLastLinkOfTheDayWorksUntilTheNextMailCanGoOut() throws Exception {
+        String owner = verifiedAccount();
+        for (int request = 1; request <= 3; request++) {
+            ask("forgot-password", owner).andExpect(status().isOk());
+            assertThat(lifeOfTheResetLinkOf(owner)).isBetween(Duration.ofMinutes(59), Duration.ofHours(1));
+        }
+
+        register(owner, OTHER_PASSWORD, "198.51.100.66").andExpect(status().isCreated());
+        assertThat(mailsTo(owner)).as("a notice has no link, so it leaves the last place free").hasSize(4);
+        ask("forgot-password", owner).andExpect(status().isOk());
+
+        assertThat(mailsTo(owner)).hasSize(5);
+        assertThat(lifeOfTheResetLinkOf(owner)).isBetween(Duration.ofHours(23), Duration.ofHours(24));
+        String lastLink = mailsTo(owner).getLast().token();
+        ask("forgot-password", owner).andExpect(status().isOk());
+        assertThat(mailsTo(owner)).hasSize(5);
+        checkResetLink(lastLink).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void noticesTakeTwoPlacesAtMost() throws Exception {
+        String owner = verifiedAccount();
+
+        for (int again = 1; again <= 5; again++) {
+            register(owner, OTHER_PASSWORD, "198.51.100.66").andExpect(status().isCreated());
+        }
+
+        assertThat(mailsTo(owner).stream().filter(mail -> mail.token() == null)).hasSize(2);
+        ask("forgot-password", owner).andExpect(status().isOk());
+        checkResetLink(mailsTo(owner).getLast().token()).andExpect(status().isNoContent());
+    }
+
+    /** Another password ends every link that the address has, so the mail with the new one may be its sixth. */
+    @Test
+    void whoLosesTheLinksOfAnUnverifiedAccountGetsANewOneAboveTheFive() throws Exception {
+        String email = accountWithFiveMails();
+
+        register(email, OTHER_PASSWORD, "198.51.100.66").andExpect(status().isCreated());
+
+        assertThat(mailsTo(email)).hasSize(6);
+        String link = mailsTo(email).getLast().token();
+        assertThat(lifeOfTheResetLinkOf(email)).isBetween(Duration.ofHours(23), Duration.ofHours(24));
+        for (int again = 1; again <= 3; again++) {
+            register(email, PASSWORD + again, "198.51.100.66").andExpect(status().isCreated());
+            ask("forgot-password", email).andExpect(status().isOk());
+            ask("resend-verification", email).andExpect(status().isAccepted());
+        }
+        assertThat(mailsTo(email)).hasSize(6);
+        checkResetLink(link).andExpect(status().isNoContent());
+    }
+
+    /** The hour's limit over all addresses holds back that mail too. It must not cost the owner the rest of the day. */
+    @Test
+    void whoLostTheLinksWhileNoMailCouldGoOutAsksForOneAfterwards() throws Exception {
+        String email = accountWithFiveMails();
+        for (int i = 1; i <= 3; i++) {
+            register(newAddress(), PASSWORD, "203.0.113." + i).andExpect(status().isCreated());
+        }
+        register(email, OTHER_PASSWORD, "198.51.100.66").andExpect(status().isCreated());
+        assertThat(mails).as("mails to all addresses in an hour").hasSize(8);
+
+        redis.delete("auth:mail-count:v1:all");
+        ask("forgot-password", email).andExpect(status().isOk());
+
+        assertThat(mailsTo(email)).hasSize(6);
+        checkResetLink(mailsTo(email).getLast().token()).andExpect(status().isNoContent());
+    }
+
     @Test
     void aboveTheHourlyLimitNobodyIsMailedAndEveryAnswerStaysTheSame() throws Exception {
         String known = newAddress();
@@ -187,6 +268,33 @@ class MailLimitsRedisIT {
             assertThat(Integer.parseInt(retryAfter)).isBetween(3_500, 3_600);
         }
         register(newAddress(), PASSWORD, "198.51.100.10").andExpect(status().isCreated());
+    }
+
+    private String verifiedAccount() throws Exception {
+        String email = newAddress();
+        register(email, PASSWORD, "203.0.113.200").andExpect(status().isCreated());
+        verifyEmail(mailsTo(email).getFirst().token()).andExpect(status().isOk());
+        return email;
+    }
+
+    /** Not verified yet; each new link ended the one before. */
+    private String accountWithFiveMails() throws Exception {
+        String email = newAddress();
+        register(email, PASSWORD, "203.0.113.200").andExpect(status().isCreated());
+        for (int again = 1; again <= 4; again++) {
+            ask("resend-verification", email).andExpect(status().isAccepted());
+        }
+        assertThat(mailsTo(email)).hasSize(5);
+        return email;
+    }
+
+    private Duration lifeOfTheResetLinkOf(String email) {
+        OffsetDateTime end = jdbc.queryForObject("""
+                SELECT MAX(token.expires_at) FROM password_reset_tokens token
+                JOIN auth_users account ON account.id = token.user_id
+                WHERE account.email = ? AND token.consumed_at IS NULL
+                """, OffsetDateTime.class, email);
+        return Duration.between(Instant.now(), end);
     }
 
     private static String newAddress() {

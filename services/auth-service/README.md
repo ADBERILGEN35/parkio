@@ -255,7 +255,8 @@ those deleted or being deleted get no mail. Outside the cooldown window auth-ser
 generates a new secure random token, sends it through the password reset email sender,
 and once the provider has taken the mail consumes the user's previous active reset
 tokens and stores the new one's one-way hash in `password_reset_tokens`. Reset tokens expire after
-`parkio.security.password-reset.token-ttl` (1 hour by default). Request
+`parkio.security.password-reset.token-ttl` (1 hour by default); the last one that an address gets
+for now lives longer (see [the limits](#limits-of-mails-and-registrations)). Request
 cooldown is Redis-backed through `parkio.security.password-reset.request-cooldown`
 (5 minutes by default), keyed by normalized email. It is taken before the answer and
 before the account is looked up: while Redis is away or refuses writes, every address
@@ -266,17 +267,28 @@ link (below) follows the same rule.
 
 | Setting | Default | Above it |
 |---|---|---|
-| `parkio.auth.mail.daily-limit-per-address` | 5 mails to one address in any 24 hours, all kinds together | nothing is sent, the answer stays the same, an earlier link stays valid |
-| `parkio.auth.mail.hourly-limit` | 60 mails to all addresses in any hour | the same |
+| `parkio.auth.mail.daily-limit-per-address` | 5 mails to one address in any 24 hours, all kinds together | nothing is sent and the answer stays the same; the mailbox has a link that works, see below |
+| `parkio.auth.mail.hourly-limit` | 60 mails to all addresses in any hour | nothing is sent and the answer stays the same |
 | `parkio.auth.registration.client-hourly-limit` | 20 registrations of one client address (an IPv6 /64) in any hour | `429 RATE_LIMITED` with `Retry-After`, before the address is looked up |
 
 `0` is no limit. The counts are rolling windows in Redis, shared by all instances and kept under keyed
 digests, so no count starts afresh at midnight. A mail counts from the moment it is handed to the provider;
-it is taken back when the provider refuses it. A request whose mail was withheld starts no cooldown, and an
+it is taken back when the provider refuses it or cannot be reached, not when its answer is missing, because
+the mail may have gone out then. A request whose mail was withheld starts no cooldown, and an
 account registered meanwhile gets its link by registering or asking again. An administrator who resends a
 verification mail does see the limit: `429 RATE_LIMITED` with `Retry-After`. Each withheld mail is one log line
 with a pseudonym of the address and one count in `email_withheld_total` (`limit="address"` or `"all"`);
 refused registrations count in `registration_client_limited_total`.
+
+Whoever knows an address can use up its mails. That does not keep its owner out:
+
+- The last mail an address gets for now has a link that works until the next mail can go out, at most 24 hours,
+  and the mail names that time.
+- A notice without a link ("you already have an account") goes out at most twice in 24 hours and never as the
+  last mail.
+- An address without a reset link that works gets one above its five, at most two more in 24 hours: when another
+  password has just ended the links of an unverified account, and when somebody asks for a reset. The hourly
+  limit holds for these too.
 
 While Redis is away, nothing is limited: a registration goes on and mails its link (as without its cooldown),
 the other two mails are refused already by their cooldown (`503`).

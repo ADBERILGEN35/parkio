@@ -3,15 +3,14 @@ package com.parkio.auth.infrastructure.security;
 import com.parkio.auth.application.LoginThrottleKeys;
 import com.parkio.auth.application.MailBudget;
 import com.parkio.auth.domain.exception.MailBudgetSpentException;
-import com.parkio.auth.infrastructure.security.RedisRollingWindows.Full;
+import com.parkio.auth.infrastructure.security.RedisRollingWindows.Answer;
 import com.parkio.auth.infrastructure.security.RedisRollingWindows.Limit;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +29,9 @@ public class RedisMailBudget implements MailBudget {
     static final String ALL_ADDRESSES = PREFIX + "all";
     private static final Duration DAY = Duration.ofHours(24);
     private static final Duration HOUR = Duration.ofHours(1);
+    /** Somebody else's registration can end every link of an address, and its owner asks for a reset: one mail each. */
+    private static final int ONLY_LINKS_ABOVE_THE_LIMIT = 2;
+    private static final int NOTICES_A_DAY = 2;
     private static final Logger log = LoggerFactory.getLogger(RedisMailBudget.class);
 
     private final RedisRollingWindows windows;
@@ -63,35 +65,51 @@ public class RedisMailBudget implements MailBudget {
     }
 
     @Override
-    public Runnable take(String normalizedEmail) {
-        Limit ofTheAddress = new Limit(
-                PREFIX + keys.kid() + ":" + keys.digest(normalizedEmail), dailyLimitPerAddress, DAY);
-        List<Limit> limits = Stream.of(ofTheAddress, new Limit(ALL_ADDRESSES, hourlyLimit, HOUR))
-                .filter(limit -> limit.max() > 0)
-                .toList();
-        String mail = UUID.randomUUID().toString();
-        Optional<Full> full;
+    public Place take(String normalizedEmail, Mail mail) {
+        List<Limit> limits = limitsOf(normalizedEmail, mail);
+        String event = UUID.randomUUID().toString();
+        Answer answer;
         try {
-            full = windows.admit(mail, limits);
+            answer = windows.admit(event, limits);
         } catch (RuntimeException ex) {
             log.warn("Mail limits unavailable, mailing anyway; emailRef={}, cause={}",
                     keys.logPseudonym(normalizedEmail), ex.getClass().getSimpleName());
-            return () -> { };
+            return Place.WITHOUT_LIMITS;
         }
-        if (full.isPresent()) {
-            boolean forTheAddress = full.get().limit().equals(ofTheAddress);
-            (forTheAddress ? withheldForTheAddress : withheldForAll).increment();
-            log.warn("Mail withheld, its limit is reached; limit={}, emailRef={}, retryAfter={}",
-                    forTheAddress ? dailyLimitPerAddress + " a day to one address" : hourlyLimit + " an hour to all",
-                    keys.logPseudonym(normalizedEmail), full.get().retryAfter());
-            throw new MailBudgetSpentException(full.get().retryAfter());
+        if (answer.full() != null) {
+            boolean forAll = answer.full().key().equals(ALL_ADDRESSES);
+            (forAll ? withheldForAll : withheldForTheAddress).increment();
+            log.warn("Mail withheld, its limit is reached; limit={}, mail={}, emailRef={}, retryAfter={}",
+                    forAll ? hourlyLimit + " an hour to all" : dailyLimitPerAddress + " a day to one address",
+                    mail, keys.logPseudonym(normalizedEmail), answer.roomIn());
+            throw new MailBudgetSpentException(answer.roomIn());
         }
-        return () -> takeBack(mail, limits);
+        // The answer is about the first limit, and that is not the address's own when it has none.
+        return new Place(dailyLimitPerAddress == 0 ? Duration.ZERO : answer.roomIn(), () -> takeBack(event, limits));
     }
 
-    private void takeBack(String mail, List<Limit> limits) {
+    private List<Limit> limitsOf(String normalizedEmail, Mail mail) {
+        List<Limit> limits = new ArrayList<>();
+        if (dailyLimitPerAddress > 0) {
+            String address = PREFIX + keys.kid() + ":" + keys.digest(normalizedEmail);
+            limits.add(new Limit(address, dailyLimitPerAddress, DAY, switch (mail) {
+                case LINK -> dailyLimitPerAddress;
+                case ONLY_LINK -> dailyLimitPerAddress + ONLY_LINKS_ABOVE_THE_LIMIT;
+                case NOTICE -> dailyLimitPerAddress - 1;
+            }));
+            if (mail == Mail.NOTICE) {
+                limits.add(new Limit(address + ":notices", NOTICES_A_DAY, DAY));
+            }
+        }
+        if (hourlyLimit > 0) {
+            limits.add(new Limit(ALL_ADDRESSES, hourlyLimit, HOUR));
+        }
+        return limits;
+    }
+
+    private void takeBack(String event, List<Limit> limits) {
         try {
-            windows.remove(mail, limits);
+            windows.remove(event, limits);
         } catch (RuntimeException ex) {
             log.warn("A mail that did not go out stays counted; cause={}", ex.getClass().getSimpleName());
         }

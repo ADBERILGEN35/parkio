@@ -3,7 +3,9 @@ package com.parkio.auth.infrastructure.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.auth.domain.EmailLocale;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,9 +19,12 @@ class AuthTransactionalEmailTemplatesTest {
     static Stream<Arguments> everyMail() {
         return Arrays.stream(EmailLocale.values()).flatMap(locale -> Stream.of(
                 Arguments.of("verification", locale, AuthTransactionalEmailTemplates.verification(locale, LINK)),
-                Arguments.of("password reset", locale, AuthTransactionalEmailTemplates.passwordReset(locale, LINK)),
+                Arguments.of("password reset", locale,
+                        AuthTransactionalEmailTemplates.passwordReset(locale, LINK, Duration.ZERO)),
+                Arguments.of("last password reset for now", locale,
+                        AuthTransactionalEmailTemplates.passwordReset(locale, LINK, Duration.ofHours(17))),
                 Arguments.of("finish registration", locale,
-                        AuthTransactionalEmailTemplates.finishRegistration(locale, LINK)),
+                        AuthTransactionalEmailTemplates.finishRegistration(locale, LINK, Duration.ZERO)),
                 Arguments.of("account exists", locale, AuthTransactionalEmailTemplates.accountExists(locale))));
     }
 
@@ -80,20 +85,42 @@ class AuthTransactionalEmailTemplatesTest {
     void passwordResetStatesOneHourExpiryFromPolicy() {
         AuthTransactionalEmailTemplates.Copy en =
                 AuthTransactionalEmailTemplates.passwordReset(
-                        EmailLocale.EN, "https://app.parkio.dev/reset-password?token=x&lang=en");
+                        EmailLocale.EN, "https://app.parkio.dev/reset-password?token=x&lang=en", Duration.ZERO);
         AuthTransactionalEmailTemplates.Copy tr =
                 AuthTransactionalEmailTemplates.passwordReset(
-                        EmailLocale.TR, "https://app.parkio.dev/reset-password?token=x&lang=tr");
+                        EmailLocale.TR, "https://app.parkio.dev/reset-password?token=x&lang=tr", Duration.ZERO);
         assertThat(en.instruction()).contains("1 hour");
         assertThat(tr.instruction()).contains("1 saat");
+    }
+
+    /** Asking for another mail brings none until then, so the last one names the longer life of its link and says why. */
+    @Test
+    void theLastMailForNowNamesTheLifeOfItsLink() {
+        Duration untilNextMail = Duration.ofHours(18).minusSeconds(1);
+        for (AuthTransactionalEmailTemplates.Copy en : List.of(
+                AuthTransactionalEmailTemplates.passwordReset(EmailLocale.EN, LINK, untilNextMail),
+                AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.EN, LINK, untilNextMail))) {
+            assertThat(en.instruction()).contains("cannot send more emails", "this link works for 17 hours")
+                    .doesNotContain("1 hour");
+        }
+        for (AuthTransactionalEmailTemplates.Copy tr : List.of(
+                AuthTransactionalEmailTemplates.passwordReset(EmailLocale.TR, LINK, untilNextMail),
+                AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.TR, LINK, untilNextMail))) {
+            assertThat(tr.instruction()).contains("başka e-posta gönderemiyoruz", "bu bağlantı 17 saat geçerlidir")
+                    .doesNotContain("1 saat");
+        }
+        assertThat(AuthTransactionalEmailTemplates.passwordReset(EmailLocale.EN, LINK, Duration.ofMinutes(61)).instruction())
+                .contains("works for 1 hour.");
     }
 
     /** D-D3 amendment: the choose-a-password mail carries the reset link and says the account has no password yet. */
     @Test
     void finishRegistrationAsksForAPasswordInBothLanguages() {
         String link = "https://parkio.dev/reset-password?token=t&lang=en";
-        AuthTransactionalEmailTemplates.Copy en = AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.EN, link);
-        AuthTransactionalEmailTemplates.Copy tr = AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.TR, link);
+        AuthTransactionalEmailTemplates.Copy en =
+                AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.EN, link, Duration.ZERO);
+        AuthTransactionalEmailTemplates.Copy tr =
+                AuthTransactionalEmailTemplates.finishRegistration(EmailLocale.TR, link, Duration.ZERO);
 
         assertThat(en.subject()).contains("choose a password");
         assertThat(en.instruction()).contains("1 hour");
