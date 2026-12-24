@@ -307,7 +307,7 @@ function SortControl({
         aria-label={t('discovery.sortLabel')}
         value={sort}
         onChange={(event) => onSortChange(event.target.value as SpotSort)}
-        className="min-w-0 rounded-full border border-outline-variant/40 bg-surface-container-lowest px-sm py-xs text-label-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="min-w-0 rounded-full border border-control-border bg-surface-container-lowest px-sm py-xs text-label-sm font-medium text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         {options.map((option) => (
           <option key={option} value={option}>

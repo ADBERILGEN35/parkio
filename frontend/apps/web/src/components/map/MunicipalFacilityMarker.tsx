@@ -87,7 +87,7 @@ export const MunicipalFacilityMarker = memo(function MunicipalFacilityMarker({
         onSelect(facility.id);
       }}
       className={cn(
-        'group relative flex h-[min(2.5rem,40px)] w-[min(2.5rem,40px)] items-center justify-center rounded-xl border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30 motion-safe:hover:-translate-y-0.5',
+        'group relative flex h-[min(2.5rem,40px)] w-[min(2.5rem,40px)] items-center justify-center rounded-xl border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary motion-safe:hover:-translate-y-0.5',
         selected && 'scale-110 shadow-xl ring-4 ring-secondary/25',
         recommended && !selected && 'ring-2 ring-tertiary/50',
         occupancyTone(occupancy.kind),

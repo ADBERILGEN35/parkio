@@ -167,7 +167,7 @@ export function AdminWaitlistPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('waitlist.statusLabel')}</span>
             <select
-              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm text-body-md"
+              className="h-11 max-w-full rounded-md border border-control-border bg-surface px-sm text-body-md"
               value={status}
               onChange={(e) => update({ status: e.target.value })}
             >
@@ -226,7 +226,8 @@ export function AdminWaitlistPage() {
           <Button
             type="button"
             onClick={() => void onExportConfirmed()}
-            disabled={exporting || confirmedRangeInvalid}
+            disabled={confirmedRangeInvalid}
+            busy={exporting}
           >
             {exporting ? t('waitlist.exporting') : t('waitlist.exportConfirmed')}
           </Button>

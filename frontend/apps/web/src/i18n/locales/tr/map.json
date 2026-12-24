@@ -135,8 +135,7 @@
     "summaryMunicipal_other": "Yakında {{count}} belediye tesisi",
     "summaryBoth": "{{community}} topluluk park yeri · {{municipal}} belediye tesisi",
     "summaryNoVisibleResults": "Yakında görünür sonuç yok",
-    "summaryMunicipalFilteredEmpty": "Filtrelere uyan belediye tesisi yok",
-    "summaryLiveRegionAria": "Keşif sonuçları özeti"
+    "summaryMunicipalFilteredEmpty": "Filtrelere uyan belediye tesisi yok"
   },
   "placeSearchAria": "Yere göre ara",
   "placeSearchSubmit": "Ara",
@@ -284,7 +283,6 @@
     "activeStatus": "Aktif",
     "activeAria": "Aktif park oturumu, {{duration}} süredir park edilmiş",
     "elapsed": "{{duration}} süredir park edilmiş",
-    "elapsedAria": "Geçen park süresi {{duration}}",
     "duration": {
       "underMinute": "1 dk’dan az",
       "minutes": "{{minutes}} dk",

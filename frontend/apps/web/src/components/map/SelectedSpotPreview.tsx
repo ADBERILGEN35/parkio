@@ -92,7 +92,7 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
       <Link
         to={`/spots/${spot.id}`}
         state={mapLinkState(mapSearch, spot.distanceMeters)}
-        className="mt-md inline-flex w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+        className="mt-md inline-flex w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
         {t('preview.viewSpotDetails')}

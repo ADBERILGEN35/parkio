@@ -104,7 +104,7 @@ export function AdminAuditPage() {
           <label>
             <span className="mb-xs block text-label-md font-semibold">{t('audit.resultLabel')}</span>
             <select
-              className="h-11 max-w-full rounded-md border border-outline-variant bg-surface px-sm"
+              className="h-11 max-w-full rounded-md border border-control-border bg-surface px-sm"
               value={result}
               onChange={(e) => {
                 const next = new URLSearchParams(params);

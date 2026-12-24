@@ -185,7 +185,7 @@ export function ResetPasswordPage() {
 
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
 
-        <Button type="submit" disabled={isSubmitting} className="w-full">
+        <Button type="submit" busy={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:resetPassword.submitting') : t('auth:resetPassword.submit')}
           {isSubmitting ? null : <Icon name="lock_reset" className="text-[1.125rem] leading-none" />}
         </Button>

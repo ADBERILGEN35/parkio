@@ -77,7 +77,12 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues);
+  useFollowServerValues(
+    { getValues, reset, setValue },
+    serverValues,
+    undefined,
+    mutation.isError ? undefined : mutation.variables,
+  );
 
   const [analyticsOptIn, setAnalyticsOptIn] = useState(
     () => getProductAnalyticsConsent() === 'granted',
@@ -92,7 +97,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
         <div className="flex flex-col gap-xs">
           <label className="flex items-center gap-sm text-body-md text-on-surface">
             <input
@@ -124,7 +129,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
             {t('actions.saved', { ns: 'common' })}
           </p>
         ) : null}
-        <Button type="submit" disabled={mutation.isPending} className="self-start">
+        <Button type="submit" busy={mutation.isPending} className="self-start">
           {mutation.isPending ? t('preferences.saving') : t('preferences.save')}
         </Button>
       </fieldset>

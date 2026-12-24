@@ -135,8 +135,7 @@
     "summaryMunicipal_other": "{{count}} municipal facilities nearby",
     "summaryBoth": "Community spots: {{community}} · Municipal facilities: {{municipal}}",
     "summaryNoVisibleResults": "No visible results nearby",
-    "summaryMunicipalFilteredEmpty": "No municipal facilities match filters",
-    "summaryLiveRegionAria": "Discovery results summary"
+    "summaryMunicipalFilteredEmpty": "No municipal facilities match filters"
   },
   "placeSearchAria": "Search by place",
   "placeSearchSubmit": "Search",
@@ -284,7 +283,6 @@
     "activeStatus": "Active",
     "activeAria": "Active parking session, parked for {{duration}}",
     "elapsed": "Parked for {{duration}}",
-    "elapsedAria": "Elapsed parking time {{duration}}",
     "duration": {
       "underMinute": "under 1 min",
       "minutes": "{{minutes}} min",

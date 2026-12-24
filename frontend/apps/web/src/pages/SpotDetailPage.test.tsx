@@ -724,6 +724,7 @@ describe('SpotDetailPage', () => {
 
     expect(await screen.findByText(/This spot can no longer be verified or claimed/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'I parked here' })).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'Actions' })).toHaveFocus();
   });
 
   it('sends one claim for a double click on the confirmation', async () => {
@@ -872,7 +873,9 @@ describe('SpotDetailPage', () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh photo link' }));
 
       await waitFor(() => expect(linkCalls).toBe(2));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh photo link' })).toBeEnabled());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Refresh photo link' })).not.toHaveAttribute('aria-busy'),
+      );
       expect(photo()).toBe(shown);
       expect(screen.queryByText('The photo is temporarily unavailable.')).not.toBeInTheDocument();
       // The photo says nothing about the press that failed.

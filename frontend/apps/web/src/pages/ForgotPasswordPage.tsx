@@ -75,7 +75,7 @@ export function ForgotPasswordPage() {
         {message ? <p className="m-0 rounded-lg bg-success/10 p-sm text-body-md text-success">{message}</p> : null}
         {apiError ? <ErrorMessage message={apiError} traceId={traceId} /> : null}
 
-        <Button type="submit" disabled={isSubmitting} className="w-full">
+        <Button type="submit" busy={isSubmitting} className="w-full">
           {isSubmitting ? t('auth:forgotPassword.submitting') : t('auth:forgotPassword.submit')}
           {isSubmitting ? null : <Icon name="mail" className="text-[1.125rem] leading-none" />}
         </Button>
