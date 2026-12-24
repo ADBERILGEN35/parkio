@@ -76,6 +76,8 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
   its empty state only for loaded data; offline and error show `QueryFailureState`
   with a retry, and a paused query also reloads by itself when the connection returns.
+  A cold start waits at most 5 s for the session refresh (`START_REFRESH_WAIT_MS`), then shows
+  `session-restore`; the answer still counts when it comes, and no second refresh runs beside it.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.
