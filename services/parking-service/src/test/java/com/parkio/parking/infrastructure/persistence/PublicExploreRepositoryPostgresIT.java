@@ -131,6 +131,36 @@ class PublicExploreRepositoryPostgresIT {
         assertThat(facilities.countPublicExploreNearby(38.4237, 27.1428, 5_000, IZUM_KEYS, withheld)).isEqualTo(20L);
     }
 
+    /** Konak on 2026-12-24: four "Otopark" of the map within 194 m, and Konak Katlı with its free places at 333 m. */
+    @Test
+    void rowsThatTellSomethingComeBeforeRowsThatOnlySayCarPark() {
+        Set<String> keys = Set.of(MunicipalSourceIdentity.IZUM, MunicipalSourceIdentity.OSM);
+        List<UUID> bare = new ArrayList<>();
+        for (String name : List.of("Otopark", "Açık Otopark", "OSM parking way/865373155", "Katlı Otopark",
+                "Kapalı Otopark", "Yer Altı Otoparkı")) {
+            bare.add(insertMapRow(100 + bare.size(), name, null, "UNKNOWN"));
+        }
+        UUID live = UUID.randomUUID();
+        insertFacility(live, 38.46 + 300 / 111_195.0, 27.11, true, MunicipalSourceIdentity.IZUM);
+        insertLink(live, MunicipalSourceIdentity.IZUM, true, "public-live");
+        jdbc.sql("UPDATE municipal_parking_facilities SET capacity_total=NULL, access_classification='UNKNOWN' WHERE id=:id")
+                .param("id", live).update();
+        UUID named = insertMapRow(400, "Kemeraltı Otopark", null, "UNKNOWN");
+        UUID counted = insertMapRow(500, "Otopark", 40, "UNKNOWN");
+        UUID open = insertMapRow(600, "Otopark", null, "PUBLIC");
+
+        var result = facilities.publicExploreNearby(38.46, 27.11, 1_000, 6, keys, Set.of());
+
+        assertThat(result).extracting(MunicipalFacilityRepository.Facility::id)
+                .containsExactly(live, named, counted, open, bare.get(0), bare.get(1));
+        assertThat(result).extracting(MunicipalFacilityRepository.Facility::tellsSomething)
+                .containsExactly(true, true, true, true, false, false);
+        assertThat(facilities.publicExploreNearby(38.46, 27.11, 200, 6, keys, Set.of()))
+                .extracting(MunicipalFacilityRepository.Facility::id).containsExactlyElementsOf(bare)
+                .hasSize(6);
+        assertThat(facilities.countPublicExploreNearby(38.46, 27.11, 1_000, keys, Set.of())).isEqualTo(10L);
+    }
+
     @Test
     void multiProviderInterleavesGloballyAndClampsToSix() {
         var result = facilities.publicExploreNearby(
@@ -240,6 +270,18 @@ class PublicExploreRepositoryPostgresIT {
                 .param("active", active)
                 .param("primarySource", primarySourceKey)
                 .update();
+    }
+
+    /** A row of OpenStreetMap so many metres north of 38.46, 27.11. */
+    private UUID insertMapRow(int metresNorth, String name, Integer capacity, String access) {
+        UUID id = UUID.randomUUID();
+        insertFacility(id, 38.46 + metresNorth / 111_195.0, 27.11, true, MunicipalSourceIdentity.OSM);
+        insertLink(id, MunicipalSourceIdentity.OSM, true, "way/" + metresNorth);
+        jdbc.sql("""
+                UPDATE municipal_parking_facilities
+                SET display_name=:name, capacity_total=:capacity, access_classification=:access WHERE id=:id
+                """).param("name", name).param("capacity", capacity).param("access", access).param("id", id).update();
+        return id;
     }
 
     private void insertLink(UUID facilityId, String sourceKey, boolean active, String externalId) {

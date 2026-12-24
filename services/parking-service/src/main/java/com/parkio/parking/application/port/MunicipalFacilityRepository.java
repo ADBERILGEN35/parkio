@@ -6,6 +6,7 @@ import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
+import com.parkio.parking.externalsource.osm.OsmDisplayLabelPolicy;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -69,6 +70,18 @@ public interface MunicipalFacilityRepository {
                             sourceRecord.sourceKey(), sourceRecord.externalId(), displayName, addressText);
         }
 
+        /**
+         * Whether the row says more than that there is a car park: every row of a city does, and a row of
+         * OpenStreetMap with a name, a number of places or a known access. {@code publicExploreNearby} sorts by
+         * the same rule in SQL.
+         */
+        public boolean tellsSomething() {
+            return sourceRecord == null || !MunicipalSourceIdentity.isOsm(sourceRecord.sourceKey())
+                    || capacityTotal != null
+                    || accessClassification != MunicipalAccessClassification.UNKNOWN
+                    || OsmDisplayLabelPolicy.namesThePlace(displayName);
+        }
+
         /** The day of the city's list, when the row is read from {@code sourceKey} and that is a dated list. */
         public LocalDate listDateOf(String sourceKey) {
             return sourceRecord != null && sourceRecord.sourceKey().equals(sourceKey)
@@ -92,7 +105,8 @@ public interface MunicipalFacilityRepository {
 
     /**
      * Anonymous Public Explore nearby rows for an already-validated reviewed source-key set, without the rows
-     * {@code withheldIds} names (see {@code MunicipalTwins}).
+     * {@code withheldIds} names (see {@code MunicipalTwins}): the nearest rows that tell something
+     * ({@link Facility#tellsSomething}), and where they are fewer than the limit, the nearest of the others.
      * Global limit ceiling remains enforced in SQL ({@code LEAST(:limit, 6)}).
      */
     List<Facility> publicExploreNearby(

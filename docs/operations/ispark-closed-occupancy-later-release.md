@@ -88,13 +88,14 @@ Web UI: UNAVAILABLE / null spaces render as static copy
 ("Live occupancy is not shared" / "Static facility information"). A client that does not read
 `openState` yet has no closed badge. Availability filter buckets null spaces as unknown.
 
-IZUM regression control (Izmir; must remain live if currently publishing):
+IZUM regression control (Izmir; must remain live if currently publishing). Asked at Konak Katli:
+the answer holds six rows, and at the default centre none of them is an IZUM one.
 
 ```
-GET /api/v1/public/explore/facilities?lat=38.4237&lng=27.1428&radiusMeters=5000&limit=6
+GET /api/v1/public/explore/facilities?lat=38.4160&lng=27.1294&radiusMeters=5000&limit=6
 ```
 
-Pass: at least one IZUM row still publishes LIVE/AGING occupancy. Closed Istanbul ISPARK
+Pass: the first row is IZUM's and still publishes LIVE/AGING occupancy. Closed Istanbul ISPARK
 lots must not appear with a published count merely because an IZUM link exists.
 
 Optional read-only corroboration: IBB GET `https://api.ibb.gov.tr/ispark/Park` still shows

@@ -795,6 +795,38 @@ class PublicExploreQueryServiceTest {
         verify(roadside).nearby(38.42, 27.14, 5_000, 6, Set.of());
     }
 
+    /** The street has a name and a number of places, the "Otopark" of the map has neither. */
+    @Test
+    void aStreetComesBeforeANearerRowThatOnlySaysCarPark() {
+        UUID live = UUID.fromString("00000000-0000-0000-0000-0000000000e1");
+        UUID bare = UUID.fromString("00000000-0000-0000-0000-0000000000e2");
+        UUID street = UUID.fromString("00000000-0000-0000-0000-0000000000e3");
+        var facilities = mock(MunicipalFacilityRepository.class);
+        var roadside = mock(RoadsideDiscoveryQueryPort.class);
+        var properties = enabledFamilies("IZUM", "IZELMAN", "OSM");
+        when(facilities.publicExploreNearby(
+                eq(38.42), eq(27.14), eq(5_000), anyInt(), eq(properties.resolvedSourceKeys()), eq(Set.of())))
+                .thenReturn(List.of(
+                        facility(live, 38.423, 27.14, MunicipalSourceIdentity.IZUM), bareMapRow(bare, 38.421, 27.14)));
+        when(roadside.nearby(eq(38.42), eq(27.14), eq(5_000), anyInt(), eq(Set.of())))
+                .thenReturn(List.of(new RoadsideDiscoveryQueryPort.RoadsideSegment(
+                        street, "1393 SK.", "Alsancak", 38.425, 27.14, 12, NOW)));
+        var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class), roadside, properties);
+
+        assertThat(service.discover(new PublicExploreQueryService.DiscoveryQuery(38.42, 27.14, 5_000, null)).facilities())
+                .extracting(PublicExploreQueryService.FacilityView::id).containsExactly(live, street, bare);
+        assertThat(service.discover(new PublicExploreQueryService.DiscoveryQuery(38.42, 27.14, 5_000, 2)).facilities())
+                .extracting(PublicExploreQueryService.FacilityView::id).containsExactly(live, street);
+    }
+
+    private static MunicipalFacilityRepository.Facility bareMapRow(UUID id, double lat, double lng) {
+        return new MunicipalFacilityRepository.Facility(
+                id, "Otopark", null, MunicipalFacilityType.UNKNOWN, null, lat, lng, null, false, false,
+                "ignored", "ignored", 60, 120, MunicipalSourceIdentity.OSM,
+                Set.of(MunicipalSourceIdentity.OSM), MunicipalAccessClassification.UNKNOWN, null,
+                new MunicipalFacilityRepository.SourceRecord(MunicipalSourceIdentity.OSM, "way/1", "{}", null));
+    }
+
     /** Bostanlı Katlı on 2026-12-24: İZUM's row with 101 free places and the city's list, 16 m apart, 254 places both. */
     @Test
     void aCarParkIsOneRowWithTheNumberAndIsCountedOnce() {

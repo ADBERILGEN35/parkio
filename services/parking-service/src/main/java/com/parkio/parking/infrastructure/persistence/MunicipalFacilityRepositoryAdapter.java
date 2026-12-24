@@ -6,6 +6,7 @@ import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.osm.OsmAccessMapper;
+import com.parkio.parking.externalsource.osm.OsmDisplayLabelPolicy;
 import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -212,10 +213,15 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         }
         // DISTINCT ON avoids duplicate facility rows when co-linked to multiple allowed sources;
         // publishing source prefers primary_source_key, then stable source_key order.
+        // says_only_car_park is the opposite of Facility.tellsSomething.
         return jdbc.sql("""
                 SELECT page.*, record.source_metadata_json AS record_metadata_json
                 FROM (
-                SELECT * FROM (
+                SELECT ranked.*,
+                       record_source_key=:osm AND capacity_total IS NULL AND access_classification='UNKNOWN'
+                         AND (display_name IN (:labelsWithoutAName) OR starts_with(display_name, :legacyLabel))
+                         AS says_only_car_park
+                FROM (
                   SELECT DISTINCT ON (f.id)
                          f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
                          f.latitude, f.longitude, f.capacity_total, f.is_paid, f.nonstop,
@@ -247,17 +253,20 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                            CASE WHEN s.source_key = f.primary_source_key THEN 0 ELSE 1 END,
                            s.source_key ASC
                 ) ranked
-                ORDER BY dist ASC, id ASC
+                ORDER BY says_only_car_park ASC, dist ASC, id ASC
                 LIMIT LEAST(:limit, 6)
                 ) page
                 JOIN municipal_facility_source_links record ON record.id=page.record_link_id
-                ORDER BY page.dist ASC, page.id ASC
+                ORDER BY page.says_only_car_park ASC, page.dist ASC, page.id ASC
                 """.formatted(without(withheldIds)))
                 .param("lat", lat)
                 .param("lng", lng)
                 .param("radius", radiusMeters)
                 .param("limit", limit)
                 .param("sourceKeys", keys)
+                .param("osm", MunicipalSourceIdentity.OSM)
+                .param("labelsWithoutAName", OsmDisplayLabelPolicy.LABELS_WITHOUT_A_NAME)
+                .param("legacyLabel", OsmDisplayLabelPolicy.LEGACY_LABEL_PREFIX)
                 .param("withheld", withheldIds)
                 .query(this::map)
                 .list();

@@ -34,7 +34,8 @@ import java.util.UUID;
 
 /**
  * Bounded anonymous public discovery across reviewed municipal publication sources.
- * Visible municipal rows are capped server-side. Community parking spots are never
+ * Visible municipal rows are capped server-side: the nearest that tell something, then
+ * the nearest of those that only say "car park". Community parking spots are never
  * published as rows or as spatial aggregates on this path (PA-06 / G06): free
  * center/radius plus an exact count enabled differencing of otherwise undisclosed
  * spots. {@code communitySpotCountInScope} is always {@code null} for anonymous
@@ -154,19 +155,20 @@ public class PublicExploreQueryService {
         Map<UUID, String> publishingKeys = new LinkedHashMap<>();
         page.forEach(facility -> publishingKeys.put(facility.id(), resolvePublishingSourceKey(facility, allowedKeys)));
         Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest = latestOccupancy(publishingKeys);
-        page.stream()
-                .map(facility -> project(facility, publishingKeys.get(facility.id()), latest))
-                .forEach(view -> scored.add(new Scored(view, distanceMeters(
-                        scope.latitude(), scope.longitude(), view.latitude(), view.longitude()))));
+        page.forEach(facility -> scored.add(new Scored(
+                project(facility, publishingKeys.get(facility.id()), latest),
+                facility.tellsSomething(),
+                distanceMeters(scope.latitude(), scope.longitude(), facility.latitude(), facility.longitude()))));
         if (includeRoadside) {
             roadside.nearby(scope.latitude(), scope.longitude(), scope.radiusMeters(), scope.limit(),
                             withheld.streets())
                     .stream()
                     .map(PublicExploreQueryService::projectRoadside)
-                    .forEach(view -> scored.add(new Scored(view, distanceMeters(
+                    .forEach(view -> scored.add(new Scored(view, true, distanceMeters(
                             scope.latitude(), scope.longitude(), view.latitude(), view.longitude()))));
         }
-        scored.sort(Comparator.comparingDouble(Scored::distanceMeters));
+        scored.sort(Comparator.comparing(Scored::tellsSomething, Comparator.reverseOrder())
+                .thenComparingDouble(Scored::distanceMeters));
         List<FacilityView> visible = scored.stream()
                 .limit(scope.limit())
                 .map(Scored::view)
@@ -336,5 +338,5 @@ public class PublicExploreQueryService {
 
     private record ResolvedScope(double latitude, double longitude, int radiusMeters, int limit) {}
 
-    private record Scored(FacilityView view, double distanceMeters) {}
+    private record Scored(FacilityView view, boolean tellsSomething, double distanceMeters) {}
 }
