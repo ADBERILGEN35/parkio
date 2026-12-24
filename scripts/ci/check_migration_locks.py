@@ -6,7 +6,7 @@ table and let nobody else write, or even read, until they are done. While such a
 lock, everything that comes after it waits as well. This check reads the migrations that a branch adds and
 refuses these statements on a table that exists already:
 
-  - CREATE INDEX without CONCURRENTLY
+  - CREATE INDEX
   - ALTER COLUMN ... TYPE and SET NOT NULL
   - ADD CHECK and ADD FOREIGN KEY without NOT VALID, and VALIDATE CONSTRAINT in the migration that adds the
     constraint: the lock of the first statement stays until the migration ends
@@ -16,6 +16,10 @@ refuses these statements on a table that exists already:
 They pass when a lock_timeout other than 0 is set before the statement and a comment names the table together
 with its size, or with the time that the statement takes. A table that the branch creates itself is empty and
 needs neither. Migrations that the base has are not read, because an applied migration never changes.
+
+CREATE, DROP and REINDEX ... CONCURRENTLY are refused whatever stands beside them. CREATE INDEX CONCURRENTLY waits for
+the transaction that holds Flyway's default lock, so the start of the service never ends, and after a kill an index
+stays that is not valid. DROP INDEX does without, and REINDEX fails inside Flyway's transaction.
 
 Not seen: SQL that EXECUTE puts together at run time, and an UPDATE or DELETE of many rows, which holds the rows
 and not the table.
@@ -36,8 +40,16 @@ HELP = """\
 Each of them reads or rewrites a whole table and keeps other transactions waiting meanwhile. Set a limit before it:
     SELECT set_config('lock_timeout', '5s', true);
 and name the table in a comment, with its size or the time the statement takes; V53 and V62 of parking-service are
-examples. Or take a form that does not hold the table, such as NOT VALID and VALIDATE CONSTRAINT in a later migration.
-See docs/operations/database-migration-policy.md."""
+examples. Or take a form that reads nothing: NOT VALID, and VALIDATE CONSTRAINT in a later migration.
+"""
+NO_PLACE = "does not belong in a migration"
+CONCURRENTLY_HELP = """\
+CREATE INDEX CONCURRENTLY waits for every open transaction, with Flyway's default lock also for Flyway's own: the
+service never starts. After a kill an index that is not valid stays, and IF NOT EXISTS takes it for the finished one.
+An operator builds the index before the release; the migration has CREATE INDEX IF NOT EXISTS and a DO block that
+refuses an index that is not valid, as V23 of notification-service. DROP INDEX needs its lock only for a moment and
+does without as well.
+"""
 
 FLAGS = re.IGNORECASE | re.DOTALL
 NAME = r'(?:"[^"]+"|\w+)'
@@ -50,6 +62,7 @@ CREATED = re.compile(rf"\bCREATE\s+(?:(?:GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED)\s
                      rf"(?:IF\s+NOT\s+EXISTS\s+)?{TABLE}", FLAGS)
 INDEX = re.compile(rf"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)(?:IF\s+NOT\s+EXISTS\s+)?(?:{NAME}\s+)?ON\s+"
                    rf"(?:ONLY\s+)?{TABLE}", FLAGS)
+CONCURRENTLY = re.compile(r"\b(?:(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+|REINDEX\b[^;]*?\b)CONCURRENTLY\b\)?", FLAGS)
 ALTER = re.compile(rf"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?{TABLE}\s+(?P<actions>.*)", FLAGS)
 
 CONSTRAINT = rf"ADD\s+(?:CONSTRAINT\s+(?P<added>{NAME})\s+)?"
@@ -192,6 +205,11 @@ def names_size(notes: str, names: set[str]) -> bool:
     return any(wanted.search(paragraph) and SIZE.search(paragraph) for paragraph in paragraphs)
 
 
+def line_of(path: str, code: str, place: int) -> str:
+    line = code.count("\n", 0, place) + 1
+    return f"{path}:{line}"
+
+
 def findings(files: dict[str, str]) -> list[str]:
     """What is wrong with these new migrations (path and text)."""
     read = {path: split(sql) for path, sql in files.items()}
@@ -200,6 +218,8 @@ def findings(files: dict[str, str]) -> list[str]:
         created.setdefault(path.split("/")[1], set()).update(plain(new["table"]) for new in CREATED.finditer(code))
     problems = []
     for path, (code, notes) in read.items():
+        for found in CONCURRENTLY.finditer(code):
+            problems.append(f"{line_of(path, code, found.start())}: {' '.join(found[0].upper().split())} {NO_PLACE}")
         held = [found for found in whole_table_statements(code) if found[1] not in created[path.split("/")[1]]]
         only_one = {"the table", "this table"} if len({table for _, table, _ in held}) == 1 else set()
         for place, table, form in held:
@@ -209,8 +229,7 @@ def findings(files: dict[str, str]) -> list[str]:
             if not names_size(notes, {table} | only_one):
                 missing.append(f"no comment names {table} with its size")
             if missing:
-                line = code.count("\n", 0, place) + 1
-                problems.append(f"{path}:{line}: {form} on {table}: {' and '.join(missing)}")
+                problems.append(f"{line_of(path, code, place)}: {form} on {table}: {' and '.join(missing)}")
     return problems
 
 
@@ -237,7 +256,9 @@ def main(argv: list[str], root: Path = ROOT) -> int:
         return 2
     problems = findings(files)
     if problems:
-        print("Migration lock check FAILED:\n  " + "\n  ".join(problems) + "\n" + HELP)
+        advice = dict.fromkeys(CONCURRENTLY_HELP if problem.endswith(NO_PLACE) else HELP for problem in problems)
+        print("Migration lock check FAILED:", *problems, sep="\n  ")
+        print(*advice, "See docs/operations/database-migration-policy.md.", sep="")
         return 1
     print(f"Migration lock check passed: {len(files)} new migration(s) since {base}.")
     return 0

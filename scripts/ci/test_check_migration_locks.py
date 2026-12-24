@@ -79,10 +79,32 @@ class OneMigration(unittest.TestCase):
                 self.assertIn(f":1: {name} on spots", found[0])
                 self.assertEqual(findings(SIZE, LIMIT, statement, ";"), [])
 
+    def test_concurrently_is_refused_whatever_limit_or_comment_there_is(self):
+        for statement, name in (
+            ("CREATE INDEX CONCURRENTLY i ON spots (a)", "CREATE INDEX CONCURRENTLY"),
+            ("CREATE UNIQUE INDEX  CONCURRENTLY\n    IF NOT EXISTS i ON spots (a)", "CREATE UNIQUE INDEX CONCURRENTLY"),
+            ("drop index concurrently if exists i", "DROP INDEX CONCURRENTLY"),
+            ("REINDEX INDEX CONCURRENTLY i", "REINDEX INDEX CONCURRENTLY"),
+            ("REINDEX (VERBOSE) TABLE CONCURRENTLY spots", "REINDEX (VERBOSE) TABLE CONCURRENTLY"),
+            ("REINDEX (CONCURRENTLY) TABLE spots", "REINDEX (CONCURRENTLY)"),
+        ):
+            for before in ("", SIZE + LIMIT, "CREATE TABLE spots (a int);\n"):
+                with self.subTest(statement, before=before):
+                    found = findings(before, statement, ";")
+                    line = before.count("\n") + 1
+                    self.assertEqual([one.split(".sql:")[1] for one in found],
+                                     [f"{line}: {name} does not belong in a migration"])
+
+    def test_the_word_concurrently_elsewhere_is_no_finding(self):
+        for text in ("-- Not CREATE INDEX CONCURRENTLY, which waits for Flyway.\nSELECT 1;",
+                     "COMMENT ON INDEX i IS 'built with CREATE INDEX CONCURRENTLY';",
+                     "REFRESH MATERIALIZED VIEW CONCURRENTLY totals;",
+                     "DROP INDEX i; ALTER TABLE spots ADD COLUMN concurrently boolean;"):
+            with self.subTest(text):
+                self.assertEqual(findings(text), [])
+
     def test_statements_that_only_change_the_catalog_need_nothing(self):
         for statement in (
-            "CREATE INDEX CONCURRENTLY i ON spots (a)",
-            "CREATE UNIQUE INDEX  CONCURRENTLY IF NOT EXISTS i ON spots (a)",
             "ALTER TABLE spots ADD COLUMN b int",
             "ALTER TABLE spots ADD COLUMN b varchar(32) NOT NULL DEFAULT 'UNKNOWN'",
             "ALTER TABLE spots ADD COLUMN b timestamptz NOT NULL DEFAULT now()",
@@ -271,6 +293,18 @@ class APullRequest(unittest.TestCase):
                 code, out = self.run_check()
                 self.assertEqual(code, 1, out)
                 self.assertIn(path("V2__new.sql") + ":2: CREATE INDEX on spots", out)
+
+    def test_each_kind_of_finding_brings_its_own_advice(self):
+        self.write(path("V2__index.sql"), INDEX)
+        _, plain_index = self.run_check()
+        self.assertIn("lock_timeout", plain_index)
+        self.assertNotIn("CONCURRENTLY", plain_index)
+        self.write(path("V2__index.sql"), INDEX.replace("INDEX", "INDEX CONCURRENTLY"))
+        code, concurrently = self.run_check()
+        self.assertEqual(code, 1, concurrently)
+        self.assertIn(path("V2__index.sql") + ":1: CREATE INDEX CONCURRENTLY", concurrently)
+        self.assertIn("An operator", concurrently)
+        self.assertNotIn("lock_timeout", concurrently)
 
     def test_a_migration_that_the_base_got_meanwhile_is_not_blamed_on_the_branch(self):
         self.write(path("V3__mine.sql"), SIZE + LIMIT + INDEX)

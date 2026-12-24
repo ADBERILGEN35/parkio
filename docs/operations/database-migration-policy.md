@@ -23,8 +23,11 @@ it, some also from reading. While it waits for its lock, every later statement o
   after that does not read the table any more.
 - A new column without a default, or with a constant one, changes only the catalogue. `gen_random_uuid()`, an identity and
   a generated column rewrite the table.
-- `CREATE INDEX CONCURRENTLY` cannot run in Flyway's transaction. For a large table an operator creates the index that way
-  before the release, and the migration uses `IF NOT EXISTS` (notification-service V21).
+- `CONCURRENTLY` never stands in a migration. `CREATE INDEX CONCURRENTLY` waits for every open transaction, with Flyway's
+  default lock also for Flyway's own: the service never starts. After a kill an INVALID index stays, and `IF NOT EXISTS`
+  takes it for the finished one. For a large table an operator builds the index that way before the release
+  ([procedure](sql/parking-session-indexes-concurrent.md)); the migration has `CREATE INDEX IF NOT EXISTS` and a `DO`
+  block that refuses an index that is INVALID or defined in another way. V23 of notification-service is the model.
 
 `scripts/ci/check_migration_locks.py` refuses a new migration that holds a whole existing table without the limit and the
 comment. The CI gate runs it for each pull request; before a push, `python3 scripts/ci/check_migration_locks.py` compares
