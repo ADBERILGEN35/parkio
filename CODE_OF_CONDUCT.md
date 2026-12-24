@@ -26,6 +26,6 @@ on improving the repository.
 Maintainers may edit or remove comments, close issues, reject pull requests, or
 block accounts when behavior harms the project or community.
 
-For sensitive conduct concerns, contact the maintainer privately through the
-repository owner profile or the private channel documented by the project once
-public contribution intake opens.
+For sensitive conduct concerns, report the comment or the account to GitHub (the menu
+"…" → **Report content**), or write to the contact on <https://parkio.dev/#contact>. A
+private vulnerability report ([SECURITY.md](SECURITY.md)) is for security only.

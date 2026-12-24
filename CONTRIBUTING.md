@@ -1,12 +1,12 @@
 # Contributing to Parkio
 
 Thank you for taking the time to look at Parkio. This repository is a Gradle +
-pnpm monorepo with strict service boundaries, a documented hosted-beta target,
-and a strong preference for evidence over broad rewrites.
+pnpm monorepo with strict service boundaries and a strong preference for
+evidence over broad rewrites.
 
 ## Current Contribution Status
 
-Parkio is preparing for hosted beta and does not yet have a final open-source
+Parkio runs at <https://app.parkio.dev> and does not yet have a final open-source
 license. Public contribution intake should stay conservative until the maintainer
 selects a license and opens the project for broader reuse.
 
@@ -38,6 +38,9 @@ Read these before changing code:
 - [Coding Standards](docs/ai-context/08-coding-standards.md)
 
 ## Development Setup
+
+Start from the branch `api` (`git clone -b api https://github.com/ADBERILGEN35/parkio.git`), and open pull requests into
+`api`. `master` is only the default branch for scheduled workflows.
 
 Backend:
 
@@ -96,11 +99,11 @@ Run the smallest relevant checks first, then broaden based on risk.
 
 | Change type | Minimum checks |
 |-------------|----------------|
-| Docs only | `git diff --check` |
+| Docs only | `git diff --check`, `python3 -m unittest scripts/ci/test_operator_documents.py scripts/ci/test_runbook_settings.py scripts/ci/test_prometheus_metric_names.py`, `python3 scripts/ci/check_public_host_details.py` |
 | Backend service | `./gradlew :services:<service>:test` |
 | Backend contract/integration | `./gradlew integrationTest` |
 | Web app/package | `cd frontend && corepack pnpm --filter @parkio/web test` |
-| Mobile app | `cd frontend && corepack pnpm --filter @parkio/mobile test -- --runInBand` |
+| Phone app | `cd frontend && corepack pnpm --filter @parkio/mobile-v2 test` |
 | Shared frontend package | `cd frontend && corepack pnpm --filter <package> test` |
 | Frontend workspace | `cd frontend && corepack pnpm -r typecheck && corepack pnpm -r lint && corepack pnpm -r build` |
 
