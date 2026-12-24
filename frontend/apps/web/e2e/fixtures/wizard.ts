@@ -17,7 +17,7 @@ export async function fillPhotoAndPlace(page: Page) {
 /** From the third step to the last one. */
 export async function fillDetails(page: Page) {
   await page.getByText('Sedan').click();
-  await page.getByLabel('Park bağlamı').selectOption('STREET_PARKING');
+  await page.getByLabel('Park yerinin türü').selectOption('STREET_PARKING');
   await page.getByRole('radio').first().press('Space');
   await pressNext(page);
 }

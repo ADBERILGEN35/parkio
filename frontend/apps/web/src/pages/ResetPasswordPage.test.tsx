@@ -111,6 +111,13 @@ describe('ResetPasswordPage', () => {
     expect(runtime.authStore.getState().isAuthenticated).toBe(false);
   });
 
+  it('names the way to a new link under the form as it does for a link that is no longer valid', async () => {
+    renderPage();
+
+    await screen.findByLabelText('New password');
+    expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute('href', '/forgot-password');
+  });
+
   it('explains a link without a token and points to a new one, instead of a dead form', async () => {
     renderPage(undefined, '/reset-password');
 

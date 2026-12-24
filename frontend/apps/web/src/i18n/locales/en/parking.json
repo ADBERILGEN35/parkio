@@ -2,7 +2,7 @@
   "rejection": {
     "title": "Rejection reason",
     "titleByVariant": {
-      "AI_POLICY": "AI decision",
+      "AI_POLICY": "Automatic check result",
       "MODERATOR": "Moderator decision",
       "SYSTEM_MIGRATION": "System policy migration",
       "UNKNOWN": "Rejection reason"
@@ -16,29 +16,29 @@
     "rejectedBy": "Rejected by",
     "policyVersion": "Policy version",
     "source": {
-      "AI_POLICY": "AI validation",
+      "AI_POLICY": "Automatic check",
       "MODERATOR": "Moderator",
       "SYSTEM_MIGRATION": "System migration"
     },
     "sourceByVariant": {
-      "AI_POLICY": "AI validation",
+      "AI_POLICY": "Automatic check",
       "MODERATOR": "Moderator",
       "SYSTEM_MIGRATION": "System migration",
       "UNKNOWN": "Unknown"
     },
     "codes": {
       "LEGACY_POLICY_RESET": "This record was closed during migration from the old validation policy to the new one. This does not mean the photo was judged inappropriate by AI.",
-      "CLEARLY_UNRELATED_CONTENT": "The photo does not appear related to a parking space or road context.",
+      "CLEARLY_UNRELATED_CONTENT": "The photo does not seem to show a parking spot or a road.",
       "INDOOR_SCENE": "The photo was rejected because it shows an indoor scene.",
       "SELFIE_OR_PERSONAL_PHOTO": "The photo contains a personal image rather than a parking space.",
       "FOOD_OR_RANDOM_OBJECT": "The photo shows food or an unrelated object rather than parking.",
       "SCREENSHOT_OR_DOCUMENT": "The photo was rejected because it is a screenshot or document.",
-      "NO_ROAD_OR_PARKING_CONTEXT": "No road or parking context could be identified in the image.",
-      "UNUSABLE_IMAGE": "The image is not usable enough for validation.",
+      "NO_ROAD_OR_PARKING_CONTEXT": "The photo shows neither a road nor a parking spot.",
+      "UNUSABLE_IMAGE": "The photo is not clear enough to judge the spot.",
       "IMAGE_TOO_DARK": "The photo is too dark to evaluate.",
       "IMAGE_TOO_BLURRY": "The photo is too blurry to evaluate.",
       "IMAGE_CORRUPTED": "The image is corrupted or unreadable.",
-      "LEGALITY_CONCERN": "The submission was rejected due to a legality or access concern.",
+      "LEGALITY_CONCERN": "The spot was not published because parking there looks prohibited or risky.",
       "DUPLICATE_SUBMISSION": "The submission was rejected as a duplicate.",
       "MANUAL_MODERATOR_REJECTION": "The submission was rejected by a moderator.",
       "OTHER": "The submission was rejected under the validation policy.",
@@ -93,7 +93,7 @@
     "refreshFailed": "Couldn't refresh this page. It may be out of date.",
     "reviewFailedTitle": "Review could not be completed",
     "reviewFailedBody": "This submission was not reviewed in time, so it was not published. Your score is unaffected — you can share it again.",
-    "parkingContext": "Parking context",
+    "parkingContext": "Kind of place",
     "lastUpdated": "Last updated",
     "created": "Created",
     "updatedAgo": "updated {{time}}",
@@ -120,6 +120,7 @@
     "description": "Description",
     "parkingAttributes": "Parking attributes",
     "locationAdjusted": "Location adjusted manually",
+    "legalAdvisory": "Community-reported — not a guarantee.",
     "vehicleSuitability": "Vehicle suitability",
     "communitySignal": "Community signal",
     "location": "Location",
@@ -197,7 +198,7 @@
     "cardTitle": "Reports you submitted",
     "footnote": "Reports do not carry a status of their own. When a case opens, its id is shown here.",
     "appealTitle": "Appeal a moderation decision",
-    "appealDescription": "Submit an appeal for a moderation case you disagree with.",
+    "appealDescription": "Appeal a decision you disagree with.",
     "target": "Target:",
     "reportedSpot": "The spot you reported",
     "caseOpened": "Case opened",
@@ -252,7 +253,7 @@
   },
   "gamification": {
     "title": "Your Impact",
-    "description": "Track your contributions and unlock more ways to help the community.",
+    "description": "See your points, your level and how to earn more here.",
     "loading": "Loading impact…",
     "eyebrow": "Community",
     "loadingProgress": "Loading your progress…",
@@ -367,7 +368,7 @@
       },
       "smartReturnPrompt": {
         "title": "Are you driving today?",
-        "body": "Tell Parkio if you want a parking check before you return."
+        "body": "If you are, choose when you will be back; we'll look around your home shortly before that."
       },
       "smartReturnAvailable": {
         "title": "Parking may be available",
@@ -375,11 +376,11 @@
       },
       "warnings": {
         "pointsDeducted": {
-          "title": "Heads up",
-          "body": "Points lost: {{points}} (penalty)."
+          "title": "You lost points",
+          "body": "Points deducted: {{points}}. Your point history shows why."
         },
         "trustChanged": {
-          "title": "Heads up",
+          "title": "Trust score down",
           "body": "Your trust score {{directionLabel}} from {{previousScore}} to {{newScore}}.",
           "direction": {
             "increased": "increased",
@@ -391,8 +392,7 @@
           "body": "Your parking spot was rejected as illegal or risky."
         },
         "accountSuspended": {
-          "title": "Heads up",
-          "body": "Your account has been suspended by moderation."
+          "title": "Your account was suspended"
         },
         "spotRejectedByModerator": {
           "title": "Heads up",
@@ -410,7 +410,7 @@
       },
       "system": {
         "accountRestored": {
-          "title": "Update",
+          "title": "Your account is open again",
           "body": "Your account has been restored."
         },
         "appealResolved": {
@@ -430,8 +430,8 @@
           "laterSuspension": "If a later decision has suspended your account, that suspension stays in force."
         },
         "moderationCaseResolved": {
-          "title": "Update",
-          "body": "A moderation case about your account was resolved."
+          "title": "The review of your account is over",
+          "body": "You can see the decision in My reports."
         },
         "spotPublished": {
           "title": "Your shared spot is live",

@@ -119,7 +119,7 @@ test('a refused share leaves the keyboard on the button', async ({ page }) => {
   await fillPhotoAndPlace(page);
   await fillDetails(page);
 
-  const share = page.getByRole('button', { name: 'Yükle ve oluştur' });
+  const share = page.getByRole('button', { name: 'Paylaş', exact: true });
   await share.focus();
   const left = await watchFocusOn(share);
   await page.keyboard.press('Enter');

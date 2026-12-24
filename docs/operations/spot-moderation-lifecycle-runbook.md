@@ -883,7 +883,8 @@ commands run in `docker/`. `$API` is `http://localhost:8080`, `$TOKEN` a bearer 
    ```
 
    Expect two retry lines, then one terminal failure, then `status: "REVIEW_FAILED"`.
-   Confirm the apps show "Review failed" rather than an indefinite "Under review".
+   Confirm the apps show "Not reviewed in time" ("Review failed" in an older phone build) rather
+   than an indefinite "Under review".
    For the human path, leave a spot in `PENDING_REVIEW`: each breach re-arms the review
    window, so with `PARKIO_MODERATION_REVIEW_TIMEOUT=2m` expect a
    `Moderation review SLA breached` line about every 2 minutes (about 14 in all; the 15m

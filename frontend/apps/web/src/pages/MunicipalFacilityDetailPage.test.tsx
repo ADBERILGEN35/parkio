@@ -110,7 +110,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-facility-detail')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
-    expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Off-street');
+    expect(screen.getByTestId('facility-kind')).toHaveTextContent('Car park');
     expect(screen.getByTestId('municipal-facility-operator')).toHaveTextContent('İBB');
     expect(screen.getAllByText('OpenStreetMap').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Data source')).toBeInTheDocument();
@@ -480,6 +480,14 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.queryByText('Pricing')).not.toBeInTheDocument();
   });
 
+  it('names the kind only of a car park along a street: the badge says the rest', async () => {
+    stubFacility({ facilityType: 'ON_STREET' });
+
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-facility-type')).toHaveTextContent('Facility type: On-street');
+  });
+
   it('shows the distance the map handed over, and links back to the map as it was left', async () => {
     stubFacility({ addressText: 'Konak, İzmir', displayName: 'Konak Otopark' });
 
@@ -489,12 +497,11 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     });
 
     expect(await screen.findByTestId('municipal-facility-distance')).toHaveTextContent('Distance: 650 m');
-    expect(screen.getByTestId('municipal-facility-type')).toHaveTextContent('Facility type: Off-street');
     expect(screen.getByTestId('municipal-facility-address')).toHaveTextContent('Konak, İzmir');
     // Once each on the page, in its header (LK-33).
     expect(screen.getAllByText(/650/)).toHaveLength(1);
-    expect(screen.getAllByText('Off-street')).toHaveLength(1);
-    expect(within(screen.getByTestId('municipal-facility-header')).getByText('Off-street')).toBeInTheDocument();
+    expect(screen.getAllByText('Car park')).toHaveLength(1);
+    expect(within(screen.getByTestId('municipal-facility-header')).getByText('Car park')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute(
       'href',
       '/map?lat=38.46&lng=27.21&place=Bornova',

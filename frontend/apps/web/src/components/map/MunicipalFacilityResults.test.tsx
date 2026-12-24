@@ -349,7 +349,7 @@ describe('MunicipalFacilityResults', () => {
       availableSourceLabels: [RAW_OSM_SOURCE_LABEL, 'Izmir Buyuksehir Belediyesi / IZUM'],
     });
     expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
-      /Facilities: 2 · 1 live occupancy · 1 static info only/,
+      /Facilities: 2 · 1 live occupancy · 1 without live data/,
     );
     expect(screen.queryByText(/osm-geofabrik-turkey/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/izmir-izum-otoparklar/i)).not.toBeInTheDocument();
@@ -486,7 +486,7 @@ describe('MunicipalFacilityResults', () => {
       expect(within(row).getByTestId('municipal-result-occupancy')).toHaveTextContent('Closed now');
       expect(within(row).queryByTestId('municipal-access-restriction')).not.toBeInTheDocument();
       expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
-        'Facilities: 2 · 1 live occupancy · 0 static info only · 1 closed now',
+        'Facilities: 2 · 1 live occupancy · 0 without live data · 1 closed now',
       );
     });
   });
@@ -538,7 +538,7 @@ describe('MunicipalFacilityResults', () => {
       },
     });
     expect(screen.getByTestId('municipal-occupancy-summary')).toHaveTextContent(
-      'Facilities: 2 · 0 live occupancy · 1 static info only · 1 live data out of date',
+      'Facilities: 2 · 0 live occupancy · 1 without live data · 1 live data out of date',
     );
   });
 });

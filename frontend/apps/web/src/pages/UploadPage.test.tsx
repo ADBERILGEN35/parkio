@@ -186,7 +186,7 @@ async function completeLocationStep(user: User) {
 /** Step 3 → Step 4: choose vehicle/context/legal and advance to Review. */
 async function completeDetailsStep(user: User) {
   await user.click(screen.getByText('Sedan'));
-  await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+  await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
   await user.click(screen.getByText('Looks legal'));
   await clickNext(user);
 }
@@ -391,9 +391,9 @@ describe('UploadPage', () => {
       const sedan = within(vehicles).getByRole('checkbox', { name: 'Sedan' });
       expect(sedan).toHaveAttribute('aria-invalid', 'true');
       expect(sedan).toHaveAccessibleDescription('Select at least one vehicle type');
-      const context = screen.getByRole('combobox', { name: 'Parking context' });
+      const context = screen.getByRole('combobox', { name: 'Kind of place' });
       expect(context).toHaveAttribute('aria-invalid', 'true');
-      expect(context).toHaveAccessibleDescription('Parking context is required');
+      expect(context).toHaveAccessibleDescription('Choose the kind of place');
       expect(legal).toHaveAttribute('aria-invalid', 'true');
       expect(legal).toHaveAccessibleDescription(
         'Spots marked illegal or risky cannot be shared. Legal status is required',
@@ -412,9 +412,9 @@ describe('UploadPage', () => {
 
       await user.click(screen.getByText('Sedan'));
       await clickNext(user);
-      await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Parking context' })).toHaveFocus());
+      await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind of place' })).toHaveFocus());
 
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Kind of place' }), 'STREET_PARKING');
       await clickNext(user);
       await vi.waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus());
 
@@ -442,10 +442,10 @@ describe('UploadPage', () => {
       await waitFor(() => expect(screen.queryByText('Select at least one vehicle type')).not.toBeInTheDocument());
       expect(screen.getByRole('checkbox', { name: 'Sedan' })).not.toHaveAttribute('aria-invalid');
       // The other two are still missing, and still said.
-      expect(screen.getByText('Parking context is required')).toBeInTheDocument();
+      expect(screen.getByText('Choose the kind of place')).toBeInTheDocument();
 
-      await user.selectOptions(screen.getByRole('combobox', { name: 'Parking context' }), 'STREET_PARKING');
-      await waitFor(() => expect(screen.queryByText('Parking context is required')).not.toBeInTheDocument());
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Kind of place' }), 'STREET_PARKING');
+      await waitFor(() => expect(screen.queryByText('Choose the kind of place')).not.toBeInTheDocument());
       await user.click(screen.getByText('Looks legal'));
       await waitFor(() => expect(screen.queryByText('Legal status is required')).not.toBeInTheDocument());
       expect(screen.getByRole('radiogroup', { name: 'Legal status' })).not.toHaveAttribute('aria-invalid');
@@ -965,7 +965,7 @@ describe('UploadPage', () => {
     expect(box(/^Van/)).toBeChecked();
 
     await user.click(box(/^All vehicles/));
-    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
     await user.click(screen.getByText('Looks legal'));
     await clickNext(user);
     await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
@@ -1780,7 +1780,7 @@ describe('UploadPage', () => {
     await completePhotoStep(user);
     await completeLocationStep(user);
     await user.click(screen.getByText('Sedan'));
-    await user.selectOptions(screen.getByLabelText('Parking context'), 'STREET_PARKING');
+    await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
     await user.click(screen.getByText('Illegal or risky'));
     await user.click(screen.getByText('No-parking sign'));
     await user.click(screen.getByText('Looks legal'));
@@ -2237,7 +2237,7 @@ describe('UploadPage', () => {
     await user.click(screen.getByRole('button', { name: 'Devam et' }));
 
     expect(await screen.findByText('En az bir araç türü seçin')).toBeInTheDocument();
-    expect(screen.getByText('Park bağlamını seçin')).toBeInTheDocument();
+    expect(screen.getByText('Park yerinin türünü seçin')).toBeInTheDocument();
     expect(screen.getByText('Yasal durumu seçin')).toBeInTheDocument();
     expect(screen.queryByText(/is required|Select at least/)).not.toBeInTheDocument();
   });

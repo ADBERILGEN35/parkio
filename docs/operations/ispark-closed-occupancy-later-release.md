@@ -85,7 +85,7 @@ Authenticated check for each closed id: freshness=UNAVAILABLE, `availableSpaces`
 count.
 
 Web UI: UNAVAILABLE / null spaces render as static copy
-("Live occupancy is not shared" / "Static facility information"). A client that does not read
+("Live occupancy is not shared" / "Free spaces not known"). A client that does not read
 `openState` yet has no closed badge. Availability filter buckets null spaces as unknown.
 
 IZUM regression control (Izmir; must remain live if currently publishing). Asked at Konak Katli:

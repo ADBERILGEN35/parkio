@@ -36,16 +36,9 @@ import { isValidRouteParameter } from '@/routing/route-manifest';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { MunicipalFacilityLocationSection } from './MunicipalFacilityLocationSection';
 
+/** Only for one along a street: for any other the badge above its name already says what it is. */
 function facilityTypeLabelKey(type: MunicipalFacilityType): string | null {
-  switch (type) {
-    case 'ON_STREET':
-      return 'municipal.facilityType.onStreet';
-    case 'OFF_STREET':
-      return 'municipal.facilityType.offStreet';
-    case 'UNKNOWN':
-    default:
-      return null;
-  }
+  return type === 'ON_STREET' ? 'municipal.facilityType.onStreet' : null;
 }
 
 function FacilityDetailSkeleton() {
