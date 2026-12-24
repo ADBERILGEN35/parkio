@@ -8,7 +8,7 @@
   <meta name="parkio-waitlist-api" content="https://api.parkio.dev/api/v1">
   <meta name="parkio-waitlist-mode" content="api">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
-  <link rel="stylesheet" href="/styles.css?v=w02n1">
+  <link rel="stylesheet" href="/styles.css?v=w02n2">
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="skip">İçeriğe atla</a>
@@ -21,14 +21,15 @@
     <h1 data-i18n="waitlist.page.confirm.h1">E-posta adresinizi onaylayın</h1>
     <p data-i18n="waitlist.page.confirm.lede">Bekleme listesine eklenmek için düğmeye basın.</p>
     <form id="waitlist-confirm-form" class="waitlist-panel" novalidate>
-      <button class="btn btn-primary" type="submit" data-i18n="waitlist.page.confirm.cta">Onayla</button>
+      <noscript><p class="notice">Bu düğme JavaScript kapalıyken çalışmaz; açamıyorsanız <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a> adresine yazın.<br><span lang="en">This button does not work while JavaScript is off; if you cannot turn it on, write to <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>.</span></p></noscript>
+      <button class="btn btn-primary" type="submit" data-i18n="waitlist.page.confirm.cta" disabled>Onayla</button>
       <p class="waitlist-feedback" data-waitlist-feedback role="status" aria-live="polite"></p>
       <p class="waitlist-isolated" data-waitlist-isolated-note hidden></p>
     </form>
     <p class="legal-note" data-i18n="waitlist.page.confirm.note">Bir sorunuz varsa bize yazın: info@parkio.dev</p>
   </div>
 </main>
-<script src="/i18n.js?v=w02n1" defer></script>
-<script src="/waitlist.js?v=w02n1" defer></script>
+<script src="/i18n.js?v=w02n2" defer></script>
+<script src="/waitlist.js?v=w02n2" defer></script>
 </body>
 </html>

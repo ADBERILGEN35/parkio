@@ -109,6 +109,17 @@ test('the chosen language is marked in Windows contrast themes', () => {
   assert.match(block[1], /background:Highlight/);
 });
 
+test('the sign of a question does not depend on how a browser lays out a summary', () => {
+  // Safari before 14.1 has no flex box there: the sign stood right behind the question.
+  assert.doesNotMatch(rulesOf('.faq summary').join(), /display:/);
+  assert.equal(valueOf('.faq summary', 'position'), 'relative');
+  assert.equal(valueOf('.faq summary:after', 'position'), 'absolute');
+});
+
+test('without the script there are no language buttons, which would do nothing', () => {
+  assert.ok(css.includes('@media (scripting:none){.lang-switch{display:none}}'));
+});
+
 test('small screens have a menu where the row of links is hidden', () => {
   const small = css.slice(css.indexOf('@media (max-width:75em)'));
   const hidden = small.slice(0, small.indexOf('\n}'));

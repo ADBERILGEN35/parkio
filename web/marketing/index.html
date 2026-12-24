@@ -27,7 +27,7 @@
   <meta name="twitter:image:alt" content="Parkio logosu: içinde üstten görünen beyaz bir araba olan mavi P harfi">
   <meta name="parkio-waitlist-api" content="https://api.parkio.dev/api/v1">
   <meta name="parkio-waitlist-mode" content="api">
-  <link rel="stylesheet" href="/styles.css?v=w02n1">
+  <link rel="stylesheet" href="/styles.css?v=w02n2">
   <script type="application/ld+json">
   {
     "@context":"https://schema.org",
@@ -119,7 +119,7 @@
           <div><dt data-i18n="status.account">Yeni hesap açma</dt><dd data-i18n="status.account.v">Şimdilik kapalı</dd></div>
           <div><dt data-i18n="status.waitlist">Bekleme listesi</dt><dd data-i18n="status.waitlist.v">Açık</dd></div>
         </dl>
-        <p class="status-note"><span data-i18n="status.note">Harita tarayıcınızda açılır:</span> <a class="text-link" href="https://app.parkio.dev/explore" target="_blank" rel="noopener">app.parkio.dev/explore</a></p>
+        <p class="status-note"><span data-i18n="status.note">Harita tarayıcınızda açılır:</span> <a class="text-link" href="https://app.parkio.dev/explore" target="_blank" rel="noopener">app.parkio.dev/<wbr>explore</a></p>
       </div>
     </div>
   </section>
@@ -194,21 +194,22 @@
         <p><a class="text-link" href="/privacy/" data-i18n="waitlist.privacy">Gizlilik Politikası</a></p>
       </div>
       <form id="waitlist-form" class="waitlist-panel" novalidate>
+        <noscript><p class="notice">Bu form JavaScript kapalıyken çalışmaz; açamıyorsanız <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a> adresine yazın.<br><span lang="en">This form does not work while JavaScript is off; if you cannot turn it on, write to <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>.</span></p></noscript>
         <div class="field">
           <label for="waitlist-full-name" data-i18n="waitlist.fullName">Ad soyad</label>
-          <input id="waitlist-full-name" class="form-field" name="fullName" type="text" autocomplete="name" maxlength="100" required aria-required="true" aria-describedby="waitlist-full-name-error">
+          <input id="waitlist-full-name" class="form-field" type="text" autocomplete="name" maxlength="100" required aria-required="true" aria-describedby="waitlist-full-name-error">
           <p id="waitlist-full-name-error" class="field-error" data-waitlist-full-name-error role="alert" hidden></p>
         </div>
         <div class="field">
           <label for="waitlist-email" data-i18n="waitlist.email">E-posta adresi</label>
-          <input id="waitlist-email" class="form-field" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required aria-required="true" aria-describedby="waitlist-email-error">
+          <input id="waitlist-email" class="form-field" type="email" autocomplete="email" inputmode="email" maxlength="254" required aria-required="true" aria-describedby="waitlist-email-error">
           <p id="waitlist-email-error" class="field-error" data-waitlist-email-error role="alert" hidden></p>
         </div>
         <div class="field field-check">
-          <input id="waitlist-consent" name="consent" type="checkbox" required aria-required="true">
+          <input id="waitlist-consent" type="checkbox" required aria-required="true">
           <label for="waitlist-consent" data-i18n="waitlist.consent">Kayıtlar açıldığında Parkio’nun beni e-posta ile bilgilendirmesini kabul ediyorum. Onay için e-postamdaki bağlantıyı kullanacağım.</label>
         </div>
-        <button class="btn btn-primary" type="submit" data-i18n="waitlist.submit">Bekleme listesine katıl</button>
+        <button class="btn btn-primary" type="submit" data-i18n="waitlist.submit" disabled>Bekleme listesine katıl</button>
         <p class="waitlist-feedback" data-waitlist-feedback role="status" aria-live="polite"></p>
         <p class="waitlist-isolated" data-waitlist-isolated-note data-i18n="waitlist.mockNote" hidden>Deneme modu: hiçbir bilgi gönderilmez.</p>
       </form>
@@ -272,7 +273,7 @@
           <div class="kicker" data-i18n="about.contact.kicker">İletişim</div>
           <h3 data-i18n="about.contact.h">Bize yazın</h3>
           <p data-i18n="about.contact.p">Ürün, veriler, gizlilik ya da iş hakkında sorunuz varsa bize e-posta gönderin.</p>
-          <a class="email" href="mailto:info@parkio.dev">info@parkio.dev</a>
+          <a class="email" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>
           <div class="small"><a class="text-link" href="https://www.linkedin.com/company/parkio-app" target="_blank" rel="noopener noreferrer" data-i18n="about.contact.linkedin">LinkedIn’de Parkio</a></div>
         </div>
       </div>
@@ -292,8 +293,8 @@
     <div class="footer-bottom"><span data-i18n="footer.rights">© 2026 Parkio. Tüm hakları saklıdır.</span><span>parkio.dev · info@parkio.dev</span></div>
   </div>
 </footer>
-  <script src="/i18n.js?v=w02n1" defer></script>
-  <script src="/waitlist.js?v=w02n1" defer></script>
-  <script src="/menu.js?v=w02n1" defer></script>
+  <script src="/i18n.js?v=w02n2" defer></script>
+  <script src="/waitlist.js?v=w02n2" defer></script>
+  <script src="/menu.js?v=w02n2" defer></script>
 </body>
 </html>
