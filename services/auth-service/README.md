@@ -395,8 +395,9 @@ send **after** the answer (`202` / `200`), so a failed delivery is only logged a
 eligible, unknown and ineligible accounts stay indistinguishable. Only the request
 cooldown is asked before the answer; without its store both return `503` for every
 address. Both send first and store the new token only once the provider has
-taken the message. The request cooldown is given back only when the provider answered
-with an error status, which says it did not take the message. After a time-out, a
+taken the message. The request cooldown is given back only when it is certain that nothing
+went out: the provider answered with an error status, which says it did not take the
+message, or there was no connection to it (refused, unknown host). After a time-out, a
 broken connection or a `502`, `504` or `524` (sent by a proxy in front of the provider)
 the message may still have gone out, so the cooldown stays and a repeated request
 cannot send a second one.
