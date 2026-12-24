@@ -133,7 +133,7 @@ function SpotDetail({
   // Ownership: the public payload is privacy-sanitized, so read the caller's own record of the
   // spot; owners get the richer counters + owner status copy. The answer's owner flag spares the
   // reads for somebody else's spot.
-  const { ownership, ownSpot, refetch: refetchOwnSpot } = useOwnSpot(
+  const { ownership, undecided, ownSpot, refetch: refetchOwnSpot } = useOwnSpot(
     spotId,
     spotQuery.data?.viewerOwnsSpot,
   );
@@ -164,7 +164,7 @@ function SpotDetail({
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as
   // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
   const load = useSteadyLoad(spotQuery, spotId);
-  const waitsForOwner = useOwnerWait(gone, ownership);
+  const waitsForOwner = useOwnerWait(gone, undecided);
   const answer = spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : load.state;
   const loadState = waitsForOwner ? 'loading' : answer;
   useLoadedNews(spot || claimedByMe ? 'ready' : loadState, spotId);

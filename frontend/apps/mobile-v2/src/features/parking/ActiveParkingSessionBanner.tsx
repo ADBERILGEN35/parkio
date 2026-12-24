@@ -72,6 +72,13 @@ export function ActiveParkingSessionBanner() {
       // The record of a claim says whether ending it took the claim back, whichever button ended it.
       if (result.claimUndoResult === 'SPOT_REOPENED') {
         toast.show(t('parkingSession.cancel.spotReopened'), 'success');
+        if (result.spotId) {
+          // The server refuses another claim of it by this driver: offer none. Kept until sign-out,
+          // also while no page reads it.
+          const givenBack = parkingKeys.spotGivenBack(result.spotId);
+          queryClient.setQueryDefaults(givenBack, { gcTime: Infinity });
+          queryClient.setQueryData(givenBack, true);
+        }
       } else if (result.claimUndoResult === 'SPOT_STAYS_TAKEN') {
         toast.show(t('parkingSession.cancel.spotStaysTaken'), 'neutral');
       }
@@ -80,7 +87,7 @@ export function ActiveParkingSessionBanner() {
         offerPlace(result, leftAtRef.current);
       }
     },
-    [offerPlace, t, toast],
+    [offerPlace, queryClient, t, toast],
   );
   const terminal = useTerminalParkingSession(sessionId, { onEnded });
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);

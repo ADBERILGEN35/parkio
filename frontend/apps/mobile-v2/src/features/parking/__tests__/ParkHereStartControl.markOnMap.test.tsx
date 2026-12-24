@@ -295,10 +295,15 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
           kind: 'CAR_PARK',
         },
       ],
+      degraded: true,
     });
     await parkWithoutPosition();
     fireEvent.changeText(screen.getByLabelText('Adres veya yer ara'), 'Bostanlı');
     expect(await screen.findByText('Otopark · İzmir')).toBeOnTheScreen();
+    // The place provider was busy: the server found only what it knows itself.
+    expect(
+      screen.getByText('Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.'),
+    ).toBeOnTheScreen();
   });
 
   it('takes no text that is too long for the search, and says what to check when nothing is found', async () => {

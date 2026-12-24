@@ -178,6 +178,18 @@ describe('LocationStep address search', () => {
       expect(screen.getByText(NOT_MOVED)).toBeOnTheScreen();
     });
 
+    it('says when only the car parks were searched', async () => {
+      const shown = 'Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.';
+      mockAnswer = { ...mockPlaces, onlyCarParks: true };
+      renderWithProviders(<LocationStep />);
+      await flush();
+      const field = screen.getByPlaceholderText('Cadde, mahalle veya yer adı');
+      expect(screen.queryByText(shown)).toBeNull();
+      fireEvent.changeText(field, typed);
+      expect(screen.getByText(shown)).toBeOnTheScreen();
+      expect(screen.getByLabelText('Synthetic Gar, North Quarter')).toBeOnTheScreen();
+    });
+
     it('says that no address was found', async () => {
       mockAnswer = { data: [], isFetching: false };
       renderWithProviders(<LocationStep />);

@@ -53,13 +53,31 @@ const Notifications: typeof NotificationsTypes | null = (() => {
   }
 })();
 
-/** Ask for the OS notification permission (onboarding priming). Fails soft. */
+/**
+ * Asks for the OS notification permission. Only for a press after a sentence of the app's own
+ * (onboarding, preferences): Android shows its question twice at most. Fails soft.
+ */
 export async function requestPushPermissions(): Promise<void> {
   if (!Notifications) return;
   try {
     await Notifications.requestPermissionsAsync();
   } catch {
-    // Push unavailable in this runtime — priming already shown, fail soft.
+    // Push unavailable in this runtime — the sentence is already shown, fail soft.
+  }
+}
+
+/** `askable`: refused or never asked for, and the phone still shows its question. */
+export type PushPermission = 'granted' | 'askable' | 'blocked';
+
+/** What the phone allows now; null where this runtime has no push or does not say. */
+export async function readPushPermission(): Promise<PushPermission | null> {
+  if (!Notifications) return null;
+  try {
+    const { granted, canAskAgain } = await Notifications.getPermissionsAsync();
+    if (granted) return 'granted';
+    return canAskAgain ? 'askable' : 'blocked';
+  } catch {
+    return null;
   }
 }
 
@@ -210,13 +228,12 @@ async function registerTokenWithBackend(token: string): Promise<string | null> {
 }
 
 /**
- * Register for remote push. Does NOT prompt for permission — that happens in
- * onboarding priming; here we only proceed if permission is already granted
- * (or ask once when it is still undetermined on iOS after priming said yes).
+ * Register for remote push, where the permission is already granted. It never asks for one: that
+ * takes a press ({@link requestPushPermissions}).
  *
  * A failed attempt (no Expo token, or no id from the server) is not remembered as done: a later
  * call tries again, after a back-off. `retry` marks such a later call (the app returning to the
- * foreground): it never shows the permission dialog and does nothing while backing off.
+ * foreground): it does nothing while backing off.
  */
 export function registerForPushNotifications(options?: {
   retry?: boolean;
@@ -229,7 +246,7 @@ export function registerForPushNotifications(options?: {
   if (retry && backingOff(sessionEpoch)) return Promise.resolve(null);
   const attempt = {
     sessionEpoch,
-    promise: attemptRegistration(Notifications, !retry).finally(() => {
+    promise: attemptRegistration(Notifications).finally(() => {
       if (attemptInFlight === attempt) attemptInFlight = null;
     }),
   };
@@ -262,18 +279,11 @@ function reclaimToken(token: string): void {
 
 async function attemptRegistration(
   Notifications: typeof NotificationsTypes,
-  mayPrompt: boolean,
 ): Promise<PushRegistration | null> {
   const sessionEpoch = useAuthStore.getState().sessionEpoch;
   const sameSession = () => useAuthStore.getState().sessionEpoch === sessionEpoch;
   try {
-    const current = await Notifications.getPermissionsAsync();
-    const granted = current.granted
-      ? true
-      : current.canAskAgain && mayPrompt
-        ? (await Notifications.requestPermissionsAsync()).granted
-        : false;
-    if (!granted) return null;
+    if (!(await Notifications.getPermissionsAsync()).granted) return null;
 
     // A device release still running (MAUTH-12) must not give up the token asked for here.
     if (releaseInFlight) await withinPushLimit(releaseInFlight);

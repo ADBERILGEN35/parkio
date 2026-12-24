@@ -272,7 +272,7 @@ describe('SavedPlacesScreen', () => {
     expect(screen.queryByText('Henüz ayarlanmadı')).toBeNull();
 
     mockPlacesApi.listSavedPlaces.mockResolvedValue([]);
-    fireEvent.press(screen.getAllByText('Tekrar deneyin')[0]);
+    fireEvent.press(screen.getAllByText('Tekrar dene')[0]);
     expect(await screen.findAllByText('Henüz ayarlanmadı')).toHaveLength(2);
   });
 

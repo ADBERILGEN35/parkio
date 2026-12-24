@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 // eslint-disable-next-line no-restricted-imports -- ends the session itself, and checks whose it is
 import { useMutation } from '@tanstack/react-query';
-import { NetworkError, TimeoutError, isParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
@@ -15,7 +15,7 @@ import { TextField } from '@/components/ui/TextField';
 import { SessionEndedError } from '@/data/useSessionMutation';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { useT } from '@/i18n/LocaleProvider';
-import { describeApiError } from '@/lib/apiErrors';
+import { describeApiError, isLostAnswer } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { signOut } from '@/services/auth';
 import {
@@ -45,11 +45,6 @@ function errorField(error: unknown): PasswordField | null {
   return isParkioApiError(error) ? (FIELD_BY_CODE[error.code] ?? null) : null;
 }
 
-/** No answer arrived, so the server may have changed the password (CT-3). */
-function answerLost(error: unknown): boolean {
-  return error instanceof TimeoutError || error instanceof NetworkError;
-}
-
 export default function ChangePasswordScreen() {
   const theme = useTheme();
   const t = useT();
@@ -72,8 +67,7 @@ export default function ChangePasswordScreen() {
 
   // A successful change revokes every session on the server, this one included (#672). Like
   // web, the app then signs out and says why. This device's push token is released first, while
-  // the session can still authorize that; a failed change takes back a registration it released
-  // (only that one: registering anew could show the OS permission dialog after a typo). The
+  // the session can still authorize that; a failed change takes back a registration it released. The
   // change ends this session on the server, so from the first step to the local sign-out this is
   // the user's own sign-out: a request refused in between must not add "your session ended".
   const change = useMutation({
@@ -90,7 +84,7 @@ export default function ChangePasswordScreen() {
         try {
           await authApi.changePassword({ currentPassword, newPassword });
         } catch (error) {
-          if (answerLost(error)) {
+          if (isLostAnswer(error)) {
             useAuthStore.getState().notePasswordOutcomeUnknown(sessionGeneration);
           } else if (sessionsSince() > 0) {
             // This page is gone with the session: that end is what there is to say.
@@ -123,7 +117,7 @@ export default function ChangePasswordScreen() {
         }
         return;
       }
-      if (answerLost(raw)) {
+      if (isLostAnswer(raw)) {
         // "Try again" alone could lock the driver out: every session is closed after a change.
         setError({ message: t('profile.password.outcomeUnknown'), traceId: null, field: null });
         return;

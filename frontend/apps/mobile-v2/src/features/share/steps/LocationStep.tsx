@@ -197,8 +197,11 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
     addressText.trim() && !addressPlace && !placedByHand ? t('share.location.pinNotMoved') : null;
   const searchNotice = (() => {
     const state = discoveryLoadState(places);
-    if (searchQuery.trim().length < 3 || showSuggestions || state === 'loading') {
+    if (searchQuery.trim().length < 3 || state === 'loading') {
       return null;
+    }
+    if (showSuggestions) {
+      return places.onlyCarParks ? t('map.search.onlyCarParks') : null;
     }
     return state === 'ready'
       ? t('share.location.addressNotFound')

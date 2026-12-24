@@ -93,12 +93,13 @@ function Picker({
   const searching = query.trim().length >= 3;
   const rows = searching ? placeRows(places.data ?? [], t('assistant.titleFallback.offStreet')).slice(0, MAX_PLACES) : [];
   const searchState = discoveryLoadState(places);
-  const searchNotice =
-    !searching || rows.length > 0 || searchState === 'loading'
-      ? null
-      : searchState === 'ready'
-        ? `${t('map.noPlaceResults')}\n${t('map.search.checkSpelling')}`
-        : t(discoveryFailureCopyKey(searchState, 'map.search.error'));
+  const searchNotice = (() => {
+    if (!searching || searchState === 'loading') return null;
+    if (rows.length > 0) return places.onlyCarParks ? t('map.search.onlyCarParks') : null;
+    return searchState === 'ready'
+      ? `${t('map.noPlaceResults')}\n${t('map.search.checkSpelling')}`
+      : t(discoveryFailureCopyKey(searchState, 'map.search.error'));
+  })();
   const markedNotice = place && place !== question.start ? t('parkingSession.start.pinSet') : null;
   useAnnounceOnIos(searchNotice);
   useAnnounceOnIos(markedNotice);

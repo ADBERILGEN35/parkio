@@ -152,8 +152,8 @@ describe('launcher icon', () => {
     return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), alpha: bytes[25] === 6 };
   }
 
-  /** Colour of the top left corner of a PNG file: no filter changes the first pixel of the first row. */
-  function cornerColour(file: string): string {
+  /** The rows of a PNG file, each after the number of its filter. */
+  function pngRows(file: string): Buffer {
     const bytes = fs.readFileSync(path.join(appRoot, file));
     const data: Buffer[] = [];
     for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
@@ -161,7 +161,48 @@ describe('launcher icon', () => {
         data.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
       }
     }
-    return `#${inflateSync(Buffer.concat(data)).toString('hex', 1, 4).toUpperCase()}`;
+    return inflateSync(Buffer.concat(data));
+  }
+
+  /** Colour of the top left corner of a PNG file: no filter changes the first pixel of the first row. */
+  const cornerColour = (file: string) => `#${pngRows(file).toString('hex', 1, 4).toUpperCase()}`;
+
+  /** What the filter of a PNG row took off a byte, from its neighbours to the left, above and between. */
+  function takenOff(filter: number, left: number, up: number, corner: number): number {
+    if (filter === 0) return 0;
+    if (filter === 1) return left;
+    if (filter === 2) return up;
+    if (filter === 3) return (left + up) >> 1;
+    const toLeft = Math.abs(up - corner);
+    const toUp = Math.abs(left - corner);
+    const toCorner = Math.abs(left + up - 2 * corner);
+    if (toLeft <= toUp && toLeft <= toCorner) return left;
+    return toUp <= toCorner ? up : corner;
+  }
+
+  /** How far a drawing with transparency reaches from its middle, in dp of the 108 that a launcher layer has. */
+  function reachDp(file: string): number {
+    const { width, height, alpha } = pngHeader(file);
+    expect(alpha).toBe(true);
+    const rows = pngRows(file);
+    const stride = width * 4;
+    let above = Buffer.alloc(stride);
+    let farthest = 0;
+    for (let y = 0; y < height; y += 1) {
+      const start = y * (stride + 1);
+      const row = Buffer.from(rows.subarray(start + 1, start + 1 + stride));
+      // Only the transparency of each pixel: no filter mixes it with the colours.
+      for (let at = 3; at < stride; at += 4) {
+        const first = at === 3;
+        row[at] += takenOff(rows[start], first ? 0 : row[at - 4], above[at], first ? 0 : above[at - 4]);
+        if (row[at] > 127) {
+          const x = (at - 3) / 4;
+          farthest = Math.max(farthest, Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2));
+        }
+      }
+      above = row;
+    }
+    return (farthest / width) * 108;
   }
 
   // The launcher draws the picture on a colour. On the blue of the letter itself the P was hardly
@@ -198,5 +239,18 @@ describe('launcher icon', () => {
         alpha: true,
       });
     }
+  });
+
+  // Whatever its shape, a launcher shows the inner 66 dp. A round one cut two corners off the letter.
+  it.each(['foreground', 'monochrome'])('keeps the %s inside the circle that every launcher shows', (layer) => {
+    const { adaptiveIcon } = JSON.parse(read('app.json')).expo.android as {
+      adaptiveIcon: Record<string, string>;
+    };
+    const drawings = [
+      adaptiveIcon[`${layer}Image`],
+      ...Object.keys(DENSITIES).map((density) => `${RES}/mipmap-${density}/ic_launcher_${layer}.webp`),
+    ];
+
+    expect(drawings.filter((file) => reachDp(file) > 33)).toEqual([]);
   });
 });

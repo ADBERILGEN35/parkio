@@ -597,6 +597,24 @@ describe('MapScreen chosen place', () => {
     expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
   });
 
+  // A sheet hidden without telling the screen must not swallow the choice, as with a pin.
+  it('opens a new sheet each time the same car park is searched and chosen', () => {
+    mockNearbyMunicipal.mockReturnValue(settled([liveFacility]));
+    renderWithProviders(<MapScreen />);
+    const pickCarPark = () =>
+      act(() =>
+        (mockOverlayProps.current.onPickPlace as (p: object) => void)({
+          ...place,
+          facilityId: liveFacility.id,
+        }),
+      );
+    mockSheetMounts.current = 0;
+    pickCarPark();
+    expect(mockSheetMounts.current).toBe(1);
+    pickCarPark();
+    expect(mockSheetMounts.current).toBe(2);
+  });
+
   it('moves to the user once a fix arrives after a locate that found none', async () => {
     mockLocation.mockReturnValue(
       location({ position: null, request: jest.fn(async () => null), refresh: jest.fn(async () => null) }),

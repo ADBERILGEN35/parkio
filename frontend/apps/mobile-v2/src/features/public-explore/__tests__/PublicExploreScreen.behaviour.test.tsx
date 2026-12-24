@@ -35,10 +35,13 @@ let mockMapProps: {
 const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
 let mockOverlayProps: {
   onPickPlace?: (place: GeocodeResult) => void;
+  onClearDestination?: () => void;
+  onLocate?: () => void;
   onSearchActiveChange?: (active: boolean) => void;
   near?: object | null;
 } = {};
 let mockLocation: Record<string, unknown> = {};
+const mockSheetMounts = { current: 0 };
 
 jest.mock('@tanstack/react-query', () => {
   const actual = jest.requireActual('@tanstack/react-query');
@@ -84,9 +87,12 @@ jest.mock('@gorhom/bottom-sheet', () => {
   const ReactNative = require('react-native');
   return {
     __esModule: true,
-    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => (
-      <ReactNative.View>{children}</ReactNative.View>
-    )),
+    default: ReactLocal.forwardRef(({ children }: { children: React.ReactNode }, _ref: unknown) => {
+      ReactLocal.useEffect(() => {
+        mockSheetMounts.current += 1;
+      }, []);
+      return <ReactNative.View>{children}</ReactNative.View>;
+    }),
     BottomSheetScrollView: ({ children }: { children: React.ReactNode }) => (
       <ReactNative.ScrollView>{children}</ReactNative.ScrollView>
     ),
@@ -233,6 +239,68 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(mockMap.flyTo).toHaveBeenCalledWith(
       expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, zoom: LOCATED_ZOOM }),
     );
+  });
+
+  describe('a car park that is searched by its name', () => {
+    const found: GeocodeResult = {
+      ...farPlace,
+      primary: 'Katlı otopark',
+      kind: 'CAR_PARK',
+      facilityId: facility.id,
+    };
+    const flag = () => mockMap.setDestinationMarker.mock.lastCall?.[0];
+    const card = () => screen.queryByText('Sentetik Otopark');
+
+    it('opens as its card, without a flag over its pin', () => {
+      mockUseQuery.mockReturnValue(answer([]));
+      const view = renderWithProviders(<PublicExploreScreen />);
+      act(() => mockMapProps.onReady?.());
+      mockUseQuery.mockReturnValue(answer([], { isFetching: true, isPlaceholderData: true }));
+      act(() => mockOverlayProps.onPickPlace?.(found));
+      expect(flag()).toEqual({ lat: found.lat, lng: found.lng, label: 'Katlı otopark' });
+      expect(card()).toBeNull();
+
+      mockUseQuery.mockReturnValue(answer([facility]));
+      view.rerender(<PublicExploreScreen />);
+      expect(card()).toBeOnTheScreen();
+      expect(flag()).toBeNull();
+
+      // Chosen again, it opens again: the sheet may be hidden without having told the screen.
+      mockSheetMounts.current = 0;
+      act(() => mockOverlayProps.onPickPlace?.(found));
+      expect(mockSheetMounts.current).toBe(1);
+    });
+
+    it('is only marked where it is gone, and does not open when a later answer has it', () => {
+      mockUseQuery.mockReturnValue(answer([]));
+      const view = renderWithProviders(<PublicExploreScreen />);
+      act(() => mockMapProps.onReady?.());
+      act(() => mockOverlayProps.onPickPlace?.(found));
+      expect(flag()).toEqual({ lat: found.lat, lng: found.lng, label: 'Katlı otopark' });
+
+      mockUseQuery.mockReturnValue(answer([facility]));
+      view.rerender(<PublicExploreScreen />);
+      expect(card()).toBeNull();
+    });
+
+    it.each([
+      ['clears the place', () => mockOverlayProps.onClearDestination?.()],
+      ['goes to the own position', () => mockOverlayProps.onLocate?.()],
+      ['searches another area', () => fireEvent.press(screen.getByLabelText('Bu bölgede ara'))],
+    ])('does not open by itself when the person %s before the answer', async (_step, moveOn) => {
+      mockUseQuery.mockReturnValue(answer([]));
+      const view = renderWithProviders(<PublicExploreScreen />);
+      act(() => mockMapProps.onReady?.());
+      mockUseQuery.mockReturnValue(answer([], { isFetching: true, isPlaceholderData: true }));
+      act(() => mockOverlayProps.onPickPlace?.(found));
+      act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 14, byGesture: true }));
+      await act(async () => moveOn());
+      expect(flag()).toBeNull();
+
+      mockUseQuery.mockReturnValue(answer([facility]));
+      view.rerender(<PublicExploreScreen />);
+      expect(card()).toBeNull();
+    });
   });
 
   // Product question (c): the answer that a visitor reads holds the position of the car park.

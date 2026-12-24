@@ -127,8 +127,27 @@ describe('PublicMapSearchOverlay', () => {
 
     expect(queryByText('Yer bulunamadı')).toBeNull();
     expect(queryByText('Yazımı kontrol edin.')).toBeNull();
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when only the car parks were searched, and lets the user ask again', () => {
+    const refetch = jest.fn();
+    const shown = 'Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.';
+    mockPublicSearch.mockReturnValue(search({ data: [destination], onlyCarParks: true, refetch }));
+    const { input, getByText, queryByText } = renderOverlay();
+    fireEvent(input, 'focus');
+    fireEvent.changeText(input, 'alsancak');
+    expect(getByText(shown)).toBeOnTheScreen();
+    expect(getByText('Alsancak')).toBeOnTheScreen();
+    fireEvent.press(getByText('Tekrar dene'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    mockPublicSearch.mockReturnValue(
+      search({ data: [destination], onlyCarParks: true, isFetching: true }),
+    );
+    fireEvent.changeText(input, 'alsanca');
+    expect(queryByText(shown)).toBeNull();
   });
 
   it('lets the user ask again after an empty answer', () => {
@@ -141,7 +160,7 @@ describe('PublicMapSearchOverlay', () => {
     expect(getByText('Yer bulunamadı')).toBeTruthy();
     // DQ-9
     expect(getByText('Yazımı kontrol edin.')).toBeTruthy();
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

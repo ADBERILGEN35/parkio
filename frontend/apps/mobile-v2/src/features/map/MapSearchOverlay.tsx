@@ -10,6 +10,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Spoken, SpokenText } from '@/components/ui/Spoken';
 import { sentences } from '@/components/ui/announce';
+import { OnlyCarParksNote } from '@/features/places/OnlyCarParksNote';
 import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useT } from '@/i18n/LocaleProvider';
 import { placeRows, placeSecondaryLine } from '@/lib/placeText';
@@ -208,6 +209,9 @@ export function MapSearchOverlay({
               </View>
             ) : (
               <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
+                {!showingRecent && places.onlyCarParks ? (
+                  <OnlyCarParksNote onRetry={() => void places.refetch()} />
+                ) : null}
                 {results.map(({ place, line }) => (
                   <Pressable
                     key={place.id}

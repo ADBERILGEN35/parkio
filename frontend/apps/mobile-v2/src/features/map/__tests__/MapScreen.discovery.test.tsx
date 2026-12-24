@@ -317,7 +317,7 @@ describe('MapScreen discovery (#683)', () => {
       const { getByText, getByLabelText, queryByText } = renderWithProviders(<MapScreen />);
       await waitFor(() => expect(getByText('Belediye otoparkları yüklenemedi.')).toBeTruthy());
       expect(queryByText('Yakında belediye otoparkı bulunamadı')).toBeNull();
-      fireEvent.press(getByLabelText('Belediye otoparklarını tekrar deneyin'));
+      fireEvent.press(getByLabelText('Belediye otoparklarını tekrar dene'));
       expect(refetch).toHaveBeenCalledTimes(1);
     });
 
@@ -363,7 +363,7 @@ describe('MapScreen discovery (#683)', () => {
       const { getByText, getByLabelText, queryByText } = renderWithProviders(<MapScreen />);
       await waitFor(() => expect(getByText('Topluluk park yerleri yüklenemedi.')).toBeTruthy());
       expect(queryByText('Bu bölgede henüz güncel boş yer bildirimi yok.')).toBeNull();
-      fireEvent.press(getByLabelText('Topluluk park yerlerini tekrar deneyin'));
+      fireEvent.press(getByLabelText('Topluluk park yerlerini tekrar dene'));
       expect(refetch).toHaveBeenCalledTimes(1);
     });
 
@@ -549,7 +549,7 @@ describe('MapScreen discovery (#683)', () => {
 
     it('sends the markers and the camera again when the map comes back', async () => {
       const { getByText } = await showList();
-      fireEvent.press(getByText('Haritayı yeniden deneyin'));
+      fireEvent.press(getByText('Haritayı tekrar dene'));
       expect(mockRetryMap).toHaveBeenCalled();
       mockSetMunicipalFacilities.mockClear();
       mockJumpTo.mockClear();
@@ -741,7 +741,7 @@ describe('MapScreen discovery (#683)', () => {
       const refetch = jest.fn(() => new Promise<void>((resolve) => { answered = resolve; }));
       mockNearbySpots.mockReturnValue(failed(refetch));
       const view = renderWithProviders(<MapScreen />);
-      const retry = await view.findByLabelText('Topluluk park yerlerini tekrar deneyin');
+      const retry = await view.findByLabelText('Topluluk park yerlerini tekrar dene');
       mockNearbySpots.mockReturnValue(askingAgain());
       fireEvent.press(retry);
       expect(view.queryByText(FAILED)).not.toBeOnTheScreen();
@@ -790,7 +790,7 @@ describe('MapScreen discovery (#683)', () => {
       expect(await view.findAllByText(OFFLINE)).toHaveLength(1);
       expect(said().filter((message) => message === OFFLINE)).toHaveLength(1);
 
-      fireEvent.press(view.getByRole('button', { name: 'Tekrar deneyin' }));
+      fireEvent.press(view.getByRole('button', { name: 'Tekrar dene' }));
       expect(refetchSpots).toHaveBeenCalledTimes(1);
       expect(refetchCarParks).toHaveBeenCalledTimes(1);
     });

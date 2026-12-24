@@ -86,3 +86,17 @@ function describeWithoutWait(error: unknown, t: Translator): FriendlyApiError {
 export function apiErrorCode(error: unknown): string | null {
   return isParkioApiError(error) ? error.code : null;
 }
+
+/**
+ * No answer arrived, or the gateway got none from the service behind it, so the server may have done
+ * what it was asked for. A 503 with a code of its own was turned away before that.
+ */
+export function isLostAnswer(error: unknown): boolean {
+  if (error instanceof TimeoutError || error instanceof NetworkError) return true;
+  if (!isParkioApiError(error)) return false;
+  return (
+    error.status === 502 ||
+    error.status === 504 ||
+    (error.status === 503 && (error.code === 'SERVICE_UNAVAILABLE' || error.code === 'UNKNOWN_ERROR'))
+  );
+}

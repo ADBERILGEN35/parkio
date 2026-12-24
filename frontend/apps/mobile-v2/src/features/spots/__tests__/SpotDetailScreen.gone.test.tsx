@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError, ServerError } from '@parkio/api-client';
 import type { PublicSpot, Spot } from '@parkio/types';
 import { PageInFront } from '@/components/ui/announce';
 import { parkingKeys } from '@/data/keys';
+import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { moderationApi, parkingApi } from '@/services/api';
@@ -238,6 +239,23 @@ describe('the page of a spot that is gone', () => {
     expect(said()).toEqual([]);
   });
 
+  it('waits also while a list from before the spot is read again', async () => {
+    let answer: (spots: Spot[]) => void = () => undefined;
+    getMySpots.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    getSpot.mockImplementation(async () => Promise.reject(gone()));
+    const { queryClient, rerender } = renderWithProviders(<></>);
+    const older = [spot({ id: '0b8f6c3a-0000-4000-8000-000000000002' }) as Spot];
+    queryClient.setQueryData(mySpotsQueryOptions().queryKey, older, { updatedAt: Date.now() - 60_000 });
+    rerender(page());
+    await answered();
+    expect(goneTitle()).toBeNull();
+
+    await act(async () => answer([spot({ status: 'PENDING_REVIEW' }) as Spot, ...older]));
+    await answered();
+    expect(screen.getAllByText('Örnek sokak')[0]).toBeOnTheScreen();
+    expect(said()).toEqual([]);
+  });
+
   it('waits only a moment for whose it is, and gives way to one’s own spot when that comes later', async () => {
     jest.useFakeTimers();
     const pass = (ms: number) =>
@@ -313,7 +331,7 @@ describe('the page of a spot that does not load', () => {
     expect(said()).toEqual([FAILED, tr['common.loaded']]);
   });
 
-  it('says it again after "Tekrar deneyin", and does not wait for whose it is', async () => {
+  it('says it again after "Tekrar dene", and does not wait for whose it is', async () => {
     getMySpots.mockReturnValue(new Promise(() => undefined));
     await open();
     let answer: (value: unknown) => void = () => undefined;

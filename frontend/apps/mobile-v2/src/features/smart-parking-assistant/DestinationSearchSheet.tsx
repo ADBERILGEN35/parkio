@@ -36,6 +36,7 @@ import {
   discoveryLoadState,
 } from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
+import { OnlyCarParksNote } from '@/features/places/OnlyCarParksNote';
 import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
@@ -283,6 +284,11 @@ function DestinationSearchBody({
         keyExtractor={(item, index) => `${item.source}:${item.destination.label}:${index}`}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          places.onlyCarParks && query.trim().length >= GEOCODE_MIN && !places.isFetching ? (
+            <OnlyCarParksNote onRetry={() => void places.refetch()} />
+          ) : null
+        }
         renderItem={({ item, index }) => {
           const prev = composed.items[index - 1];
           const showSection = !prev || prev.source !== item.source;

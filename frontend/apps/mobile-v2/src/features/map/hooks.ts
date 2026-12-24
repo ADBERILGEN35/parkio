@@ -14,7 +14,7 @@ import {
 import { readJson, writeJson } from '@/services/jsonStore';
 import { RECENT_SEARCHES_KEY } from './recentSearchesStorage';
 import { useDebouncedPlaceQuery } from '@/features/places/useDebouncedPlaceQuery';
-import { placeSearchStaleTime } from '@/features/places/placeSearchStaleTime';
+import { placeSearchView } from '@/features/places/placeSearchAnswer';
 import { LOCATION_FIX_CURRENT_MS } from './locationFreshness';
 
 export type LocationError = 'denied' | 'unavailable';
@@ -374,11 +374,9 @@ export function useNearbyMunicipalFacilities(
 /** Debounced forward-geocoding typeahead (≥3 chars per backend contract). */
 export function usePlaceSearch(query: string, near?: LatLng | null) {
   const search = useDebouncedPlaceQuery(query, near, 300);
-  return useQuery({
-    ...placeSearchQueryOptions(search.text, search.near),
-    retry: false,
-    staleTime: placeSearchStaleTime,
-  });
+  return placeSearchView(
+    useQuery({ ...placeSearchQueryOptions(search.text, search.near), retry: false }),
+  );
 }
 
 /** Recent place searches, persisted (max 6). */
