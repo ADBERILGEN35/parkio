@@ -95,6 +95,10 @@ public interface MunicipalFacilityRepository {
      */
     record SourceRecord(String sourceKey, String externalId, String metadataJson, Instant contentAt) {}
 
+    /** A car park for a search by name; {@code name} is the one people read. */
+    record NamedCarPark(
+            UUID id, String sourceKey, String name, String addressText, double latitude, double longitude) {}
+
     /** {@code showsThisSource} is false when the car park keeps the values of a linked source that goes before. */
     record Upserted(UUID id, boolean inserted, boolean changed, boolean showsThisSource) {}
     Upserted upsert(UUID sourceId, NormalizedMunicipalFacility facility, Instant now);
@@ -102,6 +106,9 @@ public interface MunicipalFacilityRepository {
     /** The nearest facilities with an active link to one of {@code sourceKeys}; others do not count towards the limit. */
     List<Facility> nearby(double lat, double lng, int radiusMeters, int limit, Set<String> sourceKeys);
     Optional<Facility> findById(UUID id);
+
+    /** The active car parks with an active link to one of {@code sourceKeys}, wherever they lie. */
+    List<NamedCarPark> named(Set<String> sourceKeys, int limit);
 
     /**
      * Anonymous Public Explore nearby rows for an already-validated reviewed source-key set, without the rows

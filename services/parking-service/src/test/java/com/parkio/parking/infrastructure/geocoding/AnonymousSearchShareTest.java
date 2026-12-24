@@ -3,7 +3,11 @@ package com.parkio.parking.infrastructure.geocoding;
 import static com.parkio.parking.application.geocoding.GeocodeCaller.ANONYMOUS;
 import static com.parkio.parking.application.geocoding.GeocodeCaller.SIGNED_IN;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.parkio.parking.application.geocoding.CarParkNames;
 import com.parkio.parking.application.geocoding.GeocodeCaller;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import com.parkio.parking.application.geocoding.GeocodingService;
@@ -145,6 +149,13 @@ class AnonymousSearchShareTest {
     @Import({NominatimGeocodingProviderResilienceTest.ProviderOnly.class, LimitedAnonymousSearchShare.class,
             GeocodingService.class})
     static class WholeSearch {
+
+        @Bean
+        CarParkNames noCarParkIsCalledLikeThat() {
+            CarParkNames names = mock(CarParkNames.class);
+            when(names.find(any(), any(), any())).thenReturn(new CarParkNames.Found(List.of(), false));
+            return names;
+        }
 
         @Bean
         GeocodingCache nothingIsCached() {

@@ -29,7 +29,8 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
 /**
  * Anonymous destination geocoding for Public Explore. Proxies through the
  * canonical server-side {@link GeocodingService} (Nominatim) — no browser provider
- * access, no saved places / favourites / recents, no parking data.
+ * access, no saved places / favourites / recents, and of the parking data only the names and positions of car
+ * parks that public Explore shows anyway.
  *
  * <p>Gated by the same {@code parkio.public-explore.enabled} surface as public
  * facility discovery. Query parameter policy is fail-closed (unknown / duplicate

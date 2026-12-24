@@ -7,6 +7,7 @@ import com.parkio.parking.application.IzelmanImportApplicationService;
 import com.parkio.parking.application.IzelmanImportResult;
 import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.MunicipalFacilityQueryService.FacilityView;
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
@@ -68,6 +69,7 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
     @Autowired PublicExploreQueryService explore;
     @Autowired MunicipalFacilityQueryService municipal;
     @Autowired RoadsideParkingController roadside;
+    @Autowired MunicipalTwins twins;
     @Autowired JdbcTemplate jdbc;
 
     /** Representative İzmir centers for Explore + authenticated /map coverage probes. */
@@ -322,6 +324,8 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
                 .containsExactlyInAnyOrder("Şair Eşref Bulvarı", "Vasıfçınar Bulvarı - 2", "Plevne Bulvarı - 1",
                         "İzmir Ticaret Odası", "İzmir Sineması");
         assertThat(everything().municipalTotalInScope()).isEqualTo(listed - 10 + 9);
+        assertThat(twins.reviewedCarParks(Set.of(MunicipalSourceIdentity.IZUM))).isEqualTo(carParks.stream()
+                .map(FacilityView::id).filter(id -> !carParksNow.contains(id)).collect(Collectors.toSet()));
 
         UUID bostanli = carParks.stream().filter(row -> row.displayName().equals("Bostanlı Katlı"))
                 .findFirst().orElseThrow().id();

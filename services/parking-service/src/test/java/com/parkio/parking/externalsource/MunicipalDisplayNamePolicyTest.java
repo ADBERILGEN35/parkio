@@ -83,6 +83,20 @@ class MunicipalDisplayNamePolicyTest {
         assertThat(MunicipalDisplayNamePolicy.displayName(sourceKey, "19", listed, "ŞİŞLİ")).isEqualTo(shown);
     }
 
+    /** İSPARK gives the district as the whole address, in capitals; the other lists give a street or nothing. */
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {
+        "istanbul-ispark-parks, KADIKÖY, Kadıköy",
+        "istanbul-ispark-parks, EYÜPSULTAN, Eyüpsultan",
+        "istanbul-ispark-parks, ŞİŞLİ, Şişli",
+        "istanbul-ispark-parks, null, null",
+        "izelman-closed-parking-facilities, MİTHATPAŞA CD. NO:1087/1, null",
+        "izmir-izum-otoparklar, null, null",
+    })
+    void onlyIsparkNamesTheDistrict(String sourceKey, String address, String district) {
+        assertThat(MunicipalDisplayNamePolicy.district(sourceKey, address)).isEqualTo(district);
+    }
+
     @Test
     void aMissingNameStaysMissing() {
         assertThat(MunicipalDisplayNamePolicy.displayName(IzelmanSourceKeys.OPEN, "id", null, null)).isNull();

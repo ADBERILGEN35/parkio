@@ -37,6 +37,12 @@ public final class MunicipalDisplayNamePolicy {
         return MunicipalSourceIdentity.isIzelman(sourceKey) ? titleCase(name) : name;
     }
 
+    /** The district a row names; only İSPARK gives it, as the whole address. */
+    public static String district(String sourceKey, String addressText) {
+        return MunicipalSourceIdentity.ISPARK.equals(sourceKey) && addressText != null && !addressText.isBlank()
+                ? titleCase(addressText.trim()) : null;
+    }
+
     /** "14 Plevne Bul. …" is number 14 of the city's system, id NEDAP-TR-IZM-014; "1393 Sk. …" is a street. */
     private static String withoutRunningNumber(String name, String externalId) {
         Matcher number = RUNNING_NUMBER.matcher(name);

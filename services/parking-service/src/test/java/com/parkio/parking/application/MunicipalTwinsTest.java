@@ -56,6 +56,12 @@ class MunicipalTwinsTest {
                 .isEqualTo(new MunicipalTwins.Withheld(Set.of(LISTED), Set.of(STREET)));
     }
 
+    @Test
+    void theReviewedCarParksAreKnownWithoutAPlace() {
+        assertThat(twins.reviewedCarParks(KEYS)).containsExactly(LISTED);
+        assertThat(twins.reviewedCarParks(Set.of(IzelmanSourceKeys.CLOSED))).isEmpty();
+    }
+
     /** Where İZUM is not shown, the row of the list is the only one of its car park. */
     @Test
     void aReviewedRowStaysWhileIzumIsNotShown() {

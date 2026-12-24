@@ -28,4 +28,21 @@ class FoldedTextTest {
             Locale.setDefault(previous);
         }
     }
+
+    @ParameterizedTest
+    @CsvSource({
+            "bostanli, bostanci, true", // another letter
+            "alsncak, alsancak, true", // one too few
+            "bostanlii, bostanli, true", // one too many
+            "kadkioy, kadikoy, true", // two that swapped
+            "aab, aba, true",
+            "taksim, taksim, false",
+            "goztepe, gultepe, false",
+            "abcd, badc, false",
+            "izmir, izmirli, false"
+    })
+    void oneSlipIsOneLetterOrTwoThatSwapped(String word, String other, boolean oneSlip) {
+        assertThat(FoldedText.oneSlipApart(word, other)).isEqualTo(oneSlip);
+        assertThat(FoldedText.oneSlipApart(other, word)).isEqualTo(oneSlip);
+    }
 }

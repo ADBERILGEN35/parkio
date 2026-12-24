@@ -2,6 +2,7 @@ package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
+import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
@@ -201,6 +202,33 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                        WHEN s.source_key=f.primary_source_key THEN 1
                        ELSE 2 END
                 """).param("id", id).query(this::map).optional();
+    }
+
+    @Override
+    public List<NamedCarPark> named(Set<String> sourceKeys, int limit) {
+        Set<String> keys = MunicipalSourceIdentity.normalizeKeys(sourceKeys);
+        if (keys.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT DISTINCT ON (f.id)
+                  f.id, f.display_name, f.address_text, f.latitude, f.longitude, s.source_key, l.external_id
+                FROM municipal_parking_facilities f
+                JOIN municipal_facility_source_links l ON l.facility_id=f.id AND l.active=true
+                JOIN municipal_data_sources s ON s.id=l.source_id AND s.active=true AND s.source_key IN (:sourceKeys)
+                WHERE f.active=true
+                ORDER BY f.id, CASE WHEN s.source_key=f.primary_source_key THEN 0 ELSE 1 END, s.source_key
+                LIMIT :limit
+                """)
+                .param("sourceKeys", keys)
+                .param("limit", limit)
+                .query((row, number) -> new NamedCarPark(
+                        row.getObject("id", UUID.class), row.getString("source_key"),
+                        MunicipalDisplayNamePolicy.displayName(row.getString("source_key"),
+                                row.getString("external_id"), row.getString("display_name"),
+                                row.getString("address_text")),
+                        row.getString("address_text"), row.getDouble("latitude"), row.getDouble("longitude")))
+                .list();
     }
 
     @Override

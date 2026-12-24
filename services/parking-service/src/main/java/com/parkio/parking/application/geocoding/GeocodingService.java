@@ -7,17 +7,20 @@ import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
 /**
  * Forward-geocoding application service: the single place that validates input,
  * serves from cache, calls the provider on a miss, and degrades gracefully.
  *
- * <p>Flow: validate → cache lookup → (miss) provider call → cache store → return. The provider allows one request
+ * <p>Flow: validate → {@link CarParkNames own car parks} → cache lookup → (miss) provider call → cache store →
+ * return, car parks first. The provider is not asked for the whole name of a car park, and asked once more when it
+ * knows nothing and {@link KnownPlaces} tells what was meant. It allows one request
  * a second for all of Parkio, so on a miss a caller without an account needs a place in the {@link
  * AnonymousSearchShare} first; an answer from the cache costs nothing.
- * A {@link GeocodingUnavailableException} from the provider degrades to an empty
- * result set marked as degraded and is deliberately <em>not</em> cached (so an outage never poisons
+ * A {@link GeocodingUnavailableException} from the provider degrades to a result set without places, marked as
+ * degraded and deliberately <em>not</em> cached (so an outage never poisons
  * the negative cache). The parking nearby-search path is unaffected: it takes
  * coordinates directly and never touches this service.
  *
@@ -47,13 +50,15 @@ public class GeocodingService {
     private final GeocodingProvider provider;
     private final GeocodingCache cache;
     private final AnonymousSearchShare anonymousShare;
+    private final CarParkNames carParkNames;
     private final String cacheKeyPrefix;
 
     public GeocodingService(GeocodingProvider provider, GeocodingCache cache, AnonymousSearchShare anonymousShare,
-                            GeocodingProperties properties) {
+                            CarParkNames carParkNames, GeocodingProperties properties) {
         this.provider = provider;
         this.cache = cache;
         this.anonymousShare = anonymousShare;
+        this.carParkNames = carParkNames;
         this.cacheKeyPrefix = CACHE_KEY_VERSION
                 + ":" + keyPart(properties.getProvider().getCountryCodes())
                 + ":" + keyPart(properties.getProvider().getLanguage());
@@ -89,8 +94,23 @@ public class GeocodingService {
                     "Limit must be between " + MIN_LIMIT + " and " + MAX_LIMIT + ".");
         }
 
+        CarParkNames.Found own = carParkNames.find(query, near, caller);
+        if (own.whole()) {
+            return GeocodeSearchOutcome.answered(own.carParks().stream().limit(limit).toList());
+        }
         // Rounded once, so the cache entry holds exactly what the provider was asked for.
         GeocodeNear point = near == null ? null : near.rounded();
+        GeocodeSearchOutcome places = places(query, limit, point, caller);
+        if (own.carParks().isEmpty()) {
+            return places.degraded() || !places.results().isEmpty() ? places : KnownPlaces.meant(query)
+                    .map(meant -> places(meant, limit, point, caller)).orElse(places);
+        }
+        return new GeocodeSearchOutcome(Stream.concat(own.carParks().stream(),
+                places.results().stream().filter(place -> !own.contains(place))).limit(limit).toList(),
+                places.degraded());
+    }
+
+    private GeocodeSearchOutcome places(String query, int limit, GeocodeNear point, GeocodeCaller caller) {
         String key = cacheKey(query, limit, point);
         Optional<List<GeocodeResult>> cached = cache.get(key);
         if (cached.isPresent()) {

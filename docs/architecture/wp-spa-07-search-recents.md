@@ -125,7 +125,7 @@ no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
 
 Nominatim allows one request a second for all of Parkio. Anonymous searches get a share of it, at most one
 request every two seconds and only while no other search waits, so an authenticated search always finds room.
-A search beyond the share is answered like one that the provider refused: 200 with empty `results` and
+A search beyond the share is answered like one that the provider refused: 200 without places and
 `degraded: true`. Answers from the cache cost nothing; both routes read the same entries, and an anonymous
 answer stays there for 1 hour instead of 24.
 
@@ -139,7 +139,21 @@ unchanged. Redis key: `geo:v4:<country codes>:<language>:<limit>:<query>` withou
 `geo:v4:<country codes>:<language>:near:<lat>,<lng>:<limit>:<query>` with one (v2 since results carry
 an optional `province`, v3 since the key holds the two settings, so a changed setting is not answered
 from older entries, v4 since results are chosen and named as below).
-Response shape is unchanged apart from that optional field.
+Response shape is unchanged apart from that optional field and the two of a car park (below).
+
+Car parks of the cities (İZUM, İZELMAN, İSPARK) are searched by name first: at most three, `kind: "CAR_PARK"`
+with a `facilityId`, before the places and inside `limit`. Only what the caller's own lists publish is searched;
+car parks of OpenStreetMap come from the provider, whose data that is. Every typed word must stand in the name,
+or be the district or the province: folded (`FoldedText`), whole or as a beginning, with one slip forgiven in a
+word of five letters or more. Words that car parks share ("otopark", "katlı", "zemin altı", "caddesi") find none
+alone. Part of a name counts within 50 km of the near point, a whole name anywhere. When the whole name of a car
+park within those 50 km is typed with a word that says so ("Bostanlı Katlı Otopark"), the provider is not asked.
+The names are read once a minute and kept in memory; without the database the search for places goes on.
+
+Districts and quarters stand in `geocoding/known-places.txt`. One of them alone finds places only. A text for
+which the provider knows nothing and no car park matches is asked once more with a slip in such a name put right
+("Alsncak") and without the vehicle of a station ("Taksim metro"): the lines are left out (below), and the
+provider rarely has the station under that name.
 
 What comes back of the provider's answer: pieces of railway, metro and tram lines are left out, because
 their point lies anywhere on the line; stations and stops of trains stay. The provider is asked for its

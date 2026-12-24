@@ -475,7 +475,7 @@ The photos that failed closed wait in PENDING_REVIEW for a moderator until `max-
 
 ## GeocodingCircuitBreakerOpen
 
-The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address returns no suggestions; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
+The address search circuit breaker in parking-service (resilience instance `geocoding`) has not been closed for 10m while searches kept failing or being turned away. Every search for a place or address suggests nothing, except car parks of the cities whose name matches; the map and nearby parking still work. The provider is `PARKIO_GEOCODING_BASE_URL`, the public OpenStreetMap server by default, which may block a User-Agent or a server address that breaks its usage policy.
 
 Each failed search logs the cause's class name:
 

@@ -23,4 +23,22 @@ public final class FoldedText {
                 .toLowerCase(Locale.ROOT).replace('ı', 'i');
         return NEITHER_LETTER_NOR_DIGIT.matcher(letters).replaceAll(" ").trim();
     }
+
+    /** One letter too many, too few or another one, or two neighbours that swapped. Not for equal words. */
+    static boolean oneSlipApart(String word, String other) {
+        int shorter = Math.min(word.length(), other.length());
+        int start = 0;
+        while (start < shorter && word.charAt(start) == other.charAt(start)) {
+            start++;
+        }
+        int end = 0;
+        while (end < shorter - start
+                && word.charAt(word.length() - 1 - end) == other.charAt(other.length() - 1 - end)) {
+            end++;
+        }
+        String left = word.substring(start, word.length() - end);
+        String right = other.substring(start, other.length() - end);
+        return Math.max(left.length(), right.length()) == 1
+                || left.length() == 2 && left.contentEquals(new StringBuilder(right).reverse());
+    }
 }

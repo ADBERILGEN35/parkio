@@ -88,7 +88,7 @@ Everything else requires a valid Bearer token.
 | Admin | `/admin/**` | 20 | 40 |
 | Places (saved, favourite, recent) | `/places/**` | 30 | 40 |
 | Default (users, gamification, notifications, moderation, AI validations, analytics) | rest | 30 | 60 |
-| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` (all callers without an account together also share one request to the place provider every two seconds; beyond it `degraded: true` with no results, not a `429`) | 1 | 5 |
+| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` (all callers without an account together also share one request to the place provider every two seconds; beyond it `degraded: true` without places, not a `429`) | 1 | 5 |
 | Waitlist (extra) | `POST /waitlist`, `POST /waitlist/resend` (one count) | 60/hour per IP, 3/hour per email | — |
 | Waitlist links | `POST /waitlist/confirm`, `POST /waitlist/withdraw` (one count) | 120/hour per IP | — |
 
@@ -201,7 +201,7 @@ One car park is one row, although up to three sources describe it: a row of İZE
 ### Geocoding
 | Call | Endpoint |
 |---|---|
-| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng}]}` (debounce — tight rate tier). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. Pieces of railway lines are left out (stations stay); bus stops and fountains come last, and not at all beside a settlement of the same name and province. `primary` of a place without a name is the first part of its address, of a house its street and number. |
+| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng, province?, kind?, facilityId?}], degraded}` (debounce — tight rate tier). At most three car parks of the cities come first, when every word of the text stands in their name (any case, with or without Turkish letters, one slip in a word of five letters or more): `kind: "CAR_PARK"` with the `facilityId` for `GET /parking/facilities/{facilityId}`; a place has neither. The name of a district or quarter alone finds places only. `degraded: true`: the place provider was not asked or did not answer, and `results` holds only the car parks found, if any. A text that finds nothing is looked up once more with the district or quarter it means ("Alsncak", "Taksim metro"). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. Pieces of railway lines are left out (stations stay); bus stops and fountains come last, and not at all beside a settlement of the same name and province. `primary` of a place without a name is the first part of its address, of a house its street and number. |
 
 ### Moderation (user-facing)
 | Call | Endpoint |

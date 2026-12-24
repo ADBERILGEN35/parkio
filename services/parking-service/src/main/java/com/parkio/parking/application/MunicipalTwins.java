@@ -23,6 +23,8 @@ public class MunicipalTwins {
         private static final Withheld NOTHING = new Withheld(Set.of(), Set.of());
     }
 
+    private static final int HALF_AROUND_THE_EARTH_METERS = 20_100_000;
+
     private final MunicipalTwinRepository twins;
     private final MunicipalSourceProperties.Discovery discovery;
 
@@ -41,6 +43,11 @@ public class MunicipalTwins {
         return new Withheld(
                 found.stream().filter(twin -> !twin.street()).map(Twin::id).collect(Collectors.toSet()),
                 found.stream().filter(Twin::street).map(Twin::id).collect(Collectors.toSet()));
+    }
+
+    /** The car parks among the {@link #reviewed} rows, wherever they lie. */
+    public Set<UUID> reviewedCarParks(Set<String> publishedSourceKeys) {
+        return reviewed(0, 0, HALF_AROUND_THE_EARTH_METERS, publishedSourceKeys).facilities();
     }
 
     /** With them the rows of OpenStreetMap that describe a car park of the city once more. */

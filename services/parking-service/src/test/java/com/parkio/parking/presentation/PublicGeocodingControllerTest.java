@@ -27,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,8 +46,8 @@ class PublicGeocodingControllerTest {
     private static final Set<String> ENVELOPE_KEYS = Set.of("results", "degraded");
     private static final Set<String> RESULT_KEYS =
             Set.of("id", "displayName", "primary", "secondary", "lat", "lng");
-    /** Present only when the provider named it; released clients ignore it. */
-    private static final Set<String> OPTIONAL_RESULT_KEYS = Set.of("province");
+    /** Present only when known, or for a car park; released clients ignore them. */
+    private static final Set<String> OPTIONAL_RESULT_KEYS = Set.of("province", "kind", "facilityId");
 
     private GeocodingService service;
     private MockMvc mvc;
@@ -91,6 +92,25 @@ class PublicGeocodingControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.results[0].province").value("İzmir"))
                 .andExpect(jsonPath("$.results[1].province").doesNotExist())
+                .andReturn();
+
+        assertExactPublicSerialization(result.getResponse().getContentAsString());
+    }
+
+    @Test
+    void aCarParkSaysThatItIsOneAndAPlaceSaysNothing() throws Exception {
+        UUID carPark = UUID.fromString("00000000-0000-0000-0000-00000000ca12");
+        when(service.search(eq("Pelikan"), eq(null), isNull(), eq(GeocodeCaller.ANONYMOUS))).thenReturn(answered(List.of(
+                new GeocodeResult("car-park:" + carPark, "Pelikan, İzmir", "Pelikan", "İzmir", 38.4499, 27.1129,
+                        "İzmir", carPark),
+                new GeocodeResult("p1", "Pelikan Sokak, Manisa", "Pelikan Sokak", "Manisa", 38.61, 27.42))));
+
+        MvcResult result = mvc.perform(get("/api/v1/public/geocoding/search").param("q", "Pelikan"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.results[0].kind").value("CAR_PARK"))
+                .andExpect(jsonPath("$.results[0].facilityId").value(carPark.toString()))
+                .andExpect(jsonPath("$.results[1].kind").doesNotExist())
+                .andExpect(jsonPath("$.results[1].facilityId").doesNotExist())
                 .andReturn();
 
         assertExactPublicSerialization(result.getResponse().getContentAsString());

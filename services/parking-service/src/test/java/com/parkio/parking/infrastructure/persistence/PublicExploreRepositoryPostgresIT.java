@@ -252,6 +252,36 @@ class PublicExploreRepositoryPostgresIT {
         assertThat(facilities.findById(id).orElseThrow().sourceRecord()).isEqualTo(expected);
     }
 
+    /** The place search reads names from here: once per car park, and never one that is not published. */
+    @Test
+    void theNamesHoldEveryPublishedCarParkOnce() {
+        UUID both = UUID.randomUUID();
+        insertFacility(both, 40.99, 29.02, true, MunicipalSourceIdentity.ISPARK);
+        insertLink(both, MunicipalSourceIdentity.IZUM, true, "both-izum");
+        insertLink(both, MunicipalSourceIdentity.ISPARK, true, "both-ispark");
+        jdbc.sql("""
+                UPDATE municipal_parking_facilities SET display_name='Eski  Salı Pazarı', address_text='KADIKÖY'
+                WHERE id=:id
+                """).param("id", both).update();
+        UUID gone = UUID.randomUUID();
+        insertFacility(gone, 40.99, 29.03, false, MunicipalSourceIdentity.ISPARK);
+        insertLink(gone, MunicipalSourceIdentity.ISPARK, true, "gone");
+        UUID unlinked = UUID.randomUUID();
+        insertFacility(unlinked, 40.99, 29.04, true, MunicipalSourceIdentity.ISPARK);
+        insertLink(unlinked, MunicipalSourceIdentity.ISPARK, false, "unlinked");
+
+        var carPark = new MunicipalFacilityRepository.NamedCarPark(
+                both, MunicipalSourceIdentity.ISPARK, "Eski Salı Pazarı", "KADIKÖY", 40.99, 29.02);
+        assertThat(facilities.named(Set.of(MunicipalSourceIdentity.ISPARK), 100)).contains(carPark)
+                .extracting(MunicipalFacilityRepository.NamedCarPark::sourceKey)
+                .containsOnly(MunicipalSourceIdentity.ISPARK);
+        assertThat(facilities.named(BOTH_KEYS, 1_000)).contains(carPark)
+                .hasSizeGreaterThan(20).extracting(MunicipalFacilityRepository.NamedCarPark::id)
+                .doesNotHaveDuplicates().doesNotContain(gone, unlinked);
+        assertThat(facilities.named(BOTH_KEYS, 5)).hasSize(5);
+        assertThat(facilities.named(Set.of(), 100)).isEmpty();
+    }
+
     private void insertFacility(
             UUID id, double latitude, double longitude, boolean active, String primarySourceKey) {
         jdbc.sql("""

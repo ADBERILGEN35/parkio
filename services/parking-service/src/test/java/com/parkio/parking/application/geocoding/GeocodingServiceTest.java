@@ -10,19 +10,26 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.parkio.parking.application.geocoding.CarParkNames.Found;
 import com.parkio.parking.application.port.AnonymousSearchShare;
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.application.port.GeocodingProvider;
 import com.parkio.parking.infrastructure.config.GeocodingProperties;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -46,15 +53,23 @@ class GeocodingServiceTest {
     @Mock
     private AnonymousSearchShare anonymousShare;
 
+    @Mock
+    private CarParkNames carParkNames;
+
+    @BeforeEach
+    void noCarParkIsCalledLikeThat() {
+        lenient().when(carParkNames.find(any(), any(), any())).thenReturn(Found.NOTHING);
+    }
+
     private GeocodingService service() {
-        return new GeocodingService(provider, cache, anonymousShare, new GeocodingProperties());
+        return new GeocodingService(provider, cache, anonymousShare, carParkNames, new GeocodingProperties());
     }
 
     private GeocodingService service(String countryCodes, String language) {
         GeocodingProperties properties = new GeocodingProperties();
         properties.getProvider().setCountryCodes(countryCodes);
         properties.getProvider().setLanguage(language);
-        return new GeocodingService(provider, cache, anonymousShare, properties);
+        return new GeocodingService(provider, cache, anonymousShare, carParkNames, properties);
     }
 
     private static GeocodeResult sample() {
@@ -259,5 +274,111 @@ class GeocodingServiceTest {
 
         verify(provider).search("Konak Pier", 5, null);
         verifyNoInteractions(anonymousShare);
+    }
+
+    // --- own car parks (DQ-5) and slips in the name of a place (DQ-9) ---
+
+    private static final GeocodeResult CAR_PARK = new GeocodeResult("car-park:1", "Eski Salı Pazarı, Kadıköy, İstanbul",
+            "Eski Salı Pazarı", "Kadıköy, İstanbul", 40.9901, 29.0290, "İstanbul", new UUID(0, 1));
+
+    private static GeocodeResult place(String id, String name, double lat, double lng) {
+        return new GeocodeResult(id, name + ", İstanbul", name, "İstanbul", lat, lng);
+    }
+
+    @Test
+    void carParksComeFirstAndPlacesFillTheRest() {
+        List<GeocodeResult> places = List.of(
+                place("1", "Salı Pazarı", 40.99, 29.03), place("2", "Tarihi Salı Pazarı", 40.98, 29.04),
+                place("3", "Eski Pazar", 41.01, 29.02));
+        when(carParkNames.find("Eski Salı Pazarı", null, SIGNED_IN)).thenReturn(new Found(List.of(CAR_PARK), false));
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search("Eski Salı Pazarı", 3, null)).thenReturn(places);
+
+        GeocodeSearchOutcome outcome = service().search(" Eski Salı Pazarı", 3, null, SIGNED_IN);
+
+        assertThat(outcome).isEqualTo(
+                GeocodeSearchOutcome.answered(List.of(CAR_PARK, places.get(0), places.get(1))));
+        verify(cache).put(anyString(), eq(places), eq(SIGNED_IN));
+    }
+
+    @Test
+    void theWholeNameOfACarParkIsAnsweredWithoutTheProvider() {
+        when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), true));
+
+        assertThat(service().search("Eski Salı Pazarı Otoparkı", 5, null, ANONYMOUS))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(CAR_PARK)));
+
+        verifyNoInteractions(provider, cache, anonymousShare);
+    }
+
+    @Test
+    void carParksAreListedWhileThePlacesAreNotAnswered() {
+        when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), false));
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search(anyString(), anyInt(), isNull())).thenThrow(new GeocodingUnavailableException("down", null));
+        GeocodeSearchOutcome carParksOnly = new GeocodeSearchOutcome(List.of(CAR_PARK), true);
+
+        assertThat(service().search("Eski Salı Pazarı", 5, null, SIGNED_IN)).isEqualTo(carParksOnly);
+        assertThat(service().search("Eski Salı Pazarı", 5, null, ANONYMOUS)).isEqualTo(carParksOnly);
+        verify(cache, never()).put(anyString(), anyList(), any());
+    }
+
+    /** The provider knows some of the car parks too, with the name of who runs them in front. */
+    @Test
+    void aCarParkThatTheProviderKnowsTooIsListedOnce() {
+        GeocodeResult same = place("1", "İspark Eski Salı Pazarı Otoparkı", 40.9905, 29.0292);
+        GeocodeResult nameless = place("2", "Otopark", 40.9899, 29.0288);
+        GeocodeResult market = place("3", "Eski Salı Pazarı", 40.9902, 29.0291);
+        GeocodeResult elsewhere = place("4", "Eski Salı Pazarı Otoparkı", 40.9801, 29.0290);
+        when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), false));
+        when(cache.get(anyString())).thenReturn(Optional.of(List.of(same, nameless, market, elsewhere)));
+
+        assertThat(service().search("Eski Salı Pazarı", 5, null, SIGNED_IN).results())
+                .containsExactly(CAR_PARK, market, elsewhere);
+    }
+
+    @Test
+    void aSlipInTheNameOfAQuarterIsAskedAgainPutRight() {
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search("Alsncak", 5, null)).thenReturn(List.of());
+        when(provider.search("Alsancak", 5, null)).thenReturn(List.of(sample()));
+
+        assertThat(service().search("Alsncak", 5, null, SIGNED_IN))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(sample())));
+
+        verify(cache).put("geo:v4:tr:tr:5:alsncak", List.of(), SIGNED_IN);
+        verify(cache).put("geo:v4:tr:tr:5:alsancak", List.of(sample()), SIGNED_IN);
+    }
+
+    @Test
+    void askedAgainOnlyWhenNothingWasFoundAndSomethingElseIsMeant() {
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search(anyString(), anyInt(), isNull())).thenReturn(List.of());
+
+        assertThat(service().search("nowhere place", 5, null, SIGNED_IN).results()).isEmpty();
+        verify(provider, times(1)).search(anyString(), anyInt(), isNull());
+
+        when(carParkNames.find(any(), any(), any())).thenReturn(new Found(List.of(CAR_PARK), false));
+        assertThat(service().search("Kadıköt pazarı", 5, null, SIGNED_IN).results()).containsExactly(CAR_PARK);
+        verify(provider, times(2)).search(anyString(), anyInt(), isNull());
+    }
+
+    /** The second question costs a visitor another place of the share; the first one is in the cache by then. */
+    @Test
+    void aVisitorsNextTryGoesOnWhereTheShareRanOut() {
+        Map<String, List<GeocodeResult>> stored = new HashMap<>();
+        when(cache.get(anyString())).thenAnswer(call -> Optional.ofNullable(stored.get(call.<String>getArgument(0))));
+        doAnswer(call -> stored.put(call.getArgument(0), call.getArgument(1)))
+                .when(cache).put(anyString(), anyList(), any());
+        when(provider.search("Taksm", 5, null)).thenReturn(List.of());
+        when(provider.search("Taksim", 5, null)).thenReturn(List.of(sample()));
+        when(anonymousShare.take()).thenReturn(true, false, true);
+
+        assertThat(service().search("Taksm", 5, null, ANONYMOUS)).isEqualTo(GeocodeSearchOutcome.unanswered());
+        assertThat(service().search("Taksm", 5, null, ANONYMOUS))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(sample())));
+
+        verify(anonymousShare, times(3)).take();
+        verify(provider, times(1)).search("Taksm", 5, null);
     }
 }

@@ -31,8 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
  * gateway-injected {@code X-User-Id} header and required (fail closed). Query and
  * limit validation lives in {@link GeocodingService} and surfaces as HTTP 400; so does
  * the optional near point ({@code lat} + {@code lng}, both or neither, #811).
- * A provider outage degrades to an empty list marked {@code degraded} (HTTP 200), never an
- * error, so the typeahead can tell it from a search that matched nothing.
+ * A provider outage degrades to a list marked {@code degraded} (HTTP 200) with the car parks that matched, or
+ * none, never an error, so the typeahead can tell it from a search that matched nothing.
  */
 @Tag(name = "Geocoding", description = "Forward geocoding (place text → coordinates)")
 @StandardApiResponses
