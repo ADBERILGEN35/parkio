@@ -7,8 +7,9 @@ are what usually fills the disk.
 ## Never, however full it is
 
 - `docker image prune -a` and `docker system prune`. The first removes every image without a container: the release before,
-  which is the way back, a release that was fetched a minute ago, and the storage client that the nightly backup starts. The
-  second also removes every stopped container.
+  which is the way back, a release that was fetched a minute ago, and the storage client that the nightly backup starts.
+  While one image of the production files is missing, the deployment wrapper starts nothing. The second also removes every
+  stopped container.
 - `docker volume prune`, `docker compose down -v`, or any other way to remove a volume (databases, photos, certificates).
 - A restart of Docker. `live-restore` is off, so it stops every container.
 - Environment files, SSH keys, official OSM and İZELMAN inputs, evidence of releases.

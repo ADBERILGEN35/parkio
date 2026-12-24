@@ -84,7 +84,18 @@ git checkout --detach "$(git log -1 --format=%H origin/api -- 'docker/*release-p
 IFS= read -r -s -p "GHCR read token: " token   # typed or pasted from the secrets store; never an argument, never in history
 printf '%s' "$token" | docker login ghcr.io -u '<user>' --password-stdin
 unset token
-scripts/registry-recovery-images.sh pull       # every pin pulled, digest and linux/amd64 verified
+scripts/registry-recovery-images.sh pull       # Parkio's own images: digest and linux/amd64 verified
+```
+
+Then put `docker/.env.azure-hosted-beta` in place (from the secrets store, `600 root:root`) and fetch the images of the
+others: databases, Kafka, Redis, ClamAV, the proxy and Prometheus. `up` never pulls, and is refused while the image of any
+service is missing:
+
+```bash
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
+scripts/parkio-prod-compose.sh config --images | sort -u | while read -r image; do
+  docker image inspect "$image" > /dev/null 2>&1 || docker pull -q "$image" || echo "MISSING: $image"
+done
 ```
 
 Stay signed in until the last `up`: the deployment wrapper reads the signatures of the images from the registry with this

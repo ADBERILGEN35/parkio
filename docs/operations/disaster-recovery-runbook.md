@@ -159,9 +159,8 @@ Data loss or host loss is at least SEV-1 ([incident-management.md](incident-mana
 1. Provision VPS (see `docs/operations/runtime-sizing.md`) with a new, empty disk, not one made from a
    production snapshot ([Disk snapshot restore](#disk-snapshot-restore--blocked-by-default)).
 2. Install Docker and follow the [fresh-host procedure](registry-pull-recovery.md#fresh-host-procedure): checkout of the
-   last pin commit, cosign, registry sign-in with the recovery credential, and all pinned images. Every app service is
-   pinned by digest (U13), so none is built on the new host. Then restore `docker/.env.azure-hosted-beta` from the
-   secrets store (`600 root:root`).
+   last pin commit, cosign, registry sign-in with the recovery credential, `docker/.env.azure-hosted-beta` from the
+   secrets store, and all images. Every image is pinned by digest, so none is built on the new host.
 3. Copy the backup set from the bucket. The new VM needs the `gcloud` CLI and an attached service
    account that may read the bucket (`roles/storage.objectViewer`; the nightly upload also needs
    `roles/storage.objectCreator`) and the access scope `cloud-platform`, because the default scope of a VM only
