@@ -197,7 +197,8 @@ class UserRegisteredConsumerKafkaIT {
         }
 
         @Override
-        public List<UserPreference> claimDueSmartReturnPrompts(java.time.LocalDate promptDate, int limit) {
+        public List<UserPreference> claimDueSmartReturnPrompts(java.time.LocalDate promptDate, UUID afterProfileId,
+                                                               int limit) {
             return List.of();
         }
 

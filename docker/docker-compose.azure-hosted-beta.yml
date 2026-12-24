@@ -17,8 +17,8 @@ services:
     platform: linux/amd64
     mem_limit: 64m
   caddy:
+    # Keeps the 256 MB of the hosted-beta overlay: at 96 MB a burst of parallel requests stopped the proxy.
     platform: linux/amd64
-    mem_limit: 96m
 
   gateway-service:
     platform: linux/amd64

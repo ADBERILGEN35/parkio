@@ -100,7 +100,9 @@ class SmartReturnPromptClaimConcurrencyPostgresIT {
     }
 
     private List<UUID> claim(int limit) {
-        return users.claimDueSmartReturnPrompts(DAY, limit).stream().map(SmartReturnPromptCandidate::userId).toList();
+        return users.claimDueSmartReturnPrompts(DAY, null, limit).stream()
+                .map(SmartReturnPromptCandidate::userId)
+                .toList();
     }
 
     /** Waits until the first claim has claimed; if it failed instead, fails with its cause. */
