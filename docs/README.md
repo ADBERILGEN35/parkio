@@ -11,8 +11,8 @@ Read these in order if you are evaluating the project:
 2. [Architecture Overview](architecture/README.md) - how the system is shaped.
 3. [Hosted Beta Runbook](../HOSTED-BETA-RUNBOOK.md) - how it runs in production.
 4. [Backup and restore: what is proven](operations/backup-restore-readiness.md) -
-   the gaps of today. The other work that is open stands in the
-   [issues](https://github.com/ADBERILGEN35/parkio/issues).
+   an assessment of September 2026; its first lines name the gaps that are left. The other work that is open stands in
+   the [issues](https://github.com/ADBERILGEN35/parkio/issues).
 5. [Startup README](startup/README.md) - company, market, and roadmap package.
 
 ## Documentation Map
