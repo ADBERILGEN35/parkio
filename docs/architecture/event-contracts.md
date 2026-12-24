@@ -847,8 +847,7 @@ that belong to no decision are notices of their own, as before.
   `UserSuspended` and `UserRestored` that carry a case (the decision or the appeal tells them),
   auth-service's re-emission of an old suspension, and `PointsDeducted` / `TrustScoreUpdated`
   with `refund = true` that name no decision. The admin panel's suspension and restoration
-  (`origin = ADMIN_PANEL`, or no case) and auth-service's correction of a decision it refused (no
-  case) belong to no decision and are still told by those events.
+  (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
 - **Account status, once per change:** a `UserSuspended`, a `UserRestored` or a `RESTORE_USER`
   decision tells nothing while the user's newest notice about the account's status
   (`accountSuspended`, `accountRestored`, or an appeal that restored the account) already says

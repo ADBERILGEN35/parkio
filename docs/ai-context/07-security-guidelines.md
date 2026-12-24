@@ -20,7 +20,7 @@
 
 ### Role model & RBAC matrix (separation of duties)
 
-Three roles, enforced fail-closed at multiple layers (edge gateway → controller →
+Four roles, enforced fail-closed at multiple layers (edge gateway → controller →
 application service). `MODERATOR` and `ADMIN` are **not** equivalent: moderators handle
 content; only admins touch user accounts.
 
@@ -33,7 +33,10 @@ content; only admins touch user accounts.
 - **ADMIN** — everything a moderator can do, plus account-level / destructive actions:
   resolve cases with sanctions/overrides (`SUSPEND_USER`, `RESTORE_USER`,
   `REDUCE_TRUST`, `DEDUCT_POINTS`), resolve appeals (accepting one gives back what the
-  decision cost, once, and restores an account whose current suspension it was), view platform analytics, and role management (when built).
+  decision cost, once, and restores an account whose current suspension it was), view platform analytics,
+  act on accounts in the admin panel (suspend, reactivate, end sessions), and grant or revoke `MODERATOR`.
+- **SUPER_ADMIN** — satisfies every check that asks for `ADMIN`. Only a SUPER_ADMIN grants or revokes `ADMIN`
+  and `SUPER_ADMIN` and acts on the account of a SUPER_ADMIN; the last one is protected.
 
 | Capability | USER | MODERATOR | ADMIN |
 |---|---|---|---|
@@ -47,7 +50,8 @@ content; only admins touch user accounts.
 | Suspend / restore accounts | ❌ | ❌ | ✅ |
 | Trust / point overrides | ❌ | ❌ | ✅ |
 | Platform analytics (overview/daily/parking/metrics) | ❌ | ❌ | ✅ |
-| Role management | ❌ | ❌ | ✅ |
+| Grant / revoke `MODERATOR` | ❌ | ❌ | ✅ |
+| Grant / revoke `ADMIN` and `SUPER_ADMIN`; act on a SUPER_ADMIN's account | ❌ | ❌ | SUPER_ADMIN only |
 
 Privilege boundaries / enforcement notes:
 
@@ -61,10 +65,11 @@ Privilege boundaries / enforcement notes:
 - Shared constants in `platform/parkio-platform` are transport names only. They
   do not make authorization decisions. Gateway and service filters must continue
   to strip, inject, verify, and authorize according to their own security rules.
-- **Account-level effects have no HTTP admin surface.** Suspend/restore, trust and
-  point changes are *not* their own endpoints — they originate from moderation
-  `resolveCase` actions and propagate via Kafka to auth/user/gamification. The single
-  chokepoint is therefore the action-level ADMIN gate in moderation-service
+- **Account measures have two ways in.** The admin panel's endpoints in auth-service
+  (`POST /api/v1/admin/users/{id}/suspend`, `/reactivate`, `/revoke-sessions`; each needs a reason
+  and leaves an audit row), and moderation `resolveCase` actions, which propagate via Kafka to
+  auth/user/gamification. Trust and point changes have only the second. So there are two gates to
+  keep: `AdminAuthority` in auth-service, and the action-level ADMIN gate in moderation-service
   (`ModerationAction.requiresAdmin()`), enforced in both controller and service.
 - **Platform analytics is ADMIN-only** at the gateway (`/api/v1/analytics/**`) and in
   `AnalyticsController`; a user's own analytics (`/api/v1/analytics/users/{id}`) is
@@ -86,9 +91,10 @@ Privilege boundaries / enforcement notes:
   fails closed (`503 PARKING_UNAVAILABLE`) when parking-service cannot answer. parking-service
   also ignores such a decision, so approving one's own spot never publishes it or earns the
   upload reward. The disabled buttons in the web page are a courtesy, not the control.
-- **Role management** has no API today (new accounts get `USER`; roles are DB-seeded).
-  When introduced it must be ADMIN-only — prefer ADMIN whenever a capability's tier is
-  uncertain.
+- **Role management** is `POST /api/v1/admin/users/{id}/roles` in auth-service (new accounts get
+  `USER`; the first SUPER_ADMIN comes from the bootstrap script). Who may grant what, and what is
+  refused, is in [ADMIN-PANEL.md](../operations/ADMIN-PANEL.md#roles). For a new capability, prefer
+  ADMIN whenever its tier is uncertain.
 - Refresh tokens are opaque, stored only as hashes, rotated on use, and linked
   into token families. Reuse of an unexpired revoked token revokes the active
   family while returning only generic `401 INVALID_REFRESH_TOKEN` to the client.
