@@ -1,5 +1,6 @@
 import { Redirect, Stack, usePathname } from 'expo-router';
 import { accountDeletionOutcome } from '@/features/account/deleteAccount';
+import { useSpotLinkAfterSignIn } from '@/features/auth/authGateIntents';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -13,6 +14,7 @@ export default function MainLayout() {
   const sessionEnded = useAuthStore((s) => s.sessionEndReason !== null);
   const deletionOutcome = useAuthStore(accountDeletionOutcome);
   const pathname = usePathname();
+  useSpotLinkAfterSignIn(authStatus, pathname);
 
   if (authStatus === 'anonymous') {
     // The person asked for the deletion of the account: say what has become of that.
