@@ -151,6 +151,7 @@
     "wellCheckAround": "We'll check around",
     "checkedHeadline": "We checked parking near home",
     "checkedAt": "Checked at",
+    "notCheckedHeadline": "Today's check could not be made in time.",
     "notificationSentAt": "We sent you a notification at {{time}} with what we found.",
     "noSpotFound": "There was no free spot near your home at that time.",
     "edit": "Edit",
@@ -160,6 +161,7 @@
       "active": "Active",
       "checking": "Checking",
       "checked": "Checked",
+      "notChecked": "Not checked",
       "notToday": "Not today",
       "cancelled": "Cancelled",
       "notSet": "Not set"

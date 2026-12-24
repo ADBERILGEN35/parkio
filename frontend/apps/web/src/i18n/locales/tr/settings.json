@@ -151,6 +151,7 @@
     "wellCheckAround": "Kontrol saati",
     "checkedHeadline": "Ev çevresindeki park yerleri kontrol edildi",
     "checkedAt": "Kontrol edildi",
+    "notCheckedHeadline": "Bugünkü kontrol zamanında yapılamadı.",
     "notificationSentAt": "Bulduklarımızla ilgili bildirim gönderildi: {{time}}.",
     "noSpotFound": "O sırada evinizin çevresinde boş yer yoktu.",
     "edit": "Düzenle",
@@ -160,6 +161,7 @@
       "active": "Aktif",
       "checking": "Kontrol ediliyor",
       "checked": "Kontrol edildi",
+      "notChecked": "Kontrol edilemedi",
       "notToday": "Bugün yok",
       "cancelled": "İptal edildi",
       "notSet": "Ayarlanmadı"

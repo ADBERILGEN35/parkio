@@ -2109,7 +2109,7 @@ describe('ProfilePage', () => {
     });
 
     // More than an hour after the planned return the server ends the check without looking.
-    it('names no result for a check that came too late to look (PG-12)', async () => {
+    it('says that it could not look when the check came too late (PG-12)', async () => {
       vi.setSystemTime(new Date(2026, 10, 29, 20, 0, 0));
       useProfileHandlers(emptyVehicle, {
         ...plan29th,
@@ -2117,8 +2117,10 @@ describe('ProfilePage', () => {
       });
       renderProfile({ initialEntries: ['/profile?section=smart-return'] });
 
-      expect(await screen.findByText('We checked parking near home')).toBeInTheDocument();
-      expect(screen.queryByText(/no free spot/)).not.toBeInTheDocument();
+      expect(await screen.findByText("Today's check could not be made in time.")).toBeInTheDocument();
+      expect(screen.getByText('Not checked')).toBeInTheDocument();
+      expect(screen.queryByText(/checked parking|no free spot|^Checked/)).not.toBeInTheDocument();
+      expect(screen.queryByText("We'll check around")).not.toBeInTheDocument();
     });
 
     it('promises one look around home before the setup, not a free spot (PG-12)', async () => {
