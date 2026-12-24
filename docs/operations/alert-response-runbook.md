@@ -175,7 +175,8 @@ Means: for 2 minutes Prometheus has not reached `parkio-blackbox-exporter`, whic
 
 1. Look for yourself at what it watched: `docker ps -a --filter name=parkio` (what is not healthy), and open the app from outside.
 2. `docker logs parkio-blackbox-exporter --tail 100`. Right after a release: a mistake in `docker/blackbox/blackbox.yml`.
-3. Start it again, in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host): `scripts/parkio-prod-compose.sh up -d --no-build --no-deps blackbox-exporter`.
+3. `docker restart parkio-blackbox-exporter`. It also starts one that was stopped by hand, and reads the file again.
+4. Only when there is no such container any more, in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host): `scripts/parkio-prod-compose.sh up -d --no-build --no-deps blackbox-exporter`. It leaves a running one as it is, also when that does not answer.
 
 ## GatewayRateLimitSpike
 
