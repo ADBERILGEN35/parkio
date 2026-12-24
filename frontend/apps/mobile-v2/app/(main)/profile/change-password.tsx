@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+// eslint-disable-next-line no-restricted-imports -- ends the session itself, and checks whose it is
 import { useMutation } from '@tanstack/react-query';
-import { isParkioApiError } from '@parkio/api-client';
+import { NetworkError, TimeoutError, isParkioApiError } from '@parkio/api-client';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { TextField } from '@/components/ui/TextField';
+import { SessionEndedError } from '@/data/useSessionMutation';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -43,6 +45,11 @@ function errorField(error: unknown): PasswordField | null {
   return isParkioApiError(error) ? (FIELD_BY_CODE[error.code] ?? null) : null;
 }
 
+/** No answer arrived, so the server may have changed the password (CT-3). */
+function answerLost(error: unknown): boolean {
+  return error instanceof TimeoutError || error instanceof NetworkError;
+}
+
 export default function ChangePasswordScreen() {
   const theme = useTheme();
   const t = useT();
@@ -71,18 +78,29 @@ export default function ChangePasswordScreen() {
   // the user's own sign-out: a request refused in between must not add "your session ended".
   const change = useMutation({
     mutationFn: async () => {
-      const release = useAuthStore.getState().beginUserSignOut();
+      const { beginUserSignOut, sessionGeneration } = useAuthStore.getState();
+      // 0: this session is open. 1: it has ended. More: somebody has signed in since.
+      const sessionsSince = () => useAuthStore.getState().sessionGeneration - sessionGeneration;
+      const release = beginUserSignOut();
       try {
         const released = hasPushRegistration();
         await unregisterPushToken();
+        // The passwords never go out under another session.
+        if (sessionsSince() > 0) throw new SessionEndedError();
         try {
           await authApi.changePassword({ currentPassword, newPassword });
         } catch (error) {
-          if (released) {
+          if (answerLost(error)) {
+            useAuthStore.getState().notePasswordOutcomeUnknown(sessionGeneration);
+          }
+          if (released && sessionsSince() === 0) {
             void registerForPushNotifications();
           }
           throw error;
         }
+        // The change closes every session, so this one can end before the answer is here: that is
+        // still the end of the change. The next person's session is not.
+        if (sessionsSince() > 1) throw new SessionEndedError();
         await signOut();
       } finally {
         release();
@@ -93,6 +111,11 @@ export default function ChangePasswordScreen() {
       router.replace('/(auth)/login');
     },
     onError: (raw) => {
+      if (answerLost(raw)) {
+        // "Try again" alone could lock the driver out: every session is closed after a change.
+        setError({ message: t('profile.password.outcomeUnknown'), traceId: null, field: null });
+        return;
+      }
       const field = errorField(raw);
       const described = describeApiError(raw, t);
       // The catalogue text names e-mail and password (sign-in); this screen has no e-mail field.

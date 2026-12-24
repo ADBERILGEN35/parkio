@@ -248,6 +248,30 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(queryByText('Boş yer')).toBeNull();
   });
 
+  // DQ-8
+  it.each(['UNAVAILABLE', 'STALE', 'INVALID'] as const)(
+    'says how many places a car park has without a count that holds (%s)',
+    (freshness) => {
+      mockUseQuery.mockReturnValue({
+        data: makeFacility({
+          availableSpaces: null,
+          occupiedSpaces: null,
+          capacityTotal: 888,
+          freshness,
+          availabilityFreshness: freshness,
+        }),
+        isPending: false,
+        isError: false,
+        error: null,
+        refetch: jest.fn(),
+      });
+      const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+      expect(getByText('Toplam kapasite')).toBeTruthy();
+      expect(getByText('888')).toBeTruthy();
+      expect(queryByText('Boş yer')).toBeNull();
+    },
+  );
+
   it('shows retry on non-404 errors', () => {
     const refetch = jest.fn();
     mockUseQuery.mockReturnValue({
@@ -348,6 +372,144 @@ describe('MunicipalFacilityDetailScreen', () => {
     });
     const { getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
     expect(getByText('Özel')).toBeTruthy();
+  });
+
+  // DQ-4
+  it('says how old the list of the city is', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({
+        contributingSourceKeys: ['izelman-open-parking-facilities'],
+        sourceListDate: '2022-11-28',
+        availableSpaces: null,
+        freshness: 'UNAVAILABLE',
+        availabilityFreshness: 'UNAVAILABLE',
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
+  });
+
+  it.each([
+    ['OFF_STREET', 'Otopark', 1],
+    ['ON_STREET', 'Cadde üzeri', 2],
+  ] as const)('says the kind under its label, and at the top only for a street (%s)', (facilityType, kind, times) => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ facilityType }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText, getByLabelText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByLabelText(`Tür: ${kind}`)).toBeTruthy();
+    expect(getAllByText(kind)).toHaveLength(times);
+  });
+
+  // DQ-11
+  it('names the source of a street in Turkish', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ facilityType: 'ON_STREET', contributingSourceKeys: ['izelman-roadside-parking'] }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getAllByText('İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)')).toHaveLength(2);
+  });
+
+  // DQ-13
+  it('gives the credits of the data beside its source', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByRole, getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    fireEvent.press(getByRole('button', { name: 'Veri kaynakları ve lisanslar' }));
+    expect(getByText('İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)')).toBeTruthy();
+  });
+
+  // PG-22: only the drivers in front of a car park see that its row is wrong.
+  it('leads to a mail to us with the name and the id of the car park in the subject', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ displayName: 'Çankaya Katlı Otoparkı' }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByRole } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    fireEvent.press(getByRole('button', { name: 'Bilgiler yanlış mı? Bize yazın' }));
+    const subject = `Otopark bilgisi: Çankaya Katlı Otoparkı (${mockFacilityId})`;
+    expect(jest.requireMock('expo-linking').openURL).toHaveBeenCalledWith(
+      `mailto:info@parkio.dev?subject=${encodeURIComponent(subject)}`,
+    );
+  });
+
+  // Product question (a). Without a type and an operator the section has nothing else in it.
+  it('says when a car park is open and what the city says about paying', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ facilityType: 'UNKNOWN', openAroundTheClock: true, firstFreeMinutes: 15 }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByLabelText, getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('TESİS BİLGİSİ')).toBeTruthy();
+    expect(getByLabelText('Çalışma saatleri: 24 saat açık')).toBeTruthy();
+    expect(getByLabelText('Ücret: İlk 15 dakika ücretsiz')).toBeTruthy();
+  });
+
+  it.each([
+    ['hours', { openingHours: { opens: '08:00', closes: '20:00' } }, 2],
+    ['the price', { paid: true }, 2],
+    ['neither', {}, 1],
+  ] as const)('repeats the age of the list under what it says: %s', (_what, terms, times) => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ sourceListDate: '2022-11-28', ...terms }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getAllByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getAllByText('Belediye listesi, Kasım 2022')).toHaveLength(times);
+  });
+
+  // DQ-1
+  it.each([59, null])('says that a car park is closed in place of its access and occupancy (%s places)', (capacityTotal) => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({
+        openState: 'CLOSED',
+        accessClassification: 'PUBLIC',
+        capacityTotal,
+        availableSpaces: null,
+        occupiedSpaces: null,
+        freshness: 'UNAVAILABLE',
+        availabilityFreshness: 'UNAVAILABLE',
+      }),
+      dataUpdatedAt: Date.now(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('Şu anda kapalı')).toBeTruthy();
+    expect(queryByText('Herkese açık')).toBeNull();
+    expect(queryByText('Canlı doluluk paylaşılmıyor')).toBeNull();
+    // No heading without anything under it.
+    for (const text of ['DOLULUK', 'Toplam kapasite', '59']) {
+      expect(queryByText(text) !== null).toBe(capacityTotal !== null);
+    }
   });
 
   // MMAP-13: an open detail never read the counts again; they only aged until hidden.

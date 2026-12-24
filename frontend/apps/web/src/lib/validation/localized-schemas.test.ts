@@ -44,8 +44,8 @@ describe('localized auth schemas', () => {
     ['A', 'Enter your name (at least 2 characters)'],
     ['\u3000A\u3000', 'Enter your name (at least 2 characters)'],
     ['a'.repeat(51), 'Name must be 50 characters or fewer'],
-    ['Ada\u0007', 'Full name: check this value.'],
-    ['Ada\t', 'Full name: check this value.'],
+    ['Ada\u0007', 'Display name: check this value.'],
+    ['Ada\t', 'Display name: check this value.'],
   ])('refuses the display name %j as the server does, and says why', async (displayName, message) => {
     await withLocale('en');
     const result = createRegisterProfileSchema(t).safeParse({ ...valid, displayName });

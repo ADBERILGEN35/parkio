@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { AccessibilityInfo, FlatList, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
@@ -22,9 +22,10 @@ import {
   myNotificationsQueryOptions,
   type NotificationPages,
 } from '@/data/query-options/notifications';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
-import { localizeNotification } from '@/features/notifications/localizeNotification';
+import { isModerationNotification, localizeNotification } from '@/features/notifications/localizeNotification';
 import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -35,9 +36,9 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 type Filter = 'all' | 'unread' | 'moderation' | 'gamification';
 
-const FILTER_TYPES: Record<Exclude<Filter, 'all' | 'unread'>, NotificationType[]> = {
-  moderation: ['WARNING', 'SYSTEM'],
-  gamification: ['LEVEL_UP', 'POINT_EARNED'],
+const FILTER_RULES: Record<Exclude<Filter, 'all' | 'unread'>, (item: AppNotification) => boolean> = {
+  moderation: isModerationNotification,
+  gamification: (item) => item.type === 'LEVEL_UP' || item.type === 'POINT_EARNED',
 };
 
 const TYPE_ICON: Record<NotificationType, React.ComponentProps<typeof MaterialCommunityIcons>['name']> = {
@@ -109,7 +110,7 @@ export default function NotificationsScreen() {
   // The badge's count, fetched with the list. It also covers older ones the list has not loaded.
   const unreadCount = useUnreadNotificationCount({ withList: true });
 
-  const markRead = useMutation({
+  const markRead = useSessionMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
     onSuccess: (updated) => {
       queryClient.setQueryData<NotificationPages>(
@@ -126,7 +127,7 @@ export default function NotificationsScreen() {
    * loaded included, so the count reaches zero. Then the list and the count are fetched again.
    * When it fails, the screen says why under the action, which stays to try again (#753).
    */
-  const markAllRead = useMutation({
+  const markAllRead = useSessionMutation({
     mutationFn: () => notificationsApi.markAllRead(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
@@ -145,7 +146,7 @@ export default function NotificationsScreen() {
       case 'unread':
         return unread;
       default:
-        return notifications.filter((item) => FILTER_TYPES[filter].includes(item.type));
+        return notifications.filter(FILTER_RULES[filter]);
     }
   }, [notifications, unread, filter]);
 
@@ -329,6 +330,14 @@ export default function NotificationsScreen() {
                 accessibilityRole="button"
                 // No other screen shows the text, so a screen reader hears it here.
                 accessibilityLabel={`${copy.title}. ${copy.body}`}
+                accessibilityValue={{
+                  text: [
+                    isUnread ? t('notifications.filter.unread') : null,
+                    formatRelative(item.createdAt, now, locale),
+                  ]
+                    .filter(Boolean)
+                    .join(', '),
+                }}
               >
                 <View
                   style={[
@@ -369,7 +378,7 @@ export default function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, paddingBottom: 6 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 20, paddingBottom: 6 },
   markAll: { alignItems: 'flex-end', paddingHorizontal: 14 },
   markAllError: { paddingHorizontal: 6, paddingBottom: 4, textAlign: 'right' },
   // As the sign-in form shows a trace id (TextField).

@@ -3,6 +3,7 @@ package com.parkio.parking.externalsource.osm;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -14,6 +15,11 @@ public final class OsmDisplayLabelPolicy {
     public static final String POLICY_V1 = "osm-label-v1";
     public static final String POLICY_LEGACY = "legacy";
     public static final int MAX_PUBLIC_LABEL_LENGTH = 120;
+    public static final String LEGACY_LABEL_PREFIX = "OSM parking ";
+    /** What the policy writes for a row without a name, an operator or a brand. */
+    public static final Set<String> LABELS_WITHOUT_A_NAME = Set.of(
+            "Otopark", "Park Et ve Devam Et Otoparkı", "Yer Altı Otoparkı", "Katlı Otopark", "Kapalı Otopark",
+            "Açık Otopark");
 
     private static final Pattern OSM_ID =
             Pattern.compile("(?i)^(node|way|relation)\\s*/\\s*\\d+$");
@@ -71,7 +77,7 @@ public final class OsmDisplayLabelPolicy {
                     name, OsmDisplayLabelOutcome.REAL_NAME_SELECTED, POLICY_LEGACY,
                     stats.invalidRejected, stats.technicalIdRejected);
         }
-        String technical = "OSM parking " + externalId;
+        String technical = LEGACY_LABEL_PREFIX + externalId;
         return new OsmDisplayLabelSelection(
                 technical, OsmDisplayLabelOutcome.LEGACY_TECHNICAL, POLICY_LEGACY,
                 stats.invalidRejected, stats.technicalIdRejected);
@@ -117,6 +123,11 @@ public final class OsmDisplayLabelPolicy {
             return selection(typeLabel, OsmDisplayLabelOutcome.TYPE_FALLBACK, stats);
         }
         return selection("Otopark", OsmDisplayLabelOutcome.NEUTRAL_FALLBACK, stats);
+    }
+
+    /** Whether a stored label says which car park it is, and not only that there is one. */
+    public static boolean namesThePlace(String label) {
+        return !LABELS_WITHOUT_A_NAME.contains(label) && !label.startsWith(LEGACY_LABEL_PREFIX);
     }
 
     private static OsmDisplayLabelSelection selection(

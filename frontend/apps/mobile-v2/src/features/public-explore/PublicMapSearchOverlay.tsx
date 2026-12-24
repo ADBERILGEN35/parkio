@@ -94,7 +94,7 @@ export function PublicMapSearchOverlay({
   const transportError = offline || (searching && places.isError && !rateLimited);
   const nothingFound = searching && loadState === 'ready' && !places.isFetching;
   // Repeated provider hits are one row (VM-N3).
-  const results = searching ? placeRows(places.data ?? []) : [];
+  const results = searching ? placeRows(places.data ?? [], t('assistant.titleFallback.offStreet')) : [];
   const empty = nothingFound && results.length === 0;
 
   const inputValue =

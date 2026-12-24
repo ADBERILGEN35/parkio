@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AssistantDestinationOrigin,
   Destination,
@@ -8,6 +8,7 @@ import type {
 } from '@parkio/types';
 import { placesKeys } from '@/data/keys';
 import { recommendationsQueryOptions } from '@/data/query-options/recommendations';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { placesApi, parkingApi } from '@/services/api';
 import { assistantDestinationIdentityKey } from './assistantDestinationKey';
 import { useAssistantDestinationStore } from './assistantStore';
@@ -84,7 +85,7 @@ export function useSmartParkingAssistant({
     enabled: enabled && destination != null,
   });
 
-  const confirmMutation = useMutation({
+  const confirmMutation = useSessionMutation({
     mutationFn: (dest: NonNullable<typeof destination>) =>
       placesApi.confirmRecentDestination(dest),
     onSuccess: () => {

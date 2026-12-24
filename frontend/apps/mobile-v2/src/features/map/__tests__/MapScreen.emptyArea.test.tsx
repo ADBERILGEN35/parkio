@@ -7,6 +7,7 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 const mockNearbySpots = jest.fn();
 const mockNearbyMunicipal = jest.fn();
 const mockFlyTo = jest.fn();
+const mockRefresh = jest.fn(async (): Promise<LatLng | null> => null);
 const mockPosition: { current: LatLng } = { current: { lat: 0, lng: 0 } };
 const mockMapProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
 const mockOverlayProps: { current: Record<string, unknown> } = { current: {} };
@@ -70,7 +71,7 @@ jest.mock('@/features/map/hooks', () => ({
     accuracy: 12,
     error: null,
     request: jest.fn(async () => null),
-    refresh: jest.fn(async () => null),
+    refresh: () => mockRefresh(),
   }),
   useAccessPolicy: () => ({ data: null }),
   useNearbySpots: (...args: unknown[]) => mockNearbySpots(...args),
@@ -185,6 +186,20 @@ describe('MapScreen where a search finds nothing', () => {
 
     mockPosition.current = BORNOVA;
     view.rerender(<MapScreen />);
+    expect(lastSearch(mockNearbySpots)).toEqual(search);
+    expect(mockFlyTo).not.toHaveBeenCalled();
+  });
+
+  it.each(CHOICES)('stays with %s when a position that was asked for before arrives', async (_name, press, search) => {
+    let deliver: (position: LatLng) => void = () => undefined;
+    mockRefresh.mockReturnValueOnce(new Promise((resolve) => { deliver = resolve; }));
+    mockPosition.current = ANKARA;
+    renderWithProviders(<MapScreen />);
+    act(() => void (mockOverlayProps.current.onLocate as () => Promise<void>)());
+    fireEvent.press(screen.getByRole('button', { name: press }));
+    mockFlyTo.mockClear();
+
+    await act(async () => deliver(BORNOVA));
     expect(lastSearch(mockNearbySpots)).toEqual(search);
     expect(mockFlyTo).not.toHaveBeenCalled();
   });

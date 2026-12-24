@@ -120,3 +120,14 @@ it('draws a full car park in the colour of a refusal', () => {
   expect(html).toMatch(/\.pk-muni-kind-full \{ background: #BA1A1A/);
   expect(html).toMatch(/full: 1/);
 });
+
+/** DQ-1: not by its colour alone, the letter is crossed out too. */
+it.each(['closed', 'out_of_service'])('draws a car park that is closed now grey and crossed out (%s)', (kind) => {
+  const html = buildMapHtml({ center: { lat: 38.42, lng: 27.14 }, zoom: 12, mode: 'light', colors });
+  const rules = [...html.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const styleOf = (selector: string) =>
+    rules.filter(([, selectors]) => selectors.split(',').some((one) => one.trim() === selector)).map(([, , style]) => style).join(' ');
+  expect(styleOf(`.pk-muni-kind-${kind}`)).toContain('background: #727687');
+  expect(styleOf(`.pk-muni-kind-${kind} .pk-muni-p`)).toContain('line-through');
+  expect(html).toMatch(new RegExp(`${kind}: 1`));
+});

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UserPreference } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -8,6 +8,7 @@ import { Chip } from '@/components/ui/Chip';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { meKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatRadius } from '@/lib/time';
@@ -46,7 +47,7 @@ export function SmartReturnDistanceCard() {
   const { colors } = theme;
   const preferences = useQuery(myPreferencesQueryOptions());
 
-  const update = useMutation({
+  const update = useSessionMutation({
     mutationFn: (preferredRadiusMeters: number) => usersApi.updateMyPreferences({ preferredRadiusMeters }),
     onSuccess: (updated: UserPreference) => queryClient.setQueryData(meKeys.preferences(), updated),
     onError: (error) => toast.show(describeApiError(error, t).message, 'error'),

@@ -27,6 +27,12 @@ export const LABELLED_ENUMS = Object.freeze([
     // `all` labels the status filter's "every status" option, which is not a status.
     labels: { namespace: 'admin', key: 'status', extraKeys: ['all'] },
   },
+  {
+    name: 'AdminAuditAction',
+    javaEnum: 'services/auth-service/src/main/java/com/parkio/auth/domain/admin/AdminAuditAction.java',
+    mirror: { file: 'frontend/packages/types/src/admin.ts', constant: 'ADMIN_AUDIT_ACTIONS' },
+    labels: { namespace: 'admin', key: 'audit.actions', extraKeys: [] },
+  },
 ]);
 
 export const LOCALES = Object.freeze(['tr', 'en']);
@@ -93,11 +99,12 @@ export function enumLabelProblems({ name, constants, mirror, labels, extraKeys =
   return problems;
 }
 
+/** `key` may name a deeper object, as in `audit.actions`. */
 async function readLabels(repoRoot, { namespace, key }) {
   const labels = {};
   for (const locale of LOCALES) {
     const catalogue = JSON.parse(await readFile(path.join(repoRoot, localeFile(locale, namespace)), 'utf8'));
-    labels[locale] = catalogue[key];
+    labels[locale] = key.split('.').reduce((section, part) => section?.[part], catalogue);
   }
   return labels;
 }

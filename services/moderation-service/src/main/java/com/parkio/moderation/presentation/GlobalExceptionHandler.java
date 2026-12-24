@@ -136,7 +136,7 @@ public class GlobalExceptionHandler {
             case CASE_NOT_FOUND, APPEAL_NOT_FOUND, SPOT_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DUPLICATE_REPORT, DUPLICATE_APPEAL, CASE_NOT_RESOLVED, CASE_NOT_APPEALABLE,
                  INVALID_CASE_STATE, INVALID_APPEAL_STATE, CASE_EXPIRED, CASE_ASSIGNED,
-                 SPOT_REPORT_WINDOW_CLOSED -> HttpStatus.CONFLICT;
+                 SPOT_REPORT_WINDOW_CLOSED, SPOT_OWNER_UNKNOWN -> HttpStatus.CONFLICT;
             case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
         };
     }

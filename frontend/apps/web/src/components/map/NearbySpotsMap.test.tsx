@@ -394,7 +394,15 @@ describe('NearbySpotsMap', () => {
       makeSpot({ id: 'taken', latitude: 41.11, longitude: 29.11, addressText: 'First Spot', communityWarning: 'MAYBE_TAKEN' }),
       makeSpot({ id: 'risky', latitude: 41.22, longitude: 29.22, addressText: null, communityWarning: 'REPORTED_RISKY' }),
       makeSpot({ id: 'newer', latitude: 41.33, longitude: 29.33, addressText: 'Third Spot', communityWarning: 'SOMETHING_NEWER' }),
-      makeSpot({ id: 'clean', latitude: 41.44, longitude: 29.44, addressText: 'Fourth Spot', communityWarning: null }),
+      // The colour of the ring is all a sighted reader has of the age: the name says it (AY-9).
+      makeSpot({
+        id: 'clean',
+        latitude: 41.44,
+        longitude: 29.44,
+        addressText: 'Fourth Spot',
+        communityWarning: null,
+        updatedAt: new Date().toISOString(),
+      }),
     ];
     const { container } = renderWithProviders(
       <NearbySpotsMap center={{ lat: 41, lng: 29 }} spots={reported} onPickCenter={() => undefined} />,
@@ -402,10 +410,10 @@ describe('NearbySpotsMap', () => {
 
     const markers = screen.getAllByTestId('community-spot-marker');
     expect(markers.map((marker) => marker.getAttribute('aria-label'))).toEqual([
-      'Community parking spot near First Spot, Active. May be taken',
-      'Community parking spot, Active. Problem reported',
-      'Community parking spot near Third Spot, Active',
-      'Community parking spot near Fourth Spot, Active',
+      'Community parking spot near First Spot, Active. May be taken. Freshness Stale',
+      'Community parking spot, Active. Problem reported. Freshness Stale',
+      'Community parking spot near Third Spot, Active. Freshness Stale',
+      'Community parking spot near Fourth Spot, Active. Recently updated',
     ]);
     expect(markers.map((marker) => marker.dataset.communityWarning ?? null)).toEqual([
       'MAYBE_TAKEN',
@@ -432,7 +440,7 @@ describe('NearbySpotsMap', () => {
       );
       expect(screen.getByTestId('community-spot-marker')).toHaveAttribute(
         'aria-label',
-        'Kordon yakınında topluluk park yeri, Aktif. Dolu olabilir',
+        'Kordon yakınında topluluk park yeri, Aktif. Dolu olabilir. Tazelik Eski',
       );
     } finally {
       await withLocale('en');

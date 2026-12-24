@@ -1,4 +1,4 @@
-import { AccountNotActiveError, ParkioApiError, toParkioError } from '@parkio/api-client';
+import { AccountNotActiveError, NetworkError, ParkioApiError, toParkioError } from '@parkio/api-client';
 import { API_ERROR_CATALOGUE, type CataloguedErrorCode } from '@parkio/types';
 import { tr } from '@/i18n/translations';
 import { interpolate } from '@/i18n/LocaleProvider';
@@ -87,9 +87,20 @@ describe('describeApiError', () => {
     expect(described.traceId).toBe('trc_123');
   });
 
-  it('treats an envelope-less UNKNOWN_ERROR as a network failure', () => {
-    const described = describeApiError(apiError(500, 'UNKNOWN_ERROR', 'x', ''), t);
-    expect(described.message).toBe(tr['common.error.network']);
+  // CT-5: an answer did arrive (a request without one is a NetworkError), so the phone is online.
+  // Caddy's 502 while the gateway restarts has no body.
+  it.each([500, 502, 503, 504])('describes a %i without a body as the service being away', (status) => {
+    const described = describeApiError(toParkioError(status, ''), t);
+    expect(described.message).toBe(tr['apiError.SERVICE_UNAVAILABLE']);
+    expect(described.traceId).toBeNull();
+  });
+
+  it('describes a 4xx without a body with the generic line, not as a lost connection', () => {
+    expect(describeApiError(toParkioError(413, ''), t).message).toBe(tr['common.error.generic']);
+  });
+
+  it('still describes a request without an answer as a lost connection', () => {
+    expect(describeApiError(new NetworkError('offline'), t).message).toBe(tr['common.error.network']);
   });
 
   it('falls back to the generic line for unknown errors', () => {

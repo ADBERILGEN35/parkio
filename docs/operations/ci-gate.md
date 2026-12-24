@@ -46,7 +46,10 @@ approving review, so whoever merges must look in the diff for:
 
 - a change to `ci-gate.yml`; the gate's unit tests also run in its job before the base version is taken;
 - a workflow or job that is removed: the gate notices only the removal of one with an `evidence` entry;
-- a narrower `pull_request` trigger or path filter: the workflow is then no longer required;
+- a narrower `pull_request` trigger or path filter: the workflow is then no longer required. For the
+  long checks `scripts/ci/test_workflow_path_filters.py` compares the filter with the files that their
+  steps, scripts, Compose files, Dockerfiles and tests name; a new exception in that file needs the same
+  look;
 - `continue-on-error: true` on a job: it is then reported, not judged;
 - a step or script that prints test evidence, or that runs fewer tests above the minimum.
 
@@ -86,16 +89,24 @@ or job that no longer exists fails the gate as stale, unless it has a `transitio
 - `allowed_skips`: jobs that skip on pull requests by design, each with its reason. Examples are
   the invite-production dispatch-only jobs, the scheduled staging restore, and CodeQL while
   `CODEQL_ENABLED` is off.
-- `evidence`: a log pattern whose numbers are summed, and a minimum. Today:
+- `evidence`: a log pattern whose numbers are summed, and a minimum. The minimums of the large suites are
+  about five sixths of what ran on 2026-12-23. Losing some tests stays green; a wrong `include`, tag
+  or `--filter` that leaves a handful does not. Raise them now and then. A change that removes many tests
+  on purpose lowers them first, in a pull request of its own ([above](#the-base-branch-decides)). Today:
   - Image build dependency cache tests: unittest's `Ran N tests`, at least 36 (#638, #653, #1120). The
     suite requires its minimum to be its own test count, so a change that adds a test raises the
     minimum in the same pull request. Dropping one takes two ([above](#the-base-branch-decides)).
   - Backend unit tests: `Unit test evidence: N tests`, printed by `scripts/ci/junit_summary.py`
-    after `./gradlew build`. N is the number of tests that ran. Skipped tests are printed beside it
-    and not counted, so the gate fails a job that skipped all its tests.
-  - Integration tests: `Integration test evidence: N tests`, printed the same way.
-  - Frontend vitest: `Tests N passed`.
-  - Mobile-v2 jest: `Tests: N passed`.
+    after `./gradlew build`, at least 5,000 (5,947 ran). N is the number of tests that ran. Skipped
+    tests are printed beside it and not counted. The same line names the number of modules in which tests
+    ran, and all twelve must be there.
+  - Integration tests: `Integration test evidence: N tests`, printed the same way. The smallest shard has
+    five tests, so each shard needs one, and all together (`min_all_jobs`) need 1,000 (1,236 ran). Each
+    shard also fails by itself when one of its modules ran no test (`integration_shards.py record`).
+  - Frontend vitest: `Tests N passed`, at least 4,000 (4,722 ran: 3,586 of the web app, 955 of the shared
+    packages, and 181 of the web app that run a second time in its focused suites).
+  - Texts of the web app in Turkish and English: `i18n parity OK: N texts`, at least 1,700 (2,058 compared).
+  - Mobile-v2 jest: `Tests: N passed`, at least 1,800 (2,150 ran).
   - N-02 operator script stub test: `passed=N failed=0`, at least 90.
   - Restore drill 01 source guards: one rule per suite (#609, #640). The job prints
     `Recovery evidence contract suite evidence: N tests` and
@@ -141,8 +152,8 @@ The alternatives were looked at on 2026-12-23, and each makes the gate weaker or
 ## Limitations
 
 - **Evidence is per job.** A pattern is summed over the job's whole log. Frontend CI sums every
-  package's vitest run, so one package dropping to zero tests is not noticed while the others still
-  run tests. The backend sums its modules the same way.
+  package's vitest run, so a small package dropping to zero tests is not noticed while the others still
+  run theirs. The backend sums its modules the same way, but it also counts them.
 - **Cached test results count.** The unit-test evidence counts the JUnit XML that Gradle restores
   for a test task taken from its build cache. Integration tests are never cached (the reuse guard
   in the integration workflow).

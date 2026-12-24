@@ -217,9 +217,13 @@ public class ParkingSessionController {
                 sessionService.confirmActiveSession(requireUserId(userId), sessionId));
     }
 
-    @Operation(operationId = "completeParkingSession", summary = "Complete an active parking session")
+    @Operation(operationId = "completeParkingSession", summary = "Complete an active parking session",
+            description = "Ends a session its user has left. For the record of a community claim, ending it "
+                    + "before claimUndoableUntil gives the spot back exactly as a cancel does: the answer is "
+                    + "then CANCELLED with a claimUndoResult, not COMPLETED.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Parking session completed",
+            @ApiResponse(responseCode = "200",
+                    description = "Parking session completed, or cancelled inside the undo window of its claim",
                     content = @Content(schema = @Schema(implementation = ParkingSessionResponse.class),
                             examples = @ExampleObject(name = "completedSession",
                                     value = ParkingSessionOpenApiExamples.COMPLETED_RESPONSE))),
@@ -394,7 +398,7 @@ public class ParkingSessionController {
                 () -> IdempotentResponse.first(
                         200,
                         ParkingSessionResponse.from(complete
-                                ? sessionService.completeSession(ownerId, sessionId)
+                                ? parkingService.completeParkingSession(ownerId, sessionId)
                                 : parkingService.cancelParkingSession(ownerId, sessionId))))
                 .body();
     }

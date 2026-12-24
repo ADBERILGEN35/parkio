@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { toParkioError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import { LocationStep } from '../steps/LocationStep';
@@ -13,6 +14,9 @@ const mockPlaces = {
   ],
   isFetching: false,
 };
+
+/** What the search answers for a text of three letters or more. */
+let mockAnswer: Record<string, unknown> = mockPlaces;
 
 const mockMap: { onMoveEnd?: (event: { lat: number; lng: number; byGesture?: boolean }) => void } = {};
 jest.mock('@/features/map/MapSurface', () => ({
@@ -32,7 +36,7 @@ jest.mock('@/features/map/hooks', () => ({
     request: jest.fn(async () => ({ lat: 38.4, lng: 27.1 })),
     refresh: jest.fn(async () => ({ lat: 38.4, lng: 27.1 })),
   }),
-  usePlaceSearch: (query: string) => (query.length >= 3 ? mockPlaces : { data: undefined }),
+  usePlaceSearch: (query: string) => (query.length >= 3 ? mockAnswer : { data: undefined }),
 }));
 
 async function flush() {
@@ -43,6 +47,7 @@ async function flush() {
 
 describe('LocationStep address search', () => {
   beforeEach(() => {
+    mockAnswer = mockPlaces;
     useShareDraftStore.getState().reset();
     useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 }, { source: 'gps', accuracy: 7 });
   });
@@ -144,5 +149,51 @@ describe('LocationStep address search', () => {
     await flush();
 
     expect(useShareDraftStore.getState().addressText).toBe('Kapının önü');
+  });
+
+  // AY-17: "the pin follows" was not true for words that are only typed.
+  describe('typed words without a pick', () => {
+    const typed = 'Örnek Caddesi';
+    const NOT_MOVED = /^Pin yazdığınız adrese taşınmadı/;
+
+    it('says that the pin has not moved, until a suggestion is picked', async () => {
+      renderWithProviders(<LocationStep />);
+      await flush();
+      const field = screen.getByPlaceholderText('Cadde, mahalle veya yer adı');
+      expect(screen.getByText('Adres yazın ve çıkan önerilerden birini seçin; pin oraya taşınır.')).toBeOnTheScreen();
+      expect(screen.queryByText(NOT_MOVED)).toBeNull();
+
+      fireEvent.changeText(field, typed);
+      expect(screen.getByText(NOT_MOVED)).toBeOnTheScreen();
+      expect(useShareDraftStore.getState().location).toEqual({ latitude: 38.41, longitude: 27.12 });
+
+      fireEvent.press(screen.getByLabelText('Synthetic Gar, North Quarter'));
+      expect(screen.queryByText(NOT_MOVED)).toBeNull();
+    });
+
+    it('still says it when the step opens again with the same words', async () => {
+      useShareDraftStore.getState().setAddressText(typed);
+      renderWithProviders(<LocationStep />);
+      await flush();
+      expect(screen.getByText(NOT_MOVED)).toBeOnTheScreen();
+    });
+
+    it('says that no address was found', async () => {
+      mockAnswer = { data: [], isFetching: false };
+      renderWithProviders(<LocationStep />);
+      await flush();
+      fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), typed);
+      expect(screen.getByText('Adres bulunamadı; pini haritada siz yerleştirin.')).toBeOnTheScreen();
+    });
+
+    it('says that the search failed', async () => {
+      const error = toParkioError(503, undefined);
+      mockAnswer = { data: undefined, isError: true, error, fetchStatus: 'idle', isFetching: false };
+      renderWithProviders(<LocationStep />);
+      await flush();
+      fireEvent.changeText(screen.getByPlaceholderText('Cadde, mahalle veya yer adı'), typed);
+      expect(screen.getByText(/^Arama şu anda yapılamıyor\./)).toBeOnTheScreen();
+      expect(screen.queryByText(/^Adres bulunamadı/)).toBeNull();
+    });
   });
 });

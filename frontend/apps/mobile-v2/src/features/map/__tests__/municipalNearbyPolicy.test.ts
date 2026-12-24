@@ -18,7 +18,10 @@ jest.mock('@/config/env', () => ({
 
 jest.mock('@/services/api', () => ({
   parkingApi: {
-    getNearbyMunicipalFacilities: jest.fn(async () => []),
+    getNearbyMunicipalFacilitiesWithRoadsideFlag: jest.fn(async () => ({
+      facilities: [],
+      roadsidePublished: null,
+    })),
     getNearbySpots: jest.fn(async () => []),
   },
 }));
@@ -50,7 +53,7 @@ describe('municipal nearby query integration policy', () => {
     });
     expect(options.enabled).toBe(true);
     await options.queryFn!({ signal } as never);
-    expect(api.parkingApi.getNearbyMunicipalFacilities).toHaveBeenCalledWith(
+    expect(api.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).toHaveBeenCalledWith(
       expect.objectContaining({
         lat: 38.42,
         lng: 27.14,

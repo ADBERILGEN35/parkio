@@ -1,8 +1,14 @@
 import { Alert, BackHandler, Linking } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
-import type { GeocodeResult, PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import {
+  IZELMAN_ROADSIDE_SOURCE_LABEL,
+  type GeocodeResult,
+  type PublicExploreDiscovery,
+  type PublicExploreFacility,
+} from '@parkio/types';
 import { tr } from '@/i18n/translations';
+import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockUseQuery = jest.fn();
@@ -14,9 +20,11 @@ const mockMap = {
   setDestinationMarker: jest.fn(),
   flyTo: jest.fn(),
   fitBounds: jest.fn(),
+  retry: jest.fn(),
 };
 let mockMapProps: {
   onReady?: () => void;
+  onError?: (code: string) => void;
   initialCenter?: { lat: number; lng: number };
   initialZoom?: number;
   onMunicipalTap?: (id: string) => void;
@@ -171,6 +179,8 @@ describe('PublicExploreScreen map behaviour', () => {
     mockUseQuery.mockReturnValue(answer([facility]));
   });
 
+  afterEach(() => writeJson('locale', 'tr'));
+
   it('sends markers, the user dot and the destination again after the map document reloads', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -192,6 +202,20 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(mockMap.fitBounds).toHaveBeenCalledTimes(1);
   });
 
+  // DQ-11
+  it("names the source of a street on its pin, in the reader's language", async () => {
+    await writeJson('locale', 'en');
+    const street = { ...facility, facilityType: 'ON_STREET', sourceLabel: 'İZELMAN roadside' } as const;
+    mockUseQuery.mockReturnValue(answer([street]));
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    await waitFor(() =>
+      expect(mockMap.setMunicipalFacilities).toHaveBeenLastCalledWith([
+        expect.objectContaining({ accessibilityLabel: expect.stringContaining('İZELMAN (street parking)') }),
+      ]),
+    );
+  });
+
   it('moves the camera to a picked place that has no facilities nearby', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -203,6 +227,37 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(mockMap.flyTo).toHaveBeenCalledWith(
       expect.objectContaining({ lat: farPlace.lat, lng: farPlace.lng, zoom: LOCATED_ZOOM }),
     );
+  });
+
+  // Product question (c): the answer that a visitor reads holds the position of the car park.
+  it('opens directions to a car park without an account', async () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    fireEvent.press(screen.getByRole('button', { name: "Google Maps'te aç" }));
+    await waitFor(() =>
+      expect(jest.requireMock('expo-linking').openURL).toHaveBeenCalledWith(
+        expect.stringMatching(/^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=38\.46/),
+      ),
+    );
+  });
+
+  // PG-23: an older server answers "not found" for the page of a street, after the visitor signed in.
+  it.each([
+    ['has', '2022-11-25', true],
+    ['has not', undefined, false],
+  ])('leads to the details of a street where the server %s its page', (_, sourceListDate, offered) => {
+    const street = {
+      ...facility,
+      facilityType: 'ON_STREET' as const,
+      sourceLabel: IZELMAN_ROADSIDE_SOURCE_LABEL,
+      ...(sourceListDate ? { sourceListDate } : {}),
+    };
+    mockUseQuery.mockReturnValue(answer([street]));
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onMunicipalTap?.(street.id));
+    expect(screen.getByRole('button', { name: tr['map.municipal.openInMaps'] })).toBeOnTheScreen();
+    const details = screen.queryByRole('button', { name: tr['publicExplore.preview.viewDetails'] });
+    expect(details !== null).toBe(offered);
   });
 
   // PG-7: a visitor who looks for Ankara read "none here", and nowhere that data exists for two cities.
@@ -227,6 +282,24 @@ describe('PublicExploreScreen map behaviour', () => {
     // The first position arrives only now: the map stays where the visitor asked to be.
     mockLocation = location();
     view.rerender(<PublicExploreScreen />);
+    expect(lastQueryOrigin()).toContain(String(DEFAULT_MAP_CENTER.lat));
+  });
+
+  it('stays with the covered city when a position that was asked for before arrives', async () => {
+    let deliver: (position: LatLng) => void = () => undefined;
+    const refresh = jest.fn(() => new Promise<LatLng>((resolve) => { deliver = resolve; }));
+    mockUseQuery.mockReturnValue(answer([]));
+    mockLocation = location({ refresh });
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+    fireEvent.press(screen.getByRole('button', { name: 'Konumuma git' }));
+    fireEvent.press(screen.getByRole('button', { name: "İzmir'i göster" }));
+    mockMap.flyTo.mockClear();
+
+    await act(async () => deliver(HOME));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
     expect(lastQueryOrigin()).toContain(String(DEFAULT_MAP_CENTER.lat));
   });
 
@@ -332,6 +405,33 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(screen.getByRole('button', { name: tr['common.retry'] })).toBeOnTheScreen();
   });
 
+  // MB-27: the signed-in map lists its results when it cannot be drawn; here nothing was left.
+  it('lists the car parks when the map cannot start, until it is back', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onError?.('webgl-unsupported'));
+
+    expect(screen.getByText('Yakındaki park yerleri')).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: /^Sentetik Otopark, / }));
+    expect(screen.getByText(tr['publicExplore.preview.viewDetails'])).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: tr['map.list.retryMap'] }));
+    expect(mockMap.retry).toHaveBeenCalledTimes(1);
+    act(() => mockMapProps.onReady?.());
+    expect(screen.queryByText('Yakındaki park yerleri')).toBeNull();
+  });
+
+  it('asks again from the list when the search has failed as well', () => {
+    const refetch = jest.fn();
+    mockUseQuery.mockReturnValue(
+      answer([], { data: undefined, error: new Error('down'), isError: true, isSuccess: false, refetch }),
+    );
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onError?.('timeout'));
+
+    fireEvent.press(screen.getByTestId('map-list-retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for the answer of the new place before deciding it is empty', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -370,6 +470,26 @@ describe('PublicExploreScreen map behaviour', () => {
       expect.objectContaining({ lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng }),
     );
     expect(screen.getByText('Konumunuz alınamadı. Bir yer arayarak devam edebilirsiniz.')).toBeTruthy();
+  });
+
+  // MB-21
+  it('shows that it is looking, and says after ten seconds that no position came', async () => {
+    jest.useFakeTimers();
+    try {
+      const never = jest.fn(() => new Promise(() => undefined));
+      mockLocation = location({ request: never, refresh: never });
+      renderWithProviders(<PublicExploreScreen />);
+      const button = () => screen.getByRole('button', { name: 'Konumuma git' });
+      fireEvent.press(button());
+      expect(button()).toBeBusy();
+      expect(screen.queryByText(tr['publicExplore.location.unavailable'])).toBeNull();
+
+      await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
+      expect(screen.getByText(tr['publicExplore.location.unavailable'])).toBeOnTheScreen();
+      expect(button()).not.toBeBusy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('stops saying "near you" once the only fix is old', () => {

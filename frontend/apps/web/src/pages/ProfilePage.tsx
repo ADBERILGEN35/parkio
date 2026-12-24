@@ -2,6 +2,8 @@ import { Icon } from '@parkio/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
+import { HelpLinks } from '@/components/product/HelpLinks';
+import { SettingsSectionCard } from '@/components/product/SettingsSectionCard';
 import { frontendConfig } from '@/config/env';
 import { AccountCard } from './profile/AccountCard';
 import { LanguageCard } from './profile/LanguageCard';
@@ -131,6 +133,9 @@ export function ProfilePage({
               <ProfileDetailsCard />
               <LanguageCard />
               <AccountCard />
+              <SettingsSectionCard title={t('common:help.title')} icon="help">
+                <HelpLinks />
+              </SettingsSectionCard>
             </>
           ) : null}
           {section === 'vehicle' ? <VehicleCard /> : null}

@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Linking } from 'react-native';
-import { NetworkError } from '@parkio/api-client';
+import { NetworkError, toParkioError } from '@parkio/api-client';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { parkingKeys } from '@/data/keys';
@@ -24,6 +24,9 @@ jest.mock('@/services/api', () => ({
 jest.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: jest.fn(() => true),
 }));
+
+// The map of the pin picker needs the native web view.
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
 
 jest.mock('expo-location', () => ({
   Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
@@ -59,6 +62,7 @@ function createLocation(overrides: Partial<LocationState> = {}): LocationState {
     position: { lat: 41.0082, lng: 28.9784 },
     accuracy: 10,
     getAccuracy: () => 10,
+    requestPermission: jest.fn(async () => true),
     request: jest.fn(async () => ({ lat: 41.0082, lng: 28.9784 })),
     refresh: jest.fn(async () => ({ lat: 41.0082, lng: 28.9784 })),
     ...overrides,
@@ -162,11 +166,23 @@ describe('ParkHereStartControl', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('park-here-error')).toBeTruthy();
-      expect(screen.getByText('Bağlantı kesildi')).toBeTruthy();
+      expect(screen.getByText('Park kaydı doğrulanamadı')).toBeTruthy();
     });
     expect(screen.queryByText(/ECONNRESET/)).toBeNull();
     expect(screen.queryByText(/secret-stack/)).toBeNull();
     expect(screen.queryByText(/ACTIVE_PARKING/)).toBeNull();
+  });
+
+  it('does not blame the connection when the server answered with an error (CT-5)', async () => {
+    (api.parkingApi.startParkingSession as jest.Mock).mockRejectedValueOnce(
+      toParkioError(503, undefined),
+    );
+    renderControl();
+    fireEvent.press(await screen.findByRole('button', { name: 'Park ettim' }));
+
+    expect(await screen.findByTestId('park-here-error')).toBeTruthy();
+    expect(screen.getByText('Park kaydı doğrulanamadı')).toBeTruthy();
+    expect(screen.queryByText(/Bağlantı/)).toBeNull();
   });
 
   it('a location timeout shows Turkish copy and starts no session at the old position (#668)', async () => {
@@ -235,6 +251,28 @@ describe('ParkHereStartControl', () => {
     await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
     expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
     openSettings.mockRestore();
+  });
+
+  it('after a refusal, asks the system again while it still can', async () => {
+    const requestPermission = jest.fn(async () => false);
+    renderControl(
+      createLocation({
+        status: 'denied',
+        canAskAgain: true,
+        getCanAskAgain: () => true,
+        position: null,
+        requestPermission,
+      }),
+    );
+
+    await waitFor(() => expect(screen.getByTestId('park-here-start')).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'Park ettim' }));
+    const again = await screen.findByRole('button', { name: 'Devam' });
+    const asked = requestPermission.mock.calls.length;
+    fireEvent.press(again);
+
+    await waitFor(() => expect(requestPermission).toHaveBeenCalledTimes(asked + 1));
+    expect(api.parkingApi.startParkingSession).not.toHaveBeenCalled();
   });
 
   it('denied-cannot-ask-again offers open settings', async () => {

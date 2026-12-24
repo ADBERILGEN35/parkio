@@ -260,7 +260,7 @@ Full source keys are **never** metric tags. See
 
 ## 15. Rollback / kill-switch
 
-1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=false` (or unset) and restart
+1. Set `PARKIO_MUNICIPAL_OPS_QUALITY_REPORT_ENABLED=false` (or unset) and recreate
    parking-service ⇒ controller unregistered, endpoints 404.
 2. Code rollback: redeploy previous parking-service image.
 3. No data migration or cleanup required — report is read-only.

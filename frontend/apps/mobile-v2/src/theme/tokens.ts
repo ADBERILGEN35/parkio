@@ -116,6 +116,9 @@ export const darkColors: ThemeColors = {
   scrim: 'rgba(0,0,0,0.5)',
 };
 
+/** The smallest touch area (Apple HIG; WCAG 2.5.5), whatever size a control is drawn at. */
+export const MIN_TOUCH_TARGET = 44;
+
 /** 4/8pt spacing scale. */
 export const spacing = {
   xs: 4,

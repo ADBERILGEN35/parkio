@@ -825,10 +825,10 @@ class UserApplicationServiceTest {
                         "Konak", LocalTime.of(18, 30), 15));
         LocalDate promptDate = LocalDate.of(2026, 6, 6);
 
-        assertThat(service.claimDueSmartReturnPrompts(promptDate, 10))
+        assertThat(service.claimDueSmartReturnPrompts(promptDate, null, 10))
                 .singleElement()
                 .satisfies(c -> assertThat(c.userId()).isEqualTo(authUserId));
-        assertThat(service.claimDueSmartReturnPrompts(promptDate, 10)).isEmpty();
+        assertThat(service.claimDueSmartReturnPrompts(promptDate, null, 10)).isEmpty();
     }
 
     @Test
@@ -843,7 +843,7 @@ class UserApplicationServiceTest {
                         "Konak", LocalTime.of(18, 30), 15));
         service.updateMyPreferences(notificationsOffUser, new UpdatePreferencesCommand(null, false, null));
 
-        assertThat(service.claimDueSmartReturnPrompts(LocalDate.of(2026, 6, 6), 10)).isEmpty();
+        assertThat(service.claimDueSmartReturnPrompts(LocalDate.of(2026, 6, 6), null, 10)).isEmpty();
     }
 
     @Test
@@ -1035,7 +1035,7 @@ class UserApplicationServiceTest {
         service.updateMySmartReturnSettings(authUserId,
                 new UpdateSmartReturnSettingsCommand(false, null, null, null, null, null));
 
-        assertThat(service.claimDueSmartReturnPrompts(LocalDate.of(2026, 6, 6), 10)).isEmpty();
+        assertThat(service.claimDueSmartReturnPrompts(LocalDate.of(2026, 6, 6), null, 10)).isEmpty();
         assertThat(service.claimDueSmartReturnChecks(NOW, 10)).isEmpty();
     }
 
@@ -1452,8 +1452,13 @@ class UserApplicationServiceTest {
             return Optional.ofNullable(byProfile.get(userProfileId));
         }
 
+        /** Going on behind a user is the database's order of ids: {@code SmartReturnDuePromptsPostgresIT} covers it. */
         @Override
-        public List<UserPreference> claimDueSmartReturnPrompts(java.time.LocalDate promptDate, int limit) {
+        public List<UserPreference> claimDueSmartReturnPrompts(java.time.LocalDate promptDate, UUID afterProfileId,
+                                                               int limit) {
+            if (afterProfileId != null) {
+                throw new UnsupportedOperationException();
+            }
             return byProfile.values().stream()
                     .filter(p -> p.smartReturnEnabled() && p.notificationsEnabled() && p.hasHomeLocation())
                     .filter(p -> p.lastSmartReturnPromptDate() == null

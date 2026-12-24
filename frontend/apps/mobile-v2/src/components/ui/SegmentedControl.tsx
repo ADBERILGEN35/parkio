@@ -35,6 +35,8 @@ export function SegmentedControl<T extends string>({
             key={option.value}
             scaleTo={0.97}
             onPress={() => onChange(option.value)}
+            // Drawn 36 dp high.
+            hitSlop={{ top: 4, bottom: 4 }}
             accessibilityRole="button"
             accessibilityLabel={option.label}
             accessibilityState={{ selected }}

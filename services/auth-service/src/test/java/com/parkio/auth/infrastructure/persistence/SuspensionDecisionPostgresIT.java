@@ -2,6 +2,7 @@ package com.parkio.auth.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.auth.application.AuthApplicationService;
 import com.parkio.auth.application.admin.AdminApplicationService;
 import com.parkio.auth.application.event.UserRestoredEvent;
@@ -62,6 +63,7 @@ class SuspensionDecisionPostgresIT {
     @Autowired private AuthUserRepository users;
     @Autowired private RoleJpaRepository roles;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ObjectMapper objectMapper;
 
     @Test
     void anAdminSuspensionKeepsItsDecisionAndOnlyARestorationOfItLiftsIt() {
@@ -102,6 +104,31 @@ class SuspensionDecisionPostgresIT {
 
         assertThat(users.findById(userId).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
         assertThat(keptDecision(userId)).isNull();
+    }
+
+    /** The services that do not know the role have applied it; the outbox row takes it back for them. */
+    @Test
+    void aRefusedDecisionAboutASuperAdminIsTakenBackThroughTheOutbox() throws Exception {
+        UUID admin = seed(RoleName.ADMIN);
+        UUID superAdmin = seed(RoleName.SUPER_ADMIN);
+        UserSuspendedEvent refused = new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), superAdmin,
+                admin, Instant.now().minusSeconds(30), null, "ABUSE_REPORT");
+
+        auth.handleUserSuspended(refused);
+        auth.handleUserSuspended(refused);
+
+        assertThat(users.findById(superAdmin).orElseThrow().status()).isEqualTo(AuthUserStatus.ACTIVE);
+        assertThat(jdbc.queryForList("SELECT event_type FROM outbox_events WHERE aggregate_id = ?",
+                String.class, superAdmin)).containsExactly("UserRestored");
+        UserRestoredEvent correction = objectMapper.readValue(jdbc.queryForObject(
+                "SELECT payload FROM outbox_events WHERE aggregate_id = ?", String.class, superAdmin),
+                UserRestoredEvent.class);
+        assertThat(correction.userId()).isEqualTo(superAdmin);
+        assertThat(correction.caseId()).isEqualTo(UserRestoredEvent.NO_CASE);
+        assertThat(correction.moderatorId()).isNull();
+        assertThat(correction.occurredAt()).isAfter(refused.occurredAt());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbox_events WHERE id = ?",
+                Long.class, correction.eventId())).isOne();
     }
 
     private UUID keptDecision(UUID userId) {

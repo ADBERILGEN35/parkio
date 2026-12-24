@@ -82,6 +82,8 @@ function DecisionItem({
         <PressableScale
           scaleTo={0.98}
           onPress={() => onOpenSpot(spotId)}
+          // Drawn 24 dp high.
+          hitSlop={10}
           accessibilityRole="link"
           accessibilityLabel={t('reports.viewSpot')}
           style={styles.spotLink}

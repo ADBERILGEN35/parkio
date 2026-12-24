@@ -17,6 +17,11 @@ export const meKeys = {
   accountDeletion: () => [...meKeys.all, 'account-deletion'] as const,
 };
 
+/** Whether registration is open: the server's setting, the same for everybody. */
+export const registrationKeys = {
+  mode: () => ['registration', 'mode'] as const,
+};
+
 export type NearbyParkingFilters = NearbySearchParams;
 
 /**
@@ -64,6 +69,8 @@ export const parkingKeys = {
   /** One entry per copy: a small and an original link must never answer for each other. */
   /** The caller's own record of a spot (`GET /parking/my-spots/{id}`); null when it is not theirs. */
   ownSpot: (spotId: string) => [...parkingKeys.spot(spotId), 'own'] as const,
+  /** Set once the server said that this driver gave the spot back, so may not claim it again. */
+  spotGivenBack: (spotId: string) => [...parkingKeys.spot(spotId), 'given-back'] as const,
   spotMediaAccessUrl: (spotId: string, variant: MediaVariant = 'original') =>
     [...parkingKeys.spot(spotId), 'media-access-url', variant] as const,
   /**
@@ -78,6 +85,13 @@ export const parkingKeys = {
       normalizeMunicipalNearbyFilters(filters),
     ] as const,
   municipalNearbyRoot: () => [...parkingKeys.municipalRoot(), 'nearby'] as const,
+  /** İzmir's street car parks: a list of their own beside the car parks. */
+  roadsideNearby: (filters: NearbyMunicipalFilters) =>
+    [
+      ...parkingKeys.municipalRoot(),
+      'roadside-nearby',
+      normalizeMunicipalNearbyFilters(filters),
+    ] as const,
   municipalFacility: (facilityId: string) =>
     [...parkingKeys.municipalRoot(), 'facility', facilityId] as const,
   /** User-scoped ParkingSession hierarchy (precise coordinates — cleared on logout). */

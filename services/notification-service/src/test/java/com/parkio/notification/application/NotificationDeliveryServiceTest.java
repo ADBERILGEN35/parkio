@@ -14,6 +14,7 @@ import com.parkio.notification.domain.NotificationDeliveryAttempt;
 import com.parkio.notification.domain.NotificationPreference;
 import com.parkio.notification.domain.NotificationType;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test;
 class NotificationDeliveryServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-07T12:00:00Z");
+    private static final Duration MAX_AGE = Duration.ofMinutes(60);
 
     private FakePreferenceRepository preferences;
     private FakeDeviceTokenRepository deviceTokens;
@@ -44,14 +46,14 @@ class NotificationDeliveryServiceTest {
         deviceTokens = new FakeDeviceTokenRepository();
         attempts = new FakeDeliveryAttemptRepository();
         service = new NotificationDeliveryService(preferences, deviceTokens, attempts,
-                Clock.fixed(NOW, ZoneOffset.UTC), true);
+                Clock.fixed(NOW, ZoneOffset.UTC), true, MAX_AGE);
     }
 
     /** While the delivery worker is off nothing would send a queued push: none piles up to go out later. */
     @Test
     void noPushIsQueuedWhileDeliveryIsDisabled() {
         NotificationDeliveryService disabled = new NotificationDeliveryService(preferences, deviceTokens, attempts,
-                Clock.fixed(NOW, ZoneOffset.UTC), false);
+                Clock.fixed(NOW, ZoneOffset.UTC), false, MAX_AGE);
         UUID user = UUID.randomUUID();
         deviceTokens.save(DeviceToken.register(user, "token-1", DevicePlatform.ANDROID, NOW));
         deviceTokens.save(DeviceToken.register(user, "token-2", DevicePlatform.IOS, NOW));
@@ -172,9 +174,29 @@ class NotificationDeliveryServiceTest {
         assertThat(attempts.byId).hasSize(1);
     }
 
+    /** What happened longer ago than the worker would still send is not queued, not even as a skipped attempt. */
+    @Test
+    void whatHappenedLongerAgoThanTheMaximumAgeIsNotQueued() {
+        UUID user = UUID.randomUUID();
+        deviceTokens.save(DeviceToken.register(user, "token-1", DevicePlatform.ANDROID, NOW));
+
+        assertThat(service.enqueuePushDelivery(notificationFor(user, NOW.minus(MAX_AGE).minusMillis(1)))).isEmpty();
+        assertThat(attempts.byId).isEmpty();
+
+        assertThat(service.enqueuePushDelivery(notificationFor(user, NOW.minus(MAX_AGE)))).as("at the limit")
+                .singleElement().satisfies(a -> {
+                    assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING);
+                    assertThat(a.createdAt()).as("its own age counts from now").isEqualTo(NOW);
+                });
+    }
+
     private static Notification notificationFor(UUID user) {
+        return notificationFor(user, NOW);
+    }
+
+    private static Notification notificationFor(UUID user, Instant createdAt) {
         return Notification.create(user, NotificationType.LEVEL_UP, NotificationChannel.IN_APP,
-                "Level up!", "You reached level 2.", NOW);
+                "Level up!", "You reached level 2.", createdAt);
     }
 
     // --- Fakes -----------------------------------------------------------

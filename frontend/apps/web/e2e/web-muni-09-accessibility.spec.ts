@@ -457,6 +457,9 @@ test.describe('WEB-MUNI-09 accessibility hardening', () => {
 
     await expect(page).toHaveURL(new RegExp(`/facilities/${FACILITY_ID}`));
     await expect(page.getByRole('heading', { name: /Konak Municipal Lot/i })).toBeVisible();
+    // It stands alone on its line, so it needs the height itself.
+    const mail = await page.getByRole('link', { name: /Write to us/i }).boundingBox();
+    expect(mail!.height).toBeGreaterThanOrEqual(24);
 
     const back = page.getByRole('link', { name: /Back to map/i });
     await back.focus();

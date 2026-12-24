@@ -4,24 +4,30 @@ import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { municipalObservationAgeMs, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
+import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
+import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
+import { hasFacilityDetailPage } from '@/features/municipal/roadsideInventory';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useParkHereAtTarget } from '@/features/parking/useParkHereAtTarget';
 import { municipalParkTarget } from '@parkio/validation';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
 import { trackNavigationStarted } from '@/services/spaTelemetry';
-import { formatDistance } from '@/lib/time';
+import { formatDistance, formatMonth } from '@/lib/time';
 import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 import {
+  AVAILABILITY_SENTENCE_KEYS,
   municipalOccupancyState,
   OCCUPANCY_STATE_ICONS,
   OCCUPANCY_STATE_KEYS,
@@ -38,13 +44,6 @@ export interface MunicipalFacilitySheetProps {
   onOpenDetail?: (facilityId: string) => void;
   /** Override detail CTA label (public Explore uses a membership-oriented string). */
   openDetailLabel?: string;
-  /**
-   * Anonymous Explore: Google Maps action must AuthGate instead of Linking.openURL.
-   * When set, external maps never open before authentication.
-   */
-  onRequireAuthForGoogleMaps?: (
-    facility: Pick<MunicipalFacility, 'id' | 'latitude' | 'longitude'>,
-  ) => void;
   /** Explicit municipal Park Here when authenticated and no ACTIVE session. */
   parkHereEnabled?: boolean;
   /**
@@ -71,7 +70,6 @@ export function MunicipalFacilitySheet({
   onClose,
   onOpenDetail,
   openDetailLabel,
-  onRequireAuthForGoogleMaps,
   parkHereEnabled = false,
   freshnessClock,
   closeOnBack = true,
@@ -106,20 +104,12 @@ export function MunicipalFacilitySheet({
 
   const openInGoogleMaps = useCallback(async () => {
     if (!facility) return;
-    if (onRequireAuthForGoogleMaps) {
-      onRequireAuthForGoogleMaps({
-        id: facility.id,
-        latitude: facility.latitude,
-        longitude: facility.longitude,
-      });
-      return;
-    }
     trackNavigationStarted('MUNICIPAL_FACILITY');
     const result = await openGoogleMapsDirections(facility.latitude, facility.longitude);
     if (result !== 'opened') {
       toast.show(t('map.municipal.openInMapsFailed'), 'error');
     }
-  }, [facility, onRequireAuthForGoogleMaps, t, toast]);
+  }, [facility, t, toast]);
 
   const onParkHere = useCallback(async () => {
     if (!facility) return;
@@ -164,8 +154,9 @@ export function MunicipalFacilitySheet({
       presented.occupancyKind === 'stale_live')
       ? formatMunicipalUpdatedAgo(ageMs, locale, t)
       : '';
-  const showType =
-    presented.facilityType === 'ON_STREET' || presented.facilityType === 'OFF_STREET';
+  const sourceLine = municipalSourceText(presented.sourceLine, t);
+  const listMonth = formatMonth(presented.sourceListDate ?? '', locale);
+  const terms = municipalTermsText(presented.terms, t);
   const isLiveMetrics =
     (presented.occupancyKind === 'live' || presented.occupancyKind === 'aging') &&
     presented.availableSpaces != null;
@@ -176,17 +167,19 @@ export function MunicipalFacilitySheet({
     ...occupancyBadgeColors(occupancy, theme.colors, theme.mode),
   };
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
+  const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
 
   const a11ySummary = [
     presented.displayName?.trim() || t('map.municipal.unnamed'),
     occupancyLabel,
-    presented.sourceLine ?? '',
+    sourceLine ?? '',
   ]
     .filter(Boolean)
     .join('. ');
 
   return (
     <BottomSheet
+      style={styles.sheet}
       ref={sheetRef}
       snapPoints={snapPoints}
       enablePanDownToClose
@@ -219,14 +212,9 @@ export function MunicipalFacilitySheet({
               {presented.displayName?.trim() || t('map.municipal.unnamed')}
             </AppText>
             <View style={styles.metaRow}>
-              {presented.sourceLine ? (
-                <AppText
-                  variant="bodySm"
-                  color={colors.onSurfaceVariant}
-                  numberOfLines={1}
-                  style={styles.metaText}
-                >
-                  {presented.sourceLine}
+              {sourceLine ? (
+                <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
+                  {sourceLine}
                   {typeof distanceMeters === 'number'
                     ? ` · ${formatDistance(distanceMeters, locale)}`
                     : ''}
@@ -249,13 +237,9 @@ export function MunicipalFacilitySheet({
             size="sm"
           />
           <MunicipalAccessBadge access={presented.accessClassification} />
-          {showType ? (
+          {presented.facilityType === 'ON_STREET' ? (
             <Badge
-              label={t(
-                presented.facilityType === 'ON_STREET'
-                  ? 'map.municipal.type.onStreet'
-                  : 'map.municipal.type.offStreet',
-              )}
+              label={t('map.municipal.type.onStreet')}
               icon="road-variant"
               fg={colors.onSurfaceVariant}
               bg={colors.surfaceContainer2}
@@ -280,18 +264,19 @@ export function MunicipalFacilitySheet({
                   })}
             </AppText>
           </View>
-        ) : presented.occupancyKind === 'stale_live' ? (
-          <AppText variant="bodyMd" color={colors.onSurface}>
-            {t('map.municipal.availabilityStaleLive')}
-          </AppText>
-        ) : presented.occupancyKind === 'invalid' ? (
-          <AppText variant="bodyMd" color={colors.onSurface}>
-            {t('map.municipal.availabilityInvalid')}
-          </AppText>
         ) : (
-          <AppText variant="bodyMd" color={colors.onSurface}>
-            {t('map.municipal.availabilityStatic')}
-          </AppText>
+          <>
+            {sentenceKey ? (
+              <AppText variant="bodyMd" color={colors.onSurface}>
+                {t(sentenceKey)}
+              </AppText>
+            ) : null}
+            {presented.capacityTotal ? (
+              <AppText variant="bodyMd" color={colors.onSurface}>
+                {t('map.municipal.capacityOnly', { capacity: String(presented.capacityTotal) })}
+              </AppText>
+            ) : null}
+          </>
         )}
 
         {updatedAgo ? (
@@ -300,14 +285,19 @@ export function MunicipalFacilitySheet({
           </AppText>
         ) : null}
 
-        {presented.addressText?.trim() ? (
-          <View style={styles.addressRow}>
-            <MaterialCommunityIcons name="map-marker-outline" size={16} color={colors.outline} />
-            <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
-              {presented.addressText.trim()}
-            </AppText>
-          </View>
+        <FactRow
+          icon="clock-outline"
+          text={terms.hours}
+          a11yLabel={`${t('map.municipal.detail.hoursLabel')}: ${terms.hours}`}
+        />
+        <FactRow icon="cash" text={terms.price} />
+        {listMonth ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+            {t('map.municipal.listDate', { month: listMonth })}
+          </AppText>
         ) : null}
+
+        <FactRow icon="map-marker-outline" text={presented.addressText?.trim()} />
 
         {parkHereEnabled ? (
           <Button
@@ -335,7 +325,7 @@ export function MunicipalFacilitySheet({
           accessibilityHint={t('map.municipal.openInMapsHint')}
         />
 
-        {onOpenDetail ? (
+        {onOpenDetail && hasFacilityDetailPage(facility) ? (
           <Button
             label={openDetailLabel ?? t('map.municipal.openDetail')}
             variant="ghost"
@@ -345,12 +335,42 @@ export function MunicipalFacilitySheet({
             accessibilityHint={t('map.municipal.detail.title')}
           />
         ) : null}
+
+        {sourceLine ? <DataSourceCredits /> : null}
       </BottomSheetScrollView>
     </BottomSheet>
   );
 }
 
+/** One thing that is known about the car park; nothing where it is not known. */
+function FactRow({
+  icon,
+  text,
+  a11yLabel,
+}: {
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  text: string | null | undefined;
+  a11yLabel?: string;
+}) {
+  const { colors } = useTheme();
+  if (!text) return null;
+  return (
+    <View style={styles.factRow}>
+      <MaterialCommunityIcons name={icon} size={16} color={colors.outline} />
+      <AppText
+        variant="bodySm"
+        color={colors.onSurfaceVariant}
+        style={styles.metaText}
+        accessibilityLabel={a11yLabel}
+      >
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  sheet: { maxWidth: PAGE_MAX_WIDTH },
   content: { paddingHorizontal: 16, paddingBottom: 28, gap: 12 },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   glyphWrap: {
@@ -371,5 +391,5 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     gap: 4,
   },
-  addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  factRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
 });

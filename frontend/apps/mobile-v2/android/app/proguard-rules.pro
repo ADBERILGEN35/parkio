@@ -11,4 +11,9 @@
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 
+# expo-camera names the classes of its barcode scanner, which is left out of the app
+# (expo.camera.barcode-scanner-enabled in gradle.properties).
+-dontwarn com.google.mlkit.vision.**
+-dontwarn androidx.camera.mlkit.vision.**
+
 # Add any project specific keep options here:

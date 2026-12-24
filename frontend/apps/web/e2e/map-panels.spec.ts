@@ -213,7 +213,7 @@ test.describe('/map panels', () => {
 
   test('have one locate button over an open map, whatever room the rail has', async ({ page }) => {
     await openMap(page, SIZES[0]);
-    const handle = page.getByRole('button', { name: /^Search results, / });
+    const handle = page.getByRole('button', { name: /\. Search results, / });
     const locate = page.getByRole('button', { name: 'Use my location' });
     const rail = page.getByTestId('map-floating-controls');
     const one = async (state: string, onRail: number) => {

@@ -17,10 +17,12 @@ export type AuthStatus =
   | 'suspended';
 
 /**
- * Why a session ended without the user signing out: the server refused it (expired, revoked, or a
- * refresh that could not be kept). The sign-in screen says so once.
+ * Why a session ended without the user signing out. `expired`: the server refused it (expired,
+ * revoked, or a refresh that could not be kept). `passwordOutcomeUnknown`: the same after a
+ * password change without an answer, which closes every session when it went through (CT-3).
+ * The sign-in screen says so once.
  */
-export type SessionEndReason = 'expired';
+export type SessionEndReason = 'expired' | 'passwordOutcomeUnknown';
 
 export const STAFF_ROLES = ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'] as const;
 export const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'] as const;
@@ -54,6 +56,12 @@ interface AuthState {
   clearSession: (reason?: SessionEndReason) => void;
   /** Set by {@link clearSession} with a reason for a session that was open or being restored. */
   sessionEndReason: SessionEndReason | null;
+  /**
+   * A password change sent under session `generation` got no answer. Until this session proves that
+   * it is still open, its end may mean that the password has changed.
+   */
+  notePasswordOutcomeUnknown: (generation: number) => void;
+  passwordOutcomeUnknown: boolean;
   /** Returns the reason once and forgets it. */
   consumeSessionEndReason: () => SessionEndReason | null;
   /**
@@ -75,6 +83,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   sessionEpoch: 0,
   sessionGeneration: 0,
   sessionEndReason: null,
+  passwordOutcomeUnknown: false,
   userSignOutsInProgress: 0,
   setSession: (user) =>
     set((state) => ({
@@ -82,11 +91,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       status: 'authenticated',
       sessionGeneration: state.sessionGeneration + 1,
       sessionEndReason: null,
+      passwordOutcomeUnknown: false,
     })),
   setRefreshedSession: (user) =>
     set((state) => ({
       user,
       status: 'authenticated',
+      // A change that went through leaves no session that could be refreshed.
+      passwordOutcomeUnknown: false,
       sessionGeneration:
         state.user !== null && state.user.id !== user.id
           ? state.sessionGeneration + 1
@@ -100,16 +112,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Already signed out: no session ends here.
       sessionGeneration:
         state.status === 'anonymous' ? state.sessionGeneration : state.sessionGeneration + 1,
-      // A cold start that finds its stored session refused has nothing on screen to explain.
+      // A cold start that finds its stored session refused has nothing on screen to explain. Inside
+      // the user's own sign-out only an unanswered password change needs a word: sent again, the
+      // change is such a sign-out too.
       sessionEndReason:
         reason &&
-        state.userSignOutsInProgress === 0 &&
+        (state.userSignOutsInProgress === 0 || state.passwordOutcomeUnknown) &&
         (state.status === 'authenticated' || state.status === 'restorePending')
-          ? reason
+          ? state.passwordOutcomeUnknown
+            ? 'passwordOutcomeUnknown'
+            : reason
           : state.status === 'anonymous'
             ? state.sessionEndReason
             : null,
+      passwordOutcomeUnknown: false,
     })),
+  notePasswordOutcomeUnknown: (generation) =>
+    set((state) => {
+      if (state.sessionGeneration === generation) return { passwordOutcomeUnknown: true };
+      // Another request learned first that the session is over; the sign-in page may be open.
+      return state.status === 'anonymous' ? { sessionEndReason: 'passwordOutcomeUnknown' } : {};
+    }),
   consumeSessionEndReason: () => {
     const reason = get().sessionEndReason;
     if (reason !== null) set({ sessionEndReason: null });

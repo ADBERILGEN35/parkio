@@ -24,11 +24,12 @@ import org.springframework.stereotype.Component;
  * the appeals they resolved. The first erasure handler also kept a reporter's or appellant's own id on a row that
  * would have collided with a sentinel row, which the sentinel exemption (V14) has allowed since. And a copy of a case
  * loaded before an erasure, saved after it, could write the erased id back into the case's target, owner or assignee,
- * until the erasure gave the cases it rewrites a new version.
+ * until the erasure gave the cases it rewrites a new version. An erasure by an image from before
+ * {@code sharer_case_links} (V30), during a release or after a step back, leaves an administrator's id there.
  *
  * <p>This job finishes those erasures: it deletes the text of every report and appeal filed by an erased user (the
  * sentinel, or an id in {@code erased_user_tombstones}) and puts the sentinel in place of every erased id in those
- * seven id columns. It has no period: who was erased is read from the tombstones, so it finds the rows of any erasure,
+ * eight id columns. It has no period: who was erased is read from the tombstones, so it finds the rows of any erasure,
  * however old. It keeps everything erasure keeps: the decisions and their notes, the appeals' resolutions and their
  * notes, and every row of a user who was not erased. No tombstone names the sentinel; every tombstone test leaves it
  * out all the same, so a row the job has changed never matches again.
@@ -183,6 +184,19 @@ public class ErasureBackfillJob {
                                    LIMIT :batchSize)
                       AND EXISTS (SELECT 1 FROM erased_user_tombstones t
                                   WHERE t.auth_user_id = c.assigned_moderator_id AND t.auth_user_id <> :sentinel)
+                    """),
+            new Column("sharer_case_links.opened_by", """
+                    SELECT count(*) FROM sharer_case_links l
+                    WHERE EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = l.opened_by AND t.auth_user_id <> :sentinel)
+                    """, """
+                    UPDATE sharer_case_links l SET opened_by = :sentinel
+                    WHERE l.id IN (SELECT p.id FROM sharer_case_links p
+                                   JOIN erased_user_tombstones t
+                                     ON t.auth_user_id = p.opened_by AND t.auth_user_id <> :sentinel
+                                   LIMIT :batchSize)
+                      AND EXISTS (SELECT 1 FROM erased_user_tombstones t
+                                  WHERE t.auth_user_id = l.opened_by AND t.auth_user_id <> :sentinel)
                     """));
 
     private final NamedParameterJdbcTemplate jdbc;

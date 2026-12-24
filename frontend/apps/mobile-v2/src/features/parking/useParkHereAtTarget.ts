@@ -23,6 +23,7 @@ import {
   trackRecentParkingRecordFailed,
 } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
+import { nameParkedCarPlace } from './parkedCarCopy';
 import {
   recentParkingAttemptKey,
   recordRecentParkingAfterPark,
@@ -37,6 +38,7 @@ export type ParkHereAtTargetOutcome =
   | { status: 'success'; session: ParkingSessionResponse }
   | { status: 'conflict' }
   | { status: 'error' }
+  /** Nothing to say: another start is running, or the account has changed since this one. */
   | { status: 'busy' }
   | { status: 'offline' };
 
@@ -44,6 +46,8 @@ export interface ParkHereAtTargetInput {
   latitude: number;
   longitude: number;
   target?: ParkedCarTargetRef | null;
+  /** What the driver called the place, without a target. Kept on this phone only, never sent. */
+  placeName?: string | null;
   originSurface?: SpaParkHereOriginSurface;
 }
 
@@ -119,6 +123,7 @@ export function useParkHereAtTarget() {
 
       const running = (session: ParkingSessionResponse): ParkHereAtTargetOutcome => {
         unclearAttemptRef.current = null;
+        nameParkedCarPlace(session.id, input.target?.displayLabel ?? input.placeName);
         queryClient.setQueryData(parkingKeys.activeSession(), session);
         setPhase('success');
         return { status: 'success', session };
@@ -162,12 +167,12 @@ export function useParkHereAtTarget() {
           idempotencyKey,
         );
         if (!sameUser()) {
-          return { status: 'error' };
+          return { status: 'busy' };
         }
         return started(session);
       } catch (error) {
         if (!sameUser()) {
-          return { status: 'error' };
+          return { status: 'busy' };
         }
 
         if (
@@ -191,7 +196,7 @@ export function useParkHereAtTarget() {
             // Still unclear: the kept key makes the next tap safe.
           }
           if (!sameUser()) {
-            return { status: 'error' };
+            return { status: 'busy' };
           }
           if (existing && samePlace(existing, input)) {
             return startedJustNow(existing) ? started(existing) : running(existing);
@@ -218,7 +223,7 @@ export function useParkHereAtTarget() {
             // ignore
           }
           if (!sameUser()) {
-            return { status: 'error' };
+            return { status: 'busy' };
           }
           // The running session is at this very place: an earlier start whose answer was lost
           // (another surface, or this one remounted) started it. It is the user's, not a conflict.

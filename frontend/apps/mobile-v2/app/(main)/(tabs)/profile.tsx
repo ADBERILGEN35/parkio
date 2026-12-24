@@ -13,6 +13,7 @@ import { ListRow } from '@/components/ui/ListRow';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { TrustRing, trustBandOf } from '@/components/ui/TrustRing';
 import { appConfig } from '@/config/env';
+import { meKeys } from '@/data/keys';
 import {
   accountDeletionStatusQueryOptions,
   myProfileQueryOptions,
@@ -21,6 +22,7 @@ import {
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { UnreadCountBadge } from '@/features/notifications/UnreadCountBadge';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { formatDate } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { chooseAccountLocale } from '@/services/accountLocale';
@@ -29,6 +31,8 @@ import { unregisterPushToken } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
 import { useAppearance, type AppearancePreference } from '@/theme/ThemeProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+
+const REFRESHED_KEYS = [meKeys.profile(), meKeys.stats()];
 
 /** Profile hub (brief §12.9): identity + trust/level/points + settings rail. */
 export default function ProfileScreen() {
@@ -47,6 +51,7 @@ export default function ProfileScreen() {
 
   const profile = useQuery(myProfileQueryOptions());
   const stats = useQuery(myStatsQueryOptions());
+  useRefreshOnFocus(REFRESHED_KEYS);
   const deletionOffered = useQuery(accountDeletionStatusQueryOptions());
   // The tab stays mounted, so a visit asks again only here; the first one asks by itself.
   const askWhetherDeletionIsOffered = deletionOffered.refetch;
@@ -189,7 +194,7 @@ export default function ProfileScreen() {
           )}
           <ListRow icon="tune-variant" label={t('profile.menu.notifications')} onPress={() => router.push('/(main)/profile/preferences')} />
           {appConfig.features.smartReturn && (
-            <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={t('smartReturn.beta')} onPress={() => router.push('/(main)/smart-return')} />
+            <ListRow icon="home-clock-outline" label={t('profile.menu.smartReturn')} sublabel={appConfig.appEnv !== 'production' ? t('smartReturn.beta') : undefined} onPress={() => router.push('/(main)/smart-return')} />
           )}
           <ListRow icon="lock-outline" label={t('profile.menu.changePassword')} onPress={() => router.push('/(main)/profile/change-password')} />
           {/* Only while the server offers deletion; no word about it otherwise. */}

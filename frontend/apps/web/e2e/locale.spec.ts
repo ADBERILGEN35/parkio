@@ -245,18 +245,18 @@ test.describe('Locale flows', () => {
     await page.goto('/register');
     await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
     await expect(page.getByRole('heading', { name: /Hesabınızı oluşturun|Create your account/i })).toBeVisible();
-    await expect(page.getByLabel(/Ad soyad|Full name/i)).toBeVisible();
+    await expect(page.getByLabel(/Görünen ad|Display name/i)).toBeVisible();
 
     await page.evaluate(() => localStorage.setItem('parkio.locale', 'en'));
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
-    await expect(page.getByLabel('Full name')).toBeVisible();
+    await expect(page.getByLabel('Display name')).toBeVisible();
     await expect(page.getByLabel('Email')).toBeVisible();
     await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Confirm password')).toBeVisible();
 
-    await page.getByLabel('Full name').fill('E2E Locale Tester');
+    await page.getByLabel('Display name').fill('E2E Locale Tester');
     await page.getByLabel('Email').fill('tester@parkio.dev');
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByLabel('Confirm password').fill(PASSWORD);

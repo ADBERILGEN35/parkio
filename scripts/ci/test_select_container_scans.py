@@ -51,7 +51,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_scan_inputs_and_the_build_context_filter_scan_everything(self):
         for path in ("scripts/ci/select_container_scans.py", ".github/workflows/security-ci.yml",
-                     ".trivyignore.yaml", ".dockerignore"):
+                     ".github/actions/trivy-image/Dockerfile", ".trivyignore.yaml", ".dockerignore"):
             self.assertEqual(pick(path), ALL, path)
 
     def test_paths_outside_every_image_scan_nothing(self):

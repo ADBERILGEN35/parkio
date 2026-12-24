@@ -10,9 +10,11 @@ export default function NotFound() {
   const t = useT();
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <AppText variant="headlineMd">404</AppText>
-      <AppText variant="bodyMd" color={theme.colors.onSurfaceVariant}>
-        {t('spot.notFound')}
+      <AppText variant="headlineMd" align="center" accessibilityRole="header">
+        {t('notFound.title')}
+      </AppText>
+      <AppText variant="bodyMd" align="center" color={theme.colors.onSurfaceVariant}>
+        {t('notFound.body')}
       </AppText>
       <Link href="/" style={styles.link}>
         <AppText variant="titleMd" color={theme.colors.primaryInk}>
@@ -24,6 +26,6 @@ export default function NotFound() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 24 },
   link: { marginTop: 16, padding: 8 },
 });

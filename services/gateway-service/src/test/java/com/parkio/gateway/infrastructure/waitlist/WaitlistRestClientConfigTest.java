@@ -1,15 +1,21 @@
 package com.parkio.gateway.infrastructure.waitlist;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 /** The waitlist RestClient reads and writes JSON with Jackson 2, like the rest of the gateway (#515). */
@@ -28,6 +34,19 @@ class WaitlistRestClientConfigTest {
         assertThat(body).isNotNull();
         assertThat(body.get("id").asText()).isEqualTo("e-1");
         server.verify();
+    }
+
+    /** The job that sends the waiting mails runs on one thread: a provider that never answers must not hold it. */
+    @Test
+    void aProviderThatNeverAnswersIsGivenUp() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            RestClient client = new WaitlistRestClientConfig().waitlistRestClientBuilder(new ObjectMapper()).build();
+            String address = "http://127.0.0.1:" + silent.getLocalPort() + "/emails";
+
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                    assertThatThrownBy(() -> client.post().uri(address).body("{}").retrieve().toBodilessEntity())
+                            .isInstanceOf(ResourceAccessException.class));
+        }
     }
 
     @Test

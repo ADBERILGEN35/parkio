@@ -9,6 +9,9 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
 
 - **Stack:** Expo ~56 / RN 0.85 / expo-router / TS strict / TanStack Query /
   zustand. Same dependency versions as v1 (proven in this workspace + Expo Go).
+- **Late answers:** a sign-out cancels the queries, but a mutation runs on. Signed-in pages
+  use `useSessionMutation` (`src/data`): it drops an answer that comes after its session has
+  ended. ESLint refuses a bare `useMutation`.
 - **Design tokens** (`src/theme/tokens.ts`) mirror the pen file variables 1:1;
   light is brand, dark is calm navy. `AppText` is the only text primitive
   (Inter, type scale, tabular numerals for countdowns).
@@ -18,6 +21,11 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   (sync in-memory cache + SecureStore mirror), single-flight refresh via
   `setRefreshHandler`, `X-Parkio-Client: mobile` body-token transport,
   `sessionEpoch` teardown guard. See `src/services/{api,auth,tokenStorage}.ts`.
+- **Old versions:** every request names the installed app, for example
+  `X-Parkio-Client-Version: android/1.4.2+17`. When the server answers any request with
+  HTTP 426 and the code `CLIENT_UPDATE_REQUIRED`, the root layout shows
+  `UpdateRequiredScreen` in place of the Stack; the session stays. The rule for the server
+  is in `docs/operations/mobile-release-policy.md` ("Old versions of the app").
 - **Map:** MapLibre GL JS inside a `react-native-webview` (key-free OSM raster,
   CSS-filtered to the calm pale basemap; dark filter in dark mode). DOM markers
   (≤50 spots by level policy) implement the exact pill+freshness-ring design
@@ -35,6 +43,12 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   cancel / retry / offline queue; `MEDIA_NOT_READY`-style create failures retry
   with backoff while the ClamAV scan finishes. Address entry + center-pin map
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
+  A photo chosen more than 30 minutes ago is not published: it is dropped with its GPS fix,
+  and the wizard asks for a new one (`isDraftPhotoTooOld`).
+- **Parked car:** "Park ettim" starts a record at the phone's position. When that is refused, missing,
+  late or too rough, the driver marks the car on a map instead (`ParkHerePinPicker`), online only.
+  While a record runs, the map shows it in a card and every other tab in a bar above the tab bar
+  (`ParkedCarBar`), with the way back to the car.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
   staff targets. It looks up own entries only, so a payload such as `constructor` falls
@@ -70,12 +84,17 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   `@parkio/api-client`'s `notification-pages.ts`). A refresh fetches every loaded page
   again. Against a server without paging the button is not offered.
 - **Persistence:** non-sensitive JSON via `src/services/jsonStore.ts`
-  (expo-file-system Files under `parkio-store/`); secrets only in SecureStore.
+  (expo-file-system Files under `parkio-store/`); secrets only in SecureStore. The read-only copy of
+  the running parking record is there too (`src/features/parking/parkedCarCopy.ts`): it is shown when
+  the server cannot be reached, and goes at the end of the record and with the session (addition of
+  2026-12-24 to PARKIO-ADR-PARKING-SESSION-OFFLINE-001).
 - **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
   tells loading, offline, error and data apart for the query behind a screen. A query
   that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
   its empty state only for loaded data; offline and error show `QueryFailureState`
   with a retry, and a paused query also reloads by itself when the connection returns.
+  A cold start waits at most 5 s for the session refresh (`START_REFRESH_WAIT_MS`), then shows
+  `session-restore`; the answer still counts when it comes, and no second refresh runs beside it.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.

@@ -21,7 +21,11 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/services/api', () => ({
   parkingApi: {
     getNearbySpots: jest.fn(async () => []),
-    getNearbyMunicipalFacilities: jest.fn(async () => []),
+    getNearbyMunicipalFacilitiesWithRoadsideFlag: jest.fn(async () => ({
+      facilities: [],
+      roadsidePublished: null,
+    })),
+    getNearbyRoadsideSegments: jest.fn(async () => []),
     getMunicipalFacility: jest.fn(async () => ({ id: 'f1' })),
     getSpot: jest.fn(async () => ({ id: 's1' })),
   },
@@ -68,7 +72,7 @@ describe('nearbyMunicipalFacilitiesQueryOptions', () => {
     mockMunicipalDiscovery.mockReturnValue(false);
     const options = nearbyMunicipalFacilitiesQueryOptions(filters);
     expect(options.enabled).toBe(false);
-    expect(api.parkingApi.getNearbyMunicipalFacilities).not.toHaveBeenCalled();
+    expect(api.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).not.toHaveBeenCalled();
     expect(api.parkingApi.getNearbySpots).not.toHaveBeenCalled();
   });
 
@@ -108,12 +112,14 @@ describe('nearbyMunicipalFacilitiesQueryOptions', () => {
 
   it('passes radiusMeters exactly and preserves MunicipalFacility results', async () => {
     mockMunicipalDiscovery.mockReturnValue(true);
-    jest.mocked(api.parkingApi.getNearbyMunicipalFacilities).mockResolvedValueOnce([facility]);
+    jest
+      .mocked(api.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag)
+      .mockResolvedValueOnce({ facilities: [facility], roadsidePublished: true });
 
     const options = nearbyMunicipalFacilitiesQueryOptions(filters);
     const result = await options.queryFn!({ signal } as never);
 
-    expect(api.parkingApi.getNearbyMunicipalFacilities).toHaveBeenCalledWith(
+    expect(api.parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).toHaveBeenCalledWith(
       {
         lat: 38.42,
         lng: 27.14,
@@ -123,8 +129,8 @@ describe('nearbyMunicipalFacilitiesQueryOptions', () => {
       signal,
     );
     expect(api.parkingApi.getNearbySpots).not.toHaveBeenCalled();
-    expect(result).toEqual([facility]);
-    expect(result[0]?.occupiedSpaces).toBe(58);
+    expect(result).toEqual({ facilities: [facility], roadsidePublished: true });
+    expect(result.facilities[0]?.occupiedSpaces).toBe(58);
   });
 });
 

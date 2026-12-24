@@ -1,4 +1,4 @@
-import type { PublicExploreDiscovery, PublicExploreFacility } from '@parkio/types';
+import type { PublicExploreDiscovery } from '@parkio/types';
 import type { AxiosInstance } from 'axios';
 import { wrapLongitude } from './coordinates';
 import { DISCOVERY_TIMEOUT_MS } from './parking';
@@ -44,19 +44,6 @@ export function createPublicExploreApi(client: AxiosInstance) {
           timeout: DISCOVERY_TIMEOUT_MS,
         })
         .then((response) => discoveryEnvelope<PublicExploreDiscovery>(response.data));
-    },
-
-    /**
-     * @deprecated Anonymous public detail was removed for R6 membership gating.
-     * Prefer authenticated municipal facility APIs after login.
-     */
-    detail(facilityId: string, signal?: AbortSignal): Promise<PublicExploreFacility> {
-      return client
-        .get<PublicExploreFacility>(
-          `/public/explore/facilities/${encodeURIComponent(facilityId)}`,
-          { signal },
-        )
-        .then((response) => response.data);
     },
   };
 }

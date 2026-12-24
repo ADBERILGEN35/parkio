@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
 import { useAuthStore } from '@/auth/store';
+import { WithdrawSpot } from '@/components/product/WithdrawSpot';
 import { useClaimSpotMutation, useVerifySpotMutation } from '@/data/hooks/useParkingMutations';
 import { parkingKeys } from '@/data/keys';
 import { PARKING_SESSION_HISTORY_PAGE_SIZE } from '@/data/query-options/parking';
@@ -163,6 +164,12 @@ const actions = {
     press: async (user) => user.click(screen.getByRole('button', { name: 'verify' })),
     answer: () => HttpResponse.json({ ...spot, status: 'FILLED', viewerOwnsSpot: false }),
   },
+  'withdraw a spot': {
+    control: <WithdrawSpot spot={{ ...spot, endReason: null }} focusAfter={() => null} />,
+    send: { method: 'post', path: `/parking/spots/${SPOT_ID}/withdraw` },
+    press: pressTestIds('withdraw-spot', 'withdraw-spot-yes'),
+    answer: () => HttpResponse.json({ ...spot, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' }),
+  },
 } satisfies Record<string, LateAction>;
 
 type ActionName = keyof typeof actions;
@@ -310,7 +317,18 @@ describe('a parking action answered after another account has signed in', () => 
     },
   );
 
-  it.each(cases(['park here', 'park at a car park', 'still parked', 'leave', 'cancel', 'delete a record', 'delete the history']))(
+  it.each(
+    cases([
+      'park here',
+      'park at a car park',
+      'still parked',
+      'leave',
+      'cancel',
+      'delete a record',
+      'delete the history',
+      'withdraw a spot',
+    ]),
+  )(
     'says nothing when it failed: $name, control $state',
     async ({ name, leave }) => {
       const answer = () => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Failed.'), { status: 500 });
@@ -408,6 +426,20 @@ describe('a parking action answered after another account has signed in', () => 
     release();
     await new Promise((resolve) => setTimeout(resolve, 200));
 
+    expectNothingOfIt();
+  });
+
+  it("does not ask in the next account's name whether the first one's spot was taken back", async () => {
+    const asked = vi.fn();
+    server.use(
+      http.get(`${API_BASE}/parking/my-spots/${SPOT_ID}`, () => {
+        asked();
+        return HttpResponse.json({ ...spot, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' });
+      }),
+    );
+    await answerLate({ ...actions['withdraw a spot'], answer: () => HttpResponse.error() }, false);
+
+    expect(asked).not.toHaveBeenCalled();
     expectNothingOfIt();
   });
 
