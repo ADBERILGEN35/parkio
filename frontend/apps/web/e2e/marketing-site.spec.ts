@@ -2,7 +2,7 @@ import { expect, request, test, type Browser, type Page } from '@playwright/test
 
 const REQUIRED_CRAWLER_COPY = [
   'Oğuzhan Taşyaran',
-  'Park alanı keşfet',
+  'Haritayı aç',
   'https://www.linkedin.com/in/oguzhan-tasyaran/',
   'https://www.linkedin.com/company/parkio-app',
   'https://app.parkio.dev/explore',
@@ -63,7 +63,7 @@ test('remains substantive with JavaScript disabled in Turkish', async ({ browser
     await page.goto(baseURL ?? '/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Oğuzhan Taşyaran' })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Park alanı keşfet/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /Haritayı aç/i }).first()).toBeVisible();
     await expect(page.locator('#waitlist-form')).toBeVisible();
     await expect(page.locator('#waitlist-email')).toBeVisible();
   } finally {
@@ -89,7 +89,7 @@ test('hero waitlist CTA targets the form and nav uses waitlist labels', async ({
   await expect(heroCta).toBeVisible();
   await expect(heroCta).toHaveAttribute('href', '#waitlist');
   await expect(heroCta).toHaveText(/Bekleme listesine katıl/i);
-  await expect(page.getByRole('navigation', { name: /Ana navigasyon|Primary navigation/i }).getByRole('link', { name: /Bekleme listesi/i })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: /Ana menü|Main menu/i }).getByRole('link', { name: /Bekleme listesi/i })).toBeVisible();
   await expect(page.locator('#primary-product-cta')).toBeVisible();
   await expect(page.getByRole('contentinfo').getByRole('link', { name: /Giriş yap/i })).toBeVisible();
   await heroCta.click();
@@ -127,8 +127,8 @@ test('waitlist mock submit via explicit meta shows success without claiming live
   await page.locator('#waitlist-email').fill('synthetic-w01a@example.com');
   await page.locator('#waitlist-consent').check();
   await page.locator('#waitlist-form button[type="submit"]').click();
-  await expect(page.locator('[data-waitlist-feedback]')).toBeVisible();
-  await expect(page.locator('[data-waitlist-feedback]')).toContainText(/Teşekkürler|Thanks/i);
+  await expect(page.locator('[data-waitlist-feedback]')).not.toBeEmpty();
+  await expect(page.locator('[data-waitlist-feedback]')).toContainText(/Teşekkürler|Thank you/i);
   await expect(page.locator('[data-waitlist-isolated-note]')).toBeVisible();
 });
 
@@ -159,7 +159,7 @@ async function submitWaitlist(page: Page, baseURL: string | undefined) {
   await page.locator('#waitlist-email').fill('synthetic-clf19@example.com');
   await page.locator('#waitlist-consent').check();
   await page.locator('#waitlist-form button[type="submit"]').click();
-  await expect(page.locator('[data-waitlist-feedback]')).toBeVisible();
+  await expect(page.locator('[data-waitlist-feedback]')).not.toBeEmpty();
 }
 
 test('a 503 without the delivery-failure code is not reported as a saved signup (CL-F19)', async ({
@@ -180,6 +180,30 @@ test('the explicit delivery-failure code is reported as a saved signup (CL-F19)'
     'data-feedback-key',
     'waitlist.error.delivery',
   );
+});
+
+test('the keyboard stays where it was when the server refuses a signup (AY-23)', async ({ page, baseURL }) => {
+  await mockWaitlistApi(page, 503, '', 'text/plain');
+  await submitWaitlist(page, baseURL);
+  const send = page.locator('#waitlist-form button[type="submit"]');
+  await expect(send).toBeFocused();
+
+  await page.locator('#waitlist-email').press('Enter');
+  await expect(page.locator('[data-waitlist-feedback]')).toHaveAttribute('data-feedback-key', 'waitlist.error.generic');
+  await expect(send).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#waitlist-email')).toBeFocused();
+});
+
+test('a missing name is told once, at its field (AY-23)', async ({ page, baseURL }) => {
+  await page.goto(`${baseURL ?? '/'}#waitlist`);
+  const status = page.locator('[data-waitlist-feedback]');
+  await expect(status, 'a live region is there before it has something to say').toHaveCSS('display', 'block');
+  await page.locator('#waitlist-form button[type="submit"]').click();
+  await expect(page.locator('#waitlist-full-name')).toBeFocused();
+  await expect(page.getByText('Adınızı ve soyadınızı yazın.')).toHaveCount(1);
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(page.getByText('Enter your full name.')).toHaveCount(1);
+  await expect(page.getByText('Adınızı ve soyadınızı yazın.')).toHaveCount(0);
 });
 
 // CL-F18: the browser sends the consent flag and the registered consent text version with the signup,
@@ -261,7 +285,7 @@ test('waitlist query mock bypass cannot fake success when meta remains api', asy
   await page.locator('#waitlist-email').fill('synthetic-w01a-bypass@example.com');
   await page.locator('#waitlist-consent').check();
   await page.locator('#waitlist-form button[type="submit"]').click();
-  await expect(page.locator('[data-waitlist-feedback]')).toBeVisible();
+  await expect(page.locator('[data-waitlist-feedback]')).not.toBeEmpty();
   // The failure is reported as the network error, not as any success-like message.
   await expect(page.locator('[data-waitlist-feedback]')).toHaveAttribute('data-feedback-key', 'waitlist.error.network');
   // The form really tried the API (meta stays api; ?waitlistMock=1 must not switch it to the mock)...
@@ -270,7 +294,7 @@ test('waitlist query mock bypass cannot fake success when meta remains api', asy
   expect(external.filter((request) => !request.startsWith('POST https://api.parkio.dev/api/v1/waitlist')
     && !request.startsWith('OPTIONS https://api.parkio.dev/api/v1/waitlist'))).toEqual([]);
   // The API call failed, so the page must not show the mock success.
-  await expect(page.locator('[data-waitlist-feedback]')).not.toContainText(/Teşekkürler|Thanks/i);
+  await expect(page.locator('[data-waitlist-feedback]')).not.toContainText(/Teşekkürler|Thank you/i);
   await expect(page.locator('[data-waitlist-isolated-note]')).toBeHidden();
 });
 
@@ -337,17 +361,102 @@ test('the served CSP blocks an injected inline script', async ({ page, baseURL }
 
 test('waitlist pages localize their title without inline script', async ({ page, baseURL }) => {
   await page.goto(`${baseURL}/waitlist/confirm/`);
-  await expect(page).toHaveTitle('Parkio | Bildirim listesi onayı');
+  await expect(page).toHaveTitle('Parkio | Bekleme listesi onayı');
   await page.getByRole('button', { name: 'EN', exact: true }).click();
-  await expect(page).toHaveTitle('Parkio | Confirm notification list');
+  await expect(page).toHaveTitle('Parkio | Waitlist confirmation');
 
   await page.goto(`${baseURL}/waitlist/unsubscribe/?lang=tr`);
-  await expect(page).toHaveTitle('Parkio | Bildirim listesinden çıkış');
+  await expect(page).toHaveTitle('Parkio | Bekleme listesinden çıkış');
   await page.getByRole('button', { name: 'EN', exact: true }).click();
-  await expect(page).toHaveTitle('Parkio | Leave notification list');
+  await expect(page).toHaveTitle('Parkio | Leave the waitlist');
 });
 
-for (const width of [360, 390, 768, 1440]) {
+test('a phone reaches every section from the menu (AY-23)', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(baseURL ?? '/');
+  const button = page.getByRole('button', { name: 'Menü', exact: true });
+  const menu = page.getByRole('navigation', { name: 'Ana menü' });
+  await expect(menu).toBeHidden();
+
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByRole('link')).toHaveText([
+    'Özellikler',
+    'Nasıl çalışır',
+    'Kaynaklar',
+    'Bekleme listesi',
+    'İş modeli',
+    'Sırada ne var',
+    'Kurucu',
+  ]);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await menu.getByRole('link', { name: 'Kaynaklar' }).click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Bilgi nereden geliyor?' })).toBeInViewport();
+});
+
+test('letters at 200 % stay inside the page and are not covered by the header', async ({ page, baseURL }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+  for (const [width, height] of [
+    [1280, 720],
+    [640, 360],
+    [390, 844],
+    [320, 640],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const lang of ['tr', 'en']) {
+      await page.goto(`${baseURL}/?lang=${lang}`);
+      const layout = await page.evaluate(() => {
+        window.scrollTo({ top: 1500, behavior: 'instant' });
+        const mark = document.querySelector('.status-mark')!;
+        return {
+          letters: getComputedStyle(document.querySelector('.hero-lede')!).fontSize,
+          documentWidth: document.documentElement.scrollWidth,
+          covered: Math.max(0, document.querySelector('.site-header')!.getBoundingClientRect().bottom),
+          outsideMark: mark.scrollHeight - mark.clientHeight,
+        };
+      });
+      const at = `${width}x${height} ${lang}`;
+      expect(parseFloat(layout.letters), at).toBeGreaterThanOrEqual(34);
+      expect(layout.documentWidth, at).toBeLessThanOrEqual(width);
+      expect(layout.covered, at).toBeLessThanOrEqual(height / 4);
+      expect(layout.outsideMark, `${at}: the P stays inside its box`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test('small parts keep their shape on a narrow phone', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const lang of ['tr', 'en']) {
+    await page.goto(`${baseURL}/?lang=${lang}`);
+    const parts = await page.evaluate(() => {
+      const founder = document.querySelector('.founder-mark')!.getBoundingClientRect();
+      const font = (selector: string) => getComputedStyle(document.querySelector(selector)!).fontFamily;
+      return {
+        founder: founder.width / founder.height,
+        // From the end of each question to the edge: the plus sign stands there.
+        signs: [...document.querySelectorAll('.faq summary')].map((question) => {
+          const text = document.createRange();
+          text.selectNodeContents(question);
+          return question.getBoundingClientRect().right - Math.max(...[...text.getClientRects()].map((line) => line.right));
+        }),
+        sameLetters: font('#waitlist-form button[type="submit"]') === font('body'),
+      };
+    });
+    expect(parts.founder, `${lang}: the founder's mark is a square`).toBeCloseTo(1, 1);
+    expect(parts.signs.length, lang).toBeGreaterThan(5);
+    expect(Math.min(...parts.signs), `${lang}: room for the sign at a question`).toBeGreaterThanOrEqual(20);
+    expect(parts.sameLetters, `${lang}: the button uses the letters of the page`).toBe(true);
+  }
+});
+
+for (const width of [320, 360, 390, 768, 1024, 1440]) {
   test(`has no horizontal overflow or clipped primary CTA at ${width}px`, async ({ browser, baseURL }) => {
     await assertResponsiveLayout(browser, baseURL ?? '/', width);
   });
@@ -366,7 +475,11 @@ async function assertResponsiveLayout(browser: Browser, url: string, width: numb
     const layout = await page.evaluate(() => {
       const cta = document.querySelector<HTMLElement>('#primary-product-cta');
       const rect = cta?.getBoundingClientRect();
+      const header = [...document.querySelectorAll('.site-header .nav > *')]
+        .filter((item) => item.getClientRects().length > 0)
+        .map((item) => item.getBoundingClientRect());
       return {
+        headerOnOneLine: header.every((item) => item.top < header[0].bottom),
         viewportWidth: window.innerWidth,
         documentWidth: document.documentElement.scrollWidth,
         bodyWidth: document.body.scrollWidth,
@@ -375,6 +488,7 @@ async function assertResponsiveLayout(browser: Browser, url: string, width: numb
       };
     });
 
+    expect(layout.headerOnOneLine, 'the header fits on one line').toBe(true);
     expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.ctaLeft).toBeGreaterThanOrEqual(0);

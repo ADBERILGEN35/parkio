@@ -6,7 +6,7 @@
 It reads every build/test-results/<task>/*.xml under the root. Gradle also lists the tests it
 skipped there (@Disabled, or a condition such as a missing Docker). They prove nothing, so N leaves
 them out, and M leaves out a module that skipped all its tests. It only reports: the CI gate
-(scripts/ci/ci_gate.py) reads this line from the job log and fails a job that ran zero tests.
+(scripts/ci/ci_gate.py) reads this line from the job log and fails a job that ran too few tests.
 
 Usage: junit_summary.py --label "Unit test" --task test [--root .]
 """

@@ -6,14 +6,20 @@ import com.parkio.parking.application.port.MunicipalSourceLinkRepository;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Per-facility municipal persist units (DATA-WP-10): facility + link (+ occupancy) + provenance
- * commit together so a mid-facility failure cannot leave orphan provenance.
+ * commit together so a mid-facility failure cannot leave orphan provenance. The records of a feed whose
+ * car park shows their values already are one unit: every run brings them, and one by one they cost a
+ * dozen statements each.
  */
 @Service
 public class MunicipalFacilityIngestWriter {
@@ -60,6 +66,50 @@ public class MunicipalFacilityIngestWriter {
         provenance.applyLiveAdapterIngest(upserted.id(), sourceKey, facility, fetchedAt);
         return new FacilityPersistResult(
                 upserted.id(), upserted.inserted(), upserted.changed(), occupancyInserted);
+    }
+
+    /**
+     * Writes, in a number of statements that does not grow with the feed, what a run brings for the records whose
+     * car park shows their values already: their links are seen again, with the new record hash, and their readings
+     * are stored. Returns their results by external id. Every other record of the feed is the caller's to write with
+     * {@link #persistLiveAdapterFacility}.
+     */
+    @Transactional
+    public Map<String, FacilityPersistResult> persistUnchangedFacilities(
+            UUID sourceId,
+            UUID syncRunId,
+            String sourceKey,
+            List<NormalizedMunicipalFacility> feed,
+            Map<String, NormalizedMunicipalOccupancy> occupancy,
+            Instant fetchedAt) {
+        Map<String, MunicipalFacilityRepository.Linked> unchanged = facilities.lockUnchanged(sourceId, feed);
+        if (unchanged.isEmpty()) {
+            return Map.of();
+        }
+        List<MunicipalOccupancySnapshotRepository.Reading> readings = new ArrayList<>();
+        Map<UUID, NormalizedMunicipalFacility> records = new HashMap<>();
+        for (NormalizedMunicipalFacility facility : feed) {
+            MunicipalFacilityRepository.Linked linked = unchanged.get(facility.externalId());
+            if (linked == null) {
+                continue;
+            }
+            records.put(linked.facilityId(), facility);
+            NormalizedMunicipalOccupancy reading = occupancy.get(facility.externalId());
+            if (reading != null) {
+                readings.add(new MunicipalOccupancySnapshotRepository.Reading(
+                        linked.facilityId(), linked.linkId(), reading));
+            }
+        }
+        links.updateAll(sourceId, records.values(), fetchedAt);
+        Set<UUID> stored = snapshots.insertAllIfAbsent(sourceId, syncRunId, readings);
+        provenance.applyLiveAdapterIngest(sourceKey, records, fetchedAt);
+        Map<String, FacilityPersistResult> results = new HashMap<>();
+        for (NormalizedMunicipalFacility facility : records.values()) {
+            MunicipalFacilityRepository.Linked linked = unchanged.get(facility.externalId());
+            results.put(facility.externalId(), new FacilityPersistResult(linked.facilityId(), false,
+                    !facility.rawRecordHash().equals(linked.rawRecordHash()), stored.contains(linked.linkId())));
+        }
+        return results;
     }
 
     /** Compatibility alias for live İZUM ingest. */

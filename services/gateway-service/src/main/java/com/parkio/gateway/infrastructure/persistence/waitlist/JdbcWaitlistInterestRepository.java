@@ -31,7 +31,7 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
     }
 
     @Override
-    public boolean insertPendingIfAbsent(WaitlistInterest interest) {
+    public boolean insertPendingIfAbsent(WaitlistInterest interest, Instant confirmationQueuedAt) {
         try {
             jdbcTemplate.update("""
                     INSERT INTO waitlist_interest (
@@ -40,9 +40,9 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
                         city, role, source, locale,
                         status, verification_token_hash, withdraw_token_hash, verification_expires_at,
                         verification_sent_at, resend_count, verification_claim_version, confirmed_at, withdrawn_at,
-                        ip_hash, user_agent_hash, created_at
+                        ip_hash, user_agent_hash, created_at, confirmation_queued_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     interest.id(),
                     interest.email(),
@@ -66,11 +66,72 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
                     toTimestamp(interest.withdrawnAt()),
                     interest.ipHash(),
                     interest.userAgentHash(),
-                    Timestamp.from(interest.createdAt()));
+                    Timestamp.from(interest.createdAt()),
+                    toTimestamp(confirmationQueuedAt));
             return true;
         } catch (DuplicateKeyException ignored) {
             return false;
         }
+    }
+
+    @Override
+    public void queueConfirmation(String emailHash, Instant queuedAt) {
+        jdbcTemplate.update("""
+                UPDATE waitlist_interest
+                SET confirmation_queued_at = ?
+                WHERE email_hash = ?
+                  AND status = 'PENDING'
+                  AND confirmation_queued_at IS NULL
+                """,
+                Timestamp.from(queuedAt),
+                emailHash);
+    }
+
+    @Override
+    public boolean hasQueuedConfirmations(Instant now) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM waitlist_interest
+                    WHERE status = 'PENDING' AND confirmation_queued_at <= ?)
+                """, Boolean.class, Timestamp.from(now)));
+    }
+
+    @Override
+    public long countQueuedConfirmations() {
+        Long count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM waitlist_interest
+                WHERE status = 'PENDING' AND confirmation_queued_at IS NOT NULL
+                """, Long.class);
+        return count == null ? 0L : count;
+    }
+
+    @Override
+    public List<WaitlistInterest> findQueuedConfirmations(Instant now, int limit) {
+        return jdbcTemplate.query("""
+                SELECT * FROM waitlist_interest
+                WHERE status = 'PENDING' AND confirmation_queued_at <= ?
+                ORDER BY confirmation_queued_at, id
+                LIMIT ?
+                """, (rs, rowNum) -> mapRow(rs), Timestamp.from(now), limit);
+    }
+
+    @Override
+    public void postponeConfirmation(String emailHash, Instant nextTry) {
+        jdbcTemplate.update("""
+                UPDATE waitlist_interest
+                SET confirmation_queued_at = ?
+                WHERE email_hash = ?
+                  AND status = 'PENDING'
+                  AND confirmation_queued_at IS NOT NULL
+                """,
+                Timestamp.from(nextTry),
+                emailHash);
+    }
+
+    @Override
+    public void dropQueuedConfirmation(String emailHash) {
+        jdbcTemplate.update(
+                "UPDATE waitlist_interest SET confirmation_queued_at = NULL WHERE email_hash = ?", emailHash);
     }
 
     @Override
@@ -131,6 +192,15 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
 
     @Override
     public boolean withdrawByTokenHash(String tokenHash, Instant now) {
+        return withdrawWhere("withdraw_token_hash", tokenHash, now);
+    }
+
+    @Override
+    public boolean withdrawById(UUID id, Instant now) {
+        return withdrawWhere("id", id, now);
+    }
+
+    private boolean withdrawWhere(String column, Object value, Instant now) {
         // Keep withdraw_token_hash (the hash of a random value, on a row without address and name from here on),
         // so that the same link pressed again is recognised and answered like the first time.
         int updated = jdbcTemplate.update("""
@@ -142,11 +212,11 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
                     full_name = NULL,
                     verification_token_hash = NULL,
                     verification_expires_at = NULL
-                WHERE withdraw_token_hash = ?
+                WHERE %s = ?
                   AND status IN ('PENDING', 'CONFIRMED')
-                """,
+                """.formatted(column),
                 Timestamp.from(now),
-                tokenHash);
+                value);
         return updated > 0;
     }
 
@@ -194,7 +264,8 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
         int updated = jdbcTemplate.update("""
                 UPDATE waitlist_interest
                 SET verification_sent_at = ?,
-                    resend_count = GREATEST(resend_count, ?)
+                    resend_count = GREATEST(resend_count, ?),
+                    confirmation_queued_at = NULL
                 WHERE email_hash = ?
                   AND status = 'PENDING'
                   AND verification_claim_version = ?

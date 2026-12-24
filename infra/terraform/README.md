@@ -1,5 +1,7 @@
 # Parkio managed PostgreSQL — Terraform (PP-01B-IAC-01 + IAC-02)
 
+> History, state of August 2026: not used, see [infra/README.md](../README.md).
+
 **Status:** Offline Terraform for the accepted PP-01B architecture, with Mode B sandbox enablement hardening (IAC-02).
 
 | Gate | Status |

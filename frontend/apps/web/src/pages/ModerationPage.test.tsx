@@ -8,7 +8,9 @@ import {
 import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { RouteAccessibility } from '@/components/RouteAccessibility';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -49,6 +51,10 @@ const MINUTE_MS = 60_000;
 /** Requests to the owner-only `GET /parking/my-spots/{id}`; reset by `useModerationHandlers`. */
 let ownerSpotReads = 0;
 
+/** The note of a case and the one of an appeal, told apart by the person who does not read them. */
+const CASE_NOTE = /^Internal note.*the person concerned/;
+const APPEAL_NOTE = /^Internal note.*the person who appealed/;
+
 function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
   ownerSpotReads = 0;
   server.use(
@@ -73,6 +79,8 @@ function useModerationHandlers(reviewQueue: SpotReviewQueueItem[] = []) {
     http.get(`${API_BASE}/moderation/cases/:caseId/reports`, () => new HttpResponse(null, { status: 404 })),
     // ...and only POST /moderation/reports, so a GET there is 405.
     http.get(`${API_BASE}/moderation/reports`, () => new HttpResponse(null, { status: 405 })),
+    // Nor does it know the cases about a spot's sharer (PG-18; ModerationPage.sharer.test.tsx).
+    http.get(`${API_BASE}/moderation/cases/:caseId/sharer-cases`, () => new HttpResponse(null, { status: 404 })),
     // The owner-only spot read is never a staff read (E2E-WD-16): counted, and a test fails on it.
     http.get(`${API_BASE}/parking/my-spots/:spotId`, () => {
       ownerSpotReads += 1;
@@ -252,6 +260,33 @@ describe('ModerationPage resolve actions', () => {
     expect(await offeredActions(['MODERATOR'], /Abuse or harassment/)).toEqual(['Approve']);
   });
 
+  // PG-11: a moderator could take the note for a message to the person it is about.
+  it.each([
+    [
+      'en',
+      /Fake photo/,
+      'Internal note (optional)',
+      'Kept with the decision. Only staff can read it; the person concerned sees the decision and its reason, not this note.',
+      'Kept with the appeal. Only staff can read it; the person who appealed sees the result.',
+    ],
+    [
+      'tr',
+      /Sahte fotoğraf/,
+      'İç not (isteğe bağlı)',
+      'Kararla birlikte saklanır. Yalnızca ekip okur; ilgili kişi bu notu değil, kararı ve gerekçesini görür.',
+      'İtirazla birlikte saklanır. Yalnızca ekip okur; itiraz eden kişi sonucu görür.',
+    ],
+  ] as const)('says at the note of a case and of an appeal who reads it (%s)', async (locale, reason, label, onCase, onAppeal) => {
+    await withLocale(locale);
+    useModerationHandlers();
+    renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
+
+    await userEvent.click(await screen.findByRole('button', { name: reason }));
+
+    expect(await screen.findByLabelText(`${label}${onCase}`)).toBeEnabled();
+    expect(await screen.findByLabelText(`${label}${onAppeal}`)).toBeEnabled();
+  });
+
   it('starts the form of another case empty', async () => {
     const otherCase: ModerationCase = {
       ...openCase,
@@ -268,12 +303,12 @@ describe('ModerationPage resolve actions', () => {
 
     await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
     await user.selectOptions(await screen.findByLabelText(/Resolve with action/), 'REJECT');
-    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Meant for the first case');
+    await user.type(screen.getByLabelText(CASE_NOTE), 'Meant for the first case');
     await user.click(screen.getByRole('button', { name: /Wrong location/ }));
 
     expect(await screen.findByRole('heading', { name: 'Wrong location' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Resolve with action/)).toHaveValue('');
-    expect(screen.getByLabelText(/Note \(optional\)/)).toHaveValue('');
+    expect(screen.getByLabelText(CASE_NOTE)).toHaveValue('');
   });
 
   it('moves focus to the case detail when a case is selected', async () => {
@@ -292,7 +327,7 @@ describe('ModerationPage resolve actions', () => {
     renderWithProviders(<ModerationPage />, { authRoles: ['MODERATOR'], initialEntries: ['/moderation'] });
 
     await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
-    const note = await screen.findByLabelText(/Note \(optional\)/);
+    const note = await screen.findByLabelText(CASE_NOTE);
     expect(note).toHaveAttribute('maxLength', '1000');
     await user.type(note, 'Seen');
     expect(screen.getByText('4/1000 characters')).toBeInTheDocument();
@@ -532,7 +567,7 @@ describe('ModerationPage resolve actions', () => {
     const action = screen.getByLabelText(/Eylemle çöz/);
     expect(action).toBeDisabled();
     expect(action).toHaveAccessibleDescription(reason);
-    expect(screen.getByLabelText(/Not \(isteğe bağlı\)/)).toBeDisabled();
+    expect(screen.getByLabelText(/^İç not.*ilgili kişi/)).toBeDisabled();
     // Taking the case would only hold it away from the moderators who may decide it.
     expect(screen.getByRole('button', { name: 'Bana ata' })).toBeDisabled();
 
@@ -1731,7 +1766,7 @@ describe('ModerationPage confirming account decisions', () => {
 
     await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
     await user.selectOptions(await screen.findByLabelText(/Resolve with action/), action);
-    await user.type(screen.getByLabelText(/Note \(optional\)/), 'Seen in three reports');
+    await user.type(screen.getByLabelText(CASE_NOTE), 'Seen in three reports');
     await user.click(screen.getByRole('button', { name: 'Resolve case' }));
     const dialog = await screen.findByRole('dialog', { name: title });
     expect(resolutions).toEqual([]);
@@ -1839,7 +1874,7 @@ describe('ModerationPage appeal decisions', () => {
     renderWithProviders(<ModerationPage />, { authRoles: ['ADMIN'], initialEntries: ['/moderation'] });
 
     await user.click(await screen.findByLabelText('Reject'));
-    await user.type(screen.getByLabelText(/Resolution note/), 'Checked twice');
+    await user.type(screen.getByLabelText(APPEAL_NOTE), 'Checked twice');
     await user.click(screen.getByRole('button', { name: 'Resolve appeal' }));
     const dialog = await screen.findByRole('dialog', { name: 'Reject this appeal?' });
     expect(dialog).toHaveTextContent('The decision stands and nothing is given back.');
@@ -2664,12 +2699,12 @@ describe('ModerationPage after a refusal (RVP-3)', () => {
     await user.click(await screen.findByRole('button', { name: /Fake photo/ }));
     const detail = screen.getByRole('region', { name: 'Case detail' });
     await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'REJECT');
-    await user.type(within(detail).getByLabelText(/Note \(optional\)/), 'Seen it before');
+    await user.type(within(detail).getByLabelText(CASE_NOTE), 'Seen it before');
     await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
 
     expect(await within(detail).findByText(/Too many attempts/)).toBeInTheDocument();
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    expect(within(detail).getByLabelText(/Note \(optional\)/)).toHaveValue('Seen it before');
+    expect(within(detail).getByLabelText(CASE_NOTE)).toHaveValue('Seen it before');
     expect(readsAfter).toBe(0);
   });
 
@@ -2848,7 +2883,7 @@ describe('ModerationPage case about an erased account (RVP-10)', () => {
     await user.click(await screen.findByRole('button', { name: /Abuse or harassment/ }));
     const detail = screen.getByRole('region', { name: 'Case detail' });
     await user.selectOptions(await within(detail).findByLabelText(/Resolve with action/), 'SUSPEND_USER');
-    await user.type(within(detail).getByLabelText(/Note \(optional\)/), 'Third report');
+    await user.type(within(detail).getByLabelText(CASE_NOTE), 'Third report');
     await user.click(within(detail).getByRole('button', { name: 'Resolve case' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend user' }));
     await within(detail).findByText('deleted account');
@@ -2858,7 +2893,7 @@ describe('ModerationPage case about an erased account (RVP-10)', () => {
     expect(await within(detail).findByText('Choose an action to resolve the case.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(detail).getByLabelText(/Resolve with action/)).toHaveDisplayValue(/Select an action/);
-    expect(within(detail).getByLabelText(/Note \(optional\)/)).toHaveValue('Third report');
+    expect(within(detail).getByLabelText(CASE_NOTE)).toHaveValue('Third report');
   });
 
   it('does not call a case closed that is still open after the refusal', async () => {
@@ -3264,5 +3299,102 @@ describe('ModerationPage choosing the selected case again (RVP-20)', () => {
     await user.click(await screen.findByRole('button', { name: `${CASE_ID.slice(0, 8)}…` }));
     expect(detail).toHaveFocus();
     expect(scrollIntoView).toHaveBeenCalledTimes(3);
+  });
+});
+
+// PG-19: the numbers on the admin start page lead here. On a phone the appeals stand under up to fifty cases.
+describe('ModerationPage opened at one of its lists', () => {
+  /** The elements that were scrolled into view, in order. */
+  function watchScrolling(): Element[] {
+    const scrolledTo: Element[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolledTo.push(this);
+    };
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = before;
+    });
+    return scrolledTo;
+  }
+
+  /** The cases answer only once they are released, so the lists under them still move. */
+  function holdCases() {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get(`${API_BASE}/moderation/cases`, async () => {
+        await held;
+        return HttpResponse.json([openCase]);
+      }),
+    );
+    return release;
+  }
+
+  const openAt = (address: string) =>
+    renderWithProviders(
+      <Routes>
+        <Route element={<RouteAccessibility />}>
+          <Route path="/admin/moderation" element={<ModerationPage />} />
+        </Route>
+      </Routes>,
+      { authRoles: ['ADMIN'], initialEntries: [address] },
+    );
+
+  it.each([
+    ['#spot-reviews', 'Spots waiting for review'],
+    ['#cases', 'Cases'],
+    ['#appeals', 'Appeals'],
+  ])('puts the keyboard on the list named by %s, and shows it once the lists above are there', async (hash, title) => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const release = holdCases();
+    const { queryClient } = openAt(`/admin/moderation${hash}`);
+
+    const heading = await screen.findByRole('heading', { name: title });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(await screen.findByText('Please reconsider.')).toBeInTheDocument();
+    expect(scrolledTo).toEqual([]);
+
+    release();
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(scrolledTo).toEqual([heading]));
+    expect(heading).toHaveFocus();
+
+    // Who reads on with the wheel leaves the focus here: the next refresh of the lists does not take them back.
+    // Awaited outside act(), inside which the page never renders that its lists are loading again.
+    const releaseRefresh = holdCases();
+    const refreshed = queryClient.invalidateQueries();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+    releaseRefresh();
+    await refreshed;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scrolledTo).toEqual([heading]);
+  });
+
+  it('leaves a reader alone who went on while the lists were loading', async () => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const release = holdCases();
+    const { queryClient } = openAt('/admin/moderation#appeals');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Appeals' })).toHaveFocus());
+    const filter = within(screen.getByRole('heading', { name: 'Cases' }).parentElement!).getByRole('combobox');
+    act(() => filter.focus());
+
+    release();
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scrolledTo).toEqual([]);
+    expect(filter).toHaveFocus();
+  });
+
+  it.each(['', '#unknown', '#a"]b'])('starts at the title with "%s"', async (hash) => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const { queryClient } = openAt(`/admin/moderation${hash}`);
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scrolledTo).toEqual([]);
   });
 });

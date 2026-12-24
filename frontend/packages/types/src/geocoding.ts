@@ -31,7 +31,8 @@ export interface GeocodeSearchResponse {
   results: GeocodeResult[];
   /**
    * True when the place provider was not asked or did not answer (rate limit, open breaker,
-   * timeout): `results` is then empty because the search did not run, not because nothing matches.
+   * timeout): `results` then holds the car parks that match, if any. Empty means that the search for
+   * places did not run, not that nothing matches.
    * Absent from backends that predate the flag; read absent as false.
    */
   degraded?: boolean;

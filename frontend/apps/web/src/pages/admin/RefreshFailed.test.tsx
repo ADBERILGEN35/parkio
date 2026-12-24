@@ -37,6 +37,9 @@ const ANSWERS: Record<string, object> = {
     totalLevelUps: 0,
     totalNotificationsCreated: 0,
   },
+  '/parking/review-queue': Array.from({ length: 77 }, (_, index) => ({ id: `spot-${index}` })),
+  '/moderation/cases': [],
+  '/moderation/appeals': [],
   '/admin/security/summary': {
     suspendedUsers: 1200,
     pendingVerificationUsers: 0,
@@ -103,7 +106,7 @@ function serveStaffReads() {
 const FAILED = 'Could not refresh. This is the data as it was last loaded.';
 
 const PAGES: [string, ReactElement, RegExp[]][] = [
-  ['/admin', <AdminDashboardPage />, [/^4,321$/, /^23,456$/]],
+  ['/admin', <AdminDashboardPage />, [/^4,321$/, /^23,456$/, /^77$/]],
   ['/admin/users', <AdminUsersPage />, [/driver@example\.test/]],
   ['/admin/audit', <AdminAuditPage />, [/asked by phone/]],
   ['/admin/security', <AdminSecurityPage />, [/^1,200$/]],

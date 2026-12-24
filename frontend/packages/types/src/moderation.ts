@@ -299,3 +299,22 @@ export interface SpotReviewDecisionRequest {
   decision: SpotReviewDecision;
   note?: string | null;
 }
+
+/** Mirrors `OpenSharerCaseRequest`: why a case about the person who shared a spot is opened. */
+export interface OpenSharerCaseRequest {
+  reason: ModerationReason;
+}
+
+/**
+ * Mirrors `SharerCaseLinkResponse`: a step from a spot to a case about the person who shared it.
+ * `caseId` is the case about the account, `originCaseId` the spot's own case (null when the step was
+ * taken in the review queue). Whose account it is stands in the case, not here.
+ */
+export interface SharerCaseLink {
+  caseId: string;
+  originCaseId: string | null;
+  parkingSpotId: string;
+  reason: ModerationReason;
+  openedBy: string;
+  openedAt: string;
+}

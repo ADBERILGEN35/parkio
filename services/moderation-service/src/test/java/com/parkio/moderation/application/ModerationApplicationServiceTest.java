@@ -59,6 +59,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -1330,6 +1331,73 @@ class ModerationApplicationServiceTest {
 
     private static ParkingSpotRejectionAppliedEvent rejectionApplied(UUID spot, String source) {
         return new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), spot, source, NOW);
+    }
+
+    // --- The owner withdraws a spot that still waits for its review (ParkingSpotExpired) ---
+
+    /**
+     * Such a spot is never published and parking-service ignores a decision about it. The photo check's
+     * result travels on another topic, so either may arrive first.
+     */
+    @Test
+    void aSpotWithdrawnBeforeItWasPublishedKeepsNoOpenCaseWhateverArrivesFirst() {
+        for (String waiting : List.of("PENDING_VALIDATION", "PENDING_REVIEW")) {
+            UUID media = UUID.randomUUID();
+            UUID resultFirst = UUID.randomUUID();
+            UUID spotCase = openSeriousCase(ModerationTargetType.PARKING_SPOT, resultFirst);
+            UUID photoCase = openSeriousCase(ModerationTargetType.MEDIA, media);
+            service.handleAiValidationCompleted(notAParkingSpot(media, resultFirst));
+            outbox.events.clear();
+            spotLocks.locked.clear();
+
+            service.handleParkingSpotEnded("ParkingSpotExpired", withdrawal(resultFirst, waiting));
+
+            assertThat(spotLocks.locked).containsOnly(resultFirst);
+            for (UUID closed : List.of(spotCase, photoCase)) {
+                assertThat(cases.byId.get(closed).status()).isEqualTo(ModerationStatus.EXPIRED);
+                assertThat(cases.byId.get(closed).expiryReason()).isEqualTo("WITHDRAWN_BY_OWNER");
+                assertThat(cases.byId.get(closed).resolutionAction()).isNull();
+            }
+            cases.byId.clear();
+
+            UUID withdrawalFirst = UUID.randomUUID();
+            service.handleParkingSpotEnded("ParkingSpotExpired", withdrawal(withdrawalFirst, waiting));
+            service.handleAiValidationCompleted(notAParkingSpot(UUID.randomUUID(), withdrawalFirst));
+
+            assertThat(cases.byId).isEmpty();
+            assertThatThrownBy(() -> service.decideSpotReview(new DecideSpotReviewCommand(
+                    withdrawalFirst, UUID.randomUUID(), ModerationAction.APPROVE, null)))
+                    .isInstanceOf(ModerationException.class)
+                    .extracting(e -> ((ModerationException) e).errorCode())
+                    .isEqualTo(ModerationErrorCode.CASE_EXPIRED);
+        }
+        // Nobody decided: no audit record, nothing against the owner, nothing sent.
+        assertThat(decisions.saved).isEmpty();
+        assertThat(violations.saved).isEmpty();
+        assertThat(outbox.events).isEmpty();
+    }
+
+    /** Drivers saw a published spot: its case waits for staff, and a rejection still names the owner. */
+    @Test
+    void aPublishedSpotThatItsOwnerWithdrewKeepsItsCaseOpen() {
+        // An older parking-service does not say what the spot was before.
+        for (String before : Arrays.asList("ACTIVE", "VERIFIED", "SUSPICIOUS", null)) {
+            UUID spot = UUID.randomUUID();
+            UUID owner = UUID.randomUUID();
+            Mockito.when(spotOwners.findOwner(spot)).thenReturn(Optional.of(owner));
+            UUID caseId = openSeriousCase(ModerationTargetType.PARKING_SPOT, spot);
+
+            service.handleParkingSpotEnded("ParkingSpotExpired", withdrawal(spot, before));
+
+            assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
+            assertThat(spotEndings.bySpot.get(spot).reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+            service.resolveCase(new ResolveCaseCommand(caseId, UUID.randomUUID(), ModerationAction.REJECT, null, false));
+            assertThat(rejectionEvent().ownerUserId()).isEqualTo(owner);
+        }
+    }
+
+    private static ParkingSpotEndedEvent withdrawal(UUID spot, String previousStatus) {
+        return new ParkingSpotEndedEvent(UUID.randomUUID(), spot, previousStatus, "WITHDRAWN_BY_OWNER", NOW);
     }
 
     // --- #814: parking-service ends a spot's review (ParkingSpotReviewFailed) -----------------
@@ -3257,9 +3325,9 @@ class ModerationApplicationServiceTest {
         Instant endedAt = NOW.minusSeconds(30);
 
         service.handleParkingSpotEnded("ParkingSpotExpired",
-                new ParkingSpotEndedEvent(UUID.randomUUID(), spot, null, endedAt));
+                new ParkingSpotEndedEvent(UUID.randomUUID(), spot, "ACTIVE", null, endedAt));
         service.handleParkingSpotEnded("ParkingSpotClaimed",
-                new ParkingSpotEndedEvent(UUID.randomUUID(), spot, null, NOW));
+                new ParkingSpotEndedEvent(UUID.randomUUID(), spot, null, null, NOW));
 
         assertThat(cases.byId.get(caseId).status()).isEqualTo(ModerationStatus.OPEN);
         assertThat(service.spotEndingsOf(List.of(cases.byId.get(caseId)))).extractingByKey(spot)
@@ -3279,11 +3347,11 @@ class ModerationApplicationServiceTest {
         UUID suspended = UUID.randomUUID();
         UUID claimed = UUID.randomUUID();
         service.handleParkingSpotEnded("ParkingSpotMarkedFilled",
-                new ParkingSpotEndedEvent(UUID.randomUUID(), filled, null, NOW));
+                new ParkingSpotEndedEvent(UUID.randomUUID(), filled, null, null, NOW));
         service.handleParkingSpotEnded("ParkingSpotExpired",
-                new ParkingSpotEndedEvent(UUID.randomUUID(), suspended, "OWNER_SUSPENDED", NOW));
+                new ParkingSpotEndedEvent(UUID.randomUUID(), suspended, "ACTIVE", "OWNER_SUSPENDED", NOW));
         service.handleParkingSpotEnded("ParkingSpotClaimed",
-                new ParkingSpotEndedEvent(UUID.randomUUID(), claimed, null, NOW));
+                new ParkingSpotEndedEvent(UUID.randomUUID(), claimed, null, null, NOW));
         service.handleParkingSpotClaimUndone(new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), claimed, NOW));
 
         assertThat(spotEndings.bySpot.get(filled).reason()).isEqualTo("FILLED");

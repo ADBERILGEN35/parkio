@@ -2,6 +2,7 @@ package com.parkio.parking.externalsource.izelman;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -17,6 +18,23 @@ class IzelmanMapperTest {
         assertThat(mapped.facilityType()).isEqualTo(MunicipalFacilityType.OFF_STREET);
         assertThat(mapped.operatorName()).isEqualTo("İZELMAN A.Ş.");
         assertThat(mapped.sourceMetadata()).containsEntry("availability", "UNKNOWN");
+    }
+
+    /** The list has no column for it: the note is all that says it. */
+    @Test
+    void aCarParkWhoseNoteSaysSubscribersIsNotOpenToEverybody() {
+        Map<String, String> goztepe = Map.of(
+                "OTOPARK_ADI", "GÖZTEPE KATLI", "ILCE", "KONAK", "ADRES", "SUSUZDEDE PARKI ALTI",
+                "EK_BILGI", "ABONE OTOPARKI", "ENLEM", "38.4004712978489", "BOYLAM", "27.0942959554229");
+        Map<String, String> withoutTheNote = new LinkedHashMap<>(goztepe);
+        withoutTheNote.remove("EK_BILGI");
+
+        assertThat(new IzelmanFacilityMapper().map(IzelmanSourceKeys.CLOSED, goztepe).accessClassification())
+                .isEqualTo(MunicipalAccessClassification.RESTRICTED);
+        assertThat(new IzelmanFacilityMapper().map(IzelmanSourceKeys.CLOSED, withoutTheNote).accessClassification())
+                .isEqualTo(MunicipalAccessClassification.PUBLIC);
+        assertThat(new IzelmanFacilityMapper().map(IzelmanSourceKeys.BARRIER, withoutTheNote).accessClassification())
+                .isEqualTo(MunicipalAccessClassification.RESTRICTED);
     }
 
     @Test

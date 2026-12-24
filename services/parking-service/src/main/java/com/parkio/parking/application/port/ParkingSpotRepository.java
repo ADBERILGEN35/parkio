@@ -48,8 +48,8 @@ public interface ParkingSpotRepository {
 
     /**
      * Locks the spot for the current transaction if it is still published and past its expiry at
-     * {@code now}. Empty once it has left those states or while another transaction holds it
-     * ({@code SKIP LOCKED}).
+     * {@code now}. Empty once it has left those states, while another transaction holds it
+     * ({@code SKIP LOCKED}), or when it has no photo and so cannot be loaded.
      */
     Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now);
 
