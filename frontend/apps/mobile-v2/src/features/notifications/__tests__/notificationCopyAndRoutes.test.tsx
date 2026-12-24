@@ -268,7 +268,7 @@ describe('notification text in the app language', () => {
     expect(await screen.findByText('Paylaşımınız reddedildi')).toBeTruthy();
     expect(
       screen.getByText(
-        'Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı. Fotoğraf aşırı karanlık olduğu için değerlendirilemedi.',
+        'Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı. Fotoğraf aşırı karanlık olduğu için değerlendirilemedi. Aynı yeri yeni bir fotoğrafla yeniden paylaşabilirsiniz.',
       ),
     ).toBeTruthy();
   });
@@ -355,12 +355,43 @@ describe('decision notices in the app language', () => {
     };
     expect(copy('WARNING', metadata, tr)).toEqual({
       title: 'Paylaşımınız reddedildi',
-      body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 72 değerine düştü. Nedenini Yerlerim sayfasında görebilirsiniz.',
+      body: 'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 72 değerine düştü. Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz.',
     });
     expect(copy('WARNING', { ...metadata, appliedAfterEnd: 'true' }, en)).toEqual({
       title: 'Your shared spot was rejected',
-      body: 'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Your trust score went down from 80 to 72. You can see why in My spots.',
+      body: 'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Your trust score went down from 80 to 72. You can see the reason in My reports and appeal the decision there.',
     });
+  });
+
+  // PG-11: only the decision about a spot that was live names its sharer, so only that can be appealed.
+  it.each<[string, Record<string, string>, string]>([
+    [
+      'the reason and the appeal of a spot taken off the map',
+      { wasPublished: 'true' },
+      'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz.',
+    ],
+    [
+      'no appeal of a spot that was never live',
+      {},
+      'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Nedenini Yerlerim sayfasında görebilirsiniz.',
+    ],
+    [
+      'the sentence of a code before the appeal',
+      { wasPublished: 'true', reasonCode: 'DUPLICATE_SUBMISSION' },
+      'Paylaştığınız park yeri bir moderatör tarafından reddedildi. Kayıt yinelenen bir gönderim olduğu için reddedildi. Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz.',
+    ],
+  ])('names %s', (_case, extra, body) => {
+    const metadata = { messageKey: 'spotRejected', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION', ...extra };
+    expect(copy('SYSTEM', metadata, tr).body).toBe(body);
+  });
+
+  it('tells the driver after the automatic check to share again with a new photo (PG-3)', () => {
+    const metadata = { messageKey: 'spotRejected', source: 'AI', reasonCode: 'IMAGE_TOO_BLURRY' };
+    expect(copy('SYSTEM', metadata, en).body).toMatch(/ You can share the same place again with a new photo\.$/);
+    // A code without a sentence of its own still says where the reason is.
+    expect(copy('SYSTEM', { ...metadata, reasonCode: 'OTHER' }, en).body).toBe(
+      'The photo of the parking spot you shared did not pass the automatic check, so the spot was not published. You can see why in My spots. You can share the same place again with a new photo.',
+    );
   });
 
   it('names what a moderation decision about the account took', () => {
@@ -417,7 +448,7 @@ describe('decision notices in the app language', () => {
         { messageKey: 'spotRejectedPenalty', source: 'MODERATOR', reasonCode: 'MANUAL_MODERATOR_REJECTION', ...one },
         en,
       ).body,
-    ).toBe('The parking spot you shared was rejected by a moderator. 1 point was deducted for it. You can see why in My spots.');
+    ).toBe('The parking spot you shared was rejected by a moderator. 1 point was deducted for it. You can see the reason in My reports and appeal the decision there.');
     expect(copy('SYSTEM', { messageKey: 'appealAccepted', outcome: 'accepted', ...one }, en).body).toBe(
       'Your appeal was accepted. 1 point was given back.',
     );

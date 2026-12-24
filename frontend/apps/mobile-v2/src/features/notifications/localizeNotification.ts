@@ -38,13 +38,11 @@ function trustSentence(meta: Record<string, string>, key: TranslationKey, t: Tra
   return t(key, { previousScore: meta.previousScore, newScore: meta.newScore });
 }
 
-/** Why a share was rejected, or null for a code this build does not know. */
+/** Why a share was rejected: '' for a code that only says so, null for one this build does not know. */
 function rejectionReason(meta: Record<string, string>, t: Translator): string | null {
   const code = meta.reasonCode?.trim();
   if (!code || !isKnownRejectionCode(code)) return null;
-  return GENERIC_REJECTION_CODES.has(code)
-    ? t('notifications.message.spotRejected.seeWhy')
-    : t(`rejection.codes.${code}` as TranslationKey);
+  return GENERIC_REJECTION_CODES.has(code) ? '' : t(`rejection.codes.${code}` as TranslationKey);
 }
 
 /** A moderator's rejection that reached the share after it had ended did not take it down. */
@@ -87,17 +85,22 @@ export function localizeNotification(notification: AppNotification, t: Translato
       };
     }
     case 'spotRejected': {
-      const decidedBy =
-        meta.source === 'AI'
-          ? t('notifications.message.spotRejected.byAi')
-          : meta.source === 'MODERATOR'
-            ? t('notifications.message.spotRejected.byModerator')
-            : null;
       const reason = rejectionReason(meta, t);
-      if (!decidedBy || reason === null) return stored;
+      if (reason === null) return stored;
+      const title = t('notifications.message.spotRejected.title');
+      const why = reason || t('notifications.message.spotRejected.seeWhy');
+      if (meta.source === 'AI') {
+        const byAi = t('notifications.message.spotRejected.byAi');
+        return { title, body: sentences(byAi, why, t('rejection.shareAgain')) };
+      }
+      if (meta.source !== 'MODERATOR') return stored;
+      const byModerator = t('notifications.message.spotRejected.byModerator');
       return {
-        title: t('notifications.message.spotRejected.title'),
-        body: sentences(decidedBy, afterEnd(meta, t), reason),
+        title,
+        body:
+          meta.wasPublished === 'true'
+            ? sentences(byModerator, afterEnd(meta, t), reason, t('notifications.message.spotRejected.appeal'))
+            : sentences(byModerator, afterEnd(meta, t), why),
       };
     }
     case 'spotRejectedPenalty': {
@@ -118,6 +121,7 @@ export function localizeNotification(notification: AppNotification, t: Translato
           points,
           trust,
           reason,
+          t('notifications.message.spotRejected.appeal'),
         ),
       };
     }

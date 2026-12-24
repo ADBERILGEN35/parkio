@@ -20,7 +20,7 @@ import { CountdownText } from '@/components/spots/CountdownText';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
-import { LateRejectionNote } from '@/features/moderation/appeal/LateRejectionNote';
+import { RejectionFollowUp } from '@/features/moderation/appeal/RejectionFollowUp';
 import { DecisionCard } from '@/features/moderation/decision';
 import {
   discoveryFailureCopyKey,
@@ -411,7 +411,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               bg={visual.bg}
             />
           )}
-          {isOwner && <LateRejectionNote spot={spot} />}
+          {isOwner && <RejectionFollowUp spot={{ id: spot.id, status: spot.status, rejection }} />}
 
           <AppText variant="headlineMd">{spotTitle(spot, t)}</AppText>
 

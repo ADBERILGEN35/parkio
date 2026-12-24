@@ -489,6 +489,7 @@ export const tr = {
 
   // ── Rejection decision presentation (mirrors web parking.rejection / decision) ─
   'rejection.title': 'Reddedilme nedeni',
+  'rejection.shareAgain': 'Aynı yeri yeni bir fotoğrafla yeniden paylaşabilirsiniz.',
   'rejection.titleByVariant.AI_POLICY': 'AI kararı',
   'rejection.titleByVariant.MODERATOR': 'Moderatör kararı',
   'rejection.titleByVariant.SYSTEM_MIGRATION': 'Sistem politika geçişi',
@@ -713,8 +714,7 @@ export const tr = {
   'mySpots.confidence': 'Yer güvenilirliği: %{percent}',
   'mySpots.filledReports': '{count} doluluk bildirimi',
   'mySpots.lateRejection': 'Yayını sona erdikten sonra bir moderatör bu yeri reddetti.',
-  'mySpots.lateRejectionReason':
-    'Yayını sona erdikten sonra bir moderatör bu yeri reddetti. Gerekçe: {reason}.',
+  'mySpots.decisionReason': 'Gerekçe: {reason}.',
   'mySpots.appealDecision': 'Bu karara itiraz et',
   'mySpots.seeDecision': 'Kararı gör',
   'mySpots.seeReason': 'Gerekçeyi gör',
@@ -820,6 +820,8 @@ export const tr = {
   'notifications.message.spotRejected.byModerator':
     'Paylaştığınız park yeri bir moderatör tarafından reddedildi.',
   'notifications.message.spotRejected.seeWhy': 'Nedenini Yerlerim sayfasında görebilirsiniz.',
+  'notifications.message.spotRejected.appeal':
+    'Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz.',
   'notifications.message.spotRejected.afterEnd': 'Karar, paylaşımınız sona erdikten sonra uygulandı.',
   'notifications.message.spotRejectedPenalty.pointsOne': 'Bu nedenle {points} puan düşüldü.',
   'notifications.message.spotRejectedPenalty.points': 'Bu nedenle {points} puan düşüldü.',
@@ -1800,6 +1802,7 @@ export const en: Record<TranslationKey, string> = {
 
   // ── Rejection decision presentation (mirrors web parking.rejection / decision) ─
   'rejection.title': 'Rejection reason',
+  'rejection.shareAgain': 'You can share the same place again with a new photo.',
   'rejection.titleByVariant.AI_POLICY': 'AI decision',
   'rejection.titleByVariant.MODERATOR': 'Moderator decision',
   'rejection.titleByVariant.SYSTEM_MIGRATION': 'System policy migration',
@@ -2019,8 +2022,7 @@ export const en: Record<TranslationKey, string> = {
   'mySpots.confidence': 'Spot reliability: {percent}%',
   'mySpots.filledReports': 'Filled reports: {count}',
   'mySpots.lateRejection': 'A moderator rejected this spot after its listing ended.',
-  'mySpots.lateRejectionReason':
-    'A moderator rejected this spot after its listing ended. Reason: {reason}.',
+  'mySpots.decisionReason': 'Reason: {reason}.',
   'mySpots.appealDecision': 'Appeal this decision',
   'mySpots.seeDecision': 'See the decision',
   'mySpots.seeReason': 'See the reason',
@@ -2119,6 +2121,8 @@ export const en: Record<TranslationKey, string> = {
   'notifications.message.spotRejected.byModerator':
     'The parking spot you shared was rejected by a moderator.',
   'notifications.message.spotRejected.seeWhy': 'You can see why in My spots.',
+  'notifications.message.spotRejected.appeal':
+    'You can see the reason in My reports and appeal the decision there.',
   'notifications.message.spotRejected.afterEnd': 'The decision was applied after your share had ended.',
   'notifications.message.spotRejectedPenalty.pointsOne': '{points} point was deducted for it.',
   'notifications.message.spotRejectedPenalty.points': '{points} points were deducted for it.',
