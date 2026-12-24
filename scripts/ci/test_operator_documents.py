@@ -236,6 +236,17 @@ class OperatorDocumentsTest(unittest.TestCase):
         self.assertGreater(len(named), 25)
         self.assertEqual(set(), {secret for secret in named if f"`{secret}`" not in page})
 
+    def test_a_list_that_starts_the_databases_names_them_all(self):
+        """The drills stop at the first database that is not there."""
+        databases = set(re.findall(r"container_name: parkio-(postgres-[\w-]+)", read(ROOT / "docker/docker-compose.yml")))
+        self.assertGreater(len(databases), 5)
+        for name in documents():
+            for command in re.findall(r"\bup -d\b(?:[^\n]*\\\n)+[^\n]*", read(ROOT / name).replace("\r", "")):
+                started = set(re.findall(r"\bpostgres-[\w-]+", command))
+                if len(started) > 1:
+                    with self.subTest(page=name):
+                        self.assertEqual(databases, started)
+
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
         for name in documents():

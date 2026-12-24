@@ -2,6 +2,8 @@
 
 ## Quick start (local, isolated)
 
+Stop your own `parkio` stack first: the container names are fixed, so two stacks cannot run side by side.
+
 ```bash
 export PARKIO_ENVIRONMENT_TYPE=STAGING_LOCAL
 export PARKIO_STAGING_ISOLATION_MARKER="wp062-local-$(date +%s)"
@@ -9,11 +11,11 @@ export COMPOSE_PROJECT_NAME="parkio-wp062-$(date +%s)"
 export PARKIO_STAGING_RUN_RESTORE=yes
 export PARKIO_STAGING_ALLOW_DESTRUCTIVE=yes
 
-cp docker/.env.example docker/.env
+cp -n docker/.env.example docker/.env      # keeps an env file that is already there
 docker compose --env-file docker/.env -f docker/docker-compose.yml up -d --wait \
   postgres-auth postgres-user postgres-parking postgres-media \
   postgres-gamification postgres-notification postgres-moderation \
-  postgres-analytics postgres-ai-validation
+  postgres-analytics postgres-ai-validation postgres-gateway
 
 chmod +x scripts/staging/*.sh scripts/staging/lib/*.sh scripts/*.sh
 ./scripts/staging/run-verification-pipeline.sh
