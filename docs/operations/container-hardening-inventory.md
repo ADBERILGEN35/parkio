@@ -32,7 +32,7 @@ as root and needs them to prepare a data directory or switch to its service user
 | auth, user, parking, media, gamification, notification, moderation, ai-validation, analytics, gateway | Parkio JVM images | 10001 | — | unchanged (`x-app-common`) |
 | clamav | `clamav/clamav:1.4` | root → clamav | CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the init script prepares the database and run directories, then runs freshclam and clamd as clamav |
 | web | Parkio web (nginx 1.30) | root → nginx | CHOWN, NET_BIND_SERVICE, SETGID, SETUID | the nginx master binds port 80, prepares its cache directories and starts workers as nginx |
-| caddy | `caddy:2.8-alpine` | root | NET_BIND_SERVICE | binds 80/443 |
+| caddy | `caddy:2.11.9-alpine` | root | NET_BIND_SERVICE | binds 80/443 |
 | kafka | `confluentinc/cp-kafka:7.7.1` | appuser | — | |
 | kafka-exporter | `danielqsj/kafka-exporter:v1.8.0` | nobody | — | |
 | prometheus | `prom/prometheus:v2.54.1` | nobody | — | |
