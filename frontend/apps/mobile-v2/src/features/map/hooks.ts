@@ -42,6 +42,12 @@ export interface LocationState {
    * or the fix is too coarse to search a street-level radius around it.
    */
   approximate?: boolean;
+  /**
+   * Asks for the permission alone and says whether it is granted; the position then follows in the
+   * background. For a caller that takes its own fix (the parking start): "allowed" and "no position
+   * yet" are different answers, which the null of {@link request} cannot tell apart.
+   */
+  requestPermission: () => Promise<boolean>;
   request: () => Promise<LatLng | null>;
   refresh: () => Promise<LatLng | null>;
   /** Read the permission again and, when granted, a recent enough position. */
@@ -209,19 +215,31 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     return () => subscription.remove();
   }, [readPermission, refreshOnResume]);
 
-  const request = useCallback(async (): Promise<LatLng | null> => {
+  const askPermission = useCallback(async (): Promise<boolean> => {
     const result = await Location.requestForegroundPermissionsAsync();
     canAskAgainRef.current = result.canAskAgain;
     setCanAskAgain(result.canAskAgain);
     if (result.granted) {
       setCoarsePermission(isApproximatePermission(result));
       setStatus('granted');
-      return readPosition();
+      return true;
     }
     setStatus('denied');
     setError('denied');
-    return null;
-  }, [readPosition]);
+    return false;
+  }, []);
+
+  const requestPermission = useCallback(async (): Promise<boolean> => {
+    const granted = await askPermission();
+    // Quiet: the caller's own fix may ask to switch location on, and one dialog is enough.
+    if (granted) void readPosition({ quiet: true, bounded: true });
+    return granted;
+  }, [askPermission, readPosition]);
+
+  const request = useCallback(
+    async (): Promise<LatLng | null> => ((await askPermission()) ? readPosition() : null),
+    [askPermission, readPosition],
+  );
 
   const refresh = useCallback(() => readPosition(), [readPosition]);
 
@@ -237,6 +255,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     approximate:
       position !== null &&
       (coarsePermission || (accuracy !== null && accuracy > APPROXIMATE_ACCURACY_M)),
+    requestPermission,
     request,
     refresh,
     recheck,
