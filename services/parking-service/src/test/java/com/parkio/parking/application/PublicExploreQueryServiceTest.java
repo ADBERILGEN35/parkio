@@ -913,7 +913,8 @@ class PublicExploreQueryServiceTest {
         var properties = enabledFamilies("IZUM", "IZELMAN");
         Set<String> keys = properties.resolvedSourceKeys();
         when(twins.reviewedTwins(38.4582, 27.0998, 1_000)).thenReturn(List.of(
-                new MunicipalTwinRepository.Twin(listed, false), new MunicipalTwinRepository.Twin(street, true)));
+                new MunicipalTwinRepository.Twin(listed, false, live),
+                new MunicipalTwinRepository.Twin(street, true, live)));
         when(facilities.countPublicExploreNearby(38.4582, 27.0998, 1_000, keys, Set.of(listed))).thenReturn(1L);
         when(facilities.publicExploreNearby(38.4582, 27.0998, 1_000, 6, keys, Set.of(listed)))
                 .thenReturn(List.of(facility(live, 38.4582, 27.0998, MunicipalSourceIdentity.IZUM)));

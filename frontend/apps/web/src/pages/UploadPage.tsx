@@ -746,7 +746,7 @@ export function UploadPage() {
   const goBack = () => setStep((s) => Math.max(s - 1, STEP_PHOTO));
 
   // A new step moves focus to its heading: keyboard and screen-reader users start at its top,
-  // and a repeated Enter on "Continue" cannot land on "Upload & create spot".
+  // and a repeated Enter on "Continue" cannot land on "Share spot".
   const headingRef = useRef<HTMLHeadingElement>(null);
   const shownStepRef = useRef(step);
   useEffect(() => {
@@ -1471,7 +1471,7 @@ function UploadProgress({ percent, onCancel }: { percent: number; onCancel: () =
         <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
       </div>
       {/* At 100 % it says so and does nothing, but keeps the focus it may have: `aria-disabled`, not
-          `disabled`. The block scrolls in under the finger that tapped "Upload & create spot", so
+          `disabled`. The block scrolls in under the finger that tapped "Share spot", so
           the second tap of a double tap is not a cancel. */}
       <Button
         type="button"

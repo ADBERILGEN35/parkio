@@ -26,7 +26,7 @@ import {
   createRegisterProfileSchema,
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
-import { showSuccess } from '@/lib/toast';
+import { showError, showSuccess } from '@/lib/toast';
 import { useOnPage } from '@/lib/useOnPage';
 import { WAITLIST_URL, useRegistrationModeState } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -72,6 +72,14 @@ const OUTLINE_LINK_CLASSES = `${LINK_BUTTON_CLASSES} border border-outline text-
 
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
+
+/**
+ * A proxy or the gateway answered because auth-service did not: the account may exist. The gateway's 503 belongs
+ * here too: it says the same when auth-service was not reached and when the connection ended before its answer.
+ */
+function isAnswerMissing(error: unknown): boolean {
+  return isParkioApiError(error) && [502, 503, 504].includes(error.status);
+}
 
 export function RegisterPage() {
   const { authStore, sdk } = useAppRuntime();
@@ -207,18 +215,30 @@ export function RegisterPage() {
       trackProductEvent('auth_signup_failed', {
         authFailureReason: mapSignupFailureReason(error),
       });
+      const unreadable = error instanceof UnreadableRegistrationAnswer;
+      const friendly = unreadable
+        ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
+        : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
+          timeoutMessage: t('errors:auth.timedOutMailMaySend'),
+        });
+      const answerMissing = isAnswerMissing(error);
+      if (!onPage.current) {
+        // Away from the form, what was wrong with it says little: that there is no account counts,
+        // and that there may be one after an answer that never came or cannot be read.
+        const told =
+          answerMissing || isConnectionFailure(error)
+            ? 'errors:auth.timedOutMailMaySend'
+            : 'errors:auth.registrationFailed';
+        if (!isAnotherSignedIn()) showError(unreadable ? friendly.message : t(told));
+        return;
+      }
       if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {
         // The user's to fix, under the field it concerns: no diagnostic id.
         setError('password', { message: t('validation:password.weak') }, { shouldFocus: true });
         return;
       }
-      const friendly = error instanceof UnreadableRegistrationAnswer
-        ? { message: t('auth:register.unreadableAnswer'), traceId: undefined, fieldErrors: undefined }
-        : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
-          timeoutMessage: t('errors:auth.timedOutMailMaySend'),
-        });
       // One announcement: the inline alert below the form.
-      setApiError(friendly.message);
+      setApiError(answerMissing ? t('errors:auth.timedOutMailMaySend') : friendly.message);
       setTraceId(friendly.traceId);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {

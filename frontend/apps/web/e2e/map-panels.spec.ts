@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockSignedInSession } from './fixtures/session';
 
 /**
@@ -477,5 +477,70 @@ test.describe('/map panels', () => {
       expect(box.height, line).toBeGreaterThan(20);
       expect(box.y + box.height, line).toBeLessThanOrEqual(bar.y + 0.5);
     }
+  });
+
+  test('give the cards the room of the closed sheet while they are in use at 320x256', async ({ page }) => {
+    // What 1280x1024 shows at 400 %: the search row, the closed sheet and the tab bar leave a strip.
+    await openMap(page, { width: 320, height: 256 }, { parked: true, tiles: true });
+    await page.getByRole('button', { name: /Search results, half/ }).press('ArrowDown');
+    const handle = page.getByRole('button', { name: /Search results, collapsed/ });
+    await expect(handle).toBeVisible();
+    await restOf(page, 'section[aria-label="Search results"][data-state]');
+    const room = page.getByTestId('map-phone-card-stack');
+    const heightOfRoom = async () => (await room.boundingBox())!.height;
+    /** Every control is whole and uncovered while it has the focus. */
+    const expectControlsWhole = async (card: Locator) => {
+      const controls = await card.getByRole('button').or(card.getByRole('link')).all();
+      expect(controls.length).toBeGreaterThan(2);
+      for (const control of controls) {
+        await control.focus();
+        await expect(control).toBeInViewport({ ratio: 0.95 });
+        expect(await coveredBy(page, ':focus')).toBe('');
+      }
+    };
+
+    await expectControlsWhole(page.getByTestId('active-parking-session-card'));
+    await handle.focus();
+    expect(await coveredBy(page, ':focus')).toBe('');
+
+    // A press on the strip opens it as well.
+    await expect.poll(heightOfRoom).toBeLessThan(40);
+    const strip = (await room.boundingBox())!;
+    await page.mouse.click(strip.x + strip.width / 2, strip.y + strip.height / 2);
+    await expect.poll(heightOfRoom).toBeGreaterThan(80);
+
+    await marker(page, 1).focus();
+    await page.keyboard.press('Enter');
+    const card = page.getByRole('group', { name: /1 Harbour Road/ });
+    await expect(card).toBeFocused();
+    await expectControlsWhole(card);
+    // The sheet comes to the front with the keyboard.
+    await handle.focus();
+    expect(await coveredBy(page, ':focus')).toBe('');
+
+    // A chosen place has the room without the focus too, as after a reload.
+    await page.reload();
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card).not.toBeFocused();
+    await expect.poll(heightOfRoom).toBeGreaterThan(80);
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // A toast takes none of it: it would leave nothing.
+    await page.route('**/api/v1/parking/sessions/*/complete', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...runningRecord(), status: 'COMPLETED', endedAt: new Date().toISOString() }),
+      }),
+    );
+    await page.getByTestId('active-parking-leave').click();
+    await page.getByTestId('active-parking-confirm-leave').click();
+    const toast = page.locator('[data-sonner-toast]');
+    await expect(toast).toBeVisible();
+    await room.getByRole('button').first().focus();
+    await restOf(page, '[data-sonner-toast]');
+    expect(await heightOfRoom()).toBeGreaterThan(80);
+    await expect(toast).toBeVisible();
   });
 });

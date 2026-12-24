@@ -57,7 +57,7 @@ export function NotificationItemCard({ notification, action, error }: Notificati
         <div className="flex items-center gap-xs">
           <strong
             className={cn(
-              'min-w-0 flex-1 truncate text-body-md tight:whitespace-normal',
+              'min-w-0 flex-1 text-body-md',
               unread ? 'text-on-surface' : 'font-normal text-on-surface-variant',
             )}
           >

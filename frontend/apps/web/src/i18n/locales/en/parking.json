@@ -278,7 +278,7 @@
       "taken": "Someone takes your spot",
       "take": "Mark that you took a spot"
     },
-    "recentActivity": "Recent activity",
+    "pointHistory": "Point history",
     "emptyActivityTitle": "No point activity yet",
     "emptyActivityDescription": "Share or verify spots to start earning points.",
     "viewSpot": "View spot",

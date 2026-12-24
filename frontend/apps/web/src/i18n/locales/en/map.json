@@ -68,6 +68,7 @@
   "mapUnavailableBody": "Search results stay available in the list.",
   "mapStyleRetry": "Load the map again",
   "mapTileDegradedTitle": "The map is having trouble loading.",
+  "mapTileDegradedShort": "Map incomplete",
   "mapTileDegradedBody": "Markers stay available. You can try loading the map again.",
   "mapTileDegradedRetry": "Retry",
   "discovery": {

@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
+  MunicipalFacility,
   MunicipalFacilityNearbyParams,
   NearbySearchParams,
   RoadsideSegmentNearbyParams,
@@ -82,18 +83,34 @@ export function useNearbyRoadsideSegmentsQuery(
   });
 }
 
+/** A car park as the newest of the map's lists holds it, which is the record its own page gets, and when that list was read. */
+function listedFacility(queryClient: QueryClient, facilityId: string | null) {
+  const lists = queryClient.getQueryCache().findAll({ queryKey: parkingKeys.municipalNearbyRoot() });
+  lists.sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+  for (const { state } of lists) {
+    const facility = (state.data as MunicipalFacility[] | undefined)?.find(({ id }) => id === facilityId);
+    if (facility) return { facility, readAt: state.dataUpdatedAt };
+  }
+  return undefined;
+}
+
 /**
  * The car park of an open page, asked for like the map lists: its live number is out of date after
  * minutes. Not in the shared options, which the saved places use for every favourite car park.
+ * One that the map has listed is there at once, as old as that list, and is asked for all the same.
  */
 export function useMunicipalFacilityDetailQuery(
   facilityId: string | null,
   options?: { enabled?: boolean },
 ) {
   const sdk = useParkioSdk();
+  const queryClient = useQueryClient();
   return useQuery({
     ...municipalFacilityDetailQueryOptions(sdk, facilityId ?? ''),
     enabled: (options?.enabled ?? true) && Boolean(facilityId),
+    initialData: () => listedFacility(queryClient, facilityId)?.facility,
+    initialDataUpdatedAt: () => listedFacility(queryClient, facilityId)?.readAt,
+    refetchOnMount: (query) => (query.state.dataUpdateCount === 0 ? 'always' : true),
     // A car park that is gone stays gone. One that never loaded waits for a press: each new read would
     // take its error and the retry off the screen.
     refetchInterval: (query) =>

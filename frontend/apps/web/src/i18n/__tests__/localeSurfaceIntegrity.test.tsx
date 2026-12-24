@@ -10,6 +10,8 @@ import {
   signInAs,
   withLocale,
 } from '@/test/utils';
+import i18n from '@/i18n';
+import '@/i18n/onDemandTexts';
 import { GamificationPage } from '@/pages/GamificationPage';
 import { LeaderboardPage } from '@/pages/LeaderboardPage';
 import { ProfilePage } from '@/pages/ProfilePage';
@@ -31,7 +33,7 @@ const EN_IMPACT_MARKERS = [
   'Your Impact',
   'Current level',
   'Total points',
-  'Recent activity',
+  'Point history',
   'Your current benefits',
   'Level roadmap',
   'View spot',
@@ -207,7 +209,7 @@ describe('locale surface integrity', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Katkılarım' })).toBeInTheDocument();
     expect((await screen.findAllByText('Mevcut seviye')).length).toBeGreaterThan(0);
-    expect(await screen.findByText('Son etkinlikler')).toBeInTheDocument();
+    expect(await screen.findByText('Puan geçmişi')).toBeInTheDocument();
     expect(await screen.findByText('Mevcut avantajlarınız')).toBeInTheDocument();
     expect(await screen.findByText('Seviye yol haritası')).toBeInTheDocument();
     for (const marker of EN_IMPACT_MARKERS) {
@@ -223,6 +225,23 @@ describe('locale surface integrity', () => {
     expect(await screen.findByRole('heading', { name: 'Your Impact' })).toBeInTheDocument();
     expect(container.textContent).not.toContain('Katkılarım');
     expect(container.textContent).not.toContain('Seviye yol haritası');
+  });
+
+  it.each([
+    ['en', 'Point history'],
+    ['tr', 'Puan geçmişi'],
+  ] as const)('calls the point history what the links to it call it (%s)', async (locale, name) => {
+    await withLocale(locale);
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
+    for (const link of [
+      'onDemand:notifications.openPointHistory',
+      'parking:notifications.content.warnings.pointsDeducted.body',
+      'settings:trust.viewHistory',
+    ]) {
+      expect(i18n.t(link).toLocaleLowerCase(locale)).toContain(name.toLocaleLowerCase(locale));
+    }
   });
 
   it('shared Icon under uppercase never exposes ligature as UI copy', () => {

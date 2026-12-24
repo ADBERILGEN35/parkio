@@ -71,6 +71,60 @@ test('remains substantive with JavaScript disabled in Turkish', async ({ browser
   }
 });
 
+test('without the script a form sends nothing and says why in both languages', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  let sent: string[] = [];
+  page.on('request', (request) => sent.push(request.url()));
+
+  try {
+    for (const path of ['/', '/waitlist/confirm/?token=fixture', '/waitlist/unsubscribe/?token=fixture']) {
+      await page.goto(`${baseURL}${path}`);
+      await expect(page.getByText(/JavaScript kapalıyken çalışmaz.* info@parkio\.dev/)).toBeVisible();
+      await expect(page.getByText(/does not work while JavaScript is off.* info@parkio\.dev/)).toBeVisible();
+      await expect(page.locator('.lang-switch'), 'nothing would answer its buttons').toBeHidden();
+
+      sent = [];
+      if (path === '/') {
+        await page.locator('#waitlist-full-name').fill('Ayşe Yılmaz');
+        await page.locator('#waitlist-email').fill('synthetic-noscript@example.com');
+        await page.locator('#waitlist-email').press('Enter');
+      }
+      await page.locator('form button').click({ force: true });
+      expect(sent, path).toEqual([]);
+      expect(page.url(), 'the address holds nothing that was typed, and still the token').toBe(`${baseURL}${path}`);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test('a press before the script has arrived sends nothing, and the form then works', async ({ page, baseURL }) => {
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route('**/waitlist.js?*', async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  await mockWaitlistApi(page, 202, JSON.stringify({ status: 'accepted' }));
+
+  await page.goto(`${baseURL}/`, { waitUntil: 'commit' });
+  await page.locator('#waitlist-full-name').fill('Ayşe Yılmaz');
+  await page.locator('#waitlist-email').fill('synthetic-slow@example.com');
+  await page.locator('#waitlist-consent').check();
+  await page.locator('#waitlist-email').press('Enter');
+  const send = page.locator('#waitlist-form button[type="submit"]');
+  await send.click({ force: true });
+  expect(page.url()).toBe(`${baseURL}/`);
+
+  arrive();
+  await send.click();
+  await expect(page.locator('[data-waitlist-feedback]')).toHaveAttribute('data-feedback-key', 'waitlist.success');
+  expect(page.url()).toBe(`${baseURL}/`);
+});
+
 test('language switch persists and updates waitlist copy', async ({ page, baseURL }) => {
   await page.goto(baseURL ?? '/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
@@ -420,6 +474,11 @@ test('letters at 200 % stay inside the page and are not covered by the header', 
           documentWidth: document.documentElement.scrollWidth,
           covered: Math.max(0, document.querySelector('.site-header')!.getBoundingClientRect().bottom),
           outsideMark: mark.scrollHeight - mark.clientHeight,
+          addressRows: [...document.querySelector('a.email')!.childNodes].filter((part) => part.nodeValue).map((part) => {
+            const letters = document.createRange();
+            letters.selectNodeContents(part);
+            return letters.getClientRects().length;
+          }),
         };
       });
       const at = `${width}x${height} ${lang}`;
@@ -427,6 +486,7 @@ test('letters at 200 % stay inside the page and are not covered by the header', 
       expect(layout.documentWidth, at).toBeLessThanOrEqual(width);
       expect(layout.covered, at).toBeLessThanOrEqual(height / 4);
       expect(layout.outsideMark, `${at}: the P stays inside its box`).toBeLessThanOrEqual(0);
+      expect(Math.max(...layout.addressRows), `${at}: the address breaks at the @ or not at all`).toBe(1);
     }
   }
 });
@@ -458,7 +518,7 @@ test('small parts keep their shape on a narrow phone', async ({ page, baseURL })
 
 for (const width of [320, 360, 390, 768, 1024, 1440]) {
   test(`has no horizontal overflow or clipped primary CTA at ${width}px`, async ({ browser, baseURL }) => {
-    await assertResponsiveLayout(browser, baseURL ?? '/', width);
+    for (const lang of ['tr', 'en']) await assertResponsiveLayout(browser, `${baseURL ?? '/'}?lang=${lang}`, width);
   });
 }
 
@@ -488,7 +548,7 @@ async function assertResponsiveLayout(browser: Browser, url: string, width: numb
       };
     });
 
-    expect(layout.headerOnOneLine, 'the header fits on one line').toBe(true);
+    expect(layout.headerOnOneLine, `${url}: the header fits on one line`).toBe(true);
     expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.ctaLeft).toBeGreaterThanOrEqual(0);

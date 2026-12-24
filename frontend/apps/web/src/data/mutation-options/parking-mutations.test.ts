@@ -114,6 +114,22 @@ describe('parking mutation options', () => {
     client.clear();
   });
 
+  it('claim asks anew when a read of the session that left before it is not answered yet', async () => {
+    const sdk = createSdk();
+    const client = createTestQueryClient();
+    const queryKey = parkingKeys.activeSession();
+    let answerOldRead!: () => void;
+    const answered = new Promise<void>((resolve) => (answerOldRead = resolve));
+    client.fetchQuery({ queryKey, queryFn: () => answered.then(() => null) }).catch(() => undefined);
+
+    const claimed = createClaimSpotMutationOptions(sdk, client, spotId).onSuccess(publicSpot);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerOldRead();
+    await claimed;
+
+    expect(client.getQueryData(queryKey)).toEqual(communityActiveSession);
+  });
+
   it('claim retries an unanswered attempt with the same key and a new claim with a new one', async () => {
     const sdk = createSdk();
     const claimSpot = vi.mocked(sdk.parkingApi.claimSpot);

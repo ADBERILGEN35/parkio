@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { focusIsLost } from '@/lib/focusIsLost';
 
 /**
  * The way of the keyboard into the card of a chosen place and back, the same on every page with a map.
  * A place chosen with the keyboard or by a screen reader moves the focus to its card; Escape, or such a
  * press of the card's close button, takes it back to the marker or the row the place was chosen with.
+ * So does a card that goes by itself, such as when its spot was taken, with the focus in it.
  */
 export function usePreviewFocus({
   cardKey,
@@ -19,6 +21,7 @@ export function usePreviewFocus({
 }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const pressedAwayRef = useRef(false);
   // The control the current click came from, when it was pressed with the keyboard or by a screen
   // reader (such a click has no `detail`), and the one the open preview was chosen with.
   const keyboardPressRef = useRef<HTMLElement | null>(null);
@@ -28,9 +31,12 @@ export function usePreviewFocus({
     keyboardPressRef.current =
       event.detail === 0 ? (event.target as Element).closest<HTMLElement>('button, a') : null;
   }, []);
-  /** A place chosen with the keyboard: its preview is next, not every marker or result after it. */
-  const moveFocusToPreview = useCallback(() => {
-    previewTriggerRef.current = keyboardPressRef.current;
+  /**
+   * A place chosen with the keyboard: its preview is next, not every marker or result after it. `wayBack`: where the
+   * focus returns to, when it is not the pressed control.
+   */
+  const moveFocusToPreview = useCallback((wayBack = keyboardPressRef.current) => {
+    previewTriggerRef.current = wayBack;
     if (keyboardPressRef.current) setPreviewFocusRequest((request) => request + 1);
   }, []);
   useLayoutEffect(() => {
@@ -39,18 +45,35 @@ export function usePreviewFocus({
     card.tabIndex = -1;
     card.focus({ preventScroll: true });
   }, [previewFocusRequest]);
-  /** Closes the preview. A keyboard focus inside it goes back to where the place was chosen, or to the fallback. */
+  /** Back to where the place was chosen, or to the fallback. */
+  const leavePreview = useCallback(() => {
+    const trigger = previewTriggerRef.current;
+    const reachable = trigger?.isConnected && !trigger.closest('[inert]');
+    const target = reachable ? trigger : pageRef.current && fallback(pageRef.current);
+    target?.focus({ preventScroll: true });
+  }, [fallback]);
+  /** Closes the preview, and takes a keyboard focus inside it along. */
   const closePreview = useCallback(
     (byKeyboard = keyboardPressRef.current !== null) => {
-      if (byKeyboard && previewRef.current?.contains(document.activeElement)) {
-        const trigger = previewTriggerRef.current;
-        const reachable = trigger?.isConnected && !trigger.closest('[inert]');
-        const target = reachable ? trigger : pageRef.current && fallback(pageRef.current);
-        target?.focus({ preventScroll: true });
-      }
+      if (byKeyboard && previewRef.current?.contains(document.activeElement)) leavePreview();
+      pressedAwayRef.current = true;
       onClose();
     },
-    [fallback, onClose],
+    [leavePreview, onClose],
+  );
+  /** The ref of the box that comes and goes with the card. */
+  const attachPreview = useCallback(
+    (box: HTMLDivElement) => {
+      previewRef.current = box;
+      pressedAwayRef.current = false;
+      return () => {
+        previewRef.current = null;
+        const goesAlong = !pressedAwayRef.current && box.contains(document.activeElement);
+        // Once the card is gone, and unless something else has taken the focus by then.
+        if (goesAlong) queueMicrotask(() => focusIsLost() && leavePreview());
+      };
+    },
+    [leavePreview],
   );
   useEffect(() => {
     if (cardKey === null) return;
@@ -66,5 +89,5 @@ export function usePreviewFocus({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [cardKey, closePreview]);
 
-  return { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview };
+  return { pageRef, previewRef, attachPreview, rememberKeyboardPress, moveFocusToPreview, closePreview };
 }

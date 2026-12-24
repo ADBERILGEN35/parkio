@@ -76,6 +76,7 @@ For someone who asks by mail or has lost the link in their message: on `/admin/w
 - **What it does.** The same as the person's own link: the address, the name and an open confirmation are deleted from the entry, which stays in the counts as withdrawn. It cannot be undone; the person can sign up again. No mail goes out.
 - **"Nobody on the list has the address".** The address may be spelled otherwise, or the person has left already: an entry that was withdrawn no longer holds it.
 - **What it does not reach.** CSV files exported before, and backups for as long as they are kept. Delete the address from the files that are still in use.
+- **After a restore from a backup.** Everybody who left after that backup was made is on the list again, whether they used their own link or were taken off here. The rows of `waitlist_admin_actions` since then are lost in the same restore, so nothing in the database shows it. Before the next mail to the list, take these people off again: the requests are in the mailbox that got them; who used their own link shows only in the mail provider's list of sent mails, by the notice that they have left.
 - **Where the address goes.** In the body of the search only. The removal names the entry by its id, so the address is in no URL, no log line and no audit row. A search leaves the log line `Waitlist lookup by address; actorUserId=…, rows=…` in gateway-service.
 - **Audit row.** In the gateway's own database, so not on `/admin/audit`: one row of `waitlist_admin_actions` for each entry taken off, written in the same transaction as the removal. To read them on the host (`./scripts/parkio-prod-compose.sh exec postgres-gateway sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`):
 
@@ -122,7 +123,7 @@ The dashboard shows how many spots wait for a review, how many cases have no dec
 
 - The numbers come from the lists themselves (`/parking/review-queue`, `/moderation/cases`, `/moderation/appeals`), read once a minute while an admin page is open in front. A list names no total, so a full answer shows as "at least": `50+` cases or appeals, `100+` spots.
 - A list that could not be read is never shown as "nothing waits": the dashboard says so, the menu shows `+` or `?`. When only a refresh fails, a number above 0 stands in the menu as it was last read, with no `+` or `?` added; if nothing waited before, the menu shows `?`.
-- Nothing is sent to anybody. Whoever has no admin page open sees no number, and neither does a moderator without the ADMIN role, whose moderation page has no admin menu.
+- Nothing is sent to anybody. Whoever has no admin page open sees no number. The moderation page itself has no admin menu, so it shows none either, and a moderator without the ADMIN role never sees one.
 
 ### Re-sending suspensions (one-shot, owner's step)
 

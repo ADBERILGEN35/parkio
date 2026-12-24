@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { isParkioApiError } from '@parkio/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   MunicipalFacility,
@@ -70,11 +71,14 @@ import { frontendConfig } from '@/config/env';
 import { useMyPreferencesQuery, useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { parkingKeys } from '@/data/keys';
 import {
+  useMunicipalFacilityDetailQuery,
   useNearbyMunicipalFacilitiesQuery,
   useNearbyRoadsideSegmentsQuery,
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
+import { isNotFound } from '@/data/query-options/parking';
+import '@/i18n/onDemandTexts';
 import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
@@ -223,6 +227,8 @@ const PHONE_TOAST_ROOM = 88;
 const PHONE_TOAST_GAP = 15;
 /** Gap in px between the collapsed sheet and the cards above it. */
 const PHONE_CARD_GAP = 8;
+/** Less room than this, in px, between the phone's search row and the closed sheet shows no button of a card whole. */
+const MIN_CARD_ROOM = 72;
 /** Room in px above and below the cards inside their scroller, which would cut off their shadow (LK-23). */
 const CARD_SHADOW_ROOM = 8;
 /** On a desktop: the panels' distance in px from the page's edges, and the gap between the search panel and the cards. */
@@ -372,6 +378,9 @@ const firstResultControl = (page: HTMLElement) =>
 /** The form's rules for the fields a search away from the typed coordinates still takes. */
 const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
+/** The server has no such place, or the id in the address is none. Any other failure says nothing about it. */
+const isGone = (error: unknown) => isParkioApiError(error) && (error.status === 404 || error.status === 400);
+
 export function MapPage({
   municipalDiscoveryEnabled = frontendConfig.features.municipalDiscovery,
   smartParkingAssistantEnabled = frontendConfig.features.smartParkingAssistant,
@@ -485,6 +494,10 @@ function MapView({
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(
     initialSearch.facilityId,
   );
+  /** The car park asked for by name: by the URL, or picked from the favourites or the recommendations (WMAP-18). */
+  const [namedFacilityId, setNamedFacilityId] = useState(initialSearch.facilityId);
+  /** One that could not be read: the address keeps it for the next reload, until another place is chosen. */
+  const [unreadFacilityId, setUnreadFacilityId] = useState<string | null>(null);
   // A selection restored from the URL counts as made on the map: the list brings its card into view.
   const [selectionOrigin, setSelectionOrigin] = useState<DiscoverySelectionOrigin | null>(
     restoredSelection ? 'map' : null,
@@ -859,7 +872,7 @@ function MapView({
       sort,
       filters,
       spotId: selectedId,
-      facilityId: selectedMunicipalId,
+      facilityId: selectedMunicipalId ?? unreadFacilityId,
     };
   }, [
     centerSource,
@@ -871,6 +884,7 @@ function MapView({
     selectedId,
     selectedMunicipalId,
     sort,
+    unreadFacilityId,
   ]);
   const visibleMunicipalFacilities = useMemo(
     () => filterMunicipalFacilities(municipalFacilities, municipalFilters, municipalFreshnessClock),
@@ -878,9 +892,39 @@ function MapView({
   );
   // Selection resolves from the unfiltered set so a selected facility survives
   // filter changes (and /facilities/:id deep links stay independent of filters).
-  const selectedMunicipalFacility = useMemo(
+  const listedMunicipalFacility = useMemo(
     () => municipalFacilities.find((facility) => facility.id === selectedMunicipalId) ?? null,
     [municipalFacilities, selectedMunicipalId],
+  );
+  // A selection goes once the answers for the current search do not hold it. Not before they are
+  // there: a selection restored from the URL is still waiting for them, and the answer kept on
+  // screen from the previous search says nothing about this one.
+  const municipalAnswersSettled =
+    municipalSearch.isSuccess &&
+    !municipalSearch.isPlaceholderData &&
+    !(roadsideRequested && roadsideSearch.isPending) &&
+    !roadsideSearch.isPlaceholderData;
+  // The lists can leave out a car park asked for by name: a saved row of the city's list gives way to İZUM's
+  // own record of the same place, which has another id. The request of its page has it all the same.
+  const askedByName = selectedMunicipalId !== null && selectedMunicipalId === namedFacilityId;
+  const namedFacility = useMunicipalFacilityDetailQuery(askedByName ? namedFacilityId : null, {
+    enabled: municipalAnswersSettled && listedMunicipalFacility === null,
+  });
+  const namedFacilityLost = namedFacility.data ? isNotFound(namedFacility.error) : namedFacility.isError;
+  // Within the searched circle only, where a list would hold it too: another search leaves it behind.
+  const unlistedFacility =
+    namedFacility.data &&
+    !namedFacilityLost &&
+    searchCenter &&
+    haversineMeters(searchCenter, { lat: namedFacility.data.latitude, lng: namedFacility.data.longitude }) <=
+      municipalRadiusMeters
+      ? namedFacility.data
+      : null;
+  const selectedMunicipalFacility = listedMunicipalFacility ?? unlistedFacility;
+  // Its numbers age from the time of the answer they came with.
+  const selectedMunicipalClock = useMemo(
+    () => ({ nowMs, receivedAtMs: listedMunicipalFacility ? municipalSearch.dataUpdatedAt : namedFacility.dataUpdatedAt }),
+    [listedMunicipalFacility, municipalSearch.dataUpdatedAt, namedFacility.dataUpdatedAt, nowMs],
   );
   const selectedMunicipalDistance = useMemo(() => {
     if (!selectedMunicipalFacility || !searchCenter) return null;
@@ -924,7 +968,10 @@ function MapView({
   // On a desktop the cards start below the search panel, however tall it is (LK-3).
   const [searchPanel, setSearchPanel] = useState<HTMLElement | null>(null);
   const searchPanelHeight = useElementHeight(searchPanel);
-  const { width: overlayWidth } = phoneTopEdge;
+  const { inset: cardsTop, limit: cardsLimit, width: overlayWidth } = phoneTopEdge;
+  // A window that low (320x256, a laptop at 400 %) leaves the cards a strip. There they also take the room
+  // of the closed sheet: a chosen place's card always, any other while it has the focus, as after a press on it.
+  const cardsCramped = !isDesktop && cardsLimit !== null && cardsLimit - cardsTop < MIN_CARD_ROOM;
   const mapHeight = phoneTopEdge.limit === null ? null : phoneTopEdge.limit + sheetPeek;
   /** For what lies at the top of the page, 8 px from its edge: as high as the page at most. */
   const overlayMaxHeight =
@@ -985,7 +1032,7 @@ function MapView({
     selectSpot(null);
     selectMunicipalFacility(null);
   }, [selectMunicipalFacility, selectSpot]);
-  const { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
+  const { pageRef, attachPreview, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
     cardKey: selectedCardKey,
     onClose: clearSelection,
     fallback: firstResultControl,
@@ -1144,35 +1191,41 @@ function MapView({
     urlStateOptions,
   ]);
 
-  /** The car park last picked from the favourites or the recommendations (WMAP-18). */
-  const pickedFacilityRef = useRef<string | null>(null);
-  // A selection goes once the answers for the current search do not hold it. Not before they are
-  // there: a selection restored from the URL is still waiting for them, and the answer kept on
-  // screen from the previous search says nothing about this one.
-  const municipalAnswersSettled =
-    municipalSearch.isSuccess &&
-    !municipalSearch.isPlaceholderData &&
-    !(roadsideRequested && roadsideSearch.isPending) &&
-    !roadsideSearch.isPlaceholderData;
+  // One that the lists hold is not asked for: nothing changes for it below while this waits.
+  const awaitsNamedFacility = askedByName && namedFacility.isPending;
   useEffect(() => {
     if (selectedMunicipalId === null) {
       return;
     }
-    if (!municipalAnswersSettled) return;
+    if (!municipalAnswersSettled || awaitsNamedFacility) return;
     const namedByUrl = awaitedSelectionRef.current === selectedMunicipalId;
     if (namedByUrl) awaitedSelectionRef.current = null;
-    // A car park picked from the favourites or the recommendations stays while the answer holds it,
-    // even where the facility filters leave it out of the list: the user asked for that one (WMAP-18).
-    const candidates =
-      pickedFacilityRef.current === selectedMunicipalId ? municipalFacilities : visibleMunicipalFacilities;
-    const stillVisible = candidates.some((facility) => facility.id === selectedMunicipalId);
-    if (!stillVisible) {
+    // A car park asked for by name stays even where the facility filters leave it out of the list: the
+    // user asked for that one (WMAP-18).
+    const stays = askedByName
+      ? selectedMunicipalFacility !== null
+      : visibleMunicipalFacilities.some((facility) => facility.id === selectedMunicipalId);
+    if (!stays) {
       setSelectedMunicipalId(null);
       setSelectionOrigin(null);
+      const gone = isGone(namedFacility.error);
+      setUnreadFacilityId(namedFacilityLost && !gone ? selectedMunicipalId : null);
+      if (namedFacilityLost) showInfo(t(gone ? 'onDemand:chosenPlace.gone' : 'onDemand:chosenPlace.unread'));
       // The phone sheet stayed down for a preview that will not come: open it, as a search does.
-      if (namedByUrl && !isDesktop) setSheetState('half');
+      if ((namedByUrl || namedFacilityLost) && !isDesktop) setSheetState('half');
     }
-  }, [isDesktop, municipalAnswersSettled, municipalFacilities, selectedMunicipalId, visibleMunicipalFacilities]);
+  }, [
+    askedByName,
+    awaitsNamedFacility,
+    isDesktop,
+    municipalAnswersSettled,
+    namedFacility.error,
+    namedFacilityLost,
+    selectedMunicipalFacility,
+    selectedMunicipalId,
+    t,
+    visibleMunicipalFacilities,
+  ]);
   // A spot that is only filtered out of the list stays selected; one the search no longer
   // returns, or one that expired, does not. The answer kept after a failed refresh counts: the
   // page clock still takes expired spots out of it.
@@ -1184,10 +1237,15 @@ function MapView({
   useEffect(() => {
     if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = spotSearchParams;
   }, [selectedSpot, spotAnswerSettled, spotSearchParams]);
-  // The message goes when another place is chosen, and with the page: its button acts on this map.
+  // What was said about "the place you selected" goes when another one is chosen. The spot's message goes with the
+  // page too: its button acts on this map.
   const placeChosen = selectedPlace !== null;
   useEffect(() => {
-    if (placeChosen) dismissInfo(t('selectedSpotGone'));
+    if (!placeChosen) return;
+    for (const said of ['selectedSpotGone', 'onDemand:chosenPlace.gone', 'onDemand:chosenPlace.unread']) {
+      dismissInfo(t(said));
+    }
+    setUnreadFacilityId(null);
   }, [placeChosen, t]);
   useEffect(() => () => dismissInfo(t('selectedSpotGone')), [t]);
   useEffect(() => {
@@ -1448,11 +1506,14 @@ function MapView({
           if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
         }
       }
-      pickedFacilityRef.current = facilityId;
+      setNamedFacilityId(facilityId);
       selectMunicipalFacility(facilityId, 'list');
+      // The pressed row goes with its list. The button that opened the list has the focus again: that is the way back.
+      moveFocusToPreview(document.activeElement as HTMLElement | null);
     },
     [
       handleMunicipalLayerVisibleChange,
+      moveFocusToPreview,
       municipalLayerVisible,
       queryClient,
       searchAroundPlace,
@@ -1476,7 +1537,7 @@ function MapView({
         if (!municipal && !communityLayerVisible) handleCommunityLayerVisibleChange(true);
       }
       if (municipal) {
-        pickedFacilityRef.current = candidate.refId;
+        setNamedFacilityId(candidate.refId);
         selectMunicipalFacility(candidate.refId, 'list');
       } else {
         selectSpot(candidate.refId, 'list');
@@ -1637,7 +1698,8 @@ function MapView({
             initial,
           });
         },
-        { enableHighAccuracy: false, timeout: 10_000 },
+        // On the way back to the map the position of a moment ago does; who presses the button asks anew.
+        { enableHighAccuracy: false, timeout: 10_000, maximumAge: initial ? 30_000 : 0 },
       );
     },
     [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue, t],
@@ -1755,8 +1817,17 @@ function MapView({
   };
 
   const mapCommunitySpots = communityLayerVisible ? visibleSpots : [];
-  const mapMunicipalFacilities =
-    municipalDiscoveryEnabled && municipalLayerVisible ? visibleMunicipalFacilities : [];
+  // The selected car park has its marker also where the list leaves it out, and is alone at its place: a record
+  // of İZUM's there is the same car park.
+  const municipalMarkers = useMemo(() => {
+    const selected = selectedMunicipalFacility;
+    if (!selected || visibleMunicipalFacilities.includes(selected)) return visibleMunicipalFacilities;
+    const others = visibleMunicipalFacilities.filter(
+      ({ latitude, longitude }) => latitude !== selected.latitude || longitude !== selected.longitude,
+    );
+    return [...others, selected];
+  }, [selectedMunicipalFacility, visibleMunicipalFacilities]);
+  const mapMunicipalFacilities = municipalDiscoveryEnabled && municipalLayerVisible ? municipalMarkers : [];
   const bothLayersHidden =
     municipalDiscoveryEnabled && !communityLayerVisible && !municipalLayerVisible;
 
@@ -2545,7 +2616,7 @@ function MapView({
               <ParkHereStartControl placeOpen={selectedCardKey !== null} compact={!isDesktop && shortScreen} />
             ) : null}
             {showSpotPreview || showMunicipalPreview ? (
-              <div ref={previewRef}>
+              <div ref={attachPreview}>
                 {selectedSpot ? (
                   <SelectedSpotPreview spot={selectedSpot} onClose={() => closePreview()} />
                 ) : null}
@@ -2569,7 +2640,7 @@ function MapView({
                       ) : null
                     }
                     showViewDetails={hasFacilityPage(selectedMunicipalFacility)}
-                    freshnessClock={municipalFreshnessClock}
+                    freshnessClock={selectedMunicipalClock}
                   />
                 ) : null}
               </div>
@@ -2585,12 +2656,13 @@ function MapView({
             className={cn(
               'pointer-events-none absolute z-[1060] flex flex-col justify-end',
               isDesktop ? 'left-0' : cn('left-0', sheetBesideMap ? BESIDE_MAP_COLUMN : 'right-0'),
+              cardsCramped && (selectedCardKey === null ? 'focus-within:!bottom-sm' : '!bottom-sm'),
             )}
             style={
               isDesktop
                 ? { top: DESKTOP_EDGE + searchPanelHeight + DESKTOP_CARD_GAP, bottom: DESKTOP_EDGE }
                 : {
-                    top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap ? toastRoom : 0, offlineRoom)})`,
+                    top: `calc(${phoneTopEdgeCss(phoneTopEdge, toastShown && !sheetBesideMap && !cardsCramped ? toastRoom : 0, offlineRoom)})`,
                     bottom: sheetPeek + PHONE_CARD_GAP,
                   }
             }
@@ -2643,7 +2715,11 @@ function MapView({
           topInset={sheetTopInset}
           contentBeside={sheetBesideMap}
           onRevealedHeightChange={handleSheetHeightChange}
-          className={sheetBesideMap ? BESIDE_MAP_COLUMN : 'mx-auto max-w-[40rem]'}
+          className={cn(
+            sheetBesideMap ? BESIDE_MAP_COLUMN : 'mx-auto max-w-[40rem]',
+            // Over a chosen place's card, which has taken its room, while the keyboard is in it.
+            cardsCramped && 'has-[:focus-visible]:z-[1070]',
+          )}
           summary={
             <span
               className="block truncate text-label-md font-semibold text-on-surface"
@@ -2704,6 +2780,7 @@ function MapView({
             // on the map.
             tileNoticeTarget={tileNoticeTarget}
             municipalFreshnessClock={municipalFreshnessClock}
+            selectedMunicipalClock={selectedMunicipalClock}
             onViewCenterChange={handleViewCenterChange}
             onSelectParkedCar={() => {
               setSelectionOrigin('map');

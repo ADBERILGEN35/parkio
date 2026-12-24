@@ -694,14 +694,43 @@ describe('ActiveParkingSessionDetails for a claimed spot (D-H3)', () => {
       expect(track).toHaveBeenCalledExactlyOnceWith('completed');
     });
 
-    it('goes by the answer, not by its own clock, about what became of the claim', async () => {
-      // This clock is behind the server's, for which the undo time is over.
+    // This clock is behind the server's, for which the undo time is over.
+    const TOO_LATE = 'Parking session finished. The time to undo was over, so the spot stays taken.';
+
+    it('takes back what it said before when the undo time was over after all', async () => {
       useLeaveAnswer({ status: 'COMPLETED', claimUndoResult: null });
       renderCard(claim);
 
       expect(await leave()).toContain(undoQuestion);
 
-      await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith('Parking session finished.'));
+      await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith(TOO_LATE));
+    });
+
+    it('takes it back also when only the history tells how the record ended', async () => {
+      server.use(
+        http.post(`${API_BASE}/parking/sessions/${claim.id}/complete`, () => HttpResponse.error()),
+        http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+        http.get(`${API_BASE}/parking/sessions/history`, () =>
+          HttpResponse.json({ items: [{ ...claim, status: 'COMPLETED', claimUndoResult: null }], nextCursor: null }),
+        ),
+      );
+      renderCard(claim);
+      await leave();
+
+      await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith(TOO_LATE));
+    });
+
+    it('takes it back in Turkish', async () => {
+      await withLocale('tr');
+      useLeaveAnswer({ status: 'COMPLETED', claimUndoResult: null });
+      renderCard(claim);
+      await leave();
+
+      await waitFor(() =>
+        expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith(
+          'Park oturumu tamamlandı. Geri alma süresi dolduğu için park yeri dolu kaldı.',
+        ),
+      );
     });
 
     it('says only that it ended when nobody can say what became of the claim', async () => {

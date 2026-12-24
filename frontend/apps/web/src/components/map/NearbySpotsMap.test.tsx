@@ -364,6 +364,37 @@ describe('NearbySpotsMap', () => {
     expect(onSelectSpot).not.toHaveBeenCalled();
   });
 
+  it('lets the numbers of the selected car park age by its own answer', () => {
+    const observedAt = '2026-11-30T10:00:00Z';
+    const observedMs = Date.parse(observedAt);
+    const [facility, selected] = ['fac-a', 'fac-b'].map((id, index) =>
+      makeMunicipalFacility({
+        id,
+        latitude: 38.4 + index / 100,
+        availableSpaces: 45,
+        freshness: 'LIVE',
+        availabilityFreshness: 'LIVE',
+        lastUpdatedAt: observedAt,
+        availabilityObservationTimestamp: observedAt,
+      }),
+    );
+    renderWithProviders(
+      <NearbySpotsMap
+        center={{ lat: 41, lng: 29 }}
+        spots={[]}
+        municipalFacilities={[facility!, selected!]}
+        selectedMunicipalId={selected!.id}
+        onPickCenter={() => {}}
+        municipalFreshnessClock={{ nowMs: observedMs + 60_000, receivedAtMs: observedMs }}
+        selectedMunicipalClock={{ nowMs: observedMs + 16 * 60_000, receivedAtMs: observedMs }}
+      />,
+    );
+
+    expect(
+      screen.getAllByTestId('municipal-facility-marker').map((marker) => marker.getAttribute('data-occupancy')),
+    ).toEqual(['live', 'stale_live']);
+  });
+
   it('renders municipal facility markers distinctly from community spots', () => {
     const onSelectMunicipal = vi.fn();
     const facilities = [

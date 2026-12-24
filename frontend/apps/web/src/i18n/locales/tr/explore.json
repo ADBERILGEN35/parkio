@@ -20,6 +20,7 @@
   "destinationSearchPlaceholder": "Nereye gideceksiniz?",
   "destinationSearchClear": "Hedefi temizle",
   "queryErrorBody": "Otopark verileri yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
+  "queryErrorServer": "Sunucumuz şu anda yanıt veremiyor. Biraz sonra yeniden deneyin.",
   "retry": "Tekrar dene",
   "retrySucceeded": "Otopark verileri yüklendi.",
   "retryFailed": "Otopark verileri hâlâ yüklenemedi.",

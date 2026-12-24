@@ -121,6 +121,8 @@ async function coveredParts(page: Page, scopes: string[]) {
     const scopes = selectors.flatMap((selector) => [...document.querySelectorAll(selector)]);
     for (const scope of scopes) {
       const parts = [...scope.querySelectorAll('a, button, input, h2, h3, p')].filter((element) => {
+        // Chromium keeps a box for the text that a closed <details> hides.
+        if (!element.checkVisibility()) return false;
         const box = shown(element, scope);
         return box.width > 4 && box.height > 4 && getComputedStyle(element).visibility !== 'hidden';
       });

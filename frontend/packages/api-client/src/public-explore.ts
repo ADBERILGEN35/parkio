@@ -10,6 +10,8 @@ interface PublicExploreListQuery {
   lng?: number;
   radiusMeters?: number;
   limit?: number;
+  /** Asked before: the browser would hand over the stored answer first, for up to 150 s, and fetch the new one behind it. */
+  again?: boolean;
   signal?: AbortSignal;
 }
 
@@ -40,6 +42,7 @@ export function createPublicExploreApi(client: AxiosInstance) {
       return client
         .get<unknown>('/public/explore/facilities', {
           params,
+          ...(query.again && { headers: { 'Cache-Control': 'no-cache' } }),
           signal: query.signal,
           timeout: DISCOVERY_TIMEOUT_MS,
         })

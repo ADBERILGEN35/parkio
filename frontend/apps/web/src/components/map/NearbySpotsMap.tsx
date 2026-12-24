@@ -133,6 +133,8 @@ export interface NearbySpotsMapProps {
   keepInView?: MapPoint | null;
   /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
   municipalFreshnessClock?: MunicipalFreshnessClock;
+  /** The same for the selected car park, which can come from an answer of its own. */
+  selectedMunicipalClock?: MunicipalFreshnessClock;
   /**
    * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
    * after the user pans or zooms, and after the map moves to a new `center` (#811). The second
@@ -357,6 +359,7 @@ export function NearbySpotsMap({
   centerInUncovered = false,
   keepInView,
   municipalFreshnessClock,
+  selectedMunicipalClock = municipalFreshnessClock,
   onViewCenterChange,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
@@ -539,12 +542,12 @@ export function NearbySpotsMap({
               recommended={recommendedRefIds?.has(facility.id) ?? false}
               onSelect={handleSelectMunicipal}
               inertHalo={fanOutMunicipalMarkers}
-              freshnessClock={municipalFreshnessClock}
+              freshnessClock={selected ? selectedMunicipalClock : municipalFreshnessClock}
             />
           </Marker>
         );
       }),
-    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets, municipalFreshnessClock],
+    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets, municipalFreshnessClock, selectedMunicipalClock],
   );
 
   const fanConnectors = useMemo(
@@ -579,20 +582,26 @@ export function NearbySpotsMap({
       aria-live="polite"
       data-testid="map-tile-degraded-notice"
       className={cn(
-        'pointer-events-auto flex flex-wrap items-center gap-sm rounded-2xl bg-surface-container px-md py-sm shadow-md',
+        'pointer-events-auto flex flex-wrap items-center gap-sm rounded-2xl bg-surface-container px-md py-sm shadow-md tight:items-start tight:gap-xs tight:px-sm tight:py-[6px]',
         tileNoticeTarget === undefined && 'absolute inset-x-0 top-0 z-30 m-sm',
       )}
     >
-      <div className="min-w-0 flex-1">
+      {/* On a narrow phone with enlarged letters one line has to do: the page's cards need the room. */}
+      <details className="hidden min-w-0 flex-1 text-on-surface tight:block">
+        <summary className="cursor-pointer text-label-md font-semibold leading-[min(2.75rem,44px)]">{t('mapTileDegradedShort')}</summary>
+        <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">{t('mapTileDegradedBody')}</p>
+      </details>
+      <div className="min-w-0 flex-1 tight:hidden">
         <p className="m-0 text-label-md font-semibold text-on-surface">{t('mapTileDegradedTitle')}</p>
         <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">{t('mapTileDegradedBody')}</p>
       </div>
       <button
         type="button"
-        className="min-h-6 shrink-0 rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="flex min-h-6 shrink-0 items-center justify-center rounded-full bg-primary px-md py-xs text-label-sm font-semibold text-on-primary hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary tight:h-touch tight:min-h-0 tight:w-touch tight:p-0"
         onClick={handleRetryTiles}
       >
-        {t('mapTileDegradedRetry')}
+        <span className="tight:sr-only">{t('mapTileDegradedRetry')}</span>
+        <Icon name="refresh" className="hidden text-[min(1.25rem,28px)] leading-none tight:block" />
       </button>
     </div>
   );

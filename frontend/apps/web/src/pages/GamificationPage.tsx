@@ -50,7 +50,7 @@ export function GamificationPage() {
         <LevelHero />
         <EarnPointsCard />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-2 lg:items-start">
-          <RecentActivityCard />
+          <PointHistoryCard />
           <BenefitsCard />
         </div>
         <LevelsCard />
@@ -214,17 +214,17 @@ function EarnPointsCard() {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Recent activity                                                           */
+/* Point history                                                             */
 /* ------------------------------------------------------------------------- */
 
-/** Recent point history (`GET /gamification/me/points`). */
-function RecentActivityCard() {
+/** The latest entries (`GET /gamification/me/points`). */
+function PointHistoryCard() {
   const { gamificationApi } = useParkioSdk();
   const { t } = useTranslation('parking');
   const query = useQuery({ queryKey: gamificationKeys.points(), queryFn: gamificationApi.getMyPoints });
 
   return (
-    <Card title={t('gamification.recentActivity')}>
+    <Card title={t('gamification.pointHistory')}>
       {query.isPending ? (
         <LoadingState label={t('gamification.loading')} />
       ) : query.data === undefined ? (

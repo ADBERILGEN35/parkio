@@ -68,6 +68,7 @@
   "mapUnavailableBody": "Arama sonuçları listede kullanılabilir durumda kalır.",
   "mapStyleRetry": "Haritayı yeniden yükle",
   "mapTileDegradedTitle": "Harita yüklenirken sorun oluşuyor.",
+  "mapTileDegradedShort": "Harita eksik",
   "mapTileDegradedBody": "İşaretçiler görünmeye devam eder. Haritayı yeniden yüklemeyi deneyebilirsiniz.",
   "mapTileDegradedRetry": "Tekrar dene",
   "discovery": {

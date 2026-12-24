@@ -1,13 +1,16 @@
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityDetailPage } from './MunicipalFacilityDetailPage';
+import type { WebAppRuntime } from '@/app/runtime';
 import * as openMaps from '@/components/parking/openParkingMaps';
+import { parkingKeys } from '@/data/keys';
+import { createWebQueryClient } from '@/providers/query-client';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
 import { API_BASE, server } from '@/test/server';
-import { renderWithProviders, withLocale } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
 import { failNextRead, pressRetry } from '@/test/failedRead';
 
 const FACILITY_ID = '70db58f2-4cca-4010-9315-fa46b30fba1e';
@@ -53,7 +56,7 @@ function StubSpotMap(props: {
 
 function renderDetail(
   path: string | { pathname: string; search?: string; state?: unknown },
-  options?: { municipalDiscoveryEnabled?: boolean },
+  options?: { municipalDiscoveryEnabled?: boolean; runtime?: WebAppRuntime },
 ) {
   return renderWithProviders(
     <Routes>
@@ -67,7 +70,7 @@ function renderDetail(
       />
       <Route path="/map" element={<div>map-page</div>} />
     </Routes>,
-    { authRoles: ['USER'], initialEntries: [path] },
+    { authRoles: ['USER'], initialEntries: [path], runtime: options?.runtime },
   );
 }
 
@@ -125,6 +128,107 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(screen.getByRole('link', { name: /Back to map/i })).toHaveAttribute('href', '/map');
 
     await waitFor(() => expect(getDetailHits()).toBe(1));
+  });
+
+  describe('of a car park that the map has listed (PF-11)', () => {
+    const live = (availableSpaces: number) =>
+      makeMunicipalFacility({
+        id: FACILITY_ID,
+        contributingSourceKeys: ['izmir-izum-otoparklar'],
+        availabilitySource: 'izmir-izum-otoparklar',
+        availabilityFreshness: 'LIVE',
+        freshness: 'LIVE',
+        availableSpaces,
+        capacityTotal: 100,
+        lastUpdatedAt: new Date().toISOString(),
+        availabilityObservationTimestamp: new Date().toISOString(),
+      });
+
+    /** The page after the map: each list holds the car park with its number, read so many seconds ago. */
+    function openListed(answer: () => Response | Promise<Response>, ...lists: Array<[available: number, secondsAgo: number]>) {
+      const asked = vi.fn();
+      server.use(
+        http.get(`${API_BASE}/parking/facilities/${FACILITY_ID}`, () => {
+          asked();
+          return answer();
+        }),
+      );
+      // The app's own client: for it an answer is fresh for a while, and a young list is no answer of this page.
+      const queryClient = createWebQueryClient();
+      queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
+      const runtime = createTestAppRuntime(queryClient, [`/facilities/${FACILITY_ID}`]);
+      lists.forEach(([available, secondsAgo], index) =>
+        queryClient.setQueryData(
+          parkingKeys.municipalNearby({ lat: 38.4 + index / 100, lng: 27.1, radiusMeters: 3_000 }),
+          [makeMunicipalFacility({ id: 'another-car-park' }), live(available)],
+          { updatedAt: Date.now() - secondsAgo * 1_000 },
+        ),
+      );
+      renderDetail(`/facilities/${FACILITY_ID}`, { runtime });
+      return asked;
+    }
+    const free = () => screen.getByTestId('municipal-occupancy-available');
+
+    it('shows the newest record of the lists at once, and asks for its own all the same', async () => {
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      const asked = openListed(() => held.then(() => HttpResponse.json(live(12))), [70, 200], [45, 5], [60, 90]);
+
+      expect(screen.getByRole('heading', { name: 'Konak Otopark' })).toBeInTheDocument();
+      expect(free()).toHaveTextContent('45');
+      expect(screen.queryByTestId('municipal-facility-detail-loading')).not.toBeInTheDocument();
+      await waitFor(() => expect(asked).toHaveBeenCalledOnce());
+
+      answer();
+      await waitFor(() => expect(free()).toHaveTextContent('12'));
+    });
+
+    it('counts the age of the number from when the list was read', () => {
+      openListed(() => new Promise(() => undefined), [45, 240]);
+
+      expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 4m ago');
+    });
+
+    it('waits for the answer where no list holds it', async () => {
+      openListed(() => HttpResponse.json(live(12)));
+
+      expect(screen.getByTestId('municipal-facility-detail-loading')).toBeInTheDocument();
+      await waitFor(() => expect(free()).toHaveTextContent('12'));
+    });
+
+    it('says that a car park is gone when the server no longer has it', async () => {
+      openListed(() => HttpResponse.json({ code: 'NOT_FOUND' }, { status: 404 }), [45, 5]);
+
+      expect(await screen.findByTestId('municipal-facility-detail-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('municipal-facility-detail')).not.toBeInTheDocument();
+    });
+
+    it('keeps the record, and says that it may be out of date, when its own answer fails', async () => {
+      openListed(() => HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }), [45, 5]);
+
+      expect(await screen.findByTestId('municipal-facility-refresh-failed')).toBeInTheDocument();
+      expect(free()).toHaveTextContent('45');
+    });
+  });
+
+  // The browser's Back menu goes over several entries at once: from one car park straight to another.
+  it('starts afresh when the address names another car park', async () => {
+    const OTHER_ID = '70db58f2-4cca-4010-9315-fa46b30fba1f';
+    const other = makeMunicipalFacility({ id: OTHER_ID, displayName: 'Alsancak Otopark' });
+    stubFacility();
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${OTHER_ID}`, () => HttpResponse.json(other)),
+      http.post(`${API_BASE}/parking/sessions`, () => delay('infinite')),
+    );
+    const { router, queryClient } = renderDetail(`/facilities/${FACILITY_ID}`);
+    queryClient.setQueryData(parkingKeys.municipalFacility(OTHER_ID), other);
+    await userEvent.click(await screen.findByTestId('park-here-at-facility'));
+    expect(screen.getByTestId('park-here-at-facility')).toHaveAttribute('aria-busy', 'true');
+
+    await act(() => router.navigate(`/facilities/${OTHER_ID}`));
+
+    expect(screen.getByRole('heading', { name: 'Alsancak Otopark' })).toBeInTheDocument();
+    expect(screen.getByTestId('park-here-at-facility')).not.toHaveAttribute('aria-busy');
   });
 
   it('keeps a loaded facility when a refresh fails, says so and offers a retry', async () => {

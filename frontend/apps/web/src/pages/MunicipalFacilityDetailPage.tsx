@@ -455,6 +455,8 @@ export function MunicipalFacilityDetailPage({
             />
           ) : null}
           <FacilityDetailBody
+            // Another car park, by the browser's Back menu: a press or a failure stays with the one it was for.
+            key={facilityId}
             facility={detailQuery.data}
             distanceMeters={distanceMeters}
             receivedAtMs={detailQuery.dataUpdatedAt}
