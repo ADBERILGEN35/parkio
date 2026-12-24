@@ -48,7 +48,7 @@ docker/
 > **Database-per-service:** every service owns a *separate* PostgreSQL instance.
 > Services never share a database or read another service's tables
 > (`ai-context/01`, `ai-context/05`). `gateway-service` owns only the narrow public
-> waitlist intake table; `ai-validation-service` owns one for its advisory results
+> waitlist intake table; `ai-validation-service` owns one for its results
 > (Flyway + JPA).
 
 > **Kafka uses KRaft mode** (no Zookeeper) — the modern, single-process setup,

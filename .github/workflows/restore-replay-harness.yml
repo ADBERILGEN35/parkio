@@ -5,8 +5,7 @@ name: Restore replay harness
 # participant in the job summary. Isolated CI resources only; nothing deploys or restores. This
 # proves each service on its own, not an end-to-end replay through a restore entry point.
 #
-# The media class pulls the private ghcr.io MinIO image, as backend-integration.yml does, so a fork
-# PR fails closed instead of skipping.
+# A pull request from a fork is refused, as in backend-integration.yml, and not skipped.
 #
 # Restore replay depends on more than the erasure classes: relays, routing, application.yml,
 # migrations and the build. So the harness runs for every change to the services, the build logic
@@ -61,14 +60,14 @@ jobs:
       - name: Harness unit tests (fake Gradle, synthetic XML)
         run: ./scripts/ci/test-restore-replay-harness.sh
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/minio with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

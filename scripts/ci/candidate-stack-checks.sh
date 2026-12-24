@@ -19,7 +19,7 @@ dc() { docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES "$@"; }
 
 required=(
   kafka redis minio clamav caddy web
-  postgres-auth postgres-user postgres-parking postgres-media postgres-gamification
+  postgres-auth postgres-gateway postgres-user postgres-parking postgres-media postgres-gamification
   postgres-notification postgres-moderation postgres-analytics postgres-ai-validation
   gateway-service auth-service user-service parking-service media-service
   gamification-service notification-service moderation-service ai-validation-service analytics-service

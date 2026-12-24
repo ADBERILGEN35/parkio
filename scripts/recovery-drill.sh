@@ -282,8 +282,9 @@ docker network create --label "${LABEL}" "${OFFHOST}" >/dev/null
 MINIO_ROOT_USER="${DRILL_OFFHOST_ACCESS_KEY}" MINIO_ROOT_PASSWORD="${DRILL_OFFHOST_SECRET_KEY}" \
   docker run -d --name "${OFFHOST}" --network "${OFFHOST}" --network-alias "${OFFHOST}" --label "${LABEL}" \
   -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD -p 127.0.0.1::9000 "${MINIO_IMAGE}" server /data >/dev/null
+# Not /ready: that answers 200 from the first moment, before a bucket can be made.
 for _ in $(seq 1 60); do
-  docker exec "${OFFHOST}" curl -fsS http://localhost:9000/minio/health/ready >/dev/null 2>&1 && break
+  docker exec "${OFFHOST}" curl -fsS http://localhost:9000/minio/health/cluster >/dev/null 2>&1 && break
   sleep 1
 done
 MC_HOST_off="http://${DRILL_OFFHOST_ACCESS_KEY}:${DRILL_OFFHOST_SECRET_KEY}@${OFFHOST}:9000" \

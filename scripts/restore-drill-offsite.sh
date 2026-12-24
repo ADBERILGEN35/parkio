@@ -39,6 +39,13 @@ done
 # drill at that line (exit 1) before it starts a container.
 readonly SCRIPT_DIR ROOT ENV_FILE OFFSITE_NAME MC_IMAGE OFFSITE_IMAGE
 
+# restore-drill.sh asks too, but the env file is loaded by then: a word in it would count as the person's.
+if [ "${PARKIO_DRILL_CONFIRM:-}" != "local-or-ci" ]; then
+  echo "ERROR: refusing the offsite drill without PARKIO_DRILL_CONFIRM=local-or-ci." >&2
+  echo "       It writes test rows and a test object into the stack it runs on: a local or CI stack only." >&2
+  exit 2
+fi
+
 parkio_backup_load_env "${ENV_FILE}"
 
 # Whether this drill started the offsite MinIO itself; the cleanup removes that container only then.

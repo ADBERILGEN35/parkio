@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 # shutil.which: on Windows a bare "bash" starts WSL's, not the one of the PATH.
 BASH = shutil.which("bash")
@@ -157,6 +159,10 @@ class OperatorScriptsTest(unittest.TestCase):
                 run, log = self.drill("docker-compose.yml", *args)
                 self.assertEqual((2, ""), (run.returncode, log), run.stdout + run.stderr)
                 self.assertIn("docs/operations/restore-drill-01-isolated-database.md", run.stderr)
+        # The offsite drill hands the variables of that file on to the drill.
+        run, log = self.run_script(ROOT / "scripts/restore-drill-offsite.sh", "--env-file", env_file.as_posix())
+        self.assertEqual((2, ""), (run.returncode, log), run.stdout + run.stderr)
+        self.assertIn("PARKIO_DRILL_CONFIRM=local-or-ci", run.stderr)
 
     def test_the_drill_never_writes_into_production(self):
         copy = self.folder / "copy"
@@ -173,6 +179,33 @@ class OperatorScriptsTest(unittest.TestCase):
     def test_the_drill_starts_on_a_stack_that_may_be_thrown_away(self):
         run, log = self.drill("docker-compose.yml", PARKIO_DRILL_CONFIRM="local-or-ci")
         self.assertIn("exec -i parkio-postgres-gateway psql", log, run.stdout + run.stderr)
+
+    def test_a_drill_that_breaks_off_takes_its_table_and_rows_out_again(self):
+        self.stand_in("docker", 'echo "$*" >> "$LOG"\ncase "$*" in *to_regclass*) echo t ;; *"CREATE TABLE"*) exit 1 ;; esac\n')
+        run, log = self.run_script(ROOT / "scripts/restore-drill.sh", "--service", "gateway",
+                                   PARKIO_DRILL_CONFIRM="local-or-ci")
+        self.assertEqual(1, run.returncode, run.stdout + run.stderr)
+        self.assertIn("INSERT INTO waitlist_interest", log)
+        last = log[log.rindex("exec -i parkio-postgres-gateway"):]
+        self.assertIn("DROP TABLE IF EXISTS parkio_restore_drill;", last)
+        self.assertIn("DELETE FROM waitlist_interest WHERE id = 'aaaaaaaa-", last)
+
+    # --- the lists of the databases ------------------------------------------------------------------------------
+
+    def test_a_list_of_the_databases_has_all_of_them(self):
+        services = yaml.safe_load((ROOT / "docker/docker-compose.yml").read_text(encoding="utf-8"))["services"]
+        databases = {name for name in services if name.startswith("postgres-")}
+        files = subprocess.run(["git", "ls-files", ".github", "scripts"], cwd=ROOT, capture_output=True, text=True).stdout
+        lists = 0
+        for path in files.split():
+            text = (ROOT / path).read_bytes().decode("utf-8", "replace")
+            for found in re.finditer(r"postgres-auth(?:[\s\\\"',]+[\w-]+)+", text):
+                named = databases & set(re.findall(r"[\w-]+", found[0]))
+                if len(named) > len(databases) / 2:  # fewer: chosen on purpose
+                    lists += 1
+                    with self.subTest(path=path, line=text.count("\n", 0, found.start()) + 1):
+                        self.assertEqual(set(), databases - named)
+        self.assertGreater(lists, 10)
 
     # --- the clean-up of the test accounts ---------------------------------------------------------------------
 

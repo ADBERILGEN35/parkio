@@ -175,6 +175,15 @@ real load, raise the limit (step 3) before looking further.
 | MinIODown | `docker inspect --format '{{.State.Health.Status}}' parkio-minio` |
 | ClamAVDown | First boot can take minutes for virus DB; check `docker logs parkio-clamav` |
 
+## BlackboxExporterDown
+
+Means: for 2 minutes Prometheus has not reached `parkio-blackbox-exporter`, which asks the databases, Redis, MinIO, ClamAV and the public addresses whether they answer. They may be well, but until it is back none of [their alerts](#infra-postgres--redis--minio--clamav), [PublicAddressDown](#publicaddressdown) and [PublicCertificateExpiresSoon](#publiccertificateexpiressoon) can fire.
+
+1. Look for yourself at what it watched: `docker ps -a --filter name=parkio` (what is not healthy), and open the app from outside.
+2. `docker logs parkio-blackbox-exporter --tail 100`. Right after a release: a mistake in `docker/blackbox/blackbox.yml`.
+3. `docker restart parkio-blackbox-exporter`. It also starts one that was stopped by hand, and reads the file again.
+4. Only when there is no such container any more, in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host): `scripts/parkio-prod-compose.sh up -d --no-build --no-deps blackbox-exporter`. It leaves a running one as it is, also when that does not answer.
+
 ## GatewayRateLimitSpike
 
 Means: the gateway answered more than 60 requests a minute with 429 for 10 minutes.

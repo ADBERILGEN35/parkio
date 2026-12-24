@@ -311,7 +311,7 @@ services:
 
   # ------------------------------------------------------------------------- #
   # MinIO — S3-compatible object storage for media bytes (media-service only).#
-  # Default pin is the verified linux/amd64 platform manifest on private GHCR.#
+  # Default pin is the verified linux/amd64 platform manifest on GHCR.        #
   # ARM64 is not verified for hosted-beta. Override MINIO_IMAGE / MINIO_MC_IMAGE
   # for local non-amd64 work. Do not add platform: linux/amd64 (forces qemu). #
   # ------------------------------------------------------------------------- #
@@ -357,7 +357,7 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-parkio-media}
       MINIO_MEDIA_USER: ${MINIO_MEDIA_USER:-parkio-media}
       MINIO_MEDIA_PASSWORD: ${MINIO_MEDIA_PASSWORD:?set MINIO_MEDIA_PASSWORD in .env}
-      # /root in the mc image is read-only (0550) for root without CAP_DAC_OVERRIDE.
+      # mc keeps its settings below /root unless told otherwise, and the root filesystem is read-only.
       MC_CONFIG_DIR: /tmp/.mc
     entrypoint:
       - /bin/sh
