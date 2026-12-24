@@ -45,7 +45,7 @@ export function useCreateSpot() {
     };
   }, []);
 
-  /** `null`: published, but the draft it came from was given up meanwhile; nothing here belongs to it. */
+  /** `null`: published or not, the draft was given up meanwhile; nothing here belongs to it. */
   const publish = useCallback(async (): Promise<Spot | null> => {
     const draft = useShareDraftStore.getState();
     if (!draft.mediaId || !draft.location || !draft.legalStatus) {
@@ -90,6 +90,7 @@ export function useCreateSpot() {
           void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
           return ownDraft ? spot : null;
         } catch (error) {
+          if (!useShareDraftStore.getState().isGenerationCurrent(draft.generation)) return null;
           const mediaRace =
             isParkioApiError(error) && error.code === 'MEDIA_NOT_READY' && attempt < MEDIA_RETRY_ATTEMPTS;
           if (!mediaRace) {

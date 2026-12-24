@@ -57,7 +57,8 @@ export default function LoginScreen() {
   const inFlight = useRef(false);
   const resendInFlight = useRef(false);
   const [resending, setResending] = useState(false);
-  // An answer that comes after the person has left opens no page over the one they are on.
+  // An answer that comes after the person has left signs nobody in and opens no page over the one
+  // they are on.
   const pageOpen = useRef(false);
   useEffect(() => {
     pageOpen.current = true;
@@ -99,6 +100,11 @@ export default function LoginScreen() {
       // Snapshot resume before adoptSession: AuthLayout may sync-redirect on setSession.
       const pending = peekPendingAuthGateIntent();
       const response = await authApi.login(parsed.data);
+      if (!pageOpen.current) {
+        // Somebody else may be signing in by now. The session that nobody uses is ended.
+        if (response.refreshToken) void authApi.logout(response.refreshToken).catch(() => undefined);
+        return;
+      }
       await adoptSession(response);
       trackProductEvent('auth_login_api_succeeded');
       clearPendingAuthGateIntent();

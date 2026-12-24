@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { UserPreference } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Toggle } from '@/components/ui/Toggle';
 import { meKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { usersApi } from '@/services/api';
@@ -35,7 +36,7 @@ export default function PreferencesScreen() {
   const prefs = useQuery(myPreferencesQueryOptions());
   const prefsState = queryScreenState(prefs);
 
-  const update = useMutation({
+  const update = useSessionMutation({
     mutationFn: (body: Parameters<typeof usersApi.updateMyPreferences>[0]) =>
       usersApi.updateMyPreferences(body),
     onSuccess: (updated: UserPreference) => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TYPES, type VehicleProfile, type VehicleType } from '@parkio/types';
 import { canonicalPlate, isValidPlate, PLATE_MAX_LENGTH } from '@parkio/validation';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
 import { meKeys } from '@/data/keys';
 import { myVehicleQueryOptions } from '@/data/query-options/me';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { usersApi } from '@/services/api';
@@ -66,7 +67,7 @@ export default function VehicleScreen() {
     );
   }, [vehicle.data]);
 
-  const save = useMutation({
+  const save = useSessionMutation({
     // `sentPlate`: the plate as typed when Save was pressed.
     mutationFn: (_sentPlate: string) => {
       // The request replaces the whole vehicle: a field the user did not touch takes the latest
