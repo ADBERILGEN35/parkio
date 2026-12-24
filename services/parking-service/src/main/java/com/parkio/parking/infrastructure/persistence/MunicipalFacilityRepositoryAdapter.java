@@ -2,10 +2,12 @@ package com.parkio.parking.infrastructure.persistence;
 
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
+import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
 import com.parkio.parking.externalsource.osm.OsmAccessMapper;
+import com.parkio.parking.externalsource.osm.OsmDisplayLabelPolicy;
 import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -202,14 +204,18 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         if (keys.isEmpty()) {
             return List.of();
         }
+        // The stored record is read for the rows of the page only: sorting every row in reach would carry it along.
         return jdbc.sql("""
+                SELECT page.*, record.source_metadata_json AS record_metadata_json
+                FROM (
                 SELECT * FROM (
                   SELECT DISTINCT ON (f.id)
                     f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
                     f.latitude, f.longitude, f.capacity_total, f.is_paid, f.nonstop,
                     f.access_classification,
                     s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
-                    f.primary_source_key,
+                    f.primary_source_key, l.id AS record_link_id, s.source_key AS record_source_key,
+                    l.external_id AS record_external_id, s.source_content_at AS record_content_at,
                     (SELECT string_agg(ds.source_key, ',' ORDER BY ds.source_key)
                      FROM municipal_facility_source_links lx
                      JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -239,6 +245,9 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 ) ranked
                 ORDER BY dist ASC, id ASC
                 LIMIT :limit
+                ) page
+                JOIN municipal_facility_source_links record ON record.id=page.record_link_id
+                ORDER BY page.dist ASC, page.id ASC
                 """).param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
                 .param("sourceKeys", keys)
                 .query(this::map).list();
@@ -253,6 +262,8 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   f.access_classification,
                   s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                   f.primary_source_key,
+                  s.source_key AS record_source_key, l.external_id AS record_external_id,
+                  l.source_metadata_json AS record_metadata_json, s.source_content_at AS record_content_at,
                   (SELECT string_agg(ds.source_key, ',' ORDER BY ds.source_key)
                    FROM municipal_facility_source_links lx
                    JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -276,20 +287,50 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
     }
 
     @Override
+    public List<NamedCarPark> named(Set<String> sourceKeys, int limit) {
+        Set<String> keys = MunicipalSourceIdentity.normalizeKeys(sourceKeys);
+        if (keys.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT DISTINCT ON (f.id)
+                  f.id, f.display_name, f.address_text, f.latitude, f.longitude, s.source_key, l.external_id
+                FROM municipal_parking_facilities f
+                JOIN municipal_facility_source_links l ON l.facility_id=f.id AND l.active=true
+                JOIN municipal_data_sources s ON s.id=l.source_id AND s.active=true AND s.source_key IN (:sourceKeys)
+                WHERE f.active=true
+                ORDER BY f.id, CASE WHEN s.source_key=f.primary_source_key THEN 0 ELSE 1 END, s.source_key
+                LIMIT :limit
+                """)
+                .param("sourceKeys", keys)
+                .param("limit", limit)
+                .query((row, number) -> new NamedCarPark(
+                        row.getObject("id", UUID.class), row.getString("source_key"),
+                        MunicipalDisplayNamePolicy.displayName(row.getString("source_key"),
+                                row.getString("external_id"), row.getString("display_name"),
+                                row.getString("address_text")),
+                        row.getString("address_text"), row.getDouble("latitude"), row.getDouble("longitude")))
+                .list();
+    }
+
+    @Override
     public List<Facility> publicExploreNearby(
-            double lat, double lng, int radiusMeters, int limit, Set<String> allowedSourceKeys) {
+            double lat, double lng, int radiusMeters, int limit, Set<String> allowedSourceKeys,
+            Set<UUID> withheldIds) {
         Set<String> keys = MunicipalSourceIdentity.normalizeKeys(allowedSourceKeys);
         if (keys.isEmpty()) {
             return List.of();
         }
         // DISTINCT ON avoids duplicate facility rows when co-linked to multiple allowed sources;
         // publishing source prefers primary_source_key, then stable source_key order.
+        // says_only_car_park is the opposite of Facility.tellsSomething.
         return jdbc.sql("""
-                SELECT id, display_name, operator_name, facility_type, address_text,
-                       latitude, longitude, capacity_total, is_paid, nonstop,
-                       access_classification,
-                       publisher, attribution_text, aging_after_seconds, stale_after_seconds,
-                       primary_source_key, linked_source_keys, ispark_source_metadata_json
+                SELECT page.*, record.source_metadata_json AS record_metadata_json
+                FROM (
+                SELECT ranked.*,
+                       record_source_key=:osm AND capacity_total IS NULL AND access_classification='UNKNOWN'
+                         AND (display_name IN (:labelsWithoutAName) OR starts_with(display_name, :legacyLabel))
+                         AS says_only_car_park
                 FROM (
                   SELECT DISTINCT ON (f.id)
                          f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
@@ -297,6 +338,8 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                          f.access_classification,
                          s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                          f.primary_source_key, s.source_key AS linked_source_keys,
+                         l.id AS record_link_id, s.source_key AS record_source_key,
+                         l.external_id AS record_external_id, s.source_content_at AS record_content_at,
                          (SELECT lx.source_metadata_json
                           FROM municipal_facility_source_links lx
                           JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -315,25 +358,33 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                     AND f.longitude BETWEEN -180 AND 180
                     AND f.location IS NOT NULL
                     AND ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
+                    %s
                   ORDER BY f.id,
                            CASE WHEN s.source_key = f.primary_source_key THEN 0 ELSE 1 END,
                            s.source_key ASC
                 ) ranked
-                ORDER BY dist ASC, id ASC
+                ORDER BY says_only_car_park ASC, dist ASC, id ASC
                 LIMIT LEAST(:limit, 6)
-                """)
+                ) page
+                JOIN municipal_facility_source_links record ON record.id=page.record_link_id
+                ORDER BY page.says_only_car_park ASC, page.dist ASC, page.id ASC
+                """.formatted(without(withheldIds)))
                 .param("lat", lat)
                 .param("lng", lng)
                 .param("radius", radiusMeters)
                 .param("limit", limit)
                 .param("sourceKeys", keys)
+                .param("osm", MunicipalSourceIdentity.OSM)
+                .param("labelsWithoutAName", OsmDisplayLabelPolicy.LABELS_WITHOUT_A_NAME)
+                .param("legacyLabel", OsmDisplayLabelPolicy.LEGACY_LABEL_PREFIX)
+                .param("withheld", withheldIds)
                 .query(this::map)
                 .list();
     }
 
     @Override
     public long countPublicExploreNearby(
-            double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys) {
+            double lat, double lng, int radiusMeters, Set<String> allowedSourceKeys, Set<UUID> withheldIds) {
         Set<String> keys = MunicipalSourceIdentity.normalizeKeys(allowedSourceKeys);
         if (keys.isEmpty()) {
             return 0L;
@@ -350,14 +401,21 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                   AND f.longitude BETWEEN -180 AND 180
                   AND f.location IS NOT NULL
                   AND ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
-                """)
+                  %s
+                """.formatted(without(withheldIds)))
                 .param("lat", lat)
                 .param("lng", lng)
                 .param("radius", radiusMeters)
                 .param("sourceKeys", keys)
+                .param("withheld", withheldIds)
                 .query(Long.class)
                 .single();
         return count == null ? 0L : count;
+    }
+
+    /** {@code IN ()} is no SQL. */
+    private static String without(Set<UUID> withheldIds) {
+        return withheldIds.isEmpty() ? "" : "AND f.id NOT IN (:withheld)";
     }
 
     @Override
@@ -368,11 +426,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
             return Optional.empty();
         }
         return jdbc.sql("""
-                SELECT id, display_name, operator_name, facility_type, address_text,
-                       latitude, longitude, capacity_total, is_paid, nonstop,
-                       access_classification,
-                       publisher, attribution_text, aging_after_seconds, stale_after_seconds,
-                       primary_source_key, linked_source_keys, ispark_source_metadata_json
+                SELECT ranked.*, record.source_metadata_json AS record_metadata_json
                 FROM (
                   SELECT DISTINCT ON (f.id)
                          f.id, f.display_name, f.operator_name, f.facility_type, f.address_text,
@@ -380,6 +434,8 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                          f.access_classification,
                          s.publisher, s.attribution_text, s.aging_after_seconds, s.stale_after_seconds,
                          f.primary_source_key, s.source_key AS linked_source_keys,
+                         l.id AS record_link_id, s.source_key AS record_source_key,
+                         l.external_id AS record_external_id, s.source_content_at AS record_content_at,
                          (SELECT lx.source_metadata_json
                           FROM municipal_facility_source_links lx
                           JOIN municipal_data_sources ds ON ds.id=lx.source_id AND ds.active=true
@@ -402,6 +458,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                            CASE WHEN s.source_key = f.primary_source_key THEN 0 ELSE 1 END,
                            s.source_key ASC
                 ) ranked
+                JOIN municipal_facility_source_links record ON record.id=ranked.record_link_id
                 LIMIT 1
                 """)
                 .param("id", id)
@@ -423,6 +480,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         MunicipalAccessClassification accessClassification = access == null || access.isBlank()
                 ? MunicipalAccessClassification.UNKNOWN
                 : MunicipalAccessClassification.valueOf(access);
+        Timestamp contentAt = rs.getTimestamp("record_content_at");
         return new Facility(rs.getObject("id", UUID.class), rs.getString("display_name"),
                 rs.getString("operator_name"), MunicipalFacilityType.valueOf(rs.getString("facility_type")),
                 rs.getString("address_text"), rs.getDouble("latitude"), rs.getDouble("longitude"),
@@ -432,6 +490,9 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
                 rs.getString("primary_source_key"),
                 MunicipalSourceIdentity.parseLinkedKeys(rs.getString("linked_source_keys")),
                 accessClassification,
-                rs.getString("ispark_source_metadata_json"));
+                rs.getString("ispark_source_metadata_json"),
+                new SourceRecord(rs.getString("record_source_key"), rs.getString("record_external_id"),
+                        rs.getString("record_metadata_json"),
+                        contentAt == null ? null : contentAt.toInstant()));
     }
 }

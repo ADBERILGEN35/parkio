@@ -1,7 +1,9 @@
 package com.parkio.parking.presentation.dto;
 
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** Exact anonymous v1 allowlist. Adding a field requires explicit contract review. */
@@ -20,4 +22,8 @@ public record PublicExploreFacilityResponse(
         String sourceLabel,
         String attribution,
         /** Access restriction — missing metadata stays UNKNOWN, never treated as public. */
-        String accessClassification) {}
+        String accessClassification,
+        /** The city's word on a reading that is not stale; null when it says nothing about now. */
+        MunicipalOpenState openState,
+        /** Day of the city's list the row was copied from; null for a source that is read live. */
+        LocalDate sourceListDate) {}

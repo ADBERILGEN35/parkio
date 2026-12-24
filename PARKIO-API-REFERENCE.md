@@ -88,7 +88,7 @@ Everything else requires a valid Bearer token.
 | Admin | `/admin/**` | 20 | 40 |
 | Places (saved, favourite, recent) | `/places/**` | 30 | 40 |
 | Default (users, gamification, notifications, moderation, AI validations, analytics) | rest | 30 | 60 |
-| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` | 1 | 5 |
+| Public, per IP (off by default) | `GET /public/explore/facilities`; `GET /public/geocoding/search` (all callers without an account together also share one request to the place provider every two seconds; beyond it `degraded: true` without places, not a `429`) | 1 | 5 |
 | Waitlist (extra) | `POST /waitlist`, `POST /waitlist/resend` (one count) | 60/hour per IP, 3/hour per email | — |
 | Waitlist links | `POST /waitlist/confirm`, `POST /waitlist/withdraw` (one count) | 120/hour per IP | — |
 
@@ -150,6 +150,22 @@ A new password (register, reset, change) has at least 12 characters, at most 72 
 | My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters); `communityWarning` as in the public answer: `MAYBE_TAKEN` or `REPORTED_RISKY` while the spot is listed with one negative report, else null; `endReason` as in the spot detail |
 | Withdraw own spot | `POST /parking/spots/{spotId}/withdraw` | no body → `Spot` with `status` `EXPIRED`, `endReason` `WITHDRAWN_BY_OWNER` and as `expiresAt` the time of the withdrawal (null if it was never listed). For a spot that waits for its review or is listed and that nobody has taken; a repeat gets the same answer. Points already given stay; everyone else gets `SPOT_NOT_FOUND` for the spot and its photo from then on. 404 `SPOT_NOT_FOUND` for an unknown spot or somebody else's; 409 `SPOT_NOT_WITHDRAWABLE` once it was taken, rejected or failed its review; 409 `SPOT_EXPIRED` when its time has run out |
 
+### Car parks
+| Call | Endpoint | Notes |
+|---|---|---|
+| Near a point | `GET /parking/facilities/nearby?lat&lng[&radiusMeters=1000][&limit=100]` | → `MunicipalFacility[]`, nearest first; `radiusMeters` 1-50000, `limit` at most 100 |
+| One car park or street | `GET /parking/facilities/{id}` | → `MunicipalFacility`; a street with parking places has `facilityType: "ON_STREET"`, no occupancy and no reading time. Every row of the three lists has this detail. 404 without a body for an id that is unknown or not published |
+| Streets with parking places | `GET /parking/roadside/nearby?lat&lng[&radiusMeters=1000][&limit=20]` | → `RoadsideSegment[]`, nearest first; `radiusMeters` 1-5000, `limit` 1-50. 404 while streets are not published: `GET /parking/facilities/nearby` answers with `X-Parkio-Roadside-Published: true` when they are |
+| Near a point, no account | `GET /public/explore/facilities[?lat&lng][&radiusMeters=5000][&limit=6]` | → `{facilities: PublicExploreFacility[], municipalTotalInScope, municipalHiddenCount, communitySpotCountInScope: null, generatedAt}`; `lat` and `lng` together or not at all (then İzmir's centre), `radiusMeters` 1-5000, `limit` 1-6; any other parameter is 400. The nearest rows that tell something (a city's row, or a name of its own, a number of places, a known access) come first, then the nearest of the others: not the order of distance alone |
+
+`openState` of a car park in all three answers: `OPEN` or `CLOSED` is what the city's feed says now. It is null while the reading is as old as the source's stale limit (900 s) or older, without a reading, and for sources that have no word for it (İZELMAN, OpenStreetMap). A closed car park has no `availableSpaces`; its freshness is `UNAVAILABLE`, and `STALE` once the reading is old.
+
+`sourceListDate` (`YYYY-MM-DD`, also on streets) is the day of the city's list a row was copied from: İZELMAN's car parks and streets come from lists of November 2022, so show the date with them. It is null for İZUM and İSPARK, which are read live, and for OpenStreetMap. Streets have no reading time: their `updatedAt`, and `dataUpdatedAt` in the public answer, are null.
+
+`displayName` is written for people: İZELMAN's capitals become "Konak Katlı", a car park behind a barrier that the city lists as "H" is "Mustafa Kemal Sahil Bulvarı, H bloğu", and İZUM's running numbers ("14 Plevne Bul. …") are left out. Ids and `addressText` stay as the city gives them. `sourceLabel` is a key, not a text: translate it, and compare it after folding `İ` and `ı` to `I`.
+
+One car park is one row, although up to three sources describe it: a row of İZELMAN's lists is left out where İZUM serves the same car park or street live, and an OpenStreetMap row where the city describes the car park. This holds for the three lists; `municipalTotalInScope` and `municipalHiddenCount` count without the rows left out, and `GET /parking/facilities/{id}` answers for their ids.
+
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|
@@ -189,7 +205,7 @@ A new password (register, reset, change) has at least 12 characters, at most 72 
 ### Geocoding
 | Call | Endpoint |
 |---|---|
-| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng, province?}], degraded}` (debounce — tight rate tier). `degraded: true` means that the place search did not answer: `results` is empty without saying that nothing matched, and the same search may work a moment later. Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. |
+| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng, province?, kind?, facilityId?}], degraded}` (debounce — tight rate tier). At most three car parks of the cities come first, when every word of the text stands in their name (any case, with or without Turkish letters, one slip in a word of five letters or more): `kind: "CAR_PARK"` with the `facilityId` for `GET /parking/facilities/{facilityId}`; a place has neither. The name of a district or quarter alone finds places only. `degraded: true`: the place provider was not asked or did not answer, and `results` holds only the car parks found, if any; the same search may work a moment later. A text that finds nothing is looked up once more with the district or quarter it means ("Alsncak", "Taksim metro"). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. Pieces of railway lines are left out (stations stay); bus stops and fountains come last, and not at all beside a settlement of the same name and province. `primary` of a place without a name is the first part of its address, of a house its street and number. |
 
 ### Moderation (user-facing)
 | Call | Endpoint |

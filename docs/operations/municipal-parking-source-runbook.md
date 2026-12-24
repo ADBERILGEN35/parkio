@@ -80,11 +80,16 @@ Azure overlay `docker/docker-compose.azure-hosted-beta.yml` must map these into
 | `parkio.geocoding.provider.user-agent` | `PARKIO_GEOCODING_USER_AGENT` | Parkio/1.0 (+https://parkio.dev) |
 | `resilience4j.ratelimiter.instances.geocoding.limit-for-period` | `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` | 1 |
 | `resilience4j.ratelimiter.instances.geocoding.limit-refresh-period` | `PARKIO_GEOCODING_RL_REFRESH_PERIOD` | 1s |
-| `resilience4j.ratelimiter.instances.geocoding.timeout-duration` | `PARKIO_GEOCODING_RL_TIMEOUT` | 500ms |
+| `resilience4j.ratelimiter.instances.geocoding.timeout-duration` | `PARKIO_GEOCODING_RL_TIMEOUT` | 1s |
+| `resilience4j.ratelimiter.instances.geocoding-anonymous.limit-refresh-period` | `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` | 2s |
+| `parkio.geocoding.cache.anonymous-ttl` | `PARKIO_GEOCODING_CACHE_ANONYMOUS_TTL` | 1h |
 | `resilience4j.bulkhead.instances.geocoding.max-concurrent-calls` | `PARKIO_GEOCODING_BULKHEAD_MAX_CONCURRENT` | 4 |
 
 The `parkio.geocoding` and `resilience4j` rows belong to the address search, not to a feed: the public
-OpenStreetMap server asks for a contact in the User-Agent and at most one request a second. Every row
+OpenStreetMap server asks for a contact in the User-Agent and at most one request a second. Searches
+without an account share that second: at most one request per anonymous period, and never one for which a
+signed-in search is waiting. Keep the timeout at least as long as the refresh period and the anonymous
+period at least twice as long, or a signed-in search can be turned away. Every row
 of this table is mapped by the overlay with the same default as application.yml
 (`ParkingComposeOverlayRunbookTableTest`), so a value set in the env file reaches the container.
 
@@ -557,6 +562,9 @@ is published changes:
   - **Restart:** the gauge lives in memory, so a parking-service restart starts it again at 0.
   - **Which car parks:** every such run logs
     `municipal_sync_missing_facilities sourceKey=… rejected=… known=… knownIds="…" unexplained=… unexplainedIds="…"`.
+    This line, `municipal_sync_active_exceeds_set` and `municipal_sync_skip_reconcile_*` are WARN when the missing
+    car parks changed since the last run and on the first run after a start, and INFO while they stay the same: look
+    for the name of the line, not for its level.
   - **Check:** the `municipal_sync_skip_reconcile_incomplete_snapshot` log lines (guard skips) and
     `municipal_sync_skip_reconcile_untrusted_snapshot` (invalid or duplicate rows), both with
     previouslyActive, accepted, received and authoritativeValid. Then decide whether the feed is
@@ -884,9 +892,16 @@ Canonical and production Compose default **true** for
 since DATA-WP-12A. The `prod` Spring profile pins **false**, but no deployment activates it
 today (owner decision D-F1, 2026-12-10).
 
-- Nearby may suppress strong IZUM↔OSM presentation duplicates only.
+- One car park is one row in the signed-in list, in the streets (`roadside/nearby`) and in the public Explore list with
+  its totals.
+- The rule leaves out an OpenStreetMap row that describes a car park of İZUM or of İZELMAN's lists
+  (`supported-pairs`: `IZUM_OSM`, `IZELMAN_OSM`); the municipality and İZELMAN count as one operator.
+- The reviewed list `services/parking-service/src/main/resources/municipal/reviewed-twins.txt` leaves out İZELMAN's row
+  of a car park that İZUM serves, while the İZUM row is active and in the circle. The rule never compares these two. Add
+  a pair only after a look at both positions, with the reason. A new list of the city can write a name in another way:
+  `OfficialIzelmanCsvIsolatedDryRunIT` imports the lists of the repository and fails when a pair finds no row.
 - Detail `GET /api/v1/parking/facilities/{id}` is never suppressed.
-- Kill-switch: set env/property `false` to restore legacy nearby result set/order immediately.
+- Kill-switch: set env/property `false` to restore every row in all three lists immediately.
 - Zero suppressions is an acceptable safe result; false positives are avoided conservatively.
 - Independent of provenance publication, linking, and İZELMAN publication.
 - Matching radius/overfetch/thresholds are unchanged by DATA-WP-12.

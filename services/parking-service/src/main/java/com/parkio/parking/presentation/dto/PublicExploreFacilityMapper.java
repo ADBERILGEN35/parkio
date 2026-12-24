@@ -27,6 +27,8 @@ public final class PublicExploreFacilityMapper {
                 view.attribution(),
                 view.accessClassification() == null
                         ? "UNKNOWN"
-                        : view.accessClassification().name());
+                        : view.accessClassification().name(),
+                view.facts().openState(),
+                view.facts().listDate());
     }
 }

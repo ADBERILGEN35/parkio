@@ -8,8 +8,11 @@ import com.parkio.parking.application.MunicipalFacilityQueryService;
 import com.parkio.parking.application.RegistryPublicationService;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -92,6 +95,20 @@ class MunicipalFacilityResponseTest {
         assertThat(response.availableSpaces()).isEqualTo(25);
         assertThat(response.occupiedSpaces()).isEqualTo(75);
         assertThat(response.capacityTotal()).isEqualTo(100);
+    }
+
+    @Test
+    void theStatedFactsOfTheSourceAreSent() {
+        MunicipalFacilityResponse response = MunicipalFacilityResponse.from(
+                new MunicipalFacilityQueryService.FacilityView(
+                        UUID.randomUUID(), "Bostanlı Katlı", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET,
+                        "BOSTANLI", 38.4581, 27.0999, 254, null, null, MunicipalOccupancyFreshness.UNAVAILABLE,
+                        "Attribution", "İZELMAN A.Ş.", null, null,
+                        com.parkio.parking.externalsource.MunicipalAccessClassification.PUBLIC,
+                        new MunicipalSourceFacts(MunicipalOpenState.CLOSED, LocalDate.parse("2022-11-25"))));
+
+        assertThat(response.openState()).isEqualTo(MunicipalOpenState.CLOSED);
+        assertThat(response.sourceListDate()).isEqualTo(LocalDate.parse("2022-11-25"));
     }
 
     @Test

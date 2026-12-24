@@ -85,7 +85,7 @@ public class GeocodeDestinationBinder {
 
     private static Optional<PlaceIdentity> resolveIdentity(GeocodeResult result) {
         String id = blankToNull(result.id());
-        if (id == null) {
+        if (id == null || result.facilityId() != null) {
             return Optional.empty();
         }
         if (isCoordinateFallbackId(id, result.lat(), result.lng())) {
