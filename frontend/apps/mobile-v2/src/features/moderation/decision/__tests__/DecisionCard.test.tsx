@@ -57,9 +57,9 @@ describe('DecisionCard', () => {
   it('renders AI decision with localized reason', () => {
     renderWithProviders(<DecisionCard rejection={AI} status="REJECTED" />);
 
-    expect(screen.getByText('AI kararı')).toBeTruthy();
+    expect(screen.getByText('Otomatik kontrol sonucu')).toBeTruthy();
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
-      /park yeri veya yol bağlamıyla/i,
+      'Fotoğraf bir park yeriyle ya da yolla ilgili görünmüyor.',
     );
     expect(screen.getByTestId('decision-metadata')).toBeTruthy();
   });
@@ -106,7 +106,7 @@ describe('DecisionCard', () => {
     expect(screen.getByTestId('decision-subtitle')).toHaveTextContent(
       /Görüntü kalitesi nedeniyle reddedilmedi/i,
     );
-    expect(screen.queryByText('AI kararı')).toBeNull();
+    expect(screen.queryByText('Otomatik kontrol sonucu')).toBeNull();
   });
 
   const UNKNOWN: SpotRejection = {
@@ -125,7 +125,7 @@ describe('DecisionCard', () => {
       renderWithProviders(<DecisionCard rejection={{ ...UNKNOWN, code }} />);
 
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
-      'Kayıt doğrulama politikası kapsamında reddedildi.',
+      'Paylaşımınız kontrolden geçmedi.',
     );
       expect(screen.queryByText(/Compat fallback|FUTURE_UNKNOWN_CODE/)).toBeNull();
     },

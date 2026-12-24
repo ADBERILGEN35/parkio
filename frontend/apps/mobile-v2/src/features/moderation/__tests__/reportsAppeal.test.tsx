@@ -106,7 +106,7 @@ describe('#667 decisions about the user and their appeals', () => {
     getCasesAboutMe.mockResolvedValue([appealable, appealed]);
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
 
     expect(await screen.findByText('Puanlarınızdan kesinti yapıldı')).toBeTruthy();
     expect(screen.getByText('Güven puanınız düşürüldü')).toBeTruthy();
@@ -118,7 +118,7 @@ describe('#667 decisions about the user and their appeals', () => {
     getCasesAboutMe.mockResolvedValue([appealable]);
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
     fireEvent.press(await screen.findByLabelText('İtiraz et'));
 
     expect(screen.getByTestId('appeal-case-id')).toHaveTextContent(DECISION_CASE_ID);
@@ -131,7 +131,7 @@ describe('#667 decisions about the user and their appeals', () => {
     getCasesAboutMe.mockResolvedValue([appealable]);
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
     fireEvent.press(await screen.findByLabelText('İtiraz et'));
     const field = screen.getByPlaceholderText(PLACEHOLDER);
     expect(field.props.maxLength).toBe(1000);
@@ -154,7 +154,7 @@ describe('#667 decisions about the user and their appeals', () => {
     createAppeal.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
     fireEvent.press(await screen.findByLabelText('İtiraz et'));
     fireEvent.press(screen.getByLabelText('İtirazı gönder'));
     await waitFor(() => expect(createAppeal).toHaveBeenCalledTimes(1));
@@ -171,7 +171,7 @@ describe('#667 decisions about the user and their appeals', () => {
     getCasesAboutMe.mockRejectedValueOnce(new Error('Network Error'));
     renderScreen(<ReportsScreen />);
 
-    fireEvent.press(screen.getByLabelText('Cezalar & itirazlar'));
+    fireEvent.press(screen.getByLabelText('Kararlar ve itirazlar'));
 
     expect(await screen.findByText('Hakkınızdaki kararlar yüklenemedi.')).toBeTruthy();
     expect(screen.queryByText(/Hesabınız veya paylaştığınız park yerleri hakkında/)).toBeNull();
@@ -198,7 +198,7 @@ describe('#667 decisions about the user and their appeals', () => {
       markRead.mockResolvedValue({ ...decision, status: 'READ' });
       renderScreen(<NotificationsScreen />);
 
-      fireEvent.press(await screen.findByLabelText(/^Güncelleme\. Hesabınızla ilgili/));
+      fireEvent.press(await screen.findByLabelText(/^Hesabınızla ilgili inceleme bitti\. /));
 
       expect(mockPush).toHaveBeenCalledWith(`/(main)/reports?caseId=${DECISION_CASE_ID}`);
     });
