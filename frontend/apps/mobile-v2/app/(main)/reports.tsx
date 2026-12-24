@@ -5,6 +5,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isReportCaseClosed, type ModerationReport } from '@parkio/types';
 import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
+import { onePagePer } from '@/components/navigation/onePagePer';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Card } from '@/components/ui/Card';
@@ -28,12 +29,14 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 type Tab = 'sent' | 'penalties';
 
+export default onePagePer('caseId', ReportsScreen);
+
 /**
  * "Bildirimlerim & itirazlar" (brief §12.7): sent reports + the decisions about the user (#667):
  * about the account and about the spots the user shared (D-A3). A decision notification opens this
  * screen with `caseId`, which opens the appeal for that case while it can still be appealed.
  */
-export default function ReportsScreen() {
+function ReportsScreen() {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();

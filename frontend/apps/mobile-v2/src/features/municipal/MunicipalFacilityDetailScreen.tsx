@@ -195,6 +195,7 @@ export function MunicipalFacilityDetailScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader
         title={fields?.title ?? t('map.municipal.detail.title')}
+        titleStandsIn={fields === null}
         onBack={backToMap}
       />
 

@@ -3,6 +3,7 @@ import { StyleSheet, View, type TextInput } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
+import { onePagePer } from '@/components/navigation/onePagePer';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { TextField } from '@/components/ui/TextField';
@@ -28,12 +29,14 @@ async function leaveOldSession(generationAtStart: number): Promise<void> {
   await signOut().catch(() => undefined);
 }
 
+export default onePagePer('token', ResetPasswordScreen);
+
 /**
  * New-password entry. The reset email links to the web app only, and the app has no app links
  * yet, so no email holds a code to type here. A `parkio-v2://reset-password?token=…` link opens
  * the new-password form; without a link token the screen explains the email link and sign-in.
  */
-export default function ResetPasswordScreen() {
+function ResetPasswordScreen() {
   const theme = useTheme();
   const t = useT();
   const router = useRouter();

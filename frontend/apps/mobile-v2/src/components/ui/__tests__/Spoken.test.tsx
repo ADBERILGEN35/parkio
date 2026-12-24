@@ -190,6 +190,41 @@ describe('the title of a page that takes the place of another one', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Paylaş' }));
     expect(move).not.toHaveBeenCalled();
   });
+
+  describe('that comes with what the page loads', () => {
+    function Loading({ loaded }: { loaded: boolean }) {
+      const titleRef = useReaderFocus();
+      return loaded ? (
+        <AppText ref={titleRef} accessible variant="headlineMd">
+          Paylaşıldı
+        </AppText>
+      ) : null;
+    }
+    const page = (loaded: boolean, inFront = true) => (
+      <PageInFront.Provider value={inFront}>
+        <Loading loaded={loaded} />
+      </PageInFront.Provider>
+    );
+
+    it('gets the reader then, and not again when the page is covered and comes back', () => {
+      const move = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockClear();
+      const { rerender } = renderWithProviders(page(false));
+      expect(move).not.toHaveBeenCalled();
+      rerender(page(true));
+      expect(move).toHaveBeenCalledTimes(1);
+      rerender(page(true, false));
+      rerender(page(true));
+      expect(move).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the reader on the page that covers this one, also on coming back', () => {
+      const move = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockClear();
+      const { rerender } = renderWithProviders(page(false));
+      rerender(page(true, false));
+      rerender(page(true));
+      expect(move).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('a title by its size', () => {

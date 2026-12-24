@@ -13,6 +13,12 @@ export function sentences(...lines: string[]): string {
 export const PageInFront = createContext(true);
 
 /**
+ * True in a page that a link has put in the place of another one on the same route (`onePagePer`): the
+ * system moves a screen reader only when a page opens.
+ */
+export const ReplacesPage = createContext(false);
+
+/**
  * Says a message when it appears or changes. iOS has no live regions, so text that appears under a
  * field is never spoken there; Android reads it through the element's live region instead, and
  * announcing as well would read it twice. It waits for what is being said, so that two messages of
@@ -56,10 +62,20 @@ export function useNews(line: string | null, covered: boolean): boolean {
  * itself: it leaves the reader where the person is.
  */
 export function useReaderFocus(asked = true) {
+  const inFront = useContext(PageInFront);
   const titleRef = useRef<Text>(null);
-  const [move] = useState(asked);
+  const moves = useRef(asked);
+  // After every render, until there is a title: a page may have to load it first.
   useEffect(() => {
-    if (move && titleRef.current) AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
-  }, [move]);
+    if (!moves.current || !titleRef.current) return;
+    moves.current = false;
+    if (inFront) AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+  });
   return titleRef;
+}
+
+/** For the title of a page that a link can put in the place of another one (`onePagePer`). */
+export function useTitleFocus() {
+  const replaces = useContext(ReplacesPage);
+  return { ref: useReaderFocus(replaces), accessible: replaces || undefined };
 }

@@ -107,7 +107,8 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   which iOS does not have, and an announcement there. Neither speaks from a page that another one
   covers. Countdowns, ages and percentages stay outside. A page that takes the place of another
   one without a route, as the end of sharing does, moves the reader to its title
-  (`useReaderFocus`). Every page has a heading: the three largest variants of `AppText` are one by
+  (`useReaderFocus`); one that a link puts there does it with `useTitleFocus`, which `ScreenHeader`
+  and `AuthScreen` have. Every page has a heading: the three largest variants of `AppText` are one by
   themselves. A sheet over the map is made with `DragSheet`, the only file that may open
   `@gorhom/bottom-sheet`: the library names its sheets in English and hides what is in them on an
   iPhone. A `View` with children gets a name only together with `accessible`. The tests
@@ -143,6 +144,11 @@ only, so no screen in this app navigates to them, and they ask for no code: they
 on a `parkio-v2://verify-email?token=…` or `parkio-v2://reset-password?token=…` link,
 and without a token they explain the email link and sign-in. Check-email and a sent
 forgot-password lead to sign-in instead.
+
+A link that arrives while a page is open opens no second one: the router gives the open page the new
+address. A page that takes an id, a token or an e-mail address from its address, and keeps something
+for it, is therefore exported through `onePagePer`: it starts afresh, and a screen reader goes to its
+title. A push and the bell open a page of their own.
 
 Tab bar is custom (`AppTabBar`): 5 slots, center "Paylaş" raised primary circle
 opens the share source sheet, matching the pen design.
