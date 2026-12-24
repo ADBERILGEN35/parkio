@@ -1,7 +1,6 @@
 import { isParkioApiError } from '@parkio/api-client';
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
 import {
-  municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
@@ -23,7 +22,7 @@ import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
-import { municipalAvailabilityText } from '@/lib/municipalOccupancyText';
+import { municipalAvailabilityText, municipalStatusText } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
@@ -125,7 +124,7 @@ function FacilityOccupancySection({
           className="w-fit"
           data-testid="municipal-occupancy-status"
         >
-          {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
+          {municipalStatusText(facility, freshnessClock, t)}
         </SoftBadge>
 
         {isLive && facility.availableSpaces === 0 ? (

@@ -260,6 +260,7 @@
       "live": "Canlı doluluk",
       "aging": "Canlı doluluk (eskiyor)",
       "staleLive": "Canlı veri geçici olarak güncel değil",
+      "ended": "Belediye bu otopark için veri göndermiyor",
       "static": "Statik tesis bilgisi",
       "invalid": "Canlı doluluk doğrulanamadı"
     }

@@ -1,5 +1,6 @@
 import {
   municipalAvailabilityCopyKey,
+  municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
   type MunicipalOccupancyPresentationKind,
@@ -7,7 +8,7 @@ import {
 import type { MunicipalFacility } from '@parkio/types';
 import type { TFunction } from 'i18next';
 import { formatNumber } from './format';
-import { municipalOccupancyAgeLabel } from './municipalOccupancyAge';
+import { municipalOccupancyAgeLabel, municipalReadingsEnded } from './municipalOccupancyAge';
 
 export interface MunicipalOccupancyText {
   kind: MunicipalOccupancyPresentationKind;
@@ -33,6 +34,17 @@ export function municipalSpacesText(facility: MunicipalFacility, t: TFunction): 
   return capacity === null
     ? t('municipal.spacesOnly', { ns: 'map', available })
     : t('municipal.spacesAvailable', { ns: 'map', available, capacity });
+}
+
+/** The status badge of the card and the detail page: how far the occupancy can be trusted. */
+export function municipalStatusText(
+  facility: MunicipalFacility,
+  clock: MunicipalFreshnessClock | undefined,
+  t: TFunction,
+): string {
+  const kind = municipalOccupancyPresentationKind(facility, clock);
+  const key = municipalReadingsEnded(facility, kind, clock) ? 'ended' : municipalFreshnessCopyKey(kind);
+  return t(`municipal.freshness.${key}`, { ns: 'map' });
 }
 
 /**

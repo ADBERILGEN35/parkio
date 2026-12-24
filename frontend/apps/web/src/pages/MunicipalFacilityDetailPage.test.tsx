@@ -417,6 +417,22 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     );
   });
 
+  it('calls a gap of weeks no longer temporary (DQ-12)', async () => {
+    const observedAt = new Date(Date.now() - 43 * 24 * 60 * 60_000).toISOString();
+    stubFacility({
+      contributingSourceKeys: ['izmir-izum-otoparklar'],
+      freshness: 'STALE',
+      availabilityFreshness: 'STALE',
+      lastUpdatedAt: observedAt,
+      availabilityObservationTimestamp: observedAt,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent(
+      'The city is not sending data for this car park',
+    );
+    expect(screen.getByTestId('municipal-occupancy-updated')).toHaveTextContent('Updated 43d ago');
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

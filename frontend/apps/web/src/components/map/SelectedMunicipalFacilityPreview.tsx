@@ -1,7 +1,6 @@
 import type { MunicipalFacility } from '@parkio/types';
 import {
   type MunicipalFreshnessClock,
-  municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
 import { Icon, IconButton, SoftBadge, cn } from '@parkio/ui';
@@ -12,8 +11,8 @@ import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { hasMunicipalSource } from '@/lib/carParkKind';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { accessIcon } from '@/lib/municipalAccess';
-import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
-import { municipalAvailabilityText } from '@/lib/municipalOccupancyText';
+import { municipalOccupancyAgeLabel, municipalReadingsEnded } from '@/lib/municipalOccupancyAge';
+import { municipalAvailabilityText, municipalStatusText } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -133,8 +132,14 @@ export function SelectedMunicipalFacilityPreview({
               data-testid="municipal-occupancy-status"
             >
               <Icon name="schedule" className="text-[0.875rem] leading-none" />
-              {t(`municipal.freshness.${municipalFreshnessCopyKey(occupancyKind)}`)}
-              {occupancyAge ? ` · ${occupancyAge}` : null}
+              {municipalStatusText(facility, freshnessClock, t)}
+              {occupancyAge
+                ? ` · ${
+                    municipalReadingsEnded(facility, occupancyKind, freshnessClock)
+                      ? t('municipal.detail.updatedAgo', { time: occupancyAge })
+                      : occupancyAge
+                  }`
+                : null}
             </span>
           </div>
 

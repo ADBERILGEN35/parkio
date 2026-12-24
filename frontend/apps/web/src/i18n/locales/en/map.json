@@ -260,6 +260,7 @@
       "live": "Live occupancy",
       "aging": "Live occupancy (aging)",
       "staleLive": "Live data temporarily out of date",
+      "ended": "The city is not sending data for this car park",
       "static": "Static facility information",
       "invalid": "Live occupancy could not be validated"
     }

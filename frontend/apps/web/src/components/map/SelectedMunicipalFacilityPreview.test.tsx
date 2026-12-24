@@ -339,6 +339,24 @@ describe('SelectedMunicipalFacilityPreview', () => {
       expect(copy).not.toHaveTextContent('42 open');
     });
 
+    it.each([
+      ['tr', 23 * 60, /Canlı veri geçici olarak güncel değil · 23 sa\. önce$/],
+      ['tr', 43 * 24 * 60, /Belediye bu otopark için veri göndermiyor · 43 gün önce güncellendi$/],
+      ['en', 43 * 24 * 60, /The city is not sending data for this car park · Updated 43d ago$/],
+    ] as const)('calls a gap of weeks no longer temporary, %s after %i minutes (DQ-12)', async (locale, minutes, text) => {
+      await withLocale(locale);
+      const receivedAtMs = observedMs + minutes * 60_000;
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={{ ...liveIzum, availableSpaces: null, freshness: 'STALE', availabilityFreshness: 'STALE' }}
+          freshnessClock={{ nowMs: receivedAtMs, receivedAtMs }}
+          onClose={() => undefined}
+        />,
+      );
+      const status = screen.getByTestId('municipal-occupancy-status');
+      expect(status).toHaveTextContent(text);
+    });
+
     it('keeps a reading the server just called live, live on a device clock 20 min ahead', () => {
       const receivedAtMs = observedMs + 21 * 60_000;
       renderWithProviders(
