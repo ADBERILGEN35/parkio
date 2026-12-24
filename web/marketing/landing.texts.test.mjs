@@ -67,6 +67,12 @@ const within = (element, name) => {
   return false;
 };
 
+/** Text for the time without waitlist.js, which also starts the language buttons: in both languages at once. */
+const speaksBoth = (element) => {
+  for (let node = element; node; node = node.parent) if (/\bform-late\b/.test(node.attributes?.class ?? '')) return true;
+  return within(element, 'noscript');
+};
+
 const pages = Object.fromEntries(PAGES.map((page) => [page, { elements: elementsOf(read(page)) }]));
 const isData = ({ name, attributes }) => name === 'script' && attributes.type === 'application/ld+json';
 const everyText = (locale) => Object.entries(DICT[locale]);
@@ -111,8 +117,8 @@ test('every visible word follows the language, except names and addresses', () =
   for (const [page, { elements }] of Object.entries(pages)) {
     for (const element of elements) {
       const { name, attributes, text } = element;
-      // <noscript> speaks both languages at once, see the next test.
-      if (!('data-i18n' in attributes) && name !== 'title' && name !== 'script' && !within(element, 'noscript')) {
+      // <noscript> and the line for a late script speak both languages at once, see the next two tests.
+      if (!('data-i18n' in attributes) && name !== 'title' && name !== 'script' && !speaksBoth(element)) {
         assert.ok(names.includes(text.trim()), `${page}: <${name}> "${text.trim()}" stays in one language`);
       }
       for (const attribute of ['aria-label', 'title', 'placeholder', 'alt']) {
@@ -139,6 +145,18 @@ test('without the script a form has nothing to send, and says so in both languag
     assert.deepEqual(sentences.map(({ attributes }) => attributes.lang ?? 'tr'), ['tr', 'en'], page);
     assert.match(sentences[0].text, /JavaScript kapalıyken çalışmaz; JavaScript’i açamıyorsanız/, page);
     assert.match(sentences[1].text, /while JavaScript is off; if you cannot turn it on/, page);
+    const links = told.filter(({ name }) => name === 'a').map(({ attributes, text }) => `${attributes.href} ${text}`);
+    assert.deepEqual(links, Array(2).fill('mailto:info@parkio.dev info@parkio.dev'), page);
+  }
+});
+
+test('while the script is on its way a line says so below the button, in both languages', () => {
+  for (const [page, { elements }] of Object.entries(pages)) {
+    const told = elements.filter((element) => speaksBoth(element) && !within(element, 'noscript') && element.text.trim());
+    const sentences = told.filter(({ name }) => name !== 'a');
+    assert.deepEqual(sentences.map(({ attributes }) => attributes.lang ?? 'tr'), ['tr', 'en'], page);
+    assert.match(sentences[0].text, /Düğme henüz hazır değil\. .* sayfayı yenileyin/, page);
+    assert.match(sentences[1].text, /The button is not ready yet\. .* reload the page/, page);
     const links = told.filter(({ name }) => name === 'a').map(({ attributes, text }) => `${attributes.href} ${text}`);
     assert.deepEqual(links, Array(2).fill('mailto:info@parkio.dev info@parkio.dev'), page);
   }

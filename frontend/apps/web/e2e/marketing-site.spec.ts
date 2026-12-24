@@ -99,6 +99,48 @@ test('without the script a form sends nothing and says why in both languages', a
   }
 });
 
+test('when the script does not arrive, a line below the button says so after a while', async ({ page, baseURL }) => {
+  const endTheWait = () =>
+    page.evaluate(() => {
+      const waiting = document.getAnimations().filter((one) => (one as CSSAnimation).animationName === 'form-late');
+      waiting.forEach((one) => one.finish());
+      return waiting.length;
+    });
+
+  const cdp = await page.context().newCDPSession(page);
+  await page.route('**/waitlist.js?*', (route) => route.abort());
+  for (const [width, letters] of [
+    [1280, 16],
+    [320, 32],
+  ] as const) {
+    await page.setViewportSize({ width, height: 720 });
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: letters, fixed: 13 } });
+    for (const path of ['/', '/waitlist/confirm/?token=fixture', '/waitlist/unsubscribe/?token=fixture']) {
+      await page.goto(`${baseURL}${path}`);
+      const late = page.locator('form .form-late');
+      await expect(late, 'not at once: the script may still be on its way').toBeHidden();
+      await expect(late, 'a screen reader does not meet it either').toHaveCSS('visibility', 'hidden');
+      const button = await page.locator('form button').boundingBox();
+      const form = await page.locator('form').boundingBox();
+      expect(form!.y + form!.height - (button!.y + button!.height), 'the hidden line leaves no gap').toBeLessThan(32);
+
+      expect(await endTheWait(), `${path} at ${width}`).toBe(1);
+      await expect(late).toBeVisible();
+      await expect(late).toContainText(/Düğme henüz hazır değil.* info@parkio\.dev.*The button is not ready yet.* info@parkio\.dev/);
+      expect(
+        await late.evaluate((line) => line.scrollHeight - line.clientHeight),
+        'the whole text can be read',
+      ).toBe(0);
+    }
+  }
+
+  await page.unroute('**/waitlist.js?*');
+  await page.goto(`${baseURL}/`);
+  await expect(page.locator('#waitlist-form button[type="submit"]')).toBeEnabled();
+  expect(await endTheWait(), 'with the script nothing waits any more').toBe(0);
+  await expect(page.locator('form .form-late')).toBeHidden();
+});
+
 test('a press before the script has arrived sends nothing, and the form then works', async ({ page, baseURL }) => {
   let arrive = () => {};
   const arrived = new Promise<void>((resolve) => {

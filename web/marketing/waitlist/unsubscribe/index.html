@@ -8,7 +8,7 @@
   <meta name="parkio-waitlist-api" content="https://api.parkio.dev/api/v1">
   <meta name="parkio-waitlist-mode" content="api">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
-  <link rel="stylesheet" href="/styles.css?v=w02n2">
+  <link rel="stylesheet" href="/styles.css?v=w02n3">
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="skip">İçeriğe atla</a>
@@ -22,14 +22,17 @@
     <p data-i18n="waitlist.page.withdraw.lede">Düğmeye basınca e-posta adresiniz listeden silinir. Parkio hesabınız varsa etkilenmez.</p>
     <form id="waitlist-withdraw-form" class="waitlist-panel" autocomplete="off" novalidate>
       <noscript><p class="notice">Bu düğme JavaScript kapalıyken çalışmaz; JavaScript’i açamıyorsanız <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a> adresine yazın.<br><span lang="en">This button does not work while JavaScript is off; if you cannot turn it on, write to <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>.</span></p></noscript>
-      <button class="btn btn-primary" type="submit" data-i18n="waitlist.page.withdraw.cta" disabled>Listeden çık</button>
+      <div class="form-submit">
+        <button class="btn btn-primary" type="submit" data-i18n="waitlist.page.withdraw.cta" disabled>Listeden çık</button>
+        <p class="notice form-late">Düğme henüz hazır değil. Birkaç saniye içinde açılmazsa sayfayı yenileyin ya da <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a> adresine yazın.<br><span lang="en">The button is not ready yet. If it still does not work in a few seconds, reload the page or write to <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>.</span></p>
+      </div>
       <p class="waitlist-feedback" data-waitlist-feedback role="status" aria-live="polite"></p>
       <p class="waitlist-isolated" data-waitlist-isolated-note hidden></p>
     </form>
     <p class="legal-note" data-i18n="waitlist.page.withdraw.note">Bir sorunuz ya da silme talebiniz varsa bize yazın: info@parkio.dev</p>
   </div>
 </main>
-<script src="/i18n.js?v=w02n2" defer></script>
-<script src="/waitlist.js?v=w02n2" defer></script>
+<script src="/i18n.js?v=w02n3" defer></script>
+<script src="/waitlist.js?v=w02n3" defer></script>
 </body>
 </html>
