@@ -1032,6 +1032,10 @@ product surface:
 - **Bundle** — MapLibre/react-map-gl are loaded through lazy map components and Vite
   manual chunks (`maplibre`, `react-vendor`, `app-vendor`) so large map/vendor code stays
   split from the entry bundle where possible.
+- **Labels** — drawn with the device's own fonts: `components/map/maplibreSetup.ts` takes the
+  provider's fonts out of its style, because they come without a cache header and each new map
+  would download them again, and sets the letters as close as the provider's, so that no street
+  loses its name. A browser that hides what is drawn on a canvas keeps the provider's.
 - **Performance policy:** markers remain plain React markers while visible result
   counts are beta-sized. Add clustering once typical visible result sets exceed
   roughly 75 markers or map interaction shows measurable frame drops; do not add
