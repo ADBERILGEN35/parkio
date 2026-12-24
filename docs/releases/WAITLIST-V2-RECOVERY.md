@@ -26,8 +26,9 @@ build) is an optional operator preference for faster redeploy of a prior good
 build — still same-generation redeploy, not pre-V2 rollback.
 
 ## Containment (stop new writes / confirmation email)
-Set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and **recreate** the gateway (a restart keeps the old value):
-`PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate gateway-service`.
+Set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and **recreate** the gateway (a restart keeps the old value), in the shell of
+[Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+`scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate gateway-service`.
 Submit and resend return 503 `WAITLIST_ADMISSIONS_DISABLED` before DB mutation or
 provider dispatch. Confirm (existing tokens) and withdraw remain available.
 Health, authentication, and public Explore routes are unaffected by this flag.

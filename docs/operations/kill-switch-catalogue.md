@@ -11,15 +11,15 @@ What is set now, on the production host:
 docker exec parkio-<service>-1 printenv <NAME>
 ```
 
-In a root shell (`sudo -i`), change the line in `/opt/parkio/docker/.env.azure-hosted-beta`, or add it, and recreate the
-service. A restart keeps the old value:
+Change the line in `/opt/parkio/docker/.env.azure-hosted-beta`, or add it. Then recreate the service, in the root shell of
+[Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). A restart keeps the old value:
 
 ```bash
-cd /opt/parkio
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate <service>
+scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps --force-recreate <service> &&
+  scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate <service>
 ```
 
-The service is away until its container is `healthy` again, about a minute. Switches without a service below belong to
+The service is away until its container is `healthy` again, one to two minutes. Switches without a service below belong to
 parking-service.
 
 `scripts/ci/test_runbook_settings.py` checks both directions: Compose passes every setting named here to the service, and

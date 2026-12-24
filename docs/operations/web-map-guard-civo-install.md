@@ -101,7 +101,8 @@ and `rm -f` the three new files. Confirm the wrapper hash returns to
   Do **not** run `bash -n` on the classifier. Do **not** use `python3 -m py_compile`
   on the production tree (it writes `.pyc`).
 - `scripts/parkio-prod-compose.sh ps`
-- Optional, where Compose supports it:
+- Optional, where Compose supports it, in the shell of
+  [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
   `scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps web`
 
 ## Image identity (reporting)

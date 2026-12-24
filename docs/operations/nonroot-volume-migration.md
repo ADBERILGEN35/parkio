@@ -154,7 +154,8 @@ enforces that ordering for mutating wrapper commands once the overlay is on the 
 
 1. `plan` for the service, and keep the output.
 2. Take a backup as the backup runbooks describe.
-3. Stop the service and everything that mounts its volumes (`scripts/parkio-prod-compose.sh stop <service>`). Do
+3. In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), so that step 6 is not
+   refused: stop the service and everything that mounts its volumes (`scripts/parkio-prod-compose.sh stop <service>`). Do
    not start it again until step 6. The running-container check cannot see a start that happens
    during apply.
 4. `apply` with `--confirm-project` and a new `--evidence-dir`, then keep the directory with the

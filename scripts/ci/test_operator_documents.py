@@ -281,10 +281,12 @@ class OperatorDocumentsTest(unittest.TestCase):
 
     def test_a_forward_fix_fetches_the_images_and_stays_signed_in(self):
         guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md").replace("\r", "")
-        steps = re.search(r"^## Rollback Checklist\n.*?```bash\n(.*?)```", guide, re.MULTILINE | re.DOTALL)[1]
+        steps = re.search(r"^## Rollback Checklist\n(.*?)^## ", guide, re.MULTILINE | re.DOTALL)[1]
         # The wrapper refuses every `up` while one image of the model is missing, a database's or the proxy's as well.
         every_image = r"parkio-prod-compose\.sh config --images[^`]*docker pull"
-        self.assertRegex(steps, rf"(?s)git fetch.*git checkout.*{every_image}.*up -d --no-build")
+        # git skips the files of a folder that belongs to root and still ends with exit 0, so the folders go to its user first.
+        files = r"g fetch.*chown \"\$owner\".*g checkout.*echo \"\$line\" >> docker/compose\.production\.files"
+        self.assertRegex(steps, rf"(?s){files}.*{every_image}.*--dry-run up -d.*sh up -d --no-build")
         self.assertRegex(read(OPERATIONS / "registry-pull-recovery.md"), every_image)
         for name in documents():
             text = read(ROOT / name).replace("\r", "")
@@ -294,12 +296,27 @@ class OperatorDocumentsTest(unittest.TestCase):
                 # The deployment wrapper reads the signatures of the images with this sign-in at every `up`.
                 self.assertNotRegex("".join(re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL)), "docker logout")
 
+    def test_a_start_in_production_comes_with_the_sign_in_it_needs(self):
+        """The wrapper refuses `up` and `run` without the registry sign-in, and root has none of its own."""
+        for name in documents():
+            text = re.sub(r"\\\n\s*", "", read(ROOT / name).replace("\r", ""))
+            for section in [] if "kept as history" in text[:900] else re.split(r"^(?=## )", text, flags=re.MULTILINE):
+                if re.search(r"parkio-prod-compose\.sh (--\S+ )*(up -d|run --rm|create )", section):
+                    with self.subTest(document=name, section=section.split("\n", 1)[0]):
+                        self.assertRegex(section, r"DOCKER_CONFIG|#commands-on-the-production-host")
+                for block in re.findall(r"^ *```bash\n(.*?)^ *```", section, re.MULTILINE | re.DOTALL):
+                    if re.search(r"(?s)(\.sh|\$w) stop .*(\.sh|\$w) (run|up) ", block):
+                        with self.subTest(document=name, block=block[:120]):  # a refusal must come before the stop
+                            self.assertRegex(block, r"--dry-run up [^&]*&& \S+ stop ")
+
     def test_every_secret_of_production_has_a_row_that_says_how_it_is_changed(self):
         page = read(OPERATIONS / "runbooks/secret-expiration.md")
         files = re.findall(r"^docker/\S+\.yml", read(ROOT / "docker/compose.production.files"), re.MULTILINE)
-        named = {secret for name in files for secret in re.findall(
-            r"\$\{(\w+?(?:PASSWORD|SECRET|(?<!LOG_)TOKEN|API_KEY|HMAC_KEY|KEY_PEM|WEBHOOK_URL|HEARTBEAT_URL))\b", read(ROOT / name))}
-        self.assertGreater(len(named), 25)
+        # The example env file as well: no container reads the passphrase of the backups.
+        named = {secret for name in files + ["docker/.env.azure-hosted-beta.example"] for secret in re.findall(
+            r"(?m)(?:\$\{|^(?:# *)?)(\w+?(?:PASSWORD|PASSPHRASE|SECRET|(?<!LOG_)TOKEN|API_KEY|HMAC_KEY|KEY_PEM|WEBHOOK_URL|HEARTBEAT_URL))\b",
+            read(ROOT / name))}
+        self.assertGreater(len(named), 30)
         self.assertEqual(set(), {secret for secret in named if f"`{secret}`" not in page})
 
     def test_no_pin_record_says_what_is_still_to_come(self):

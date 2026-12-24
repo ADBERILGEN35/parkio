@@ -16,7 +16,8 @@ Total API failure
 
 ## Immediate safety action
 
-Find the secret in the table under "Containment" and follow its row. A new value: `openssl rand -hex 24`.
+Find the secret in the table under "Containment" and follow its row. A new value for a password or a shared secret:
+`openssl rand -hex 24`.
 
 ## Diagnostics
 
@@ -27,10 +28,12 @@ Find the secret in the table under "Containment" and follow its row. A new value
 
 ## Containment
 
-"Recreate" means, in `/opt/parkio` (a restart keeps the old environment):
+"Recreate" means this command; a restart keeps the old environment. It is refused without a sign-in to the registry, so first go
+through [Commands on the production host](../../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), with its
+rehearsal:
 
 ```bash
-PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate <services>
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate <services>
 ```
 
 | Secret in `docker/.env.azure-hosted-beta` | How it is changed |
@@ -45,6 +48,7 @@ PARKIO_ENV_FILE=docker/.env.azure-hosted-beta scripts/parkio-prod-compose.sh up 
 | `PARKIO_WAITLIST_HASH_SECRET`, `PARKIO_WAITLIST_HASH_TOKEN_SECRET` | "Waitlist HMAC rotation" in [HOSTED-BETA-RUNBOOK.md](../../../HOSTED-BETA-RUNBOOK.md#waitlist-and-databases): old and new overlap, or people on the list are no longer found and their links stop working. Then recreate `gateway-service` |
 | `PARKIO_REGISTRATION_INVITE_OPERATOR_TOKEN`, `PARKIO_ADMIN_BOOTSTRAP_TOKEN` (empty while it is not needed) | Env file, then recreate `auth-service` |
 | Where alerts go: `PARKIO_ALERT_SLACK_WEBHOOK_URL`, `PARKIO_ALERT_WEBHOOK_URL`, `PARKIO_ALERT_WEBHOOK_SECRET`, `PARKIO_ALERT_HEARTBEAT_URL`, `PARKIO_ALERT_HEARTBEAT_SECRET` | A new address at the provider, env file, recreate `alertmanager`, then revoke the old address |
+| `BACKUP_ENCRYPT_PASSPHRASE` | **Keep the old value for 42 days in the secrets store, beside the new one:** every backup made with it opens only with it, and the last copy in the bucket lives that long (35 days, and 7 as a deleted object). Then env file, and one backup with the new value: `flock -n /var/lock/parkio-backup.lock /opt/parkio/scripts/run-production-backup.sh`. No container reads it |
 | `GRAFANA_ADMIN_PASSWORD` | Nothing to do: Grafana is off in production |
 
 Not in that file: the [address for the waiting-list notices](../waitlist-slack-notifications.md#secret-ownership-and-rotation)
@@ -56,7 +60,9 @@ and the [registry sign-in](../registry-pull-recovery.md#creating-or-rotating-it)
 `<name>-service`, with `ai-validation` for `AIVALIDATION`):
 
 1. Put the new value into the env file.
-2. Set the same value in the database:
+2. Rehearse, as above: `scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps auth-service` ends without `ERROR`.
+   Otherwise stop here: after step 3 only step 4 brings auth-service back to its database.
+3. Set the same value in the database:
 
    ```bash
    docker exec -it parkio-postgres-auth sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
@@ -64,7 +70,7 @@ and the [registry sign-in](../registry-pull-recovery.md#creating-or-rotating-it)
 
    Type `\password`, then the value twice, then `\q`.
 
-3. Recreate `auth-service` at once: open connections go on, but each new one needs the new password.
+4. Recreate `auth-service` at once: open connections go on, but each new one needs the new password.
 
 ## Rollback
 
