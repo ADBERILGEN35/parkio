@@ -535,7 +535,7 @@ describe('ProfilePage', () => {
         read: '/users/me',
         nextAccounts: { ...profile, displayName: 'Next Driver' },
         press: async (user) => {
-          await user.type(await screen.findByLabelText('Phone number'), '+905550000001');
+          await user.type(await screen.findByLabelText('Phone number (optional)'), '+905550000001');
           await user.click(screen.getByRole('button', { name: 'Save profile' }));
         },
       },
@@ -1026,7 +1026,7 @@ describe('ProfilePage', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText('Istanbul')).toBeInTheDocument();
-    const cityField = await screen.findByLabelText('City');
+    const cityField = await screen.findByLabelText('City (optional)');
     await user.clear(cityField);
     await user.type(cityField, 'Ankara');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -1049,8 +1049,8 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.clear(await screen.findByLabelText('Phone number'));
-    await user.clear(screen.getByLabelText('City'));
+    await user.clear(await screen.findByLabelText('Phone number (optional)'));
+    await user.clear(screen.getByLabelText('City (optional)'));
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '', city: '' }]));
@@ -1092,13 +1092,13 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('Phone number'), '+90 555 111 22 33');
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '+90 555 111 22 33');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
 
     // In the form user-service stores it (C15): separators removed.
     await waitFor(() => expect(bodies).toEqual([{ phoneNumber: '+905551112233' }]));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Phone number')).toHaveValue('+905551112233');
+    expect(screen.getByLabelText('Phone number (optional)')).toHaveValue('+905551112233');
   });
 
   it('refuses a changed phone number that breaks the rule, in Turkish, and sends nothing', async () => {
@@ -1117,7 +1117,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası' });
+    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası (isteğe bağlı)' });
     await user.type(phone, '0532-ABC');
     await user.click(screen.getByRole('button', { name: 'Profili kaydet' }));
 
@@ -1144,7 +1144,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    const city = await screen.findByLabelText('City');
+    const city = await screen.findByLabelText('City (optional)');
     await user.clear(city);
     await user.type(city, 'Ankara');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -1159,12 +1159,12 @@ describe('ProfilePage', () => {
     server.use(http.get(`${API_BASE}/users/me`, () => HttpResponse.json(stored)));
     renderProfile();
 
-    expect(await screen.findByLabelText('Phone number')).toHaveValue('call after six');
+    expect(await screen.findByLabelText('Phone number (optional)')).toHaveValue('call after six');
     // The phone app saves a new number; this tab refetches.
     stored = { ...stored, phoneNumber: '+905550000099' };
     await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
 
-    await waitFor(() => expect(screen.getByLabelText('Phone number')).toHaveValue('+905550000099'));
+    await waitFor(() => expect(screen.getByLabelText('Phone number (optional)')).toHaveValue('+905550000099'));
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
   });
 
@@ -1247,14 +1247,14 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('Phone number'), '+90 555');
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '+90 555');
     server.use(
       http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, city: 'Ankara' })),
     );
     await runtime.queryClient.refetchQueries({ queryKey: ['me'] });
 
-    await waitFor(() => expect(screen.getByLabelText('City')).toHaveValue('Ankara'));
-    expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555');
+    await waitFor(() => expect(screen.getByLabelText('City (optional)')).toHaveValue('Ankara'));
+    expect(screen.getByLabelText('Phone number (optional)')).toHaveValue('+90 555');
   });
 
   it('keeps a shown field error through a background refresh', async () => {
@@ -1262,7 +1262,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('Phone number'), '1'.repeat(33));
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '1'.repeat(33));
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByText('Phone number must be 32 characters or fewer')).toBeInTheDocument();
 
@@ -1291,7 +1291,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText('Phone number'), '+90 555 000 00 01');
+    await user.type(await screen.findByLabelText('Phone number (optional)'), '+90 555 000 00 01');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
 
@@ -1299,10 +1299,10 @@ describe('ProfilePage', () => {
     stored = { ...stored, phoneNumber: '+90 555 000 00 99' };
     await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
     await waitFor(() =>
-      expect(screen.getByLabelText('Phone number')).toHaveValue('+90 555 000 00 99'),
+      expect(screen.getByLabelText('Phone number (optional)')).toHaveValue('+90 555 000 00 99'),
     );
 
-    const city = screen.getByLabelText('City');
+    const city = screen.getByLabelText('City (optional)');
     await user.clear(city);
     await user.type(city, 'Ankara');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -1369,7 +1369,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    const city = await screen.findByLabelText('City');
+    const city = await screen.findByLabelText('City (optional)');
     await user.clear(city);
     await user.type(city, 'Ankara');
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
@@ -1377,9 +1377,9 @@ describe('ProfilePage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled());
     release();
     await screen.findByText('Saved.');
-    await user.type(screen.getByLabelText('City'), ' Merkez');
+    await user.type(screen.getByLabelText('City (optional)'), ' Merkez');
 
-    expect(screen.getByLabelText('City')).toHaveValue('Ankara Merkez');
+    expect(screen.getByLabelText('City (optional)')).toHaveValue('Ankara Merkez');
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeEnabled();
   });
@@ -1399,7 +1399,7 @@ describe('ProfilePage', () => {
       http.get(`${API_BASE}/users/me`, () => HttpResponse.json({ ...profile, city: 'Ankara' })),
     );
     await runtime.queryClient.refetchQueries({ queryKey: ['me', 'profile'] });
-    await waitFor(() => expect(screen.getByLabelText('City')).toHaveValue('Ankara'));
+    await waitFor(() => expect(screen.getByLabelText('City (optional)')).toHaveValue('Ankara'));
 
     expect(screen.getByText('Your display name can be changed but not removed.')).toBeInTheDocument();
     expect(screen.queryByDisplayValue('Test Driver')).not.toBeInTheDocument();
@@ -1425,7 +1425,7 @@ describe('ProfilePage', () => {
     renderProfile();
     const user = userEvent.setup();
 
-    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası' });
+    const phone = await screen.findByRole('textbox', { name: 'Telefon numarası (isteğe bağlı)' });
     expect(phone).toHaveAccessibleDescription('Başta isteğe bağlı + ve 8–15 rakam. Boşluk, -, ., ( ve ) yok sayılır.');
     await user.type(phone, '1'.repeat(33));
     await user.click(screen.getByRole('button', { name: 'Profili kaydet' }));
@@ -1489,11 +1489,22 @@ describe('ProfilePage', () => {
     }
   });
 
+  // D-D5: nothing uses the phone number, so a profile without it lacks nothing.
+  it('marks the phone number and the city as optional and calls no profile incomplete (PG-14)', async () => {
+    useProfileHandlers();
+    renderProfile();
+
+    const phone = await screen.findByRole('textbox', { name: 'Phone number (optional)' });
+    expect(phone).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'City (optional)' })).toHaveValue('Istanbul');
+    expect(screen.queryByText(/Profile basics|Still missing|\d\/3/)).not.toBeInTheDocument();
+  });
+
   it('offers no profile save while nothing was changed', async () => {
     useProfileHandlers();
     renderProfile();
 
-    await screen.findByLabelText('Phone number');
+    await screen.findByLabelText('Phone number (optional)');
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
   });
 
