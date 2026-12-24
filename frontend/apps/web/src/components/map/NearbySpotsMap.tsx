@@ -281,7 +281,7 @@ const SpotMarker = memo(function SpotMarker({
         onSelect(spot.id);
       }}
       className={cn(
-        'group relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:hover:-translate-y-0.5',
+        'group relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-primary motion-safe:hover:-translate-y-0.5',
         selected && 'scale-110 shadow-xl ring-4 ring-primary/20',
         recommended && !selected && 'ring-2 ring-tertiary/50',
         dimmed && !selected && 'opacity-75',

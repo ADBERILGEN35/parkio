@@ -206,7 +206,7 @@ export function AccountCard() {
           {passwordError ? <p className="m-0 text-label-sm text-error">{passwordError}</p> : null}
           {passwordMessage ? <p className="m-0 text-label-sm text-success">{passwordMessage}</p> : null}
           <div>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button type="submit" busy={isSubmitting}>
               <Icon name="lock_reset" className="text-[1rem] leading-none" />
               {isSubmitting ? t('account.changing') : t('account.changePassword')}
             </Button>
@@ -222,7 +222,7 @@ export function AccountCard() {
             {t('account.sessionHelp')}
           </p>
           <div className="mt-md flex flex-wrap gap-sm">
-            <Button type="button" variant="outline" onClick={onSignOut} disabled={signingOut || loggingOutAll}>
+            <Button type="button" variant="outline" onClick={onSignOut} disabled={loggingOutAll} busy={signingOut}>
               <Icon name="logout" className="text-[1rem] leading-none" />
               {signingOut ? t('account.signingOut') : t('actions.signOut', { ns: 'common' })}
             </Button>
@@ -230,7 +230,8 @@ export function AccountCard() {
               type="button"
               variant="destructive-soft"
               onClick={onLogoutAll}
-              disabled={signingOut || loggingOutAll}
+              disabled={signingOut}
+              busy={loggingOutAll}
             >
               <Icon name="power_settings_new" className="text-[1rem] leading-none" />
               {loggingOutAll ? t('account.loggingOut') : t('account.logoutAll')}

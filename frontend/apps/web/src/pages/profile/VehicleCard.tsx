@@ -90,7 +90,12 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeVehicleValue);
+  useFollowServerValues(
+    { getValues, reset, setValue },
+    serverValues,
+    normalizeVehicleValue,
+    mutation.isError ? undefined : mutation.variables,
+  );
   const typeLabelId = useId();
   const plateHintId = useId();
   const typeErrorId = useId();
@@ -117,7 +122,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
+      <fieldset className="m-0 flex flex-col gap-md border-0 p-0">
         {!hasVehicle ? (
           <div className="flex items-start gap-sm rounded-xl bg-surface-container-low p-md">
             <Icon name="directions_car" className="text-[1.25rem] leading-none text-primary" />
@@ -207,7 +212,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
             {t('vehicle.savedInline')}
           </p>
         ) : null}
-        <Button type="submit" disabled={mutation.isPending} className="self-start">
+        <Button type="submit" busy={mutation.isPending} className="self-start">
           {mutation.isPending ? t('vehicle.saving') : t('vehicle.save')}
         </Button>
       </fieldset>

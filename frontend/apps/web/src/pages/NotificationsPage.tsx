@@ -104,7 +104,7 @@ export function NotificationsPage() {
               pressedMarkAll.current = true;
               markAllRead.mutate();
             }}
-            disabled={markAllRead.isPending}
+            busy={markAllRead.isPending}
           >
             <Icon name="done_all" className="text-[1.125rem] leading-none" />
             {markAllRead.isPending ? t('notifications.marking') : t('notifications.markAllRead')}

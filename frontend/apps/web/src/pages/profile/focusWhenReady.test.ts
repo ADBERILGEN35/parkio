@@ -51,6 +51,13 @@ describe('focusWhenReady', () => {
     expect(after).toHaveFocus();
   });
 
+  it('focuses a heading, which is not focusable itself', () => {
+    const heading = document.body.appendChild(document.createElement('h3'));
+    focusWhenReady(() => heading, { onlyIfLost: true });
+    frame();
+    expect(heading).toHaveFocus();
+  });
+
   it('stops once the element has kept the focus for a frame', () => {
     const button = addButton('target');
     focusWhenReady(target);
@@ -72,6 +79,24 @@ describe('focusWhenReady', () => {
     expect(waiting).toHaveLength(0);
   });
 
+  // A busy button keeps the focus until the view it is in goes away.
+  it.each(['pressed', 'target'])('waits for the pressed control to go, with id %s', (id) => {
+    const pressed = addButton(id);
+    pressed.focus();
+    focusWhenReady(target, { onlyIfLost: true });
+    if (id !== 'target') addButton('target');
+    frame();
+    frame();
+    expect(pressed).toHaveFocus();
+
+    pressed.remove();
+    if (id === 'target') addButton('target');
+    frame();
+    expect(target()).toHaveFocus();
+    frame();
+    expect(waiting).toHaveLength(0);
+  });
+
   it('takes the focus from another element once at most', () => {
     const elsewhere = addButton('elsewhere');
     const button = addButton('target');
@@ -83,6 +108,24 @@ describe('focusWhenReady', () => {
     elsewhere.focus();
     frame();
     expect(elsewhere).toHaveFocus();
+    expect(waiting).toHaveLength(0);
+  });
+
+  it('leaves the rest to a later call', () => {
+    const first = addButton('first');
+    focusWhenReady(() => first, { onlyIfLost: true });
+    frame();
+    expect(first).toHaveFocus();
+
+    // Pressed at once: its view goes before the first call has seen that its own element keeps the focus.
+    const pressed = addButton('pressed');
+    pressed.focus();
+    focusWhenReady(target, { onlyIfLost: true });
+    pressed.remove();
+    const next = addButton('target');
+    frame();
+    expect(next).toHaveFocus();
+    frame();
     expect(waiting).toHaveLength(0);
   });
 

@@ -206,7 +206,8 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
 
     expect(await screen.findByTestId('municipal-availability-copy')).toHaveTextContent('1,240');
     for (const [name, value] of Object.entries(tiles ?? {})) {
-      expect(screen.getByTestId(`municipal-occupancy-${name}`)).toHaveTextContent(value);
+      const numbers = screen.getByRole('group', { name: 'Live occupancy metrics' });
+      expect(within(numbers).getByTestId(`municipal-occupancy-${name}`)).toHaveTextContent(value);
     }
   });
 

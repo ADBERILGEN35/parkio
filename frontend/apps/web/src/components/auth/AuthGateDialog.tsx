@@ -159,7 +159,7 @@ export function AuthGateDialog({
           <Link
             to={loginTo}
             data-testid="auth-gate-login"
-            className="inline-flex w-full items-center justify-center rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md hover:bg-primary/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+            className="inline-flex w-full items-center justify-center rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             {t('authGate.login')}
           </Link>
@@ -167,7 +167,7 @@ export function AuthGateDialog({
             to="/register"
             data-testid="auth-gate-register"
             data-registration-mode={registrationMode}
-            className="inline-flex w-full items-center justify-center rounded-full px-lg py-sm text-label-md font-medium text-on-surface-variant no-underline hover:bg-on-surface/5 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+            className="inline-flex w-full items-center justify-center rounded-full px-lg py-sm text-label-md font-medium text-on-surface-variant no-underline hover:bg-on-surface/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
           >
             {registerLabel}
           </Link>

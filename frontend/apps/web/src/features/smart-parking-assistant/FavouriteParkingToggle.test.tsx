@@ -47,7 +47,7 @@ describe('FavouriteParkingToggle', () => {
 
     const remove = await screen.findByRole('button', { name: 'Remove from favourites' });
     expect(remove).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(remove).toBeEnabled());
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(remove);
     expect(await screen.findByRole('button', { name: 'Add to favourites' })).toBeInTheDocument();
 
