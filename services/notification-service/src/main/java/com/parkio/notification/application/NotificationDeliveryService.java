@@ -9,10 +9,13 @@ import com.parkio.notification.domain.NotificationChannel;
 import com.parkio.notification.domain.NotificationDeliveryAttempt;
 import com.parkio.notification.domain.NotificationPreference;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,12 +39,17 @@ import org.springframework.transaction.annotation.Transactional;
  *       user has at least one active device token — registering a token is the explicit
  *       opt-in signal (it requires OS-level push permission). No preference and no
  *       token → nothing is recorded.</li>
+ *   <li>What the notification tells happened longer ago than the push worker's {@code max-age} (this
+ *       service was away, or an operator redrives dead letters) → no attempt is created for any type:
+ *       a push hours late misleads, and the notification stands in the list at its own time.</li>
  * </ul>
  * EMAIL delivery is intentionally out of scope (backlog).
  */
 @Service
 @Transactional
 public class NotificationDeliveryService {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificationDeliveryService.class);
 
     static final String REASON_NO_ACTIVE_DEVICE_TOKEN = "NO_ACTIVE_DEVICE_TOKEN";
     /** Recorded instead of pending attempts while the delivery worker is off, so no backlog builds up. */
@@ -52,18 +60,22 @@ public class NotificationDeliveryService {
     private final NotificationDeliveryAttemptRepository attempts;
     private final Clock clock;
     private final boolean pushDeliveryEnabled;
+    private final Duration maxAge;
 
     public NotificationDeliveryService(NotificationPreferenceRepository preferences,
                                        DeviceTokenRepository deviceTokens,
                                        NotificationDeliveryAttemptRepository attempts,
                                        Clock clock,
                                        @Value("${parkio.notification.delivery.push.enabled:true}")
-                                               boolean pushDeliveryEnabled) {
+                                               boolean pushDeliveryEnabled,
+                                       @Value("${parkio.notification.delivery.push.max-age:60m}")
+                                               Duration maxAge) {
         this.preferences = preferences;
         this.deviceTokens = deviceTokens;
         this.attempts = attempts;
         this.clock = clock;
         this.pushDeliveryEnabled = pushDeliveryEnabled;
+        this.maxAge = maxAge;
     }
 
     /**
@@ -72,6 +84,12 @@ public class NotificationDeliveryService {
      */
     public List<NotificationDeliveryAttempt> enqueuePushDelivery(Notification notification) {
         UUID userId = notification.userId();
+        Instant now = clock.instant();
+        if (notification.isOlderThan(maxAge, now)) {
+            log.debug("Notification {} is not pushed: it tells of {}, longer ago than {}", notification.id(),
+                    notification.createdAt(), maxAge);
+            return List.of();
+        }
         if (attempts.existsByNotificationIdAndChannel(notification.id(), NotificationChannel.PUSH)) {
             return List.of();
         }
@@ -84,7 +102,6 @@ public class NotificationDeliveryService {
         if (!pushEnabled) {
             return List.of();
         }
-        Instant now = clock.instant();
         if (activeTokens.isEmpty()) {
             return List.of(attempts.save(NotificationDeliveryAttempt.skipped(
                     notification.id(), userId, NotificationChannel.PUSH, REASON_NO_ACTIVE_DEVICE_TOKEN, now)));

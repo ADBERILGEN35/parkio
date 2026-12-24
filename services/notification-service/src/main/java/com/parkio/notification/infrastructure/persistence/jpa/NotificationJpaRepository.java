@@ -57,23 +57,33 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationEnt
     int markAllReadByUserId(@Param("userId") UUID userId, @Param("readAt") Instant readAt);
 
     /**
-     * The user's notifications about the account's status, newest first: a suspension or a restoration, or an
-     * appeal's notice that restored the account. The metadata is the JSON text {@code NotificationPersistenceMapper}
-     * writes (no spaces), as the retention job reads it too.
+     * A notification about the account's status: a suspension or a restoration, or an appeal's notice that restored
+     * the account. The metadata is the JSON text {@code NotificationPersistenceMapper} writes (no spaces), as the
+     * retention job reads it too.
      */
-    @Query("select n from NotificationEntity n where n.userId = :userId"
-            + " and (n.metadata like '%\"messageKey\":\"accountSuspended\"%'"
+    String TELLS_ACCOUNT_STATUS = "(n.metadata like '%\"messageKey\":\"accountSuspended\"%'"
             + " or n.metadata like '%\"messageKey\":\"accountRestored\"%'"
-            + " or n.metadata like '%\"accountRestored\":\"true\"%')"
-            + " order by n.createdAt desc, n.id desc")
-    List<NotificationEntity> findAccountStatusNotices(@Param("userId") UUID userId, Pageable pageable);
+            + " or n.metadata like '%\"accountRestored\":\"true\"%')";
 
-    /** Rewrites what a notification says; status, read time and creation time stay. */
+    /** The user's notifications about the account's status up to and including {@code at}, newest first. */
+    @Query("select n from NotificationEntity n where n.userId = :userId and n.createdAt <= :at"
+            + " and " + TELLS_ACCOUNT_STATUS + " order by n.createdAt desc, n.id desc")
+    List<NotificationEntity> findAccountStatusNoticesUntil(@Param("userId") UUID userId, @Param("at") Instant at,
+                                                           Pageable pageable);
+
+    /** The user's notifications about the account's status after {@code at}, oldest first. */
+    @Query("select n from NotificationEntity n where n.userId = :userId and n.createdAt > :at"
+            + " and " + TELLS_ACCOUNT_STATUS + " order by n.createdAt asc, n.id asc")
+    List<NotificationEntity> findAccountStatusNoticesAfter(@Param("userId") UUID userId, @Param("at") Instant at,
+                                                           Pageable pageable);
+
+    /** Rewrites what a notification says and moves it back to {@code happenedAt} when that is earlier. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update NotificationEntity n set n.type = :type, n.title = :title, n.body = :body,"
-            + " n.metadata = :metadata, n.version = n.version + 1 where n.id = :id and n.userId = :userId")
+            + " n.metadata = :metadata, n.createdAt = least(n.createdAt, :happenedAt), n.version = n.version + 1"
+            + " where n.id = :id and n.userId = :userId")
     int rewriteContent(@Param("id") UUID id, @Param("userId") UUID userId,
                        @Param("type") NotificationType type,
                        @Param("title") String title, @Param("body") String body,
-                       @Param("metadata") String metadata);
+                       @Param("metadata") String metadata, @Param("happenedAt") Instant happenedAt);
 }

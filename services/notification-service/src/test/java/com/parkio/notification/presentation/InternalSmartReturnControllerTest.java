@@ -30,7 +30,7 @@ class InternalSmartReturnControllerTest {
     @Test
     void triggerMorningPromptRunsSchedulerTick() throws Exception {
         when(scheduler.sendMorningPrompts()).thenReturn(
-                new SmartReturnSchedulerTickSummary(true, 1, 1, 0, 0, 0, 1, 0));
+                new SmartReturnSchedulerTickSummary(true, 1, 1, 0, 0, 0, 0, 1, 0));
 
         mockMvc.perform(post("/internal/notifications/smart-return/trigger-morning-prompt"))
                 .andExpect(status().isAccepted())
@@ -45,14 +45,15 @@ class InternalSmartReturnControllerTest {
     @Test
     void triggerReturnCheckRunsSchedulerTick() throws Exception {
         when(scheduler.runReturnChecks()).thenReturn(
-                new SmartReturnSchedulerTickSummary(true, 1, 0, 1, 0, 1, 0, 0));
+                new SmartReturnSchedulerTickSummary(true, 2, 0, 2, 0, 1, 1, 0, 0));
 
         mockMvc.perform(post("/internal/notifications/smart-return/trigger-return-check"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.enabled").value(true))
-                .andExpect(jsonPath("$.eligibleUsers").value(1))
-                .andExpect(jsonPath("$.returnChecksClaimed").value(1))
+                .andExpect(jsonPath("$.eligibleUsers").value(2))
+                .andExpect(jsonPath("$.returnChecksClaimed").value(2))
                 .andExpect(jsonPath("$.noSpots").value(1))
+                .andExpect(jsonPath("$.tooLate").value(1))
                 .andExpect(jsonPath("$.notificationsCreated").value(0));
 
         verify(scheduler).runReturnChecks();
