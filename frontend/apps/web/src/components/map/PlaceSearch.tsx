@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GEOCODING_QUERY_MAX_LENGTH, type GeocodeResult } from '@/lib/geocoding';
-import { placeAreaLabel } from '@/lib/placeSuggestions';
+import { isPlausibleChoice, placeLines } from '@/lib/placeSuggestions';
 import {
   AUTOCOMPLETE_MIN_CHARS,
   usePlaceAutocomplete,
@@ -172,7 +172,7 @@ export function PlaceSearch({
     const results = await autocomplete.flush(trimmed);
     // A single unambiguous match is selected immediately on submit, unless the user has asked the
     // page for something else before it came.
-    if (results.length === 1 && questionRef?.current === question) {
+    if (results.length === 1 && questionRef?.current === question && isPlausibleChoice(trimmed, results[0])) {
       choose(results[0]);
     }
   };
@@ -314,6 +314,7 @@ function SuggestionsDropdown({
 }) {
   const { t } = useTranslation('map');
   const showEmpty = status === 'success' && results.length === 0;
+  const lines = placeLines(results);
   return (
     <div className="absolute left-0 right-0 top-full z-[1200] mt-xs overflow-hidden rounded-xl border border-outline-variant/30 bg-surface shadow-deep">
       {status === 'loading' ? (
@@ -362,7 +363,10 @@ function SuggestionsDropdown({
           className="m-0 flex max-h-[min(15rem,45dvh)] list-none flex-col overflow-y-auto p-0"
         >
           {results.map((result, index) => {
-            const secondary = placeAreaLabel(result);
+            const secondary =
+              result.kind === 'CAR_PARK'
+                ? `${t('assistant.titleFallback.offStreet')} · ${lines[index]}`
+                : lines[index];
             return (
               // The option itself is chosen (no control inside it); the field keeps the focus.
               <li
@@ -385,7 +389,8 @@ function SuggestionsDropdown({
                   {result.primary}
                 </span>
                 <span
-                  className="line-clamp-1 text-label-sm text-on-surface-variant tight:line-clamp-none"
+                  // Two lines: where rows would read the same, a full address stands here.
+                  className="line-clamp-2 text-label-sm text-on-surface-variant tight:line-clamp-none"
                   aria-hidden={secondary === result.primary || undefined}
                 >
                   {secondary}

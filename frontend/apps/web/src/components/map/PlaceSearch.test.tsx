@@ -232,6 +232,81 @@ describe('PlaceSearch', () => {
     ]);
   });
 
+  it('gives answers that would read the same their full address (DQ-7)', async () => {
+    const karsiyaka = { ...place('1', 'Karşıyaka'), secondary: 'Karşıyaka', province: 'İzmir' };
+    serveSearch({
+      results: [
+        { ...karsiyaka, displayName: 'Karşıyaka, Örnekköy, Karşıyaka, İzmir', lat: 38.5 },
+        place('2', 'Karşıyaka İskelesi'),
+        { ...karsiyaka, id: '3', displayName: 'Karşıyaka, Tersane, Karşıyaka, İzmir', lat: 38.45 },
+      ],
+    });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    await typeKonak();
+
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.lastElementChild?.textContent)).toEqual([
+      'Örnekköy, Karşıyaka, İzmir',
+      'İzmir',
+      'Tersane, Karşıyaka, İzmir',
+    ]);
+  });
+
+  describe('a submitted search with one answer (DQ-7)', () => {
+    const carPark = {
+      ...place('car-park:1', 'Bostanlı Katlı Otopark'),
+      kind: 'CAR_PARK',
+      facilityId: '5b0c2f0e-0000-4000-8000-000000000001',
+    };
+
+    async function submit(text: string, answer: object) {
+      serveSearch({ results: [answer] });
+      const onSelect = vi.fn();
+      renderWithProviders(<PlaceSearch onSelect={onSelect} />);
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText('Search location'), text);
+      const option = await screen.findByRole('option');
+      await user.keyboard('{Enter}');
+      await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+      return { user, option, onSelect };
+    }
+
+    it.each([
+      ['a railway line', 'Taksim metro', place('1', 'M Taksim - Okmeydanı Metro Hattı')],
+      ['a car park, when only its first word was typed', 'Bostanlı', carPark],
+    ])('is listed, not chosen, when it is %s', async (_, text, answer) => {
+      const { user, option, onSelect } = await submit(text, answer);
+
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(option).toBeInTheDocument();
+
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(onSelect).toHaveBeenCalledWith(answer);
+    });
+
+    it.each([
+      ['has the typed name, without its Turkish letters', 'cesme', place('1', 'Çeşme')],
+      ['is the one place found for a slip of the finger', 'Alsncak', place('1', 'Alsancak')],
+      ['is a car park whose whole name was typed', 'bostanli  katli otopark', carPark],
+    ])('is chosen when it %s', async (_, text, answer) => {
+      const { onSelect } = await submit(text, answer);
+
+      expect(onSelect).toHaveBeenCalledWith(answer);
+    });
+  });
+
+  it.each([
+    ['en', 'Search location', 'Car park · İzmir'],
+    ['tr', 'Konum ara', 'Otopark · İzmir'],
+  ] as const)('says that an answer is a car park, %s (DQ-7)', async (locale, label, line) => {
+    await withLocale(locale);
+    serveSearch({ results: [{ ...place('car-park:1', 'Bostanlı Katlı Otopark'), kind: 'CAR_PARK' }] });
+    renderWithProviders(<PlaceSearch onSelect={() => undefined} />);
+    await userEvent.setup().type(screen.getByLabelText(label), 'Bostanlı');
+
+    expect((await screen.findByRole('option')).lastElementChild).toHaveTextContent(line);
+  });
+
   describe('a submitted search whose single answer comes late (WM-17)', () => {
     /** Types and submits "Konak", and returns what lets the held answer go. */
     async function submitAndHold(props: { questionRef?: { current: number } } = {}) {
