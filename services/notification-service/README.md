@@ -291,6 +291,12 @@ a sanitised failure reason — **never** the raw token value (ai-context/07).
 `PushNotificationSender`, and marks the attempt `SENT` (with the provider message id)
 or records the failure. It is **disabled by default in tests**.
 
+**Backlog.** A tick goes on with the next batch while the last one was full, and begins none after
+`max-run`; then the worker pauses for `fixed-delay-ms`. With a pause after every batch, most pushes of
+a busy evening would grow older than `max-age` in the queue (DB-11). After a full batch of which the
+provider took nothing the tick ends as well: going on would use up the retries of the whole queue
+while the provider is down.
+
 **Scheduler.** The worker runs on its own scheduler, `pushDeliveryTaskScheduler`, with
 one `push-delivery-` thread. Both Smart Return jobs run on a scheduler of their own,
 `smartReturnTaskScheduler`, one `smart-return-` thread; the outbox relay and the retention
@@ -313,14 +319,15 @@ notification's `createdAt`, the time of its event. A notification whose event is
 when it is handled (this service was away for hours, an operator redrives a dead letter of
 yesterday) gets no push attempt, whatever its type. It is in the list and in the unread count all the
 same. An attempt whose notification has grown older than `max-age` before the worker takes it ends
-`SKIPPED` with reason `EXPIRED`. Each tick first marks every `PENDING` attempt that was queued more
+`SKIPPED` with reason `EXPIRED`. Each batch first marks every `PENDING` attempt that was queued more
 than `max-age` ago the same way, in one statement, so a large stale backlog (delivery switched on
 after a pause) does not hold up the fresh pushes behind it;
 `parkio.notification.delivery.worker.expired.count` counts both. While the worker is disabled, a new
 notification records one `SKIPPED` attempt (`PUSH_DELIVERY_DISABLED`) instead of one `PENDING`
 attempt per token, so no backlog builds.
 
-**Shutdown.** When shutdown interrupts a tick that is still sending (the scheduler calls
+**Shutdown.** Once the service is stopping, a tick begins no further batch (DB-11). When shutdown
+interrupts a tick that is still sending (the scheduler calls
 `shutdownNow()` once the 30s lifecycle stop phase has ended), the send in flight ends as
 `PROVIDER_OUTCOME_UNKNOWN`, because Expo may already have it. The tick sends nothing more:
 the attempts it has not sent, including one whose token and notification lookups the
@@ -346,7 +353,8 @@ or token values.
 | `parkio.notification.delivery.push.enabled` | `PARKIO_PUSH_DELIVERY_ENABLED` | `true` | Enable the worker |
 | `parkio.notification.delivery.push.provider` | `PARKIO_PUSH_DELIVERY_PROVIDER` | `noop` | `noop`, `expo`, or `fcm-disabled` |
 | `parkio.notification.delivery.push.fixed-delay-ms` | `PARKIO_PUSH_DELIVERY_FIXED_DELAY_MS` | `30000` | Worker tick delay |
-| `parkio.notification.delivery.push.batch-size` | `PARKIO_PUSH_DELIVERY_BATCH_SIZE` | `100` | Attempts per tick |
+| `parkio.notification.delivery.push.batch-size` | `PARKIO_PUSH_DELIVERY_BATCH_SIZE` | `100` | Attempts per batch; a tick goes on while its batches are full |
+| `parkio.notification.delivery.push.max-run` | `PARKIO_PUSH_DELIVERY_MAX_RUN` | `5m` | A tick begins no further batch after this time; greater than 0 |
 | `parkio.notification.delivery.push.max-attempts` | `PARKIO_PUSH_DELIVERY_MAX_ATTEMPTS` | `5` | Attempts before `FAILED` |
 | `parkio.notification.delivery.push.base-backoff-ms` | `PARKIO_PUSH_DELIVERY_BASE_BACKOFF_MS` | `30000` | Base retry backoff (doubled per failure) |
 | `parkio.notification.delivery.push.max-age` | `PARKIO_PUSH_DELIVERY_MAX_AGE` | `60m` | What happened longer ago than this is not pushed: no attempt is created, and a queued one is skipped (`EXPIRED`); greater than 0 |
@@ -396,8 +404,9 @@ zero, negative or over-limit value, or with a connect timeout that is not shorte
 read timeout; the hosted-beta preflight checks the same rules. The Expo client is always
 the JDK HTTP client, whatever factory `spring.http.clients` selects for other clients,
 because only its `HttpConnectTimeoutException` is classified as a connect timeout that is
-safe to retry. While Expo stalls, a tick lasts at most about `batch-size` x `read-timeout`
-(100 x 5s by default). It runs on the worker's own scheduler thread, so no other scheduled
+safe to retry. While Expo stalls, a tick ends after one batch, about `batch-size` x `read-timeout`
+(100 x 5s by default). While it answers some sends and stalls on others, a tick lasts at most that
+much longer than `max-run`. It runs on the worker's own scheduler thread, so no other scheduled
 job waits for it (#641).
 
 Push metrics: `parkio.notification.push.{sent,failed,invalid_token,provider_unavailable,outcome_unknown}.count`,
@@ -442,8 +451,8 @@ no sound, no pop-up, listed with the other notifications. An app that has not cr
 shows such a push on expo-notifications' fallback channel, which rings as before (expo-notifications
 56, `BaseNotificationBuilder`); nothing is dropped. Each push is still one request: the worker
 claims, sends and records one attempt per transaction (#641, #651, #659), and a 100-message request
-that times out would leave 100 outcomes unknown instead of one. At most `batch-size` per
-`fixed-delay` (100 per 30 s) is far below Expo's limit of 600 notifications a second.
+that times out would leave 100 outcomes unknown instead of one. One request after another is far
+below Expo's limit of 600 notifications a second.
 
 **Receipts (NOTIF-05).** A ticket only says Expo accepted the push. `ExpoPushReceiptJob` asks
 `/push/getReceipts` for the tickets of `SENT` attempts from `delay` (15 minutes) to 24 hours old, up

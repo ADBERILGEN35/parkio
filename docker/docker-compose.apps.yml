@@ -645,6 +645,8 @@ services:
       PARKIO_PARKING_SERVICE_URI: http://parking-service:8083
       PARKIO_PUSH_DELIVERY_ENABLED: ${PARKIO_PUSH_DELIVERY_ENABLED:-true}
       PARKIO_PUSH_DELIVERY_PROVIDER: ${PARKIO_PUSH_DELIVERY_PROVIDER:-noop}
+      # How long one tick goes on sending while the queue is long; the default matches application.yml.
+      PARKIO_PUSH_DELIVERY_MAX_RUN: ${PARKIO_PUSH_DELIVERY_MAX_RUN:-5m}
       PARKIO_EXPO_ACCESS_TOKEN: ${PARKIO_EXPO_ACCESS_TOKEN:-}
       # Bounds of one Expo send (#595); the defaults match application.yml. Connect must stay shorter than read.
       PARKIO_EXPO_PUSH_CONNECT_TIMEOUT: ${PARKIO_EXPO_PUSH_CONNECT_TIMEOUT:-2s}

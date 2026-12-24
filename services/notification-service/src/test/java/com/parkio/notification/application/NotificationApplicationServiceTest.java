@@ -254,7 +254,7 @@ class NotificationApplicationServiceTest {
                     return PushSendResult.sent("provider-1");
                 },
                 clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
-                TransactionOperations.withoutTransaction());
+                Duration.ofMinutes(5), TransactionOperations.withoutTransaction());
         worker.processPendingBatch();
 
         assertThat(sent).isEmpty();
@@ -456,7 +456,7 @@ class NotificationApplicationServiceTest {
                     return PushSendResult.sent("provider-" + sent.size());
                 },
                 clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
-                TransactionOperations.withoutTransaction());
+                Duration.ofMinutes(5), TransactionOperations.withoutTransaction());
 
         worker.processPendingBatch();
 
@@ -2691,7 +2691,7 @@ class NotificationApplicationServiceTest {
                         return PushSendResult.sent("provider-" + sent.size());
                     },
                     clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, MAX_AGE,
-                    TransactionOperations.withoutTransaction()).processPendingBatch();
+                    Duration.ofMinutes(5), TransactionOperations.withoutTransaction()).processPendingBatch();
             return sent;
         }
 
