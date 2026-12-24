@@ -132,6 +132,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['legal.LEGAL', 'Yasal görünüyor'],
     ['share.details.legal.LEGAL', 'Yasal görünüyor'],
     ['legal.ILLEGAL_OR_RISKY', 'Yasadışı veya riskli'],
+    ['impact.source.PENALTY_ILLEGAL_RISK', 'Ceza: reddedilen paylaşım'],
   ] as const)('names %s "%s"', (key, term) => {
     expect(tr[key]).toBe(term);
   });
@@ -159,6 +160,8 @@ describe('Turkish voice and glossary (#680)', () => {
     ['profile.menu.notifications', 'Preferences'],
     ['profile.prefs.title', 'Preferences'],
     ['profile.prefs.analytics', 'Anonymous product analytics (optional)'],
+    ['impact.source.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
+    ['map.municipal.access.PERMISSIVE', 'Open to the public'],
   ] as const)('names %s "%s" in English', (key, term) => {
     expect(en[key]).toBe(term);
   });

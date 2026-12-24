@@ -222,4 +222,4 @@ These labels are neutral. The gamification service records the owner's reward an
 | `PARKING_FILLED_BY_USER` | Park yeri dolu işaretlendi | Spot marked filled |
 | `PENALTY_FAKE` | Ceza: sahte içerik | Penalty: fake content |
 | `PENALTY_SPAM` | Ceza: spam | Penalty: spam |
-| `PENALTY_ILLEGAL_RISK` | Ceza: riskli paylaşım | Penalty: risky share |
+| `PENALTY_ILLEGAL_RISK` | Ceza: reddedilen paylaşım | Penalty: rejected share |
