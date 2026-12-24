@@ -151,7 +151,6 @@
   "marker": {
     "parkingSpot": "Community parking spot, {{status}}",
     "parkingSpotNear": "Community parking spot near {{address}}, {{status}}",
-    "warned": "{{label}}. {{warning}}",
     "recentlyUpdated": "Recently updated",
     "freshness": "Freshness {{freshness}}"
   },

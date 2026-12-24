@@ -437,12 +437,17 @@ function MunicipalFacilityListItem({
       <button
         type="button"
         data-testid="municipal-facility-result"
-        aria-label={t('municipal.resultAria', {
-          name: title,
-          inventory: t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet'),
-          distance: formatDistance(distance),
-          occupancy: occupancy.text,
-        })}
+        aria-label={[
+          t('municipal.resultAria', {
+            name: title,
+            inventory: t(municipal ? 'municipal.inventoryLabel' : 'assistant.titleFallback.offStreet'),
+            distance: formatDistance(distance),
+            occupancy: occupancy.text,
+          }),
+          access,
+        ]
+          .filter(Boolean)
+          .join(', ')}
         aria-pressed={selected}
         onClick={onSelect}
         className={cn(

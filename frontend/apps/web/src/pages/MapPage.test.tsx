@@ -5886,6 +5886,16 @@ describe('MapPage panels, order and keyboard', () => {
     await waitFor(() => expect(spoken()).toEqual(said));
   });
 
+  it('begins the name of the grip of the sheet with the words that stand on it (AY-9)', async () => {
+    renderAt(390, 844);
+    await screen.findByText('Municipal Lot');
+    await expectSettledMapSheetSummary('Community spots: 1 · Municipal facilities: 1');
+
+    expect(screen.getByRole('button', { name: /Search results, / })).toHaveAccessibleName(
+      'Community spots: 1 · Municipal facilities: 1. Search results, half open. Drag or use arrow keys to resize.',
+    );
+  });
+
   it("lists the drivers' own spots before the municipal car parks", async () => {
     renderAt(390, 844);
 

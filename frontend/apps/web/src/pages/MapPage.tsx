@@ -2561,7 +2561,8 @@ function MapView({
           state={sheetState}
           onStateChange={handleSheetStateChange}
           ariaLabel={t('sheet.searchResultsAria')}
-          handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
+          // The words that stand on the grip come first: a reader who sees them says them to press it.
+          handleAriaLabel={`${summaryText}. ${t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}`}
           peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" className="text-[0.6875rem]" />}
           topInset={sheetTopInset}
           contentBeside={sheetBesideMap}

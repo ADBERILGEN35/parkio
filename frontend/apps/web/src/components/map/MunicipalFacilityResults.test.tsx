@@ -170,6 +170,19 @@ describe('MunicipalFacilityResults', () => {
     expect(speaking(none.container)).toEqual([expect.stringMatching(/^No municipal facilities nearby/)]);
   });
 
+  it.each([
+    ['en', 'PRIVATE', 'Private'],
+    ['en', 'CUSTOMERS', 'Customers only'],
+    ['tr', 'CUSTOMERS', 'Yalnızca müşteriler'],
+  ] as const)('says in the name of a row who may park there, %s %s (AY-9)', async (locale, accessClassification, access) => {
+    await withLocale(locale);
+    const facility = makeMunicipalFacility({ accessClassification });
+    renderResults({ search: queryResult({ data: [facility], isSuccess: true }), facilities: [facility] });
+    expect(screen.getByTestId('municipal-facility-result').getAttribute('aria-label')).toMatch(
+      new RegExp(`, ${access}$`),
+    );
+  });
+
   it('names the source of a street in its row and on its filter, in Turkish (DQ-11)', async () => {
     await withLocale('tr');
     const street = makeMunicipalFacility({
