@@ -25,7 +25,9 @@ services:
     image: postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
   postgres-parking:
     <<: *infra-pin
-    image: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+    # Only with docs/operations/parking-database-upgrade-runbook.md: the data have to be brought up to date.
+    # previous: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 (16.4 with PostGIS 3.4.3, now 16.16 with 3.7.0)
+    image: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
   postgres-media:
     <<: *infra-pin
     image: postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -83,7 +85,8 @@ services:
     image: grafana/grafana@sha256:408afb9726de5122b00a2576763a8a57a3c86d5b0eff5305bc994ceb3eb96c3f
   caddy:
     <<: *infra-pin
-    image: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    # previous: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17 (2.8.4, now 2.11.9)
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
   minio:
     <<: *infra-pin
   minio-setup:

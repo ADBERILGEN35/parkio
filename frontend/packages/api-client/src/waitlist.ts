@@ -1,9 +1,12 @@
 import type { AxiosInstance } from 'axios';
 import type {
   WaitlistAdminCounts,
+  WaitlistAdminEntry,
   WaitlistAdminListParams,
   WaitlistAdminPage,
+  WaitlistAdminSearchResult,
 } from '@parkio/types';
+import { withUuidPathId } from './pathId';
 
 export const WAITLIST_SOURCE = 'parkio.dev-landing';
 export const WAITLIST_ROLES = ['driver', 'tester', 'partner'] as const;
@@ -87,6 +90,26 @@ export function createWaitlistApi(client: AxiosInstance) {
           `/waitlist/admin${toQuery(params as Record<string, string | number | boolean | undefined>)}`,
         )
         .then((r) => r.data);
+    },
+
+    /**
+     * ADMIN/SUPER_ADMIN — the entry that holds this address now, or null. The address travels in the
+     * body: a URL would end up in access logs and browser histories.
+     */
+    adminFindByAddress(email: string): Promise<WaitlistAdminEntry | null> {
+      return client
+        .post<WaitlistAdminSearchResult>('/waitlist/admin/search', { email })
+        .then((r) => r.data.entry);
+    },
+
+    /**
+     * ADMIN/SUPER_ADMIN — takes an entry off the list, as its owner's own link does: the address and
+     * the name are deleted. 409 WAITLIST_ENTRY_ALREADY_WITHDRAWN when it had left before.
+     */
+    adminWithdraw(entryId: string): Promise<WaitlistResult> {
+      return withUuidPathId(entryId, 'entryId', (id) =>
+        client.post<WaitlistResult>(`/waitlist/admin/${id}/withdraw`).then((r) => r.data),
+      );
     },
 
     /**

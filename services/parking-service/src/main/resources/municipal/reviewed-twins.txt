@@ -1,0 +1,14 @@
+# Car parks and streets that İZUM serves live and İZELMAN's lists of November 2022 name once more.
+# While the İZUM row is active, the İZELMAN row is left out of lists and counts; its id still answers.
+# Add a pair only after a look at both positions, and write down why the two are one place.
+# İZUM id | İZELMAN list | name as the list writes it | why it is the same place
+CPS-TR-IZM-B2-01 | izelman-closed-parking-facilities | HATAY PAZAR YERİ KATLI | "Hatay Katlı Pazaryeri": 328 places in both, 2 m apart
+CPS-TR-IZM-K3-01 | izelman-closed-parking-facilities | BAHRİYE ÜÇOK YOL ALTI | "Bahriye Üçok Yeraltı Otoparkı": 268 places in both, 26 m apart
+CPS-TR-IZM-M1-01 | izelman-closed-parking-facilities | KONAK KATLI | "Konak Katlı Otopark": 888 places in both, 37 m apart
+CPS-TR-IZM-N2-01 | izelman-closed-parking-facilities | BOSTANLI KATLI | "Bostanlı Katlı Otopark": 254 places in both, 16 m apart
+NEDAP-TR-IZM-034 | izelman-open-parking-facilities | SABANCI OTOPARKI | "34 Sabanci Kültür Merekezi": 41 places in both, 43 m apart
+NEDAP-TR-IZM-031 | izelman-roadside-parking | ŞAİR EŞREF BULVARI | "31 Şair Eşref Bulvarı": 55 places in both, 18 m apart
+NEDAP-TR-IZM-008 | izelman-roadside-parking | VASIFÇINAR  BULVARI  - 2 | "08 Vasif Cinar Yol Kenarı Otopark": the same street, 12 m apart; 83 places today, 38 in the list
+NEDAP-TR-IZM-014 | izelman-roadside-parking | PLEVNE BULVARI - 1 | "14 Plevne Bul. Yol Kenarı Otopark": the same street, 30 m apart; 110 places today, 52 in the list
+NEDAP-TR-IZM-024 | izelman-roadside-parking | İZMİR TİCARET ODASI | "24 Kordon 4 (Batı) Yol Kenarı Otopark", 67 places: the 48 on 1. Kordon north of Vasıf Çınar Bulvarı, 62 m apart
+NEDAP-TR-IZM-024 | izelman-roadside-parking | İZMİR SİNEMASI | "24 Kordon 4 (Batı) Yol Kenarı Otopark", 67 places: the other 19, south of the boulevard, 97 m apart

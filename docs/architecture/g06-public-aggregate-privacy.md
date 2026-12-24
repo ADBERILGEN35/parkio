@@ -9,7 +9,7 @@
 | Endpoint | Auth | Community | Municipal |
 |---|---|---|---|
 | `GET /api/v1/public/explore/facilities` | None (gateway allowlist + IP RL) | Exact count if ≥3, else null | Rows ≤6 + totals/hidden |
-| `GET /api/v1/public/geocoding/search` | None | None | Destinations only |
+| `GET /api/v1/public/geocoding/search` | None | None | Destinations, and ≤3 car parks by name from what Explore publishes |
 | Authenticated nearby/spot APIs | Required | Full authorized access | N/A |
 
 No HTTP public facility-by-id. No bbox/filter/time query params on Explore.

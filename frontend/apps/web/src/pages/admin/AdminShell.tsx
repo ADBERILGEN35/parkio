@@ -5,6 +5,8 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useAuthStore } from '@/auth/store';
 import { getAdminShellNav } from '@/components/shell/navConfig';
 import { frontendConfig } from '@/config/env';
+import { ROUTE_IDS } from '@/routing/route-manifest';
+import { WaitingWorkBadge } from './WaitingWork';
 
 /**
  * Dedicated administration chrome: denser sidebar + environment warning.
@@ -53,6 +55,7 @@ export function AdminShell() {
                 }
               >
                 {item.label}
+                {item.id === ROUTE_IDS.ADMIN_MODERATION ? <WaitingWorkBadge /> : null}
               </NavLink>
             ))}
           </nav>

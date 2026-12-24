@@ -114,6 +114,6 @@ class SpotRejectionResponseMappingTest {
                 LegalStatus.LEGAL, Set.of(), status, 0.5, 0, 0,
                 NOW.plusSeconds(600), NOW, NOW, 0L,
                 NOW, NOW.plus(java.time.Duration.ofHours(24)), 0, NOW, null, null,
-                rejection, rejection == null ? null : rejection.policyVersion());
+                rejection, rejection == null ? null : rejection.policyVersion(), null);
     }
 }

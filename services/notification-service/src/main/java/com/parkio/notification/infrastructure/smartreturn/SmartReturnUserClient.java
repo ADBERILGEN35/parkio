@@ -35,11 +35,16 @@ public class SmartReturnUserClient {
         this.restClient = restClient;
     }
 
-    public List<PromptCandidate> claimDuePrompts(LocalDate promptDate, int limit) {
+    /**
+     * Claims users for the morning prompt, behind {@code after}, the last user of the claim before; {@code null} begins
+     * at the front. An older user-service ignores it and begins at the front every time.
+     */
+    public List<PromptCandidate> claimDuePrompts(LocalDate promptDate, UUID after, int limit) {
         PromptCandidate[] body = restClient.post()
                 .uri(uri -> uri.path("/internal/users/smart-return/due-prompts")
                         .queryParam("promptDate", promptDate)
                         .queryParam("limit", limit)
+                        .queryParamIfPresent("after", Optional.ofNullable(after))
                         .build())
                 .retrieve()
                 .body(PromptCandidate[].class);

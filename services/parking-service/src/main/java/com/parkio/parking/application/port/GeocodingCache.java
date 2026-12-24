@@ -1,5 +1,6 @@
 package com.parkio.parking.application.port;
 
+import com.parkio.parking.application.geocoding.GeocodeCaller;
 import com.parkio.parking.application.geocoding.GeocodeResult;
 import java.util.List;
 import java.util.Optional;
@@ -19,8 +20,8 @@ public interface GeocodingCache {
     Optional<List<GeocodeResult>> get(String key);
 
     /**
-     * Store {@code results} under {@code key}. The implementation chooses the TTL
-     * by result emptiness (short negative TTL for empty, long positive TTL otherwise).
+     * Store {@code results} under {@code key}. The implementation chooses how long they stay: briefly when they
+     * are empty, longest for a caller with an account. Both kinds of caller read the same entries.
      */
-    void put(String key, List<GeocodeResult> results);
+    void put(String key, List<GeocodeResult> results, GeocodeCaller caller);
 }

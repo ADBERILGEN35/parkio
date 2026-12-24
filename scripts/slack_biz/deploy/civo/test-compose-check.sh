@@ -379,6 +379,43 @@ else
   bad "media-service storage account"
 fi
 
+echo "=== memory limit of caddy (edge_memory_move.py) ==="
+if python3 -B - "$HERE" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from edge_memory_move import accepted, without_limit
+
+def stack(mebibytes, **other):
+    limit = {} if mebibytes is None else {"mem_limit": str(mebibytes << 20)}
+    return {"caddy": {"image": "caddy:test", "cpus": 0.5, **limit, **other}, "web": {"mem_limit": str(64 << 20)}}
+
+base, head = stack(96), stack(256)
+results = []
+def case(name, got, want):
+    results.append(got == want)
+    print(("PASS " if got == want else "FAIL ") + name)
+
+case("96 MiB to 256 MiB is accepted", accepted(base, head), True)
+case("the accepted change compares equal without the limit", without_limit(base) == without_limit(head), True)
+case("leaving out the limit does not change the input", base["caddy"]["mem_limit"], str(96 << 20))
+case("the limit of another service stays in the comparison", without_limit(base)["web"], base["web"])
+case("another new limit is not accepted", accepted(base, stack(512)), False)
+case("no limit at all is not accepted", accepted(base, stack(None)), False)
+case("another old limit is not accepted", accepted(stack(128), head), False)
+case("a later change is not accepted", accepted(head, head), False)
+case("the way back is not accepted", accepted(head, base), False)
+case("a stack without caddy is not accepted", accepted({}, head), False)
+other = stack(256, cpus=1.0)
+case("another change with this one still differs",
+     accepted(base, other) and without_limit(base) != without_limit(other), True)
+sys.exit(0 if all(results) else 1)
+PY
+then
+  pass "memory limit of caddy: accepted only from 96 MiB to 256 MiB"
+else
+  bad "memory limit of caddy"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "compose check tests: $fails FAILED"
   exit 1

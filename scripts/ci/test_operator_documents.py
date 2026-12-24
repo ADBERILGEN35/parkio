@@ -12,6 +12,25 @@ ROOT = Path(__file__).resolve().parents[2]
 OPERATIONS = ROOT / "docs/operations"
 BLOB = "https://github.com/ADBERILGEN35/parkio/blob/api/"
 
+# What cannot work on the production host, or does harm there, and why.
+WRONG_ON_THE_HOST = {
+    r"sha256sum -c \S*/": "SHA256SUMS holds relative names, so it runs inside the folder",
+    r"-U parkio(?!_)\b": "no database has this role",
+    r"image prune\b.* -a\b|(?i:free|prune) .*volumes|(?i:restart) Docker\b": "takes the way back or data, or stops everything",
+    r"restore-drill(-minio|-offsite|-failure-modes)?\.sh": "writes test rows into the databases it runs on",
+    r"(?i)restore vs rollback|restore from backup": "production refuses a restore and a rollback",
+}
+# The same for the runbooks. Other guides may also mean a local stack or a new host.
+WRONG_IN_A_RUNBOOK = {
+    r"docker/\.env(?![.\w])": "the env file is docker/.env.azure-hosted-beta",
+    r"docker compose (?!.*--env-file)(-f|ps|up|down|logs|exec|restart|stop|start|run|pull|build|cp|rm)\b":
+        "stops at the first variable without a default; use docker ps, docker logs or parkio-prod-compose.sh",
+    r"smoke-hosted-beta\.sh(?!.* --no-account)": "signs in with an account that production does not have",
+}
+# With one of these words in the line, or in a heading above it, a line is no order for the production host.
+NO_ORDER = re.compile(r"\b(local|CI|staging|invite|your own|never|cannot|refuse[sd]?|blocked|do not|does not|no longer)\b",
+                      re.IGNORECASE)
+
 
 def read(path):
     raw = path.read_bytes()
@@ -22,6 +41,26 @@ def read(path):
 
 def prose_paragraphs(text):
     return [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=\s*[-*|\d])", text.replace("\r", ""))]
+
+
+def documents():
+    """The tracked documents, without the records of finished runs."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--", "*.md"], cwd=ROOT, capture_output=True, check=True)
+    return [name for name in listed.stdout.decode("utf-8").split("\0")
+            if name and not name.startswith(("agent-tools/", "docs/evidence/"))]
+
+
+def orders(text):
+    """The lines that tell an operator what to do on the production host, each with the headings above it."""
+    headings, fenced = {}, False
+    for line in re.sub(r"\\\n\s*", "", text.replace("\r", "")).split("\n"):
+        fenced ^= line.lstrip().startswith(("```", "~~~"))
+        heading = None if fenced else re.match(r"(#+) (.*)", line)
+        if heading:
+            headings = {level: title for level, title in headings.items() if level < len(heading[1])}
+            headings[len(heading[1])] = heading[2]
+        if not any(NO_ORDER.search(part) for part in (line, *headings.values())):
+            yield line, headings.values()
 
 
 def anchors(text):
@@ -96,10 +135,7 @@ class OperatorDocumentsTest(unittest.TestCase):
                             self.assertIn(anchor, anchors(read(ROOT / page)))
 
     def test_every_relative_link_leads_to_a_file_and_its_section(self):
-        listed = subprocess.run(["git", "ls-files", "-z", "--", "*.md"], cwd=ROOT, capture_output=True, check=True)
-        for name in listed.stdout.decode("utf-8").split("\0"):
-            if not name or name.startswith("agent-tools/"):  # records of finished runs
-                continue
+        for name in documents():
             text = re.sub(r"```.*?```|~~~.*?~~~|`[^`\n]*`", "", read(ROOT / name), flags=re.DOTALL)
             for link in re.findall(r"\]\(<?([^)\s>]+)", text):
                 target, _, anchor = unquote(link).partition("#")
@@ -165,14 +201,81 @@ class OperatorDocumentsTest(unittest.TestCase):
         self.assertGreaterEqual(heap / 2 // 84, 2)
         self.assertGreaterEqual((limit - heap - 256) // 44, 2)
 
+    def test_no_page_orders_what_cannot_work_on_the_production_host(self):
+        wrong = []
+        for name in documents():
+            text = read(ROOT / name)
+            if not name.startswith(("docs/operations/", "docs/beta/", "docs/azure/", "docker/", "scripts/", "HOSTED-BETA-")) \
+                    or "kept as history" in text[:900]:
+                continue
+            for line, headings in orders(text):
+                rules = dict(WRONG_ON_THE_HOST)
+                if name.startswith("docs/operations/") or {"Rollback Checklist", "Incident Checklist"} & set(headings):
+                    rules.update(WRONG_IN_A_RUNBOOK)
+                wrong += [f"{name}: {line.strip()[:150]} ({reason})" for pattern, reason in rules.items()
+                          if re.search(pattern, line)]
+        self.assertEqual([], wrong)
+
+    def test_a_forward_fix_fetches_the_images_and_stays_signed_in(self):
+        guide = read(ROOT / "HOSTED-BETA-RUNBOOK.md").replace("\r", "")
+        steps = re.search(r"^## Rollback Checklist\n(.*?)^## ", guide, re.MULTILINE | re.DOTALL)[1]
+        # The wrapper refuses every `up` while one image of the model is missing, a database's or the proxy's as well.
+        every_image = r"parkio-prod-compose\.sh config --images[^`]*docker pull"
+        # git skips the files of a folder that belongs to root and still ends with exit 0, so the folders go to its user first.
+        files = r"g fetch.*chown \"\$owner\".*g checkout.*echo \"\$line\" >> docker/compose\.production\.files"
+        self.assertRegex(steps, rf"(?s){files}.*{every_image}.*--dry-run up -d.*sh up -d --no-build")
+        self.assertRegex(read(OPERATIONS / "registry-pull-recovery.md"), every_image)
+        for name in documents():
+            text = read(ROOT / name).replace("\r", "")
+            with self.subTest(document=name):
+                if name.startswith(("docs/operations/", "docs/beta/")) and re.search(r"deploy of[\s>]+corrected pins", text):
+                    self.assertIn("HOSTED-BETA-RUNBOOK.md#rollback-checklist", text)
+                # The deployment wrapper reads the signatures of the images with this sign-in at every `up`.
+                self.assertNotRegex("".join(re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL)), "docker logout")
+
+    def test_a_start_in_production_comes_with_the_sign_in_it_needs(self):
+        """The wrapper refuses `up` and `run` without the registry sign-in, and root has none of its own."""
+        for name in documents():
+            text = re.sub(r"\\\n\s*", "", read(ROOT / name).replace("\r", ""))
+            for section in [] if "kept as history" in text[:900] else re.split(r"^(?=## )", text, flags=re.MULTILINE):
+                if re.search(r"parkio-prod-compose\.sh (--\S+ )*(up -d|run --rm|create )", section):
+                    with self.subTest(document=name, section=section.split("\n", 1)[0]):
+                        self.assertRegex(section, r"DOCKER_CONFIG|#commands-on-the-production-host")
+                for block in re.findall(r"^ *```bash\n(.*?)^ *```", section, re.MULTILINE | re.DOTALL):
+                    if re.search(r"(?s)(\.sh|\$w) stop .*(\.sh|\$w) (run|up) ", block):
+                        with self.subTest(document=name, block=block[:120]):  # a refusal must come before the stop
+                            self.assertRegex(block, r"--dry-run up [^&]*&& \S+ stop ")
+
+    def test_every_secret_of_production_has_a_row_that_says_how_it_is_changed(self):
+        page = read(OPERATIONS / "runbooks/secret-expiration.md")
+        files = re.findall(r"^docker/\S+\.yml", read(ROOT / "docker/compose.production.files"), re.MULTILINE)
+        # The example env file as well: no container reads the passphrase of the backups.
+        named = {secret for name in files + ["docker/.env.azure-hosted-beta.example"] for secret in re.findall(
+            r"(?m)(?:\$\{|^(?:# *)?)(\w+?(?:PASSWORD|PASSPHRASE|SECRET|(?<!LOG_)TOKEN|API_KEY|HMAC_KEY|KEY_PEM|WEBHOOK_URL|HEARTBEAT_URL))\b",
+            read(ROOT / name))}
+        self.assertGreater(len(named), 30)
+        self.assertEqual(set(), {secret for secret in named if f"`{secret}`" not in page})
+
+    def test_a_list_that_starts_the_databases_names_them_all(self):
+        """The drills stop at the first database that is not there."""
+        databases = set(re.findall(r"container_name: parkio-(postgres-[\w-]+)", read(ROOT / "docker/docker-compose.yml")))
+        self.assertGreater(len(databases), 5)
+        for name in documents():
+            for command in re.findall(r"\bup -d\b(?:[^\n]*\\\n)+[^\n]*", read(ROOT / name).replace("\r", "")):
+                started = set(re.findall(r"\bpostgres-[\w-]+", command))
+                if len(started) > 1:
+                    with self.subTest(page=name):
+                        self.assertEqual(databases, started)
+
     def test_a_changed_setting_is_applied_by_recreating_the_container(self):
         # `docker compose restart` keeps the environment of the existing container.
-        for path in sorted(OPERATIONS.rglob("*.md")):
+        for name in documents():
+            path = ROOT / name
             for paragraph in prose_paragraphs(read(path)):
                 if re.search(r"\b(set|restore|change)\b[^.]*\b(PARKIO_[A-Z0-9_]+\s*=|env overlay)", paragraph, re.IGNORECASE) \
                         and re.search(r"\brestart", paragraph, re.IGNORECASE) \
                         and "PARKIO_SLACK_BIZ_" not in paragraph:  # a systemd unit, which reads its file at each start
-                    with self.subTest(document=path.name, paragraph=paragraph[:120]):
+                    with self.subTest(document=name, paragraph=paragraph[:120]):
                         self.assertRegex(paragraph.lower(), r"recreat|not a restart|restart keeps|force-recreate")
 
 
