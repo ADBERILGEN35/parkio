@@ -78,7 +78,7 @@ state needed to avoid duplicates or budget resets · **S** = configuration/secre
 | Component | Where | Class | In backup | Notes |
 |---|---|---|---|---|
 | `parkio_auth` | `postgres-auth-data` | A | yes | Accounts, roles, `erased_user_tombstones` (append-only: no delete path in code), auth outbox |
-| `parkio_gateway` | `postgres-gateway-data` | A + O | yes | Waitlist (V1–V5). `waitlist_ops_notification_outbox` status (`PENDING/EXPORTED/FAILED`) is what prevents re-export |
+| `parkio_gateway` | `postgres-gateway-data` | A + O | yes | Waitlist (V1–V10). `waitlist_ops_notification_outbox` status (`PENDING/EXPORTED/FAILED`) is what prevents re-export |
 | `parkio_user`, `_media`, `_gamification`, `_notification`, `_moderation`, `_analytics`, `_aivalidation` | per-service volumes | A + O | yes | `outbox_events.published`, plus consumer dedup in `inbox_events` / `idempotency_records` |
 | `parkio_parking` (PostGIS) | `postgres-parking-data` | A + O | yes | Intended image `postgis/postgis:16-3.4` **[REPO]**. Live parking server and PostGIS versions **UNKNOWN** (see the version table). CI target-server 16.4 / PostGIS 3.4.3 **[CI]** |
 | Erasure ledger | `erasure-tombstones.json` in each stamp | A (privacy) | yes, export failure tolerated (FU-1) | A ledger only knows erasures up to its own stamp. See §5 |

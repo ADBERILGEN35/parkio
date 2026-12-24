@@ -120,15 +120,15 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Auth
 | Call | Endpoint | Body → Response |
 |---|---|---|
-| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` as below, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`) |
+| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` as below, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`). More than 20 registrations from one client address in an hour → `429 RATE_LIMITED` with `Retry-After`, for a known and a new e-mail address alike |
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
 | Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
 | Logout | `POST /auth/logout` 🍪 | web: none / token mode: `{refreshToken}`; optional `expectedUserId` → void (`204`); ends the session of the token, also when a refresh has already replaced it; `200 {revoked: false}` when the session is another account's (nothing ended, cookie kept) |
 | Logout everywhere | `POST /auth/logout-all` 🍪 | none → void (bumps session epoch; leaves the browser's refresh cookie for `logout` to drop) |
 | Verify email | `POST /auth/verify-email` | `{token}` → `User` |
-| Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void |
-| Forgot password | `POST /auth/forgot-password` | `{email, locale?}` → void |
+| Resend verification | `POST /auth/resend-verification` | `{email, locale?}` → void, the same for every address; `503 EMAIL_DELIVERY_UNAVAILABLE`, also for every address, while the server cannot check the waiting time between two mails (nothing is sent) |
+| Forgot password | `POST /auth/forgot-password` | `{email, locale?}` → void, the same for every address; `503 EMAIL_DELIVERY_UNAVAILABLE` as for resend verification |
 | Reset password | `POST /auth/reset-password` 🍪 | `{token, newPassword}` → void |
 | Change password | `POST /auth/change-password` 🍪 | `{currentPassword, newPassword}` → void |
 | Current identity | `GET /auth/me` | → `User` |
@@ -228,7 +228,7 @@ A moderator cannot decide on a spot they submitted: a queue decision or a resolu
 ### Admin (ADMIN/SUPER_ADMIN, Spring-style pagination `page`/`size`/`sort`, responses `{content, page, size, totalElements, totalPages}`)
 `GET /admin/dashboard` · `GET /admin/users` (+filters) · `GET /admin/users/{id}` · `POST /admin/users/{id}/suspend|reactivate|revoke-sessions|resend-verification` `{reason}` · `GET /admin/users/{id}/sessions` · `DELETE /admin/users/{id}/sessions/{sessionId}` · `POST /admin/users/{id}/roles` `{role, action: 'GRANT'\|'REVOKE', reason}` (reason required) · `GET /admin/audit-events` (+filters) · `GET /admin/security/summary`
 
-Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
+Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown, or above the mail limits (5 in 24 hours to one address, 60 an hour to all), answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
 
 ### Waitlist (ADMIN/SUPER_ADMIN)
 `POST /waitlist/admin/search` `{email}` → `{entry}`: the entry of the list that holds this address now, in any letter case, or `null`. Someone who left is not found: their address is deleted. The address goes in the body, never in a URL.
@@ -236,7 +236,7 @@ Every refused or failed admin action is an audit row too (`result: FAILURE`, `de
 `POST /waitlist/admin/{entryId}/withdraw` (no body) → `{status: 'withdrawn'}`: takes the entry off the list as its owner's own link does (address and name deleted, counted as withdrawn, no mail) and leaves an audit row in the gateway's database. `409 WAITLIST_ENTRY_ALREADY_WITHDRAWN` when it had left before, `404 WAITLIST_ENTRY_NOT_FOUND` for an unknown id.
 
 ### Waitlist (public)
-`POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)
+`POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`). The confirmation mail can take until a later day: all of the waitlist's mails share a daily number (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40), and the answer is the same above it
 
 `POST /waitlist/confirm` · `POST /waitlist/withdraw` `{token}` (from the mail's link) → `202 {status: 'confirmed'}` / `202 {status: 'withdrawn'}`; the same link sent again gets the same answer, and only the first withdrawal sends a notice. An unknown or replaced link, or an expired confirmation link: 400 `WAITLIST_TOKEN_INVALID` (a withdrawal link does not expire)
 

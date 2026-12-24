@@ -14,6 +14,9 @@ public interface PasswordResetRepository {
 
     int consumeActiveForUser(UUID userId, Instant consumedAt);
 
+    /** Whether the user has a link that still works. */
+    boolean hasActiveForUser(UUID userId, Instant now);
+
     /**
      * D-P22: counts one "choose a different password" answer on a live link; the {@code maxAnswers}-th uses the
      * link up. Atomic per link.

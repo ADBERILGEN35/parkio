@@ -26,6 +26,8 @@ public interface PasswordResetTokenJpaRepository extends JpaRepository<PasswordR
 
     Optional<PasswordResetTokenEntity> findByTokenHash(String tokenHash);
 
+    boolean existsByUserIdAndConsumedAtIsNullAndExpiresAtAfter(UUID userId, Instant now);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update PasswordResetTokenEntity token

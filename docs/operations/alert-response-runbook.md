@@ -115,7 +115,10 @@ What a refused write means (checked against the services at e4bfef6a):
 - waitlist sign-ups fail **closed**, as with Redis down;
 - password logins fail with 500 (the login-throttle counters cannot be written), as with Redis
   down; refresh-token rotation keeps working;
-- password-reset and verification e-mails are not sent; the responses stay the same;
+- a request for a password-reset link or for a new verification link answers 503
+  (`EMAIL_DELIVERY_UNAVAILABLE`) for every address and sends nothing; a registration's own mail
+  still goes out, without its waiting time and without the limits of mails, and registrations are
+  not limited per client;
 - the geocoding cache degrades to misses.
 
 Both Redis memory alerts read the `parkio_redis_*` gauges that auth-service reports; both
@@ -208,7 +211,27 @@ Means: auth-service could not hand at least three letters to the e-mail provider
 2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container, a restart keeps the old one: `scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service` in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 3. Nothing is sent again by itself. People ask for a new letter in the app.
 
-The waitlist letters of the gateway have no counter; look for them in the log of gateway-service.
+A letter that a limit kept back is not among them: `email_withheld_total` counts it, and the log says `Mail withheld, its limit is reached`. `limit="address"`: one address had 5 letters in 24 hours, or two without a link; it has a link that works until the next letter can go out. `limit="all"`: 60 letters in an hour. On a busy day raise `PARKIO_AUTH_MAIL_HOURLY_LIMIT` as far as the provider's plan allows; with many addresses that nobody has asked for, look at the registrations (`registration_client_limited_total`, `Registration refused, its client sent too many`) first.
+
+The waitlist letters of the gateway have no counter of failures; look for `Waitlist confirmation delivery failed` in the log of gateway-service. Their number a day is limited too (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40, from 00:00 UTC). `parkio_waitlist_mail_queued` shows the sign-ups that wait for their letter; while admissions are open, the gateway sends these letters every ten minutes, the longest waiting first:
+
+- Without a connection, with 429 or with 503 a run ends and everybody keeps their place. After any other refusal the letter is tried again an hour later, and nobody waits for it.
+- `Waitlist confirmation got no clear answer and counts as sent`: the provider answered too late, so the letter may have arrived, and it is not sent again. Who got none signs up again.
+- `Waitlist confirmation given up, the provider does not accept the mail` (400 or 422) takes one sign-up out of the queue. If the sender's setting was wrong and not the address, correct it and queue them again:
+
+```sql
+UPDATE waitlist_interest SET confirmation_queued_at = created_at
+WHERE status = 'PENDING' AND verification_sent_at IS NULL AND confirmation_queued_at IS NULL;
+```
+
+Made-up addresses in the queue hold up everybody who signs up after them: one client address can add 60 in an hour, more than a day's letters. Look for one that added many, and take its sign-ups out of the queue. A real person among them signs up again and gets the letter then:
+
+```sql
+SELECT ip_hash, count(*), min(created_at), max(created_at) FROM waitlist_interest
+WHERE status = 'PENDING' AND confirmation_queued_at IS NOT NULL GROUP BY ip_hash ORDER BY count(*) DESC LIMIT 10;
+UPDATE waitlist_interest SET confirmation_queued_at = NULL
+WHERE status = 'PENDING' AND ip_hash = '<the value from above>';
+```
 
 ## MediaScanFailing
 
