@@ -61,7 +61,8 @@ export function usePreviewFocus({
   /** Back to where the place was chosen, or to the fallback. */
   const leavePreview = useCallback((byItself = false) => {
     const trigger = previewTriggerRef.current;
-    const reachable = trigger?.isConnected && !trigger.closest('[inert]') && !(byItself && trigger.matches('input'));
+    const reachable =
+      trigger?.isConnected && !trigger.closest('[inert]') && !(byItself && trigger instanceof HTMLInputElement);
     const target = reachable ? trigger : pageRef.current && fallback(pageRef.current);
     target?.focus({ preventScroll: true });
   }, [fallback]);
