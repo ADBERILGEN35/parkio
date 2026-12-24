@@ -115,7 +115,7 @@ Work as root in one `bash` session that survives a lost connection, for example 
 
 ```bash
 cd /opt/parkio
-export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/<account>/.docker  # the account that is signed in: ls /home/*/.docker/config.json
 NEW=ghcr.io/adberilgen35/parkio/minio-server@sha256:<server digest>
 NEW_MC=ghcr.io/adberilgen35/parkio/minio-client@sha256:<mc digest>
 VOLUME=parkio_minio-data

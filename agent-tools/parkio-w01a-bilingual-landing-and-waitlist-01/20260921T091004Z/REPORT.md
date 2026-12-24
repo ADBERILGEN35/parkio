@@ -11,7 +11,7 @@ SOURCE_COMPLETE + ISOLATED_ACCEPTANCE_PASS. Not READY_FOR_PUBLICATION_DECISION (
 - Waitlist API: `POST https://api.parkio.dev/api/v1/waitlist` (+ confirm/withdraw/resend)
 
 ## SOURCE BASE / FINAL FULL HEAD / DRAFT PR OR PREVIEW
-- Worktree: `C:\Users\ADBERILGEN\Documents\parkio-w01a`
+- Worktree: `<home>\Documents\parkio-w01a`
 - Branch: `feat/w01a-bilingual-landing-waitlist`
 - Base (api at PR creation): `297b02ab10b3096b186016f35675d3cc3aedbc1c`
 - Final full head: `b5e9656c856c92360bc7ac6573b83a71a632a6f9` (implementation `e4f784d632233e76802c51b74e5ed3afcbb4ec87`)

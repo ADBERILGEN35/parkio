@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public files carry no personal addresses, private mailboxes or SSH logins (G-05, #487).
+r"""Public files carry no personal addresses, private mailboxes, SSH logins or account names (G-05, #487).
 
 The repository is public. A tracked text file under docs/ or agent-tools/ fails the check when a line has
   1. a login at a raw IPv4 address (`user@203.0.113.7`);
@@ -13,7 +13,10 @@ Any tracked text file, wherever it lies, fails when a line has
   6. a mail address at a private mail provider (Gmail, Outlook, iCloud and the like). Write a placeholder such
      as `<INBOX_TR>`, or an address at example.com. The made-up addresses of the tests are listed in
      MADE_UP_MAILBOXES. The authorship lines of other people's published software pass: the `"Maintainer"` field
-     of an image report and a copyright notice.
+     of an image report and a copyright notice;
+  7. a home folder with the name of its owner. Write `<repository>`, `<home>` or `/home/<account>`. The names of
+     build machines and the made-up ones are listed in MADE_UP_HOMES;
+  8. the id of a cloud subscription, a tenant or a billing account. An id of the same few digits is made up.
 Local addresses (loopback, RFC 1918, link-local, 0.0.0.0/8, 100.64.0.0/10) identify no one and pass,
 so `127.0.0.1:9093 via SSH tunnel` is fine. Write roles instead of the rest: "developer workstation",
 "the production host (owner access)". The values stay in the git history; this guards the tree only.
@@ -52,6 +55,12 @@ AT_PRIVATE_PROVIDER = re.compile(
     re.I)
 MAILBOX_NAME = re.compile(r"[A-Za-z0-9._+-]{1,64}\Z")
 MADE_UP_MAILBOXES = {"user", "someone", "attacker", "priv001a-abc"}
+# "Users" with a capital U: /users/me is a path of the API.
+HOME_FOLDER = re.compile(r"(?:[\\/]Users[\\/]+|(?<![\w.}])/home/)([A-Za-z0-9][\w-]*)")
+MADE_UP_HOMES = {"runner", "runneradmin", "node", "ops", "operator", "someone"}
+CLOUD_ACCOUNT = re.compile(r"(?<![a-z])(?:subscriptions?|tenant)(?:[ _-]?id)?(?![a-z_])|billing[ _-]?account", re.I)
+ACCOUNT_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9A-F]{6}(?:-[0-9A-F]{6}){2}\b", re.I)
+MADE_UP_ACCOUNTS = {"ABCDEF-123456-7890AB", "ABCDEF-123456-000000"}
 PUBLISHED_AUTHOR = re.compile(r'^\s*"Maintainer": "|\bCopyright \(c\) \d{4}')
 LOCAL = tuple(ipaddress.ip_network(net) for net in
               ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
@@ -76,7 +85,20 @@ def has_private_mailbox(line: str) -> bool:
         and not PUBLISHED_AUTHOR.search(line)
 
 
-EVERYWHERE = (("mailbox at a private mail provider", has_private_mailbox),)
+def has_home_folder(line: str) -> bool:
+    return any(match.group(1).lower() not in MADE_UP_HOMES for match in HOME_FOLDER.finditer(line))
+
+
+def has_cloud_account_id(line: str) -> bool:
+    return bool(CLOUD_ACCOUNT.search(line)) and any(
+        len(set(found.group(0)) - {"-"}) > 3 and found.group(0) not in MADE_UP_ACCOUNTS for found in ACCOUNT_ID.finditer(line))
+
+
+EVERYWHERE = (
+    ("mailbox at a private mail provider", has_private_mailbox),
+    ("home folder of a named person or login", has_home_folder),
+    ("id of a cloud account", has_cloud_account_id),
+)
 RULES = EVERYWHERE + (
     ("login at a raw IP address", lambda line: any(reportable(m.group(1)) for m in LOGIN_AT_IPV4.finditer(line))),
     ("login at a Parkio host name", lambda line: bool(LOGIN_AT_PARKIO_HOST.search(line))),
@@ -138,11 +160,11 @@ def main(argv: list[str]) -> int:
         problems.extend(problems_in(name, text, RULES if argv or name.split("/")[0] in SCOPES else EVERYWHERE))
     if problems:
         print("Public host details check FAILED (for a login or an address use a role, e.g. 'the production host "
-              "(owner access)', or a placeholder):\n  "
+              "(owner access)', or a placeholder; for a folder <repository> or <home>):\n  "
               + "\n  ".join(problems))
         return 1
     print(f"Public host details check passed: {len(paths) - skipped} text file(s) scanned, {skipped} binary "
-          "file(s) skipped; no personal address, private mailbox or SSH login.")
+          "file(s) skipped; no personal address, private mailbox, SSH login or account name.")
     return 0
 
 
