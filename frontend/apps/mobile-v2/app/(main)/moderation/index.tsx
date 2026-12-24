@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isParkioApiError } from '@parkio/api-client';
 import {
@@ -26,6 +26,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { moderationKeys } from '@/data/keys';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { describeResolutionError } from '@/features/moderation/moderationError';
 import { ReportsWithoutCaseList } from '@/features/moderation/StaffReports';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -81,7 +82,7 @@ export default function ModerationQueueScreen() {
     enabled: staff && section === 'appeals',
   });
 
-  const resolveAppeal = useMutation({
+  const resolveAppeal = useSessionMutation({
     mutationFn: (input: { appealId: string; accepted: boolean }) =>
       moderationApi.resolveModerationAppeal(input.appealId, { accepted: input.accepted }),
     onSuccess: () => {

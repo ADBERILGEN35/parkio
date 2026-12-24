@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import type { Destination, DestinationSearchItem } from '@parkio/types';
 import { homeOrWorkBodyFromItem, savedPlaceBodyFromDestination } from '@parkio/validation';
 import { meKeys, placesKeys } from '@/data/keys';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { placesApi } from '@/services/api';
 import { savedPlaceFailure } from './savedPlaceFailure';
 
@@ -22,44 +23,44 @@ export function useSavedPlaceActions() {
   };
 
   return {
-    setHome: useMutation({
+    setHome: useSessionMutation({
       mutationFn: (item: DestinationSearchItem) => placesApi.upsertHome(homeOrWorkBodyFromItem(item)),
       onSuccess: refresh(placesKeys.savedRoot(), meKeys.smartReturn()),
     }),
-    setWork: useMutation({
+    setWork: useSessionMutation({
       mutationFn: (item: DestinationSearchItem) => placesApi.upsertWork(homeOrWorkBodyFromItem(item)),
       onSuccess: refresh(placesKeys.savedRoot()),
     }),
-    removeSavedPlace: useMutation({
+    removeSavedPlace: useSessionMutation({
       mutationFn: (id: string) => placesApi.deleteSavedPlace(id),
       onSuccess: refresh(placesKeys.savedRoot(), meKeys.smartReturn()),
       onError: refreshIfGone(placesKeys.savedRoot()),
     }),
-    addFavouriteDestination: useMutation({
+    addFavouriteDestination: useSessionMutation({
       mutationFn: (destination: Destination) =>
         placesApi.addFavouriteDestination(savedPlaceBodyFromDestination(destination)),
       onSuccess: refresh(placesKeys.favouriteDestinations()),
     }),
-    removeFavouriteDestination: useMutation({
+    removeFavouriteDestination: useSessionMutation({
       mutationFn: (id: string) => placesApi.deleteFavouriteDestination(id),
       onSuccess: refresh(placesKeys.favouriteDestinations()),
       onError: refreshIfGone(placesKeys.favouriteDestinations()),
     }),
-    addFavouriteParking: useMutation({
+    addFavouriteParking: useSessionMutation({
       mutationFn: (facilityId: string) =>
         placesApi.addFavouriteParking({ targetKind: 'MUNICIPAL_FACILITY', targetId: facilityId }),
       onSuccess: refresh(placesKeys.favouriteParking()),
     }),
-    removeFavouriteParking: useMutation({
+    removeFavouriteParking: useSessionMutation({
       mutationFn: (facilityId: string) => placesApi.removeFavouriteParking(facilityId),
       onSuccess: refresh(placesKeys.favouriteParking()),
       onError: refreshIfGone(placesKeys.favouriteParking()),
     }),
-    clearRecentDestinations: useMutation({
+    clearRecentDestinations: useSessionMutation({
       mutationFn: () => placesApi.clearRecentDestinations(),
       onSuccess: refresh(placesKeys.recentDestinations()),
     }),
-    clearRecentParking: useMutation({
+    clearRecentParking: useSessionMutation({
       mutationFn: () => placesApi.clearRecentParking(),
       onSuccess: refresh(placesKeys.recentParking()),
     }),

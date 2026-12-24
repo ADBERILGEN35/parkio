@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SmartReturnSettings, UpdateSmartReturnSettingsRequest } from '@parkio/types';
 import { localDayKey, smartReturnSettingsOnDay } from '@parkio/validation';
 import { meKeys } from '@/data/keys';
 import { mySmartReturnQueryOptions } from '@/data/query-options/me';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { usersApi } from '@/services/api';
 
 /**
@@ -39,23 +40,23 @@ export function useSmartReturnMutations() {
     queryClient.setQueryData(meKeys.smartReturn(), settings);
   };
 
-  const updateSettings = useMutation({
+  const updateSettings = useSessionMutation({
     mutationFn: (body: UpdateSmartReturnSettingsRequest) => usersApi.updateSmartReturnSettings(body),
     onSuccess: sync,
   });
-  const leftByCar = useMutation({
+  const leftByCar = useSessionMutation({
     mutationFn: (expectedReturnAt: string) => usersApi.smartReturnLeftByCar({ expectedReturnAt }),
     onSuccess: sync,
   });
-  const notByCar = useMutation({
+  const notByCar = useSessionMutation({
     mutationFn: () => usersApi.smartReturnNotByCar(),
     onSuccess: sync,
   });
-  const updateTime = useMutation({
+  const updateTime = useSessionMutation({
     mutationFn: (expectedReturnAt: string) => usersApi.updateSmartReturnTime({ expectedReturnAt }),
     onSuccess: sync,
   });
-  const cancelToday = useMutation({
+  const cancelToday = useSessionMutation({
     mutationFn: () => usersApi.cancelSmartReturnToday(),
     onSuccess: sync,
   });

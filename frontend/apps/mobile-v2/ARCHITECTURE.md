@@ -9,6 +9,9 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
 
 - **Stack:** Expo ~56 / RN 0.85 / expo-router / TS strict / TanStack Query /
   zustand. Same dependency versions as v1 (proven in this workspace + Expo Go).
+- **Late answers:** a sign-out cancels the queries, but a mutation runs on. Signed-in pages
+  use `useSessionMutation` (`src/data`): it drops an answer that comes after its session has
+  ended. ESLint refuses a bare `useMutation`.
 - **Design tokens** (`src/theme/tokens.ts`) mirror the pen file variables 1:1;
   light is brand, dark is calm navy. `AppText` is the only text primitive
   (Inter, type scale, tabular numerals for countdowns).

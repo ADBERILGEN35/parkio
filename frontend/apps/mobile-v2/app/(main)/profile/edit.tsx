@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Profile, UpdateProfileRequest } from '@parkio/types';
 import {
   hasControlCharacter,
@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
 import { meKeys } from '@/data/keys';
 import { myProfileQueryOptions } from '@/data/query-options/me';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { usersApi } from '@/services/api';
@@ -122,7 +123,7 @@ export default function ProfileEditScreen() {
   const phoneInvalid = 'phoneNumber' in changes && !isValidPhoneNumber(phone);
   const [phoneError, setPhoneError] = useState(false);
 
-  const save = useMutation({
+  const save = useSessionMutation({
     // `sent`: the form as it was when Save was pressed.
     mutationFn: ({ body }: { body: UpdateProfileRequest; sent: ProfileFields }) => usersApi.updateMyProfile(body),
     onSuccess: (updated, { sent }) => {

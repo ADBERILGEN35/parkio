@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
 import type {
   ParkingSessionResponse,
@@ -15,6 +15,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { parkingKeys } from '@/data/keys';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -130,7 +131,7 @@ export function SpotActions({
     void queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession() });
   };
 
-  const verifyMutation = useMutation({
+  const verifyMutation = useSessionMutation({
     mutationFn: (result: VerificationResult) =>
       parkingApi.verifySpot(spotId, { result }, createIdempotencyKey()),
     onSettled: () => {
@@ -150,7 +151,7 @@ export function SpotActions({
     },
   });
 
-  const claimMutation = useMutation({
+  const claimMutation = useSessionMutation({
     mutationFn: async (): Promise<PublicSpot | undefined> => {
       const beforeClaim = await sessionBeforeClaim();
       try {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isReportCaseClosed, type ModerationReport } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
@@ -15,6 +15,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { reportsKeys } from '@/data/keys';
 import { casesAboutMeQueryOptions, myReportsQueryOptions } from '@/data/query-options/reports';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { AppealSheet } from '@/features/moderation/appeal/AppealSheet';
 import { describeAppealError, isFinalAppealError } from '@/features/moderation/appeal/appealErrors';
 import { DecisionList } from '@/features/moderation/appeal/DecisionList';
@@ -83,7 +84,7 @@ export default function ReportsScreen() {
     setPicked({ caseId: null });
   };
 
-  const appealMutation = useMutation({
+  const appealMutation = useSessionMutation({
     mutationFn: (caseId: string) =>
       moderationApi.createAppeal({
         caseId,

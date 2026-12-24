@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isParkioApiError } from '@parkio/api-client';
 import {
@@ -27,6 +27,7 @@ import { spotTitle } from '@/components/spots/spotChips';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { MODERATION_NOTE_MAX_LENGTH, caseActionsFor } from '@/features/moderation/caseActions';
 import { describeResolutionError } from '@/features/moderation/moderationError';
 import { CaseReportsSection } from '@/features/moderation/StaffReports';
@@ -100,7 +101,7 @@ export default function ModerationCaseScreen() {
   });
   const photo = useSpotPhoto(isSpotTarget && spotQuery.data ? moderationCase!.targetId : null);
 
-  const assign = useMutation({
+  const assign = useSessionMutation({
     mutationFn: () => moderationApi.assignModerationCase(caseId),
     onSuccess: (updated) => {
       queryClient.setQueryData(moderationKeys.caseDetail(caseId), updated);
@@ -117,7 +118,7 @@ export default function ModerationCaseScreen() {
     },
   });
 
-  const resolve = useMutation({
+  const resolve = useSessionMutation({
     mutationFn: (action: ModerationAction) =>
       moderationApi.resolveModerationCase(caseId, {
         action,

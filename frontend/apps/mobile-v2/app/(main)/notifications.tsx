@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { AccessibilityInfo, FlatList, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
@@ -22,6 +22,7 @@ import {
   myNotificationsQueryOptions,
   type NotificationPages,
 } from '@/data/query-options/notifications';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { isModerationNotification, localizeNotification } from '@/features/notifications/localizeNotification';
@@ -107,7 +108,7 @@ export default function NotificationsScreen() {
   // The badge's count, fetched with the list. It also covers older ones the list has not loaded.
   const unreadCount = useUnreadNotificationCount({ withList: true });
 
-  const markRead = useMutation({
+  const markRead = useSessionMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
     onSuccess: (updated) => {
       queryClient.setQueryData<NotificationPages>(
@@ -124,7 +125,7 @@ export default function NotificationsScreen() {
    * loaded included, so the count reaches zero. Then the list and the count are fetched again.
    * When it fails, the screen says why under the action, which stays to try again (#753).
    */
-  const markAllRead = useMutation({
+  const markAllRead = useSessionMutation({
     mutationFn: () => notificationsApi.markAllRead(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: notificationsKeys.all }),
   });
