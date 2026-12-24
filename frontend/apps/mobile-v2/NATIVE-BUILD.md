@@ -104,9 +104,14 @@ distributed app. Never distribute it.
   Token registration and a delivered notification are still missing: they need the
   push setup (`google-services.json`), which no build has yet. The emulator's camera
   gives a black picture in every build, so look at one real photo on a phone too.
-- The barcode scanner of `expo-camera` was still in that build. It is left out since
-  (`expo.camera.barcode-scanner-enabled=false`); the `-dontwarn` rules for its missing
-  classes have not been through a shrunk build yet.
+- The barcode scanner of `expo-camera` was still in that build. Leaving it out takes two
+  settings: `expo.camera.barcode-scanner-enabled=false` in `android/gradle.properties`,
+  and `expo.autolinking.android.buildFromSource` in `package.json`. Expo links most of
+  its libraries ready-made, this one with the scanner in it, and only a library that is
+  compiled here reads our Gradle properties; `storeSettings.test.ts` fails when a
+  ready-made one would have to. A shrunk x86_64 build with both settings passed on
+  2026-12-24: no ML Kit library is left in `releaseRuntimeClasspath`, and the APK has
+  45.1 MB instead of 52.2. Nobody has opened the camera page of such a build yet.
 
 ## Verified app links
 

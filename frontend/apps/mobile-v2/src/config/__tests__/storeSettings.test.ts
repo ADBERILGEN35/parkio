@@ -31,6 +31,23 @@ function evaluatedSettings(): Evaluated {
   return JSON.parse(result.stdout) as Evaluated;
 }
 
+interface Linked {
+  modules: { projects?: { name: string; sourceDir: string; publication?: object }[] }[];
+  configuration?: { buildFromSource?: string[] };
+}
+
+/** The Android libraries as `android/settings.gradle` gets them from Expo. */
+function linkedLibraries(): Linked {
+  const expo = path.dirname(require.resolve('expo/package.json', { paths: [appRoot] }));
+  const cli = require.resolve('expo-modules-autolinking/bin/expo-modules-autolinking.js', { paths: [expo] });
+  const result = spawnSync(process.execPath, [cli, 'resolve', '--platform', 'android', '--json'], {
+    cwd: appRoot,
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) throw new Error(`expo-modules-autolinking failed: ${result.stderr}`);
+  return JSON.parse(result.stdout) as Linked;
+}
+
 let settings: Evaluated;
 beforeAll(() => {
   settings = evaluatedSettings();
@@ -104,6 +121,24 @@ describe('Android settings', () => {
     expect(evaluated?.value).toBe('false');
     expect(read('android/gradle.properties')).toMatch(new RegExp(`^${key.replace(/\./g, '\\.')}=false\\r?$`, 'm'));
   });
+
+  // Expo links most of its libraries ready-made, and those were built without our settings. One
+  // that reads a setting of ours has to be compiled here: `buildFromSource` in package.json.
+  it('reach every library that reads one of them', () => {
+    const keys = [...read('android/gradle.properties').matchAll(/^([\w.-]+)=/gm)].map(([, key]) => key);
+    const { modules, configuration } = linkedLibraries();
+    const compiledHere = (configuration?.buildFromSource ?? []).map((name) => new RegExp(`^(?:${name})$`));
+    const readers = modules
+      .flatMap(({ projects }) => projects ?? [])
+      .flatMap(({ name, sourceDir, publication }) => {
+        const build = fs.readFileSync(path.join(sourceDir, 'build.gradle'), 'utf8');
+        const readyMade = publication !== undefined && !compiledHere.some((wanted) => wanted.test(name));
+        return keys.filter((key) => build.includes(key)).map((key) => ({ name, key, readyMade }));
+      });
+
+    expect(readers.map(({ key }) => key)).toContain('expo.camera.barcode-scanner-enabled');
+    expect(readers.filter(({ readyMade }) => readyMade)).toEqual([]);
+  }, 60_000);
 });
 
 describe('launcher icon', () => {
