@@ -50,7 +50,8 @@ jobs:
         run: python3 -m unittest scripts/ci/test_kafka_dlt_redrive.py
 
       # The wrapper checks the Gradle it downloads. CI's builds ask a copy of Maven Central first, published images never.
-      - name: Where the Gradle builds download from
+      # An image builds from every file that a service's jar is made of.
+      - name: What the Gradle builds get
         run: python3 -m unittest scripts/ci/test_gradle_supply.py
 
       # A fresh clone runs these by path; the mode git recorded must allow it (H-14, #549).

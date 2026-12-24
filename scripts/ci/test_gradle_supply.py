@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where the Gradle builds of CI download from: the Gradle distribution, and Maven Central's copy.
+"""What the Gradle builds get: the Gradle distribution, Maven Central's copy, and in an image build the sources.
 
 How Gradle itself behaves with the copy is tested in test_gradle_dependency_retry.py.
 
@@ -77,6 +77,56 @@ class MirrorScriptTest(unittest.TestCase):
         self.stand_in("bin/curl", "exit 0")
         self.run_script("maven-central-mirror.sh", str(self.work / "context"))
         self.assertEqual(self.run_script("image-build.sh", "help", **settings), f"{INIT_SCRIPT.name}\n")
+
+
+class BuildContextTest(unittest.TestCase):
+    """CI's stacks start with jars that the runner built from the whole checkout. The published images build theirs
+    from what .dockerignore leaves, and a resource that it drops fails no build: only the running service misses it."""
+
+    INPUTS = re.compile(r"(services|platform)/[^/]+/(src/main/.+|build\.gradle\.kts)|buildSrc/.+\.kts|[^/]+\.gradle\.kts"
+                        r"|gradle/.+\.(kts|sh|toml|jar|properties)|gradlew|gradle\.properties")
+
+    WILDCARDS = {"**/": "(.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+
+    def rules(self, text: str) -> list:
+        """(keeps, pattern) of each line of a .dockerignore."""
+        found = []
+        for line in (line.strip() for line in text.splitlines()):
+            if not line or line.startswith("#"):
+                continue
+            pattern = line.lstrip("!").strip("/")
+            self.assertNotRegex(pattern, r"[\[\\]|\*\*[^/]", "a pattern that this test cannot read")
+            parts = re.split(r"(\*\*/|\*\*|\*|\?)", pattern)
+            regex = "".join(self.WILDCARDS.get(part, re.escape(part)) for part in parts)
+            found.append((line.startswith("!"), re.compile(regex)))
+        return found
+
+    @staticmethod
+    def left_out(path: str, rules: list) -> bool:
+        # A pattern that matches a folder takes everything in it. The last pattern that matches decides.
+        parts = path.split("/")
+        names = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+        out = False
+        for keeps, pattern in rules:
+            if any(pattern.fullmatch(name) for name in names):
+                out = not keeps
+        return out
+
+    def test_the_patterns_are_read_as_docker_reads_them(self):
+        rules = self.rules("# comment\n\nout/\n*.sql\n**/build/\n**/.env.*\n!**/.env.*.example\nlogs/**\n")
+        for path, expected in {"out/a": True, "services/out/a": False, "dump.sql": True, "services/a/V1__a.sql": False,
+                               "build/a": True, "services/a/build/b/c": True, "services/a/build.gradle.kts": False,
+                               "docker/.env.local": True, "docker/.env.local.example": False, "logs/a/b": True}.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.left_out(path, rules), expected)
+
+    def test_an_image_builds_from_every_file_that_a_jar_is_made_of(self):
+        tracked = subprocess.run(["git", "-c", "core.quotePath=false", "ls-files"], cwd=ROOT, check=True,
+                                 stdout=subprocess.PIPE).stdout.decode("utf-8").splitlines()
+        inputs = [path for path in tracked if self.INPUTS.fullmatch(path)]
+        self.assertGreater(len(inputs), 2000)
+        rules = self.rules((ROOT / ".dockerignore").read_text(encoding="utf-8"))
+        self.assertEqual([path for path in inputs if self.left_out(path, rules)][:10], [])
 
 
 class WiringTest(unittest.TestCase):
