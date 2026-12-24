@@ -12,8 +12,9 @@ refuses these statements on a table that exists already:
     constraint: the lock of the first statement stays until the migration ends
   - ADD UNIQUE, PRIMARY KEY and EXCLUDE without USING INDEX
   - ADD COLUMN with CHECK, UNIQUE, with REFERENCES and a default, or with a value that differs from row to row
+  - UPDATE and DELETE in a migration that has altered the table before: its lock stays as well
 
-They pass when a lock_timeout other than 0 is set before the statement and a comment names the table together
+They pass when a lock_timeout other than 0 is set before the table is locked and a comment names the table together
 with its size, or with the time that the statement takes. A table that the branch creates itself is empty and
 needs neither. Migrations that the base has are not read, because an applied migration never changes.
 
@@ -21,8 +22,8 @@ CREATE, DROP and REINDEX ... CONCURRENTLY are refused whatever stands beside the
 the transaction that holds Flyway's default lock, so the start of the service never ends, and after a kill an index
 stays that is not valid. DROP INDEX does without, and REINDEX fails inside Flyway's transaction.
 
-Not seen: SQL that EXECUTE puts together at run time, and an UPDATE or DELETE of many rows, which holds the rows
-and not the table.
+Not seen: SQL that EXECUTE puts together at run time, and an UPDATE or DELETE of many rows without such an ALTER TABLE:
+it holds the rows and not the table.
 
 Usage: check_migration_locks.py [BASE]   (default origin/api; exit 1 lists every finding, 2: it could not look)
 """
@@ -64,6 +65,7 @@ INDEX = re.compile(rf"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)(?:IF\s
                    rf"(?:ONLY\s+)?{TABLE}", FLAGS)
 CONCURRENTLY = re.compile(r"\b(?:(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+|REINDEX\b[^;]*?\b)CONCURRENTLY\b\)?", FLAGS)
 ALTER = re.compile(rf"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?{TABLE}\s+(?P<actions>.*)", FLAGS)
+ROWS = re.compile(rf"\b(?P<verb>UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?{TABLE}", FLAGS)
 
 CONSTRAINT = rf"ADD\s+(?:CONSTRAINT\s+(?P<added>{NAME})\s+)?"
 ALTER_COLUMN = rf"ALTER\s+(?:COLUMN\s+)?(?!COLUMN\b){NAME}\s+"
@@ -165,15 +167,25 @@ def actions(text: str) -> Iterator[tuple[int, str]]:
             start = i + 1
 
 
-def whole_table_statements(code: str) -> Iterator[tuple[int, str, str]]:
-    """(place, table, form) of every statement that reads or rewrites a whole table."""
+def whole_table_statements(code: str) -> Iterator[tuple[int, int, str, str]]:
+    """(place, place of the lock, table, form) of every statement that holds a whole table for long.
+
+    A migration is one transaction: what an ALTER TABLE has locked stays locked for every statement after it.
+    """
+    altered: dict[str, int] = {}
     not_valid = set()
     for statement in re.finditer(r"[^;]+", code):
+        for rows in ROWS.finditer(statement[0]):
+            if (table := plain(rows["table"])) in altered:
+                form = f"{rows['verb'].split()[0].upper()} after ALTER TABLE"
+                yield statement.start() + rows.start(), altered[table], table, form
         if index := INDEX.search(statement[0]):
-            yield statement.start() + index.start(), plain(index["table"]), "CREATE INDEX"
+            place, table = statement.start() + index.start(), plain(index["table"])
+            yield place, altered.get(table, place), table, "CREATE INDEX"
         if not (alter := ALTER.search(statement[0])):
             continue
         table = plain(alter["table"])
+        locked = altered.setdefault(table, statement.start() + alter.start())
         for offset, action in actions(alter["actions"]):
             place = statement.start() + alter.start("actions") + offset
             form = next((name for pattern, name in FORMS if pattern.match(action)), None)
@@ -182,7 +194,7 @@ def whole_table_statements(code: str) -> Iterator[tuple[int, str, str]]:
             elif (validate := VALIDATE.match(action)) and (table, plain(validate["name"])) in not_valid:
                 form = "VALIDATE CONSTRAINT"
             if form:
-                yield place, table, form
+                yield place, locked, table, form
 
 
 def limit_before(sql: str, code: str, place: int) -> bool:
@@ -220,12 +232,12 @@ def findings(files: dict[str, str]) -> list[str]:
     for path, (code, notes) in read.items():
         for found in CONCURRENTLY.finditer(code):
             problems.append(f"{line_of(path, code, found.start())}: {' '.join(found[0].upper().split())} {NO_PLACE}")
-        held = [found for found in whole_table_statements(code) if found[1] not in created[path.split("/")[1]]]
-        only_one = {"the table", "this table"} if len({table for _, table, _ in held}) == 1 else set()
-        for place, table, form in held:
+        held = [found for found in whole_table_statements(code) if found[2] not in created[path.split("/")[1]]]
+        only_one = {"the table", "this table"} if len({table for _, _, table, _ in held}) == 1 else set()
+        for place, locked, table, form in held:
             missing = []
-            if not limit_before(files[path], code, place):
-                missing.append("no lock_timeout is set before it")
+            if not limit_before(files[path], code, locked):
+                missing.append("no lock_timeout is set before the table is locked")
             if not names_size(notes, {table} | only_one):
                 missing.append(f"no comment names {table} with its size")
             if missing:

@@ -16,6 +16,8 @@ it, some also from reading. While it waits for its lock, every later statement o
 - Set a limit first, also for a statement that needs its lock only for a moment, such as `DROP INDEX` or `ADD COLUMN`:
   `SELECT set_config('lock_timeout', '5s', true);`. Without its lock the migration then fails, and the service tries again
   at its next start.
+- Fill a new column in a migration of its own. After an `ALTER TABLE` in the same migration an `UPDATE` or `DELETE` keeps
+  the strongest lock on the table until the migration ends, and nobody can even read it.
 - Name the table in a comment, with its size or the time the statement takes. V53 and V62 of parking-service are examples.
 - Add a `CHECK` or `FOREIGN KEY` to an existing table as `NOT VALID` and run `VALIDATE CONSTRAINT` in a later migration.
   In the same migration the lock of the first statement stays during the check.

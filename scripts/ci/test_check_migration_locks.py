@@ -17,6 +17,7 @@ FOLDER = "services/{}-service/src/main/resources/db/migration/"
 LIMIT = "SELECT set_config('lock_timeout', '5s', true);\n"
 SIZE = "-- The build reads spots once; the table has about 40,000 rows.\n"
 INDEX = "CREATE INDEX idx_spots_owner ON spots (owner_id);\n"
+ALTER = "ALTER TABLE spots ADD COLUMN b int;\n"
 
 
 def path(name: str, service: str = "parking") -> str:
@@ -141,6 +142,33 @@ class OneMigration(unittest.TestCase):
         # A migration file is a transaction of its own, so the first lock is gone.
         self.assertEqual(check.findings({path("V90__a.sql"): add, path("V91__b.sql"): validate}), [])
 
+    def test_an_update_or_delete_after_an_alter_table_keeps_its_lock(self):
+        for statement, verb in (
+            ("UPDATE spots SET b = 1", "UPDATE"),
+            ("update only public.spots as s\n    set b = 1 where s.a > 0", "UPDATE"),
+            ('DELETE FROM "spots" WHERE a IS NULL', "DELETE"),
+            ("WITH old AS (SELECT id FROM users) DELETE FROM spots USING old WHERE spots.id = old.id", "DELETE"),
+            ("WITH u AS (UPDATE users SET a = 1 RETURNING id) UPDATE spots SET b = 1 FROM u", "UPDATE"),
+            ("DO $$ BEGIN UPDATE spots SET b = 1; END $$", "UPDATE"),
+        ):
+            with self.subTest(statement):
+                found = findings(ALTER, statement, ";")
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(f":2: {verb} after ALTER TABLE on spots", found[0])
+                self.assertEqual(findings(SIZE, LIMIT, ALTER, statement, ";"), [])
+
+    def test_an_update_that_holds_only_its_rows_needs_nothing(self):
+        update = "UPDATE spots SET b = 1;\n"
+        for texts in ((update, ALTER),
+                      (ALTER, "UPDATE users SET a = 1;"),
+                      (ALTER, "INSERT INTO spots VALUES (1) ON CONFLICT (id) DO UPDATE SET b = 1;"),
+                      (ALTER, "CREATE TRIGGER t BEFORE UPDATE OR DELETE ON spots FOR EACH ROW EXECUTE FUNCTION f();"),
+                      (ALTER, "SELECT 1 FROM users FOR UPDATE OF users;"),
+                      ("CREATE TABLE spots (a int);", ALTER, update)):
+            with self.subTest(texts):
+                self.assertEqual(findings(*texts), [])
+        self.assertEqual(check.findings({path("V90__a.sql"): ALTER, path("V91__b.sql"): update}), [])
+
 
 class TheLimit(unittest.TestCase):
     def test_every_way_to_set_it_counts(self):
@@ -161,6 +189,18 @@ class TheLimit(unittest.TestCase):
                 found = findings(SIZE, before, "\n", INDEX, after)
                 self.assertEqual(len(found), 1, found)
                 self.assertIn("no lock_timeout", found[0])
+
+
+    def test_it_has_to_stand_before_the_statement_that_takes_the_lock(self):
+        # Measured with another session that read the table for 6 s: a limit of 1 s behind the first ALTER TABLE did not
+        # shorten the wait.
+        for heavy in ("UPDATE spots SET b = 1;", "CREATE INDEX i ON spots (b);", "ALTER TABLE spots ALTER b SET NOT NULL;"):
+            with self.subTest(heavy):
+                found = findings(SIZE, ALTER, LIMIT, heavy)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("no lock_timeout", found[0])
+                self.assertEqual(findings(SIZE, LIMIT, ALTER, heavy), [])
+                self.assertEqual(findings(SIZE, ALTER.replace("spots", "users"), LIMIT, ALTER, heavy), [])
 
 
 class TheSize(unittest.TestCase):
