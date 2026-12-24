@@ -1,7 +1,9 @@
 package com.parkio.gateway.application.waitlist;
 
+import com.parkio.gateway.application.waitlist.WaitlistEmailDeliveryException.Outcome;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -25,11 +27,10 @@ public class WaitlistApplicationService {
     static final int EXPORT_PAGE_SIZE = 1_000;
     /** Waiting confirmations that one run looks at; the others follow in the next runs. */
     static final int QUEUE_BATCH_SIZE = 100;
-    /**
-     * Failures after which a run stops, because the provider is away or has had enough. More than one, so that a
-     * single mail that fails every time does not hold up everybody behind it.
-     */
+    /** Mails that fail for a reason of their own before a run stops. More than one, so that the others get theirs. */
     private static final int QUEUE_MAX_FAILURES = 3;
+    /** When such a mail is tried again. Nobody waits for it meanwhile, neither in the queue nor who signs up. */
+    private static final Duration QUEUE_RETRY_AFTER = Duration.ofHours(1);
 
     private final WaitlistInterestRepository repository;
     private final WaitlistHasher hasher;
@@ -144,7 +145,7 @@ public class WaitlistApplicationService {
                             }
                             if (place.isPresent()) {
                                 deliverConfirmation(email, verificationToken, withdrawToken, locale, emailHash, 0L, 0,
-                                        null, place.get());
+                                        null, place.get(), false);
                             } else {
                                 logQueued(emailHash);
                             }
@@ -444,12 +445,12 @@ public class WaitlistApplicationService {
             logQueued(emailHash);
             return;
         }
-        sendNewLinks(row, email, place.get());
+        sendNewLinks(row, email, place.get(), false);
     }
 
     /** Nobody overtakes: while others wait for their confirmation mail, the next one joins them. */
     private Optional<WaitlistMailBudget.Place> placeForConfirmation() {
-        return repository.hasQueuedConfirmations() ? Optional.empty() : mailBudget.take();
+        return repository.hasQueuedConfirmations(clock.instant()) ? Optional.empty() : mailBudget.take();
     }
 
     private static void logQueued(String emailHash) {
@@ -467,21 +468,27 @@ public class WaitlistApplicationService {
         }
         int sent = 0;
         int failed = 0;
-        for (WaitlistInterest row : repository.findQueuedConfirmations(QUEUE_BATCH_SIZE)) {
+        for (WaitlistInterest row : repository.findQueuedConfirmations(clock.instant(), QUEUE_BATCH_SIZE)) {
             Optional<WaitlistMailBudget.Place> place = mailBudget.take();
             if (place.isEmpty()) {
                 break;
             }
             try {
-                if (sendNewLinks(row, row.email(), place.get())) {
+                if (sendNewLinks(row, row.email(), place.get(), true)) {
                     sent++;
                 }
             } catch (WaitlistEmailDeliveryException ex) {
-                if (ex.mailNotAccepted()) {
+                if (ex.outcome() == Outcome.NOT_ACCEPTED) {
                     repository.dropQueuedConfirmation(row.emailHash());
                     log.warn("Waitlist confirmation given up, the provider does not accept the mail; emailHash={}",
                             row.emailHash());
-                } else if (++failed == QUEUE_MAX_FAILURES) {
+                } else if (ex.outcome() == Outcome.FAILED) {
+                    repository.postponeConfirmation(row.emailHash(), clock.instant().plus(QUEUE_RETRY_AFTER));
+                    if (++failed == QUEUE_MAX_FAILURES) {
+                        break;
+                    }
+                } else {
+                    // The next mail would meet the same provider, so the next run goes on, in the same order.
                     break;
                 }
             }
@@ -490,7 +497,8 @@ public class WaitlistApplicationService {
     }
 
     /** @return false when another request took the row first, so that nothing was sent here */
-    private boolean sendNewLinks(WaitlistInterest row, String email, WaitlistMailBudget.Place place) {
+    private boolean sendNewLinks(
+            WaitlistInterest row, String email, WaitlistMailBudget.Place place, boolean fromTheQueue) {
         String emailHash = row.emailHash();
         Instant now = clock.instant();
         String verificationToken = newToken();
@@ -520,7 +528,8 @@ public class WaitlistApplicationService {
                 claimed.getAsLong(),
                 nextResendCount,
                 row,
-                place);
+                place,
+                fromTheQueue);
         return true;
     }
 
@@ -528,17 +537,26 @@ public class WaitlistApplicationService {
     private static void sendCounted(WaitlistMailBudget.Place place, Runnable send) {
         try {
             send.run();
-        } catch (WaitlistEmailDeliveryException ex) {
-            if (ex.nothingWentOut()) {
+        } catch (RuntimeException ex) {
+            if (deliveryFailure(ex).outcome() != Outcome.UNCLEAR) {
                 place.giveBack();
             }
             throw ex;
         }
     }
 
+    /** The sender tells what the provider did in its own exception, so any other one came before the mail. */
+    private static WaitlistEmailDeliveryException deliveryFailure(RuntimeException ex) {
+        return ex instanceof WaitlistEmailDeliveryException failure
+                ? failure
+                : new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex, Outcome.FAILED);
+    }
+
     /**
      * {@code previous} is the row as it was before a resend rotated its tokens, or {@code null} for a new row. When
      * the new mail cannot be delivered its links are restored, so the link the person already has keeps working.
+     * A mail of the queue without a clear answer counts as sent: nobody pressed a button, so the job would send it
+     * again in every run, each time with other links.
      */
     private void deliverConfirmation(
             String email,
@@ -549,10 +567,17 @@ public class WaitlistApplicationService {
             long claimVersion,
             int resendCountAfterSuccess,
             WaitlistInterest previous,
-            WaitlistMailBudget.Place place) {
+            WaitlistMailBudget.Place place,
+            boolean fromTheQueue) {
         try {
             sendCounted(place, () -> emailSender.sendConfirmation(email, verificationToken, withdrawToken, locale));
         } catch (RuntimeException ex) {
+            WaitlistEmailDeliveryException failure = deliveryFailure(ex);
+            if (fromTheQueue && failure.outcome() == Outcome.UNCLEAR) {
+                log.warn("Waitlist confirmation got no clear answer and counts as sent; emailHash={}", emailHash);
+                repository.markVerificationSent(emailHash, claimVersion, clock.instant(), resendCountAfterSuccess);
+                throw failure;
+            }
             log.warn("Waitlist confirmation delivery failed after durable write; emailHash={}", emailHash);
             try {
                 boolean released = previous == null
@@ -568,9 +593,7 @@ public class WaitlistApplicationService {
             } catch (RuntimeException releaseEx) {
                 ex.addSuppressed(releaseEx);
             }
-            throw ex instanceof WaitlistEmailDeliveryException failure
-                    ? failure
-                    : new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex);
+            throw failure;
         }
         // Provider succeeded: bookkeeping failures must not release the claim or report delivery
         // failure (that would trigger a second outbound email on retry).

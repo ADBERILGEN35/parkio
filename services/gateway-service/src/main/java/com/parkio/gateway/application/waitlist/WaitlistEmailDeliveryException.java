@@ -6,29 +6,42 @@ package com.parkio.gateway.application.waitlist;
  */
 public class WaitlistEmailDeliveryException extends RuntimeException {
 
-    /** The provider's error status, or 0 when it gave none. */
-    private final int providerStatus;
+    /** What the failure says about the mail. */
+    public enum Outcome {
+        /** No clear answer, such as a time-out: it may have gone out. */
+        UNCLEAR,
+        /** It did not go out, and no other mail would just now. */
+        PROVIDER_AWAY,
+        /** It did not go out, because the provider does not accept this very mail, for example its address. */
+        NOT_ACCEPTED,
+        /** It did not go out, for another reason. */
+        FAILED
+    }
 
-    /** A failure that leaves open whether the mail went out, such as a time-out. */
-    public WaitlistEmailDeliveryException(String message, Throwable cause) {
-        this(message, cause, 0);
+    private final Outcome outcome;
+
+    public WaitlistEmailDeliveryException(String message, Throwable cause, Outcome outcome) {
+        super(message, cause);
+        this.outcome = outcome;
     }
 
     public WaitlistEmailDeliveryException(String message, Throwable cause, int providerStatus) {
-        super(message, cause);
-        this.providerStatus = providerStatus;
+        this(message, cause, outcomeOf(providerStatus));
     }
 
-    /**
-     * True when it is certain that nothing went out. A proxy in front of the provider answers 502, 504 or 524, so
-     * after those the mail may have gone out all the same, as after a time-out (auth-service has the same rule).
-     */
-    public boolean nothingWentOut() {
-        return providerStatus != 0 && providerStatus != 502 && providerStatus != 504 && providerStatus != 524;
+    public Outcome outcome() {
+        return outcome;
     }
 
-    /** True when the provider does not accept this very mail, for example its address. Others may still go out. */
-    public boolean mailNotAccepted() {
-        return providerStatus == 400 || providerStatus == 422;
+    private static Outcome outcomeOf(int providerStatus) {
+        return switch (providerStatus) {
+            case 400, 422 -> Outcome.NOT_ACCEPTED;
+            // It is down, or it has had enough mails for now.
+            case 429, 503 -> Outcome.PROVIDER_AWAY;
+            // A proxy in front of the provider answers these, so the mail may have gone out all the same, as after a
+            // time-out (auth-service has the same rule).
+            case 502, 504, 524 -> Outcome.UNCLEAR;
+            default -> Outcome.FAILED;
+        };
     }
 }

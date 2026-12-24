@@ -144,8 +144,10 @@ Required order:
    (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40 a day, UTC), so a flood of made-up addresses cannot
    use up the quota that auth-service's verification and password mails share. A sign-up above
    the number is stored and gets its mail on a later day, the longest waiting first
-   (`parkio_waitlist_mail_queued` shows how many wait). 40 suits a plan of 100 mails a day; before
-   an event raise it together with the plan, or give the waitlist its own Resend account
+   (`parkio_waitlist_mail_queued` shows how many wait; "EmailDeliveryFailing" in
+   `docs/operations/alert-response-runbook.md` has the queue's log lines and a query that takes
+   made-up addresses out of it). 40 suits a plan of 100 mails a day; before an event raise it
+   together with the plan, or give the waitlist its own Resend account
    (`PARKIO_WAITLIST_RESEND_API_KEY`).
 5. Authorized live email + persistence acceptance with a test address after
    setting `PARKIO_WAITLIST_ADMISSIONS_ENABLED=true` and restarting.

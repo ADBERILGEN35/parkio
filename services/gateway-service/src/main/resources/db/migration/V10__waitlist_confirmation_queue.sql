@@ -9,7 +9,7 @@ ALTER TABLE waitlist_interest
     ADD COLUMN confirmation_queued_at TIMESTAMP WITH TIME ZONE;
 
 COMMENT ON COLUMN waitlist_interest.confirmation_queued_at IS
-    'Since when a PENDING row waits for its confirmation mail; NULL when none is outstanding.';
+    'Since when a PENDING row waits for its confirmation mail, or when a failed one is tried again; NULL when none is outstanding.';
 
 CREATE INDEX idx_waitlist_interest_status_confirmation_queued_at
     ON waitlist_interest (status, confirmation_queued_at);

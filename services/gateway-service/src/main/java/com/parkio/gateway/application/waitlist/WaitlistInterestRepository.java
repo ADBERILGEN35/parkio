@@ -18,12 +18,16 @@ public interface WaitlistInterestRepository {
     /** Lets a pending row wait for a confirmation mail; one that waits already keeps its place. */
     void queueConfirmation(String emailHash, Instant queuedAt);
 
-    boolean hasQueuedConfirmations();
+    /** Whether the turn of a row that waits has come. */
+    boolean hasQueuedConfirmations(Instant now);
 
     long countQueuedConfirmations();
 
-    /** The pending rows that wait for their confirmation mail, the longest waiting first. */
-    List<WaitlistInterest> findQueuedConfirmations(int limit);
+    /** The pending rows whose turn for a confirmation mail has come, the longest waiting first. */
+    List<WaitlistInterest> findQueuedConfirmations(Instant now, int limit);
+
+    /** Takes a row that waits out of the others' way: its turn comes again at {@code nextTry}. */
+    void postponeConfirmation(String emailHash, Instant nextTry);
 
     /** Ends the wait of a row without a mail. */
     void dropQueuedConfirmation(String emailHash);

@@ -1,20 +1,24 @@
 package com.parkio.gateway.infrastructure.waitlist;
 
 import com.parkio.gateway.application.waitlist.WaitlistEmailDeliveryException;
+import com.parkio.gateway.application.waitlist.WaitlistEmailDeliveryException.Outcome;
 import com.parkio.gateway.application.waitlist.WaitlistEmailSender;
 import com.parkio.gateway.application.waitlist.WaitlistHasher;
 import com.parkio.gateway.application.waitlist.WaitlistProperties;
 import jakarta.annotation.PostConstruct;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.net.ssl.SSLHandshakeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
@@ -97,8 +101,19 @@ public class ResendWaitlistEmailSender implements WaitlistEmailSender {
         } catch (RestClientResponseException ex) {
             throw new WaitlistEmailDeliveryException(
                     "WAITLIST_EMAIL_DELIVERY_FAILED", ex, ex.getStatusCode().value());
-        } catch (RestClientException ex) {
-            throw new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex);
+        } catch (RuntimeException ex) {
+            // Not only RestClientException: an answer that breaks off comes as an exception of Reactor.
+            throw new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex,
+                    hadNoConnection(ex) ? Outcome.PROVIDER_AWAY : Outcome.UNCLEAR);
         }
+    }
+
+    /** The request was never sent. An expired certificate of the provider ends the connection as well. */
+    private static boolean hadNoConnection(RuntimeException ex) {
+        Throwable cause = ex.getCause();
+        return cause instanceof ConnectException
+                || cause instanceof NoRouteToHostException
+                || cause instanceof UnknownHostException
+                || cause instanceof SSLHandshakeException;
     }
 }

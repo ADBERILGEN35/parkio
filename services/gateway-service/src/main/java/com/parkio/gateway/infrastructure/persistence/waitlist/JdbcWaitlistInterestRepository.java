@@ -88,12 +88,12 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
     }
 
     @Override
-    public boolean hasQueuedConfirmations() {
+    public boolean hasQueuedConfirmations(Instant now) {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM waitlist_interest
-                    WHERE status = 'PENDING' AND confirmation_queued_at IS NOT NULL)
-                """, Boolean.class));
+                    WHERE status = 'PENDING' AND confirmation_queued_at <= ?)
+                """, Boolean.class, Timestamp.from(now)));
     }
 
     @Override
@@ -106,13 +106,26 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
     }
 
     @Override
-    public List<WaitlistInterest> findQueuedConfirmations(int limit) {
+    public List<WaitlistInterest> findQueuedConfirmations(Instant now, int limit) {
         return jdbcTemplate.query("""
                 SELECT * FROM waitlist_interest
-                WHERE status = 'PENDING' AND confirmation_queued_at IS NOT NULL
+                WHERE status = 'PENDING' AND confirmation_queued_at <= ?
                 ORDER BY confirmation_queued_at, id
                 LIMIT ?
-                """, (rs, rowNum) -> mapRow(rs), limit);
+                """, (rs, rowNum) -> mapRow(rs), Timestamp.from(now), limit);
+    }
+
+    @Override
+    public void postponeConfirmation(String emailHash, Instant nextTry) {
+        jdbcTemplate.update("""
+                UPDATE waitlist_interest
+                SET confirmation_queued_at = ?
+                WHERE email_hash = ?
+                  AND status = 'PENDING'
+                  AND confirmation_queued_at IS NOT NULL
+                """,
+                Timestamp.from(nextTry),
+                emailHash);
     }
 
     @Override

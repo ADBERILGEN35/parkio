@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
+import com.parkio.gateway.application.waitlist.WaitlistEmailDeliveryException.Outcome;
 import com.parkio.gateway.infrastructure.security.JwtTokenValidator;
 import com.parkio.gateway.infrastructure.waitlist.WaitlistConfirmationQueueJob;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -48,6 +49,7 @@ class WaitlistMailLimitTest {
     private static final String THIRD = "third@example.test";
     private static final String FOURTH = "fourth@example.test";
     private static final String FIFTH = "fifth@example.test";
+    private static final String SIXTH = "sixth@example.test";
 
     @Autowired
     private WaitlistApplicationService service;
@@ -84,8 +86,8 @@ class WaitlistMailLimitTest {
     private final List<String> notices = new ArrayList<>();
     private final Map<String, String> confirmLinks = new HashMap<>();
     private final Map<String, String> withdrawLinks = new HashMap<>();
-    /** The provider's answer to the mails of an address, instead of taking them. */
-    private final Map<String, WaitlistEmailDeliveryException> refusals = new HashMap<>();
+    /** What happens to the mails of an address, instead of the provider taking them. */
+    private final Map<String, RuntimeException> refusals = new HashMap<>();
 
     static Clock clock() {
         return CLOCK;
@@ -96,16 +98,17 @@ class WaitlistMailLimitTest {
         jdbc.update("DELETE FROM waitlist_interest");
         jdbc.update("UPDATE waitlist_mail_count SET mail_day = DATE '1970-01-01', sent = 0");
         CLOCK.now = EVENING;
+        properties.setResendCooldown(Duration.ofMinutes(5));  // as in production
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
         when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
         doAnswer(mail -> {
             String to = mail.getArgument(0);
             mailed.add(to);
+            confirmLinks.put(to, mail.getArgument(1));
+            withdrawLinks.put(to, mail.getArgument(2));
             if (refusals.containsKey(to)) {
                 throw refusals.get(to);
             }
-            confirmLinks.put(to, mail.getArgument(1));
-            withdrawLinks.put(to, mail.getArgument(2));
             return null;
         }).when(emailSender).sendConfirmation(anyString(), anyString(), any(), anyString());
         doAnswer(mail -> notices.add(mail.getArgument(0)))
@@ -210,19 +213,20 @@ class WaitlistMailLimitTest {
     }
 
     @Test
-    void aMailThatTheProviderRefusesDoesNotCount() {
-        refusals.put(FIRST, answer(500));
-        assertThatThrownBy(() -> signUp(FIRST)).isInstanceOf(WaitlistEmailDeliveryException.class);
+    void aMailThatDidNotGoOutDoesNotCount() {
+        for (RuntimeException failure : List.of(answer(500), noConnection(), new IllegalStateException("no mail"))) {
+            refusals.put(FIRST, failure);
+            assertThatThrownBy(() -> signUp(FIRST)).isInstanceOf(WaitlistEmailDeliveryException.class);
+        }
 
         signUp(SECOND, THIRD, FOURTH);
 
-        assertThat(mailed).containsExactly(FIRST, SECOND, THIRD);
+        assertThat(mailed).containsExactly(FIRST, FIRST, FIRST, SECOND, THIRD);
     }
 
     @Test
     void aMailThatMayHaveGoneOutCounts() {
-        for (WaitlistEmailDeliveryException unclear : List.of(
-                new WaitlistEmailDeliveryException("time-out", new IllegalStateException()), answer(504))) {
+        for (WaitlistEmailDeliveryException unclear : List.of(noAnswerInTime(), answer(504))) {
             refusals.put(FIRST, unclear);
             assertThatThrownBy(() -> signUp(FIRST)).isInstanceOf(WaitlistEmailDeliveryException.class);
         }
@@ -284,23 +288,105 @@ class WaitlistMailLimitTest {
         assertThat(waiting()).as("the one that failed").isEqualTo(1);
     }
 
+    /** A run ends after three failures, so three such mails at the head would end every run. */
     @Test
-    void whileTheProviderIsAwayEverybodyKeepsTheirPlace() {
+    void nobodyWaitsForMailsThatKeepFailing() {
         properties.getMail().setDailyLimit(1);
         signUp(FIRST, SECOND, THIRD, FOURTH, FIFTH);
         mailed.clear();
-        List.of(SECOND, THIRD, FOURTH, FIFTH).forEach(address -> refusals.put(address, answer(503)));
+        properties.getMail().setDailyLimit(10);
+        refusals.put(SECOND, answer(500));
+        refusals.put(THIRD, answer(403));
+        refusals.put(FOURTH, new IllegalStateException("the mail could not be written"));
 
         CLOCK.now = NEXT_MORNING;
         job.sendQueuedConfirmations();
-        assertThat(mailed).as("a run ends after three failures").containsExactly(SECOND, THIRD, FOURTH);
-        assertThat(waiting()).isEqualTo(4);
+        assertThat(mailed).containsExactly(SECOND, THIRD, FOURTH);
+
+        mailed.clear();
+        nextRun();
+        signUp(SIXTH);
+        assertThat(mailed).containsExactly(FIFTH, SIXTH);
+        assertThat(waiting()).isEqualTo(3);
+
+        mailed.clear();
+        refusals.clear();
+        CLOCK.now = CLOCK.now.plus(Duration.ofHours(1));
+        job.sendQueuedConfirmations();
+        assertThat(mailed).as("they are tried again").containsExactlyInAnyOrder(SECOND, THIRD, FOURTH);
+        assertThat(waiting()).isZero();
+    }
+
+    @Test
+    void aFailedMailDoesNotBringBackSomebodyWhoGotTheirsMeanwhile() {
+        signUp(FIRST, SECOND, THIRD);
+        doAnswer(mail -> {
+            jdbc.update("UPDATE waitlist_interest SET confirmation_queued_at = NULL WHERE email = ?", THIRD);
+            throw answer(500);
+        }).when(emailSender).sendConfirmation(eq(THIRD), anyString(), any(), anyString());
+
+        CLOCK.now = NEXT_MORNING;
+        job.sendQueuedConfirmations();
+
+        assertThat(waiting()).isZero();
+    }
+
+    /** These failures say nothing about the mail at the head, so nobody loses their place, today's number neither. */
+    @Test
+    void whileTheProviderTakesNoMailsEverybodyKeepsTheirPlace() {
+        properties.getMail().setDailyLimit(1);
+        signUp(FIRST, SECOND, THIRD, FOURTH, FIFTH);
+        CLOCK.now = NEXT_MORNING;
+        for (WaitlistEmailDeliveryException away : List.of(answer(429), answer(503), noConnection())) {
+            mailed.clear();
+            List.of(SECOND, THIRD, FOURTH, FIFTH).forEach(address -> refusals.put(address, away));
+            nextRun();
+            assertThat(mailed).as("the next one would hear the same").containsExactly(SECOND);
+            assertThat(waiting()).isEqualTo(4);
+        }
 
         refusals.clear();
         mailed.clear();
         properties.getMail().setDailyLimit(3);
-        job.sendQueuedConfirmations();
+        nextRun();
         assertThat(mailed).containsExactly(SECOND, THIRD, FOURTH);
+    }
+
+    /** Nobody knows whether it arrived. Sent again in every run, it could be the fortieth mail to one person. */
+    @Test
+    void aWaitingMailThatMayHaveGoneOutCountsAsSent() {
+        signUp(FIRST, SECOND, THIRD, FOURTH, FIFTH);
+        mailed.clear();
+        properties.getMail().setDailyLimit(10);
+        refusals.put(THIRD, noAnswerInTime());
+        refusals.put(FOURTH, answer(504));
+
+        CLOCK.now = NEXT_MORNING;
+        job.sendQueuedConfirmations();
+        assertThat(mailed).as("the next one would wait for the same provider").containsExactly(THIRD);
+        for (int run = 0; run < 5; run++) {
+            nextRun();
+        }
+
+        assertThat(mailed).containsExactly(THIRD, FOURTH, FIFTH);
+        assertThat(waiting()).isZero();
+        mailed.forEach(this::confirm);
+    }
+
+    @Test
+    void whoGotNothingAfterAnUnclearAnswerCanAskAgain() {
+        signUp(FIRST, SECOND, THIRD);
+        refusals.put(THIRD, noAnswerInTime());
+        CLOCK.now = NEXT_MORNING;
+        job.sendQueuedConfirmations();
+        mailed.clear();
+        refusals.clear();
+
+        CLOCK.now = CLOCK.now.plus(properties.getResendCooldown());
+        signUp(THIRD);
+
+        assertThat(mailed).containsExactly(THIRD);
+        confirm(THIRD);
     }
 
     @Test
@@ -370,8 +456,21 @@ class WaitlistMailLimitTest {
         service.withdraw(withdrawLinks.get(email)).block();
     }
 
+    private void nextRun() {
+        CLOCK.now = CLOCK.now.plus(Duration.ofMinutes(10));
+        job.sendQueuedConfirmations();
+    }
+
     private double waiting() {
         return meters.get("parkio.waitlist.mail.queued").gauge().value();
+    }
+
+    private static WaitlistEmailDeliveryException noAnswerInTime() {
+        return new WaitlistEmailDeliveryException("time-out", null, Outcome.UNCLEAR);
+    }
+
+    private static WaitlistEmailDeliveryException noConnection() {
+        return new WaitlistEmailDeliveryException("no connection", null, Outcome.PROVIDER_AWAY);
     }
 
     private static WaitlistEmailDeliveryException answer(int status) {
