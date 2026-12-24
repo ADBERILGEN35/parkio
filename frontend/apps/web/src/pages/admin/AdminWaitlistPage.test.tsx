@@ -1,5 +1,5 @@
 import { toParkioError } from '@parkio/api-client';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders, withLocale } from '@/test/utils';
@@ -184,6 +184,43 @@ describe('AdminWaitlistPage confirmed export', () => {
       expect(Array.from(bytes.slice(0, 4))).toEqual([0xef, 0xbb, 0xbf, 0x65]);
       unmount();
     }
+  });
+
+  // The file holds people's addresses: it is only for the administrator who asked for it.
+  it.each([
+    [
+      'saves no file once somebody else has signed in',
+      0,
+      ({ runtime }: ReturnType<typeof renderPage>) =>
+        runtime.authStore.getState().setSession('other-access-token', {
+          id: '0b8f6c3a-0000-4000-8000-0000000000e2',
+          email: 'second-admin@example.test',
+          status: 'ACTIVE',
+          roles: ['ADMIN'],
+        }),
+    ],
+    [
+      'saves no file after a sign-out',
+      0,
+      ({ runtime }: ReturnType<typeof renderPage>) => runtime.authStore.getState().clearSession(),
+    ],
+    [
+      'still saves the file for an administrator who has gone on to another page',
+      1,
+      ({ unmount }: ReturnType<typeof renderPage>) => unmount(),
+    ],
+  ])('%s', async (_case, files, change) => {
+    let answer!: (file: { csv: string; truncated: boolean; matchingRows: number }) => void;
+    exportConfirmedCsv.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await withLocale('en');
+    const page = renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Export confirmed CSV' }));
+    expect(exportConfirmedCsv).toHaveBeenCalledTimes(1);
+
+    act(() => change(page));
+    await act(async () => answer({ csv: 'email\nfirst@example.test\n', truncated: false, matchingRows: 1 }));
+
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(files);
   });
 
   it('shows no truncation notice for a complete export', async () => {
