@@ -94,4 +94,13 @@ describe('Android settings', () => {
       'VIBRATE',
     ]);
   });
+
+  // Nothing in the app reads a code; the scanner is 4.9 MB of every phone's copy.
+  it('leave the barcode scanner of the camera library out, in the recipe and in the committed project', () => {
+    const key = 'expo.camera.barcode-scanner-enabled';
+    const evaluated = settings._internal.modResults.android.gradleProperties.find((item) => item.key === key);
+
+    expect(evaluated?.value).toBe('false');
+    expect(read('android/gradle.properties')).toMatch(new RegExp(`^${key.replace(/\./g, '\\.')}=false\\r?$`, 'm'));
+  });
 });

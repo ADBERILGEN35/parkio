@@ -104,6 +104,9 @@ distributed app. Never distribute it.
   Token registration and a delivered notification are still missing: they need the
   push setup (`google-services.json`), which no build has yet. The emulator's camera
   gives a black picture in every build, so look at one real photo on a phone too.
+- The barcode scanner of `expo-camera` was still in that build. It is left out since
+  (`expo.camera.barcode-scanner-enabled=false`); the `-dontwarn` rules for its missing
+  classes have not been through a shrunk build yet.
 
 ## Verified app links
 

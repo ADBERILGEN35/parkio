@@ -57,7 +57,8 @@
         {
           "cameraPermission": "Parkio uses the camera to photograph the parking spot you are sharing.",
           "microphonePermission": "Parkio takes photos only and never records sound.",
-          "recordAudioAndroid": false
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
         }
       ],
       [
