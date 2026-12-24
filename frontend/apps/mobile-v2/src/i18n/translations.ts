@@ -78,6 +78,10 @@ export const tr = {
   'common.crash.title': 'Bu ekran açılamadı',
   'common.crash.body': 'Beklenmeyen bir hata oluştu. Tekrar deneyebilir ya da başlangıca dönebilirsiniz.',
   'common.crash.home': 'Başlangıca dön',
+  'update.required.title': 'Uygulamayı güncelleyin',
+  'update.required.body':
+    "Bu sürüm artık desteklenmiyor. Parkio'yu kullanmaya devam etmek için uygulama mağazasından yeni sürümü yükleyin.",
+  'update.required.openStore': "Google Play'i aç",
   'common.requiredField': 'Bu alan zorunlu',
 
   // ── Spot status (icon + label everywhere, never color alone) ─────────────
@@ -1421,6 +1425,10 @@ export const en: Record<TranslationKey, string> = {
   'common.crash.title': 'This screen could not open',
   'common.crash.body': 'Something unexpected went wrong. You can try again or go back to the start.',
   'common.crash.home': 'Back to the start',
+  'update.required.title': 'Update the app',
+  'update.required.body':
+    'This version is no longer supported. Install the new version from the app store to keep using Parkio.',
+  'update.required.openStore': 'Open Google Play',
   'common.requiredField': 'This field is required',
 
   'status.PENDING_VALIDATION': 'Validating',
