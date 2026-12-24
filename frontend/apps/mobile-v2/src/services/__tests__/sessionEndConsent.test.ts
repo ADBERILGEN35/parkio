@@ -2,10 +2,12 @@
  * D-G6 on every way the server ends a session: through the real api client and refresh handler
  * (only the HTTP adapter is a fake gateway), each place in services/api.ts that ends the session,
  * and an account the server reports as not active, resets the analytics identity and consent.
+ * The end of the session also takes the place that the driver just left out of memory.
  */
 
 import type { AuthResponse } from '@parkio/types';
 import { watchAccountLeaves } from '@/features/auth/perUserState';
+import { usePlaceJustLeftStore } from '@/features/share/placeJustLeftStore';
 import { useAuthStore } from '@/state/authStore';
 import { gatewayErrorBody, installFakeGateway, type GatewayRoute } from '@/test/fakeGateway';
 import { usersApi } from '../api';
@@ -105,12 +107,14 @@ afterEach(async () => {
 describe('analytics consent when the server ends the session', () => {
   it('resets when the refresh token is revoked (refresh answers 401)', async () => {
     await signedInWithConsent();
+    usePlaceJustLeftStore.getState().offer({ latitude: 38.42, longitude: 27.13 }, Date.now());
     expiredAccessWith(() => ({ status: 401, data: gatewayErrorBody('TOKEN_REVOKED') }));
 
     await usersApi.updateMyProfile({ displayName: 'A' }).catch(() => undefined);
 
     await until(() => useAuthStore.getState().status === 'anonymous');
     await until(() => getProductAnalyticsConsent() === 'unset');
+    expect(usePlaceJustLeftStore.getState().place).toBeNull();
   });
 
   it('resets when the refresh answers without tokens', async () => {

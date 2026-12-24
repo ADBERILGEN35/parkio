@@ -668,6 +668,9 @@ export const tr = {
 
   // ── Share wizard ─────────────────────────────────────────────────────────
   'share.title': 'Park yeri paylaş',
+  'share.justLeft.title': 'Ayrıldığınız park yerini paylaşın',
+  'share.justLeft.body': 'Yer hâlâ boşsa fotoğrafını çekin; konumu hazır.',
+  'share.justLeft.cta': 'Paylaş',
   'share.source.camera': 'Kamerayla çek',
   'share.source.gallery': 'Galeriden seç',
   'share.source.peopleNote': 'İnsanların yüzü ve okunabilir plakalar fotoğrafta görünmesin.',
@@ -723,6 +726,7 @@ export const tr = {
   'share.location.askPermission': 'Konum izni iste',
   'share.location.manualEdited': 'Pin elle düzeltildi',
   'share.location.addressPicked': 'Pin seçtiğiniz adrese taşındı',
+  'share.location.justLeft': 'Ayrıldığınız park yeri',
   'share.details.description': 'Açıklama',
   'share.details.descriptionPlaceholder': 'Örn. Eczanenin önü az önce boşaldı, sedan rahat sığar.',
   'share.details.vehicleFit': 'Araç uyumu',
@@ -2092,6 +2096,9 @@ export const en: Record<TranslationKey, string> = {
   'report.UNKNOWN': 'Another reason',
 
   'share.title': 'Share a spot',
+  'share.justLeft.title': 'Share the spot you just left',
+  'share.justLeft.body': 'If it is still free, take a photo; its location is already set.',
+  'share.justLeft.cta': 'Share',
   'share.source.camera': 'Take a photo',
   'share.source.gallery': 'Choose from gallery',
   'share.source.peopleNote': 'Keep faces and readable licence plates out of the photo.',
@@ -2146,6 +2153,7 @@ export const en: Record<TranslationKey, string> = {
   'share.location.askPermission': 'Ask for location access',
   'share.location.manualEdited': 'Pin adjusted manually',
   'share.location.addressPicked': 'Pin moved to the address you picked',
+  'share.location.justLeft': 'The spot you just left',
   'share.details.description': 'Description',
   'share.details.descriptionPlaceholder': 'e.g. Space in front of the pharmacy just opened, fits a sedan.',
   'share.details.vehicleFit': 'Vehicle fit',

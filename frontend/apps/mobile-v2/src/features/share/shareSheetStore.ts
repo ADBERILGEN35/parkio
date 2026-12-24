@@ -5,6 +5,7 @@ export type ShareSheetEntry =
   | 'tab-bar'
   | 'map-empty-cta'
   | 'leaderboard-cta'
+  | 'just-left'
   | 'unknown';
 
 /**

@@ -43,8 +43,11 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   cancel / retry / offline queue; `MEDIA_NOT_READY`-style create failures retry
   with backoff while the ClamAV scan finishes. Address entry + center-pin map
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
-  A photo chosen more than 30 minutes ago is not published: it is dropped with its GPS fix,
-  and the wizard asks for a new one (`isDraftPhotoTooOld`).
+  A photo chosen more than 30 minutes ago is not published: it is dropped with the pin that the app
+  itself placed for it, and the wizard asks for a new one (`isDraftPhotoTooOld`).
+- **Place just left:** after "Ayrıldım" the map offers for five minutes to share that place
+  (`PlaceJustLeftCard`). It is kept in memory only (`placeJustLeftStore`). A share that starts from the
+  card has its pin there before the photo; a photo more than 30 minutes after "Ayrıldım" drops that pin.
 - **Parked car:** "Park ettim" starts a record at the phone's position. When that is refused, missing,
   late or too rough, the driver marks the car on a map instead (`ParkHerePinPicker`), online only.
   While a record runs, the map shows it in a card and every other tab in a bar above the tab bar
