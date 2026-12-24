@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,14 +36,17 @@ SERVICES = sorted(path.parent.name for path in (ROOT / "services").glob("*/Docke
 CONTEXT = '"gradle-ro-dep-cache=$RUNNER_TEMP/gradle-ro-dep-cache"'
 STAGE_COMMAND = 'python3 scripts/ci/gradle_ro_dep_cache.py stage "$RUNNER_TEMP/gradle-ro-dep-cache"'
 BACKEND_CI_PREFIX = "gradle-deps-backend-ci-${{ runner.os }}-"
-# The jobs that ran Gradle on the runner on setup-java's `cache: gradle`, which saved an entry from pull
-# requests too (#653), and the workflows whose api entries each one restores, in restore order.
+COMPOSE_JOBS = ("chaos-validation", "performance-smoke", "runtime-validation")
+# The jobs that run Gradle on the runner and save nothing, and the workflows whose api entries each one restores, in
+# restore order. The first five were on setup-java's `cache: gradle`, which saved an entry from pull requests too (#653).
 RUNNER_GRADLE_JOBS = (
     ("auth-csrf-browser-acceptance.yml", "chromium", ("backend-ci.yml",)),
     ("auth-csrf-gateway-https-acceptance.yml", "gateway-https", ("backend-ci.yml",)),
     ("recovery-drill.yml", "drill", ("backend-ci.yml",)),
     ("restore-replay-harness.yml", "harness", ("backend-integration.yml", "backend-ci.yml")),
     ("staging-verification.yml", "structural", ("backend-ci.yml",)),
+    *((f"{job}.yml", job, ("backend-ci.yml",)) for job in COMPOSE_JOBS),
+    ("frontend-real-e2e.yml", "real-e2e", ("backend-ci.yml",)),
 )
 
 
@@ -198,28 +202,67 @@ class StageTest(unittest.TestCase):
         self.assertTrue((self.work / "ro" / "modules-2" / "files-2.1").is_dir())
 
 
-class ComposeOverrideTest(unittest.TestCase):
-    def test_only_builds_from_a_dockerfile_with_the_stage_get_the_context(self):
-        model = {"services": {
-            "auth-service": {"build": {"context": str(ROOT), "dockerfile": "services/auth-service/Dockerfile"}},
+class ComposeJarsTest(unittest.TestCase):
+    """The Compose jobs run Gradle once, on the runner; each service image takes its jar from that run."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(os.path.realpath(folder.name))
+        for service in SERVICES:
+            self.libs(service).mkdir(parents=True)
+            (self.libs(service) / f"{service}-0.0.1-SNAPSHOT.jar").write_bytes(service.encode())
+            (self.libs(service) / f"{service}-0.0.1-SNAPSHOT-plain.jar").touch()  # of an earlier `gradlew build`
+            shutil.copy(ROOT / "services" / service / "Dockerfile", self.libs(service).parents[1])
+        self.model = {service: {"build": {"context": f"{self.root}/repo",
+                                          "dockerfile": f"services/{service}/Dockerfile"}} for service in SERVICES}
+
+    def libs(self, service: str) -> Path:
+        return self.root / "repo" / "services" / service / "build" / "libs"
+
+    def compose_jars(self) -> tuple:
+        """(exit code, message, the Compose file or None) of the command for self.model."""
+        (self.root / "model.json").write_text(json.dumps({"services": self.model}))
+        written, message = self.root / "o.json", io.StringIO()
+        with redirect_stdout(message), redirect_stderr(message):
+            code = cache.main(["compose-jars", f"{self.root}/model.json", f"{self.root}/jars", "--out", str(written)])
+        return code, message.getvalue(), json.loads(written.read_text()) if written.exists() else None
+
+    def test_every_service_image_takes_its_jar_in_place_of_its_gradle_stage(self):
+        self.model.update({  # the web image has a stage `build` too, which no jar may replace
             "web": {"build": {"context": str(ROOT), "dockerfile": "frontend/apps/web/Dockerfile"}},
             "missing": {"build": {"context": str(ROOT), "dockerfile": "services/none/Dockerfile"}},
-            "postgres-auth": {"image": "postgis/postgis:16-3.4"},
-        }}
-        self.assertEqual(cache.compose_override(model, "/runner/temp/gradle-ro-dep-cache"), {"services": {
-            "auth-service": {"build": {"additional_contexts": {"gradle-ro-dep-cache": "/runner/temp/gradle-ro-dep-cache"}}},
-        }})
+            "postgres-auth": {"image": "postgis/postgis:16-3.4"}})
+        code, message, override = self.compose_jars()
+        self.assertEqual(code, 0, message)
+        self.assertEqual(override, {"services": {
+            service: {"build": {"additional_contexts": {"build": str(self.root / "jars" / service)}}}
+            for service in SERVICES}})
+        for service in SERVICES:
+            with self.subTest(service=service):
+                dockerfile = (ROOT / "services" / service / "Dockerfile").read_text(encoding="utf-8")
+                (copied,) = re.findall(r"^COPY --from=build /(\S+) app\.jar$", dockerfile, re.M)
+                context = self.root / "jars" / service
+                files = [path for path in context.rglob("*") if path.is_file()]
+                self.assertEqual(files, list(context.glob(copied)))
+                self.assertEqual([path.read_bytes() for path in files], [service.encode()])
 
-    def test_the_command_writes_the_override(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            model = Path(tmp, "model.json")
-            model.write_text(json.dumps({"services": {s: {"build": {"context": str(ROOT),
-                                                                   "dockerfile": f"services/{s}/Dockerfile"}}
-                                                      for s in SERVICES}}))
-            with redirect_stdout(io.StringIO()):
-                self.assertEqual(cache.main(["compose-override", str(model), "/r/ro", "--out", f"{tmp}/o.json"]), 0)
-            written = json.loads(Path(tmp, "o.json").read_text())
-            self.assertEqual(sorted(written["services"]), SERVICES)
+    def test_anything_but_one_jar_for_each_image_fails(self):
+        libs = self.libs("user-service")
+        dockerfile = libs.parents[1] / "Dockerfile"
+        more = dockerfile.read_text(encoding="utf-8") + "COPY --from=build /workspace/x /x\n"
+        for case, message in (
+                (lambda: (libs / "user-service-1.0.0.jar").touch(), "holds 2 service jars"),
+                (lambda: [jar.unlink() for jar in libs.glob("*.jar") if "plain" not in jar.name], "holds 0 service jars"),
+                (lambda: dockerfile.write_text(more, encoding="utf-8"), "one jar and nothing else"),
+                (lambda: self.model.clear(), "no image"),
+                (lambda: (self.root / "jars").mkdir(), "exists already")):
+            shutil.rmtree(self.root / "jars", ignore_errors=True)
+            case()
+            with self.subTest(message=message):
+                code, output, override = self.compose_jars()
+                self.assertEqual((code, override), (2, None), output)
+                self.assertIn(message, output)
 
 
 class CompareTest(unittest.TestCase):
@@ -572,22 +615,33 @@ class WorkflowWiringTest(unittest.TestCase):
         build = next(step for step in steps if step.get("name") == "Build image")
         self.assertIn(f'docker build --build-context {CONTEXT} -f "services/${{SERVICE}}/Dockerfile"', build["run"])
 
-    def test_the_compose_jobs_build_with_the_cache(self):
-        for workflow in ("runtime-validation", "chaos-validation", "performance-smoke"):
-            with self.subTest(workflow=workflow):
-                steps = steps_of(WORKFLOWS / f"{workflow}.yml", workflow)
-                self.check_image_build(steps, "compose-gradle-ro-dep-cache.json")
+    def test_a_stack_runs_gradle_once_and_every_image_takes_its_jar(self):
+        scripts = {job: "\n".join(step.get("run") or "" for step in steps_of(WORKFLOWS / f"{job}.yml", job))
+                   for job in COMPOSE_JOBS}
+        scripts["recovery-drill"] = (ROOT / "scripts" / "recovery-drill.sh").read_text(encoding="utf-8")
+        for name, script in scripts.items():
+            with self.subTest(job=name):
                 # One logical command per line: continuations joined, runs of blanks collapsed.
-                script = re.sub(r"[ \t]+", " ", "\n".join(step.get("run") or "" for step in steps).replace("\\\n", " "))
-                override = ('python3 scripts/ci/gradle_ro_dep_cache.py compose-override "$RUNNER_TEMP/compose-model.json" '
-                            '"$RUNNER_TEMP/gradle-ro-dep-cache" --out "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"')
-                self.assertTrue(override in script, f"{workflow} writes no compose override")
+                lines = [line.strip() for line in re.sub(r"[ \t]+", " ", script.replace("\\\n", " ")).splitlines()]
+
+                def found(pattern: str) -> list:
+                    return [(i, match) for i, line in enumerate(lines) for match in [re.search(pattern, line)] if match]
+
+                gradle = found(r"image-build\.sh.*|gradlew \S.*")
+                self.assertEqual(len(gradle), 1, "one Gradle run")
+                self.assertRegex(gradle[0][1][0], r"^image-build\.sh bootJar --no-daemon\b")
+                jars = found(r'gradle_ro_dep_cache\.py"? compose-jars \S+ \S+ --out (\S+)')
+                self.assertEqual(len(jars), 1, "the images get no jars")
                 # Every image build, by Compose or through compose_image_identity.py, reads the override.
-                builds = [line for line in script.splitlines()
-                          if re.search(r"(docker compose|compose_image_identity\.py) .*(?<=\s)build(?=\s|$)", line)]
+                builds = found(r"(docker compose|compose_primary|compose_image_identity\.py) .*(?<=\s)build(?=\s|$)")
                 self.assertTrue(builds)
-                for line in builds:
-                    self.assertTrue('-f "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"' in line, line)
+                for i, _ in builds:
+                    self.assertIn(f"-f {jars[0][1][1]} ", lines[i] + " ")
+                order = [i for i, _ in (*gradle, *jars, *builds)]
+                self.assertEqual(order, sorted(order))
+                workflow = load_yaml(WORKFLOWS / f"{name}.yml")
+                self.assertLessEqual({"gradle/image-build.sh", "scripts/ci/gradle_ro_dep_cache.py"},
+                                     set(workflow[True]["pull_request"]["paths"]))  # PyYAML reads `on` as true
 
     def test_the_published_images_read_no_dependency_cache(self):
         # candidate-publish.yml publishes the candidate images, and release.yml publishes its own. Both

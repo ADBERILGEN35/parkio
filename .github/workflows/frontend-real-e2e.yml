@@ -153,9 +153,16 @@ jobs:
           PY
           echo "Injected a disposable login-throttle HMAC key for isolated local E2E."
 
-      # The images build as in chaos validation and the performance smoke: from the dependencies that Backend CI
-      # saved, read-only, and two at a time. Ten Gradle builds at once need more memory than the runner has,
-      # and the job is lost (#510).
+      # The images are built as in chaos validation and the performance smoke: one Gradle run builds the jars of
+      # all ten services, and each image takes its own. Ten Gradle builds at once need more memory than the runner
+      # has, and the job is lost (#510).
+      - name: Set up JDK 21
+        if: inputs.mode == 'local'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Restore Backend CI's Gradle dependencies
         if: inputs.mode == 'local'
         uses: actions/cache/restore@v6
@@ -168,9 +175,13 @@ jobs:
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
 
-      - name: Stage the read-only dependency cache
+      - name: Let Gradle ask the copy of Maven Central first
         if: inputs.mode == 'local'
-        run: python3 scripts/ci/gradle_ro_dep_cache.py stage "$RUNNER_TEMP/gradle-ro-dep-cache"
+        run: bash gradle/maven-central-mirror.sh
+
+      - name: Build the service jars
+        if: inputs.mode == 'local'
+        run: bash gradle/image-build.sh bootJar --no-daemon
 
       - name: Boot the stack (local mode)
         if: inputs.mode == 'local'
@@ -179,11 +190,11 @@ jobs:
         run: |
           set -euo pipefail
           docker compose $COMPOSE_FILES config --format json >"$RUNNER_TEMP/compose-model.json"
-          python3 scripts/ci/gradle_ro_dep_cache.py compose-override "$RUNNER_TEMP/compose-model.json" \
-            "$RUNNER_TEMP/gradle-ro-dep-cache" --out "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"
+          python3 scripts/ci/gradle_ro_dep_cache.py compose-jars "$RUNNER_TEMP/compose-model.json" \
+            "$RUNNER_TEMP/service-jars" --out "$RUNNER_TEMP/compose-service-jars.json"
           python3 scripts/ci/compose_image_identity.py build "$RUNNER_TEMP/compose-model.json" \
             --revision "$(git rev-parse HEAD)" --batch-size 2 \
-            -- $COMPOSE_FILES -f "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"
+            -- $COMPOSE_FILES -f "$RUNNER_TEMP/compose-service-jars.json"
           docker compose $COMPOSE_FILES up -d --no-build
 
           # The suite uploads a photo and opens the staff pages soon after its first sign-in, so every service

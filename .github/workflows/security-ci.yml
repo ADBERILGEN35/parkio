@@ -16,6 +16,9 @@
 # - The summary fails when the selection fails, a selected scan fails or leaves no
 #   report, or the scan is skipped while images were selected.
 #
+# CodeQL for Java builds the whole backend, for 7 to 11 minutes. A pull request that changes no Java, Kotlin or
+# Gradle file has the JavaScript analysis only; every other event has both.
+#
 # CodeQL and Trivy SARIF upload publish to GitHub Code Scanning, which requires
 # Code scanning (and, on private repos, GitHub Advanced Security) to be enabled.
 # Those parts are gated behind the repository variable CODEQL_ENABLED so this
@@ -98,6 +101,7 @@ jobs:
 
   codeql:
     name: CodeQL (${{ matrix.language }})
+    needs: select
     # Gated: runs only once Code scanning / GHAS is available and the repo
     # variable CODEQL_ENABLED is set to "true". Otherwise the job is skipped
     # cleanly (green) and the summary job reports it as skipped.
@@ -107,11 +111,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: java-kotlin
-            build-mode: autobuild
-          - language: javascript-typescript
-            build-mode: none
+        # Only a clear "false" leaves Java out. Code Scanning knows an analysis by these keys: with others, the
+        # alerts of the old one would stay open.
+        include: >-
+          ${{ fromJSON(needs.select.outputs.java == 'false'
+          && '[{"language":"javascript-typescript","build-mode":"none"}]'
+          || '[{"language":"java-kotlin","build-mode":"autobuild"},{"language":"javascript-typescript","build-mode":"none"}]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -297,6 +302,7 @@ jobs:
     outputs:
       images: ${{ steps.select.outputs.images }}
       any: ${{ steps.select.outputs.any }}
+      java: ${{ steps.java.outputs.run }}
     steps:
       - name: Checkout full history
         uses: actions/checkout@v7
@@ -315,6 +321,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: python3 scripts/ci/select_container_scans.py --event "$EVENT" --github-output "$GITHUB_OUTPUT"
+
+      - name: Detect paths of CodeQL's Java analysis
+        id: java
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew|gradle\.properties$|\.github/workflows/security-ci\.yml$|scripts/ci/detect_path_scope\.sh$)|\.(java|kts?|gradle)$'
+        run: bash scripts/ci/detect_path_scope.sh
 
   container-images:
     name: Container scan (${{ matrix.service }})
@@ -566,9 +580,13 @@ jobs:
           SELECTED_IMAGES: ${{ needs.select.outputs.images }}
           CONTAINER_RESULT: ${{ needs.container-images.result }}
           CODEQL_ENABLED: ${{ vars.CODEQL_ENABLED }}
+          JAVA: ${{ needs.select.outputs.java }}
         run: |
           if [ "${CODEQL_ENABLED}" = "true" ]; then
             codeql_line="**enabled** (result: ${CODEQL_RESULT}) — SARIF uploaded to Code Scanning when available"
+            if [ "$JAVA" = "false" ]; then
+              codeql_line="$codeql_line; JavaScript only, because this pull request changes no Java, Kotlin or Gradle file"
+            fi
           else
             # Distinguishes intentional gate-off from platform unavailability. Public repos
             # can run CodeQL without GHAS; this skip is a configuration choice, not a PASS.

@@ -9,6 +9,7 @@
 #     --manifest /path/to/stamp/backup-manifest.json --recovery-cutoff 2026-09-24T12:00:00Z
 #   PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest ... --dry-run
 #   PARKIO_ENV_FILE=docker/.env ./scripts/restore-hosted-beta.sh --manifest ... --yes --only minio
+# In production the env file is docker/.env.azure-hosted-beta, and only --dry-run is allowed.
 #
 # --dry-run and --yes count only on the command line: DRY_RUN or ASSUME_YES from the
 # environment or the env file is ignored with a WARN. A dry run decrypts nothing.
@@ -87,7 +88,7 @@ while [ "$#" -gt 0 ]; do
     --erasure-trust) option_value "$1" "${2-}"; ERASURE_TRUST="$2"; shift 2 ;;
     --recovery-attempt) option_value "$1" "${2-}"; RECOVERY_ATTEMPT="$2"; shift 2 ;;
     --recovery-dir) option_value "$1" "${2-}"; RECOVERY_DIR="$2"; shift 2 ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done

@@ -32,6 +32,8 @@ on:
       - "scripts/backup-minio.sh"
       - "scripts/lib/backup-common.sh"
       - "scripts/lib/erasure-tombstones.sh"
+      - "scripts/ci/gradle_ro_dep_cache.py"
+      - "gradle/image-build.sh"
       - "docker/docker-compose.recovery-drill.yml"
       - "docker/docker-compose.recovery-drill-isolated.yml"
       - "services/auth-service/src/main/java/com/parkio/auth/infrastructure/recovery/**"

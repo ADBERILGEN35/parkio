@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Security CI's gates fail closed (U08). The tests run the steps from security-ci.yml itself: the summary
 gate, the container job's report requirement, and the library pass's blocking exit code."""
+import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -69,6 +71,43 @@ class SummaryGateTest(unittest.TestCase):
         for result in ("skipped", "failure", "cancelled", ""):
             with self.subTest(result=result):
                 self.assertNotEqual(run_gate(CODEQL_ENABLED="true", CODEQL_RESULT=result), 0)
+
+
+class CodeqlLanguagesTest(unittest.TestCase):
+    """A pull request without a Java, Kotlin or Gradle change has no Java analysis; everything else has both."""
+
+    JAVASCRIPT = {"language": "javascript-typescript", "build-mode": "none"}
+    JAVA = {"language": "java-kotlin", "build-mode": "autobuild"}
+
+    def setUp(self):
+        self.jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+
+    def test_only_a_clear_no_leaves_java_out(self):
+        # An empty answer (a renamed step, a selection that did not run) must not read as "no Java changed".
+        codeql = self.jobs["codeql"]
+        choice = re.fullmatch(r"\$\{\{ fromJSON\(needs\.select\.outputs\.java == 'false' && '([^']+)' \|\| '([^']+)'\) \}\}",
+                              codeql["strategy"]["matrix"]["include"])
+        self.assertIsNotNone(choice, codeql["strategy"]["matrix"])
+        self.assertEqual([json.loads(languages) for languages in choice.groups()],
+                         [[self.JAVASCRIPT], [self.JAVA, self.JAVASCRIPT]])
+        self.assertEqual(codeql["needs"], "select")
+        select = self.jobs["select"]
+        self.assertEqual(select["outputs"]["java"], "${{ steps.java.outputs.run }}")
+        (step,) = [step for step in select["steps"] if step.get("id") == "java"]
+        self.assertEqual(step["run"], "bash scripts/ci/detect_path_scope.sh")
+        self.assertEqual(step["env"]["EVENT_NAME"], "${{ github.event_name }}")
+
+    def test_the_summary_says_that_java_was_left_out(self):
+        (step,) = [step for step in self.jobs["summary"]["steps"] if step.get("name") == "Write summary"]
+        self.assertEqual(step["env"]["JAVA"], "${{ needs.select.outputs.java }}")
+        with tempfile.TemporaryDirectory() as folder:
+            for java, said in (("false", True), ("true", False), ("", False)):
+                with self.subTest(java=java):
+                    summary = Path(folder, f"summary-{java}.md")
+                    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "CODEQL_ENABLED": "true", "JAVA": java,
+                           "CODEQL_RESULT": "success", "GITHUB_STEP_SUMMARY": str(summary)}
+                    subprocess.run(["bash", "-c", step["run"]], env=env, check=True)
+                    self.assertEqual("changes no Java, Kotlin or Gradle file" in summary.read_text(encoding="utf-8"), said)
 
 
 class ImageBuildContextTest(unittest.TestCase):

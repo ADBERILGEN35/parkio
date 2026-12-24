@@ -102,7 +102,7 @@ class WiringTest(unittest.TestCase):
                 continue
             restores = self.positions(steps, lambda step: str(step.get("uses", "")).startswith("actions/cache/restore@")
                                       and step["with"]["key"].startswith("gradle-deps-"))
-            calls = self.positions(steps, lambda step: "./gradlew " in step.get("run", ""))
+            calls = self.positions(steps, lambda step: re.search(r"\./gradlew |gradle/image-build\.sh ", step.get("run", "")))
             if not restores and not calls:
                 continue
             with self.subTest(workflow=workflow, job=job):
