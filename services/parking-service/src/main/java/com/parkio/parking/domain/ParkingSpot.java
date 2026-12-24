@@ -492,7 +492,8 @@ public final class ParkingSpot {
     /**
      * Ends the spot because its owner takes it back: it expires at once with
      * {@link SpotEndReason#WITHDRAWN_BY_OWNER}. Only a spot that waits for its review or is published can be
-     * withdrawn, and only before anybody took it; once withdrawn, a repeat changes nothing.
+     * withdrawn, and only before anybody took it; once withdrawn, a repeat changes nothing. The end of a
+     * published spot becomes {@code now}: the apps show it as the time an expired spot ended.
      *
      * @return {@code true} if the status changed
      */
@@ -508,6 +509,9 @@ public final class ParkingSpot {
         }
         this.status = ParkingSpotStatus.EXPIRED;
         this.endReason = SpotEndReason.WITHDRAWN_BY_OWNER;
+        if (expiresAt != null) {
+            this.expiresAt = now;
+        }
         this.updatedAt = now;
         return true;
     }

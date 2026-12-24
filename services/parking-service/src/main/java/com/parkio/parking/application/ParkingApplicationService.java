@@ -181,6 +181,7 @@ public class ParkingApplicationService {
     private final OutcomeEvaluationTriggerPort outcomeTriggers;
     private final ExposureShadowOrchestrator exposureShadow;
     private final ParkingOwnerFence ownerFence;
+    private final AccountErasureHandler accountErasure;
     private final SpotRuleSettings rules;
     /** One transaction per spot of a moderation-timeout or expiry batch, so a spot that fails rolls back alone. */
     private final TransactionTemplate spotTransactions;
@@ -203,6 +204,7 @@ public class ParkingApplicationService {
                                      OutcomeEvaluationTriggerPort outcomeTriggers,
                                      ExposureShadowOrchestrator exposureShadow,
                                      ParkingOwnerFence ownerFence,
+                                     AccountErasureHandler accountErasure,
                                      SpotRuleSettings rules,
                                      PlatformTransactionManager transactionManager,
                                      Clock clock) {
@@ -221,6 +223,7 @@ public class ParkingApplicationService {
         this.outcomeTriggers = outcomeTriggers;
         this.exposureShadow = exposureShadow;
         this.ownerFence = ownerFence;
+        this.accountErasure = accountErasure;
         this.rules = Objects.requireNonNull(rules, "rules");
         this.spotTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.spotTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -496,7 +499,7 @@ public class ParkingApplicationService {
         }
         ParkingSpot saved = spots.save(spot);
         recordHistory(saved, previous, REASON_WITHDRAWN_BY_OWNER, now);
-        outbox.append(ParkingSpotExpiredEvent.of(saved, now, REASON_WITHDRAWN_BY_OWNER));
+        outbox.append(ParkingSpotExpiredEvent.of(saved, previous, now, REASON_WITHDRAWN_BY_OWNER));
         log.info("Spot lifecycle transition spotId={} transition={}->{} reason={}",
                 saved.id(), previous, saved.status(), REASON_WITHDRAWN_BY_OWNER);
         return saved;
@@ -911,7 +914,7 @@ public class ParkingApplicationService {
                 recordHistory(saved, previous, REASON_OWNER_SUSPENDED, now);
                 outbox.append(saved.status() == ParkingSpotStatus.REVIEW_FAILED
                         ? ParkingSpotReviewFailedEvent.of(saved, previous, REASON_OWNER_SUSPENDED, now)
-                        : ParkingSpotExpiredEvent.of(saved, now, REASON_OWNER_SUSPENDED));
+                        : ParkingSpotExpiredEvent.of(saved, previous, now, REASON_OWNER_SUSPENDED));
                 ended++;
             }
         }
@@ -1181,9 +1184,10 @@ public class ParkingApplicationService {
 
     /** One spot of an expiry batch, inside its own transaction. */
     private int expireClaimed(UUID spotId, Instant now) {
-        return spots.claimExpiredCandidate(spotId, now)
-                .map(spot -> expireIfElapsed(spot, now) ? 1 : 0)
-                .orElse(0);
+        boolean ended = spots.claimExpiredCandidate(spotId, now)
+                .map(spot -> expireIfElapsed(spot, now))
+                .orElseGet(() -> accountErasure.endElapsedSpotWithoutPhoto(spotId, now));
+        return ended ? 1 : 0;
     }
 
     /**
@@ -1443,7 +1447,7 @@ public class ParkingApplicationService {
         spots.save(spot);
         ParkingSpotStatusHistory history = recordHistory(spot, previous, "EXPIRED", now);
         enqueueOutcomeHistoryTrigger(spot, history);
-        outbox.append(ParkingSpotExpiredEvent.of(spot, now));
+        outbox.append(ParkingSpotExpiredEvent.of(spot, previous, now));
         if (spot.activatedAt() == null) {
             // Unreachable by construction — a spot cannot leave the pending statuses without
             // being activated, rejected or failed. Alarm rather than fail: this counter is the

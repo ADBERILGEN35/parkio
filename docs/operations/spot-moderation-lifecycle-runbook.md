@@ -73,7 +73,8 @@ REVIEW_FAILED (terminal)
   (`POST /parking/spots/{id}/withdraw`). It becomes `EXPIRED` with
   `parking_spots.end_reason = 'WITHDRAWN_BY_OWNER'` and a history row of that reason; a photo
   check, an approval or a queue decision that arrives later changes nothing. An open case about
-  it stays in moderation-service, with `spotEndReason` `WITHDRAWN_BY_OWNER`, until staff close it.
+  a spot that was published stays in moderation-service, with `spotEndReason` `WITHDRAWN_BY_OWNER`,
+  until staff close it; the case of a spot that was never published closes by itself (next section).
 - `REVIEW_FAILED` is the explicit alternative to "pending forever" or "publish stale".
   It is a platform failure, not a contributor penalty — no points are deducted and the
   owner is invited to resubmit.
@@ -158,7 +159,9 @@ A spot whose photo the automatic check refuses closes the same way: parking-serv
 `REJECTED` and publishes `ParkingSpotRejectionApplied` with `source=AI`; moderation-service closes the
 spot's and its photo's open cases as `EXPIRED` with reason `AI_REJECTED`. The refusal of a photo no spot
 uses opens no case. The refusal of a spot that is already published changes nothing in parking-service,
-so its case stays open and staff decide it.
+so its case stays open and staff decide it. A spot its owner takes back while it still waits for its
+review closes this way too, with reason `WITHDRAWN_BY_OWNER` (`ParkingSpotExpired` whose
+`previousStatus` is a pending one).
 
 **Spots that failed before #814 (once, after deploying it).** Before that release
 moderation-service acknowledged `ParkingSpotReviewFailed` without acting on it, so a spot that
@@ -487,7 +490,7 @@ spot in review with its submission age.
 | An AI result decides only about the photo the spot shows | `AiValidationEventsKafkaConsumer` compares the result's `mediaId` with the spot's photo before it claims the inbox row. A result for another photo is logged, counted (processing outcome `OTHER_PHOTO`) and acknowledged; it is never applied |
 | A review-queue decision changes only a spot in review | `ParkingApplicationService.applyModeratorDecision`: a decision with `fromReviewQueue: true` applies only to a `PENDING_REVIEW` spot. Any other spot is left as it is (processing outcome `NOT_IN_REVIEW`, or `UNKNOWN_SPOT` for a spot parking-service does not know), and the record is acknowledged instead of retried into the dead-letter topic |
 | A moderator never decides on a spot they submitted | moderation-service `ModerationApplicationService.decideSpotReview` / `resolveCase` refuse it with 403 `OWN_SPOT_DECISION` before anything is recorded (`decideSpotReview` always asks parking-service's internal submitter check; `resolveCase` compares the case's owner id when the case carries one, and asks otherwise; 503 `PARKING_UNAVAILABLE` when that check cannot run). Backstop: `ParkingApplicationService.applyModeratorDecision` ignores and acknowledges a decision whose `moderatorUserId` submitted the spot (processing outcome `OWN_SPOT`), so the spot is not published and no `ParkingSpotActivated` reaches gamification's upload reward |
-| An erased owner's spot never stays open without its photo | `AccountErasureHandler` ends the user's open spots before it clears their photos, in the same transaction: pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, version bumped, no event (#816). A spot without a photo loads only in a closed status, so a late verdict about it settles as `REVIEW_ALREADY_FAILED` or `NO_CHANGE`. V44 ended the rows an earlier erasure left open. See [An erased owner's spots](#an-erased-owners-spots) for what is written |
+| An erased owner's spot never stays open without its photo | `AccountErasureHandler` locks the user's spots and ends the open ones before it clears their photos, in the same transaction: pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, version bumped, no event (#816). A spot without a photo loads only in a closed status, so a late verdict about it settles as `REVIEW_ALREADY_FAILED` or `NO_CHANGE`. V44 ended the rows an earlier erasure left open; the expiry job ends a later one once its time is up. See [An erased owner's spots](#an-erased-owners-spots) for what is written |
 | An erased owner's spot case does not stay open to take a decision nobody applies | moderation-service `AccountErasureHandler` → `SpotOwners`, in the erasure transaction: the owner's spots (from `spot_owners`, kept from `ParkingSpotCreated`, and from the owner's own cases) are all locked first, in spot-id order; each is recorded in `spot_review_failures` (`OWNER_ERASED`), its open cases (an AI result's, a report's, a community signal's) and its linked photos' cases close as `EXPIRED`, a later decision is refused with 409 `CASE_EXPIRED`, and the owner's `spot_owners` rows are deleted. A `ParkingSpotCreated` arriving after the erasure closes its spot the same way (`ParkingSpotCreatedHandler`). V19 closed the cases of earlier erasures (#841). A spot created before V20 whose case carries no owner id is closed by parking-service's one-off `OWNER_ERASED` re-emission (`ReviewFailureReemissionRunner`, mode `ERASED_OWNER_SPOTS`, off by default), which moderation-service handles with the same `SpotOwners` code (see [An erased owner's spots](#an-erased-owners-spots)) |
 | One broken elapsed spot never stops expiry | `ParkingApplicationService.expireElapsedSpots`: each spot runs in its own transaction; one the job cannot load or update is logged (`Spot expiry skipped`), counted and left as it was, and the rest of the batch goes on (#816). Candidates are picked earliest expiry first (`ParkingSpotJpaRepository.findExpiredCandidates`), so a spot that always fails takes a batch slot on every run; a full batch of them (`PARKIO_PARKING_EXPIRY_BATCH_SIZE`, 100) stops expiry for every spot behind them |
 | Event-driven architecture preserved | retries and failures are published through the outbox onto `parkio.parking.spot`; no service is called directly for them. Decisions reach parking-service only as events; moderation-service asks parking-service's read-only submitter check (#808) before it records a queue decision, or a decision on a spot case that does not carry the owner's id |
@@ -497,7 +500,8 @@ spot in review with its submission age.
 Account erasure ([PRIV-001](../architecture/priv-001-account-data-erasure.md)) moves every spot
 the user owns to the erased-user sentinel and clears its photo, description and address.
 parking-service cannot load an open spot without its photo, so erasure first ends the user's open
-spots, in the same transaction (#816):
+spots, in the same transaction (#816). It locks all of the user's spots before that, the taken ones
+too, so a driver who gives one back at the same moment comes before the deletion or after it:
 
 - A spot waiting on moderation (`PENDING_VALIDATION`, `PENDING_REVIEW`) moves to `REVIEW_FAILED`.
   Its decision watermark (`moderation_decided_at`) becomes at least its last update (a later
@@ -515,6 +519,10 @@ id with that time and is never purged, so a spot or history row stamped with it 
 back to the user. `updated_at` is left as it was, and the history row is stamped one microsecond
 after the spot's last recorded change, so it still sorts last. V44 ended, the same way, the open
 spots an erasure left without a photo before this fix.
+
+Before erasure locked the taken spots too, it could still leave a published spot open without its photo
+when a driver gave that spot back at the same moment. The expiry job ends such a row the same way once
+its time is up, and logs `Ended an open spot without a photo` once.
 
 **moderation-service closes the moderation of the erased owner's spots (#841, owner decision
 2026-12-06).** parking-service publishes no event for the spots erasure ends, and it does not need

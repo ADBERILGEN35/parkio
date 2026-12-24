@@ -163,7 +163,7 @@ class ParkingApplicationServiceTest {
                 disabledExposureShadow(), new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, rules, transactionManager, clock);
+                }, mock(AccountErasureHandler.class), rules, transactionManager, clock);
     }
 
     /**
@@ -906,8 +906,10 @@ class ParkingApplicationServiceTest {
                     assertThat(history.newStatus()).isEqualTo(ParkingSpotStatus.EXPIRED);
                     assertThat(history.reason()).isEqualTo("EXPIRED");
                 });
-        assertThat(outbox.events).hasSize(3)
-                .allSatisfy(event -> assertThat(event).isInstanceOf(ParkingSpotExpiredEvent.class));
+        assertThat(outbox.events).hasSize(3).hasOnlyElementsOfType(ParkingSpotExpiredEvent.class)
+                .extracting(event -> ((ParkingSpotExpiredEvent) event).previousStatus())
+                .containsExactlyInAnyOrder(
+                        ParkingSpotStatus.ACTIVE, ParkingSpotStatus.VERIFIED, ParkingSpotStatus.SUSPICIOUS);
     }
 
     @Test
@@ -2598,7 +2600,8 @@ class ParkingApplicationServiceTest {
 
         assertThat(withdrawn.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
         assertThat(withdrawn.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
-        assertThat(withdrawn.expiresAt()).isEqualTo(listedUntil);
+        // The time it ended, not the one it was listed until.
+        assertThat(withdrawn.expiresAt()).isEqualTo(clock.instant()).isBefore(listedUntil);
         assertThat(withdrawn.updatedAt()).isEqualTo(clock.instant());
         assertThat(statusHistory.all).singleElement().satisfies(row -> {
             assertThat(row.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
@@ -2609,6 +2612,7 @@ class ParkingApplicationServiceTest {
             assertThat(event.parkingSpotId()).isEqualTo(spot.id());
             assertThat(event.ownerUserId()).isEqualTo(owner);
             assertThat(event.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+            assertThat(event.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
             assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
         });
         // Nothing for the outcome engine: the spot did not prove to be right or wrong.
@@ -2636,8 +2640,12 @@ class ParkingApplicationServiceTest {
                 service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
             }
             assertThat(service.withdrawSpot(spot.id(), owner).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
-            assertThat(outbox.events).last().isInstanceOfSatisfying(ParkingSpotExpiredEvent.class,
-                    event -> assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER"));
+            // moderation-service closes the spot's case by the status it had.
+            assertThat(outbox.events).last().isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, event -> {
+                assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+                assertThat(event.previousStatus()).isEqualTo(
+                        inReview ? ParkingSpotStatus.PENDING_REVIEW : ParkingSpotStatus.PENDING_VALIDATION);
+            });
             outbox.events.clear();
             statusHistory.all.clear();
             outcomeTriggers.enqueued.clear();
@@ -2657,6 +2665,7 @@ class ParkingApplicationServiceTest {
             assertThat(unchanged.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
             assertThat(unchanged.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
             assertThat(unchanged.activatedAt()).isNull();
+            assertThat(unchanged.expiresAt()).isNull();
             assertThat(outbox.events).isEmpty();
             assertThat(statusHistory.all).isEmpty();
             assertThat(outcomeTriggers.enqueued).isEmpty();
@@ -2670,17 +2679,19 @@ class ParkingApplicationServiceTest {
     void aRepeatedWithdrawalAnswersTheSameAndIsToldOnce() {
         UUID owner = UUID.randomUUID();
         ParkingSpot spot = createPublishedSpot(owner);
+        Instant listedUntil = spot.expiresAt();
         service.withdrawSpot(spot.id(), owner);
         int savesBefore = spots.saves;
         outbox.events.clear();
         statusHistory.all.clear();
         // Also after the listing would have ended.
-        clock.set(spot.expiresAt().plusSeconds(1));
+        clock.set(listedUntil.plusSeconds(1));
 
         ParkingSpot repeated = service.withdrawSpot(spot.id(), owner);
 
         assertThat(repeated.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
         assertThat(repeated.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+        assertThat(repeated.expiresAt()).isEqualTo(NOW);
         assertThat(repeated.updatedAt()).isEqualTo(NOW);
         assertThat(spots.saves).isEqualTo(savesBefore);
         assertThat(outbox.events).isEmpty();
@@ -2798,8 +2809,10 @@ class ParkingApplicationServiceTest {
         assertThat(statusHistory.all).extracting(ParkingSpotStatusHistory::reason)
                 .containsOnly("OWNER_SUSPENDED").hasSize(2);
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).singleElement()
-                .isInstanceOfSatisfying(ParkingSpotExpiredEvent.class,
-                        e -> assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED"));
+                .isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, e -> {
+                    assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED");
+                    assertThat(e.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
+                });
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotReviewFailedEvent).singleElement()
                 .isInstanceOfSatisfying(ParkingSpotReviewFailedEvent.class,
                         e -> assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED"));
@@ -3105,8 +3118,8 @@ class ParkingApplicationServiceTest {
         @Override
         public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
             if (unloadable.contains(id)) {
-                // What the persistence mapper throws for an open row with media_id NULL.
-                throw new NullPointerException("mediaId");
+                // What the persistence mapper throws for a row with an unknown vehicle type.
+                throw new IllegalArgumentException("No enum constant");
             }
             return findById(id).filter(spot -> isExpiredCandidate(spot, now));
         }

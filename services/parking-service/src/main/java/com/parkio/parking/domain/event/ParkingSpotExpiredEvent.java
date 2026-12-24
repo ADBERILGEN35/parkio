@@ -10,12 +10,15 @@ import java.util.UUID;
  * Emitted when a spot's validity window elapses and it is marked expired, or when a spot is ended early for
  * a {@code reason}: {@link #REASON_OWNER_SUSPENDED} (a published spot) or {@link #REASON_WITHDRAWN_BY_OWNER}
  * (a published spot, or one still waiting for its review). {@code reason} is null for an ordinary expiry.
+ * {@code previousStatus} is the status the spot had until then: moderation-service closes the case of a spot
+ * that was never published.
  */
 public record ParkingSpotExpiredEvent(
         UUID eventId,
         UUID parkingSpotId,
         UUID ownerUserId,
         ParkingSpotStatus status,
+        ParkingSpotStatus previousStatus,
         Instant occurredAt,
         String reason) implements ParkingEvent {
 
@@ -29,16 +32,17 @@ public record ParkingSpotExpiredEvent(
 
     public ParkingSpotExpiredEvent(UUID eventId, UUID parkingSpotId, UUID ownerUserId,
                                    ParkingSpotStatus status, Instant occurredAt) {
-        this(eventId, parkingSpotId, ownerUserId, status, occurredAt, null);
+        this(eventId, parkingSpotId, ownerUserId, status, null, occurredAt, null);
     }
 
-    public static ParkingSpotExpiredEvent of(ParkingSpot spot, Instant occurredAt) {
-        return of(spot, occurredAt, null);
+    public static ParkingSpotExpiredEvent of(ParkingSpot spot, ParkingSpotStatus previousStatus, Instant occurredAt) {
+        return of(spot, previousStatus, occurredAt, null);
     }
 
-    public static ParkingSpotExpiredEvent of(ParkingSpot spot, Instant occurredAt, String reason) {
+    public static ParkingSpotExpiredEvent of(ParkingSpot spot, ParkingSpotStatus previousStatus, Instant occurredAt,
+                                             String reason) {
         return new ParkingSpotExpiredEvent(UUID.randomUUID(), spot.id(), spot.ownerUserId(),
-                spot.status(), occurredAt, reason);
+                spot.status(), previousStatus, occurredAt, reason);
     }
 
     @Override
