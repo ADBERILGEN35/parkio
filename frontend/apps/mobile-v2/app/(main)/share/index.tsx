@@ -202,7 +202,8 @@ export default function ShareWizardScreen() {
   if (published) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <View style={styles.successWrap}>
+        {/* Its two buttons are the only way on: with a large text they stood below the window (MB-19). */}
+        <ScrollView contentContainerStyle={styles.successWrap} testID="share-success-scroll">
           <SuccessStep
             spot={published}
             onGoMySpots={() => {
@@ -216,7 +217,7 @@ export default function ShareWizardScreen() {
               router.replace('/(main)/(tabs)/map');
             }}
           />
-        </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -309,5 +310,5 @@ const styles = StyleSheet.create({
   progress: { paddingHorizontal: 20, paddingBottom: 10 },
   scroll: { padding: 20, paddingTop: 6, paddingBottom: 24 },
   footer: { paddingHorizontal: 20, paddingBottom: 12, paddingTop: 6 },
-  successWrap: { flex: 1, padding: 20 },
+  successWrap: { flexGrow: 1, padding: 20 },
 });

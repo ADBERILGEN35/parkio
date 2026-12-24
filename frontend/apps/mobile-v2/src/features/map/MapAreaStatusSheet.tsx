@@ -216,9 +216,9 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     gap: 8,
   },
+  // No largest height: with large text the lines and the buttons need more room.
   collapsed: {
     minHeight: 88,
-    maxHeight: 110,
   },
   handleRow: {
     alignItems: 'center',
