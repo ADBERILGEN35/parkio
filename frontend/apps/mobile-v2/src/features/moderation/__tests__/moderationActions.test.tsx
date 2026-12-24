@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -223,10 +224,57 @@ describe('moderation resolve actions by role', () => {
 
     fireEvent.press(await screen.findByLabelText('İtirazlar'));
     fireEvent.press(await screen.findByLabelText('Kabul et'));
+    fireEvent.press(await screen.findByLabelText('İtirazı kabul et'));
 
     await waitFor(() => expect(resolveModerationAppeal).toHaveBeenCalled());
     expect(await screen.findByText('Yönetici yetkisi gerekir')).toBeTruthy();
     expect(screen.queryByText(/Admin role required/)).toBeNull();
+    expect(screen.queryByText('İtiraz kabul edilsin mi?')).toBeNull();
+  });
+
+  // MB-23: one press on the list decided an appeal, and nothing takes a decision back.
+  it.each([
+    ['Kabul et', 'İtiraz kabul edilsin mi?', 'İtirazı kabul et', true],
+    ['Reddet', 'İtiraz reddedilsin mi?', 'İtirazı reddet', false],
+  ])('asks before an appeal is decided: "%s"', async (button, question, confirm, accepted) => {
+    signInAs(['ADMIN']);
+    getModerationCases.mockResolvedValue([]);
+    getModerationAppeals.mockResolvedValue([openAppeal]);
+    resolveModerationAppeal.mockResolvedValue({ ...openAppeal, status: accepted ? 'ACCEPTED' : 'REJECTED' });
+    renderScreen(<ModerationQueueScreen />);
+
+    fireEvent.press(await screen.findByLabelText('İtirazlar'));
+    fireEvent.press(await screen.findByLabelText(button));
+    expect(await screen.findByText(question)).toBeTruthy();
+    expect(resolveModerationAppeal).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('Vazgeç'));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(resolveModerationAppeal).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByLabelText(button));
+    fireEvent.press(await screen.findByLabelText(confirm));
+    await waitFor(() => expect(resolveModerationAppeal).toHaveBeenCalledWith(openAppeal.id, { accepted }));
+    expect(resolveModerationAppeal).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText(question)).toBeNull());
+  });
+
+  it('sends one decision for two presses in the same moment', async () => {
+    signInAs(['ADMIN']);
+    getModerationCases.mockResolvedValue([]);
+    getModerationAppeals.mockResolvedValue([openAppeal]);
+    resolveModerationAppeal.mockResolvedValue({ ...openAppeal, status: 'ACCEPTED' });
+    renderScreen(<ModerationQueueScreen />);
+
+    fireEvent.press(await screen.findByLabelText('İtirazlar'));
+    fireEvent.press(await screen.findByLabelText('Kabul et'));
+    const confirm = await screen.findByLabelText('İtirazı kabul et');
+    act(() => {
+      fireEvent.press(confirm);
+      fireEvent.press(confirm);
+    });
+
+    await waitFor(() => expect(screen.queryByText('İtiraz kabul edilsin mi?')).toBeNull());
+    expect(resolveModerationAppeal).toHaveBeenCalledTimes(1);
   });
 
   it('offers a moderator the content actions only', async () => {
@@ -328,6 +376,18 @@ describe('moderation resolve actions by role', () => {
     expect(field.props.maxLength).toBe(1000);
     fireEvent.changeText(field, 'Konum yanlış.');
     expect(screen.getByText('13 / 1000')).toBeTruthy();
+  });
+
+  // MB-23: the box cut an upright photo to less than half, and the photo cannot be opened.
+  it('shows the whole evidence photo', async () => {
+    signInAs(['MODERATOR']);
+    getModerationCase.mockResolvedValue(spotCase);
+    renderScreen(<ModerationCaseScreen />);
+
+    const photo = await screen.findByTestId('case-evidence-photo');
+    expect(photo.props.resizeMode).toBe('contain');
+    const { height } = StyleSheet.flatten(screen.getByTestId('case-evidence-frame').props.style);
+    expect(height).toBeGreaterThanOrEqual(320);
   });
 
   it('says the evidence photo could not be loaded and loads it again on retry', async () => {

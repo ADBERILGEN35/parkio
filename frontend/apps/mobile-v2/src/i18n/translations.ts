@@ -1180,6 +1180,14 @@ export const tr = {
   'mod.appeals.loadError': 'İtirazlar yüklenemedi.',
   'mod.appeals.accept': 'Kabul et',
   'mod.appeals.reject': 'Reddet',
+  // In the words of the web moderation page.
+  'mod.appeals.confirmAcceptTitle': 'İtiraz kabul edilsin mi?',
+  'mod.appeals.confirmAccept': 'İtirazı kabul et',
+  'mod.appeals.confirmRejectTitle': 'İtiraz reddedilsin mi?',
+  'mod.appeals.confirmReject': 'İtirazı reddet',
+  'mod.appeals.givesBack':
+    'Karar kullanıcıdan ne aldıysa bir kez geri verilir: askı kaldırılır, düşülen puan ve güven puanı geri verilir. Park yeri geri gelmez.',
+  'mod.appeals.rejectKeeps': 'Karar olduğu gibi kalır ve hiçbir şey geri verilmez.',
   'mod.appeals.resolved': 'İtiraz sonuçlandı.',
   'mod.analytics.title': 'Analitik',
   'mod.analytics.loadError': 'Analitik verileri yüklenemedi.',
@@ -2474,6 +2482,13 @@ export const en: Record<TranslationKey, string> = {
   'mod.appeals.loadError': 'The appeals could not be loaded.',
   'mod.appeals.accept': 'Accept',
   'mod.appeals.reject': 'Reject',
+  'mod.appeals.confirmAcceptTitle': 'Accept this appeal?',
+  'mod.appeals.confirmAccept': 'Accept appeal',
+  'mod.appeals.confirmRejectTitle': 'Reject this appeal?',
+  'mod.appeals.confirmReject': 'Reject appeal',
+  'mod.appeals.givesBack':
+    'What the decision cost the user is given back once: a suspension is lifted, and points and trust score taken are given back. A spot is not restored.',
+  'mod.appeals.rejectKeeps': 'The decision stands and nothing is given back.',
   'mod.appeals.resolved': 'Appeal resolved.',
   'mod.analytics.title': 'Analytics',
   'mod.analytics.loadError': 'Analytics could not be loaded.',
