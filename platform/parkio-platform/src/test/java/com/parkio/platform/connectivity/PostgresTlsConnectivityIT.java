@@ -21,10 +21,9 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
@@ -37,7 +36,7 @@ import org.testcontainers.utility.MountableFile;
  * still requires private FQDN hostnames (validated by the production guard).
  */
 @Tag("integration")
-@EnabledIf("dockerAvailable")
+@Testcontainers(disabledWithoutDocker = true)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class PostgresTlsConnectivityIT {
 
@@ -57,14 +56,6 @@ class PostgresTlsConnectivityIT {
     private static String postgresVersion;
     private static String imageId;
     private static String imageDigest;
-
-    static boolean dockerAvailable() {
-        try {
-            return DockerClientFactory.instance().isDockerAvailable();
-        } catch (Throwable ex) {
-            return false;
-        }
-    }
 
     @BeforeAll
     static void startTlsPostgres() throws Exception {

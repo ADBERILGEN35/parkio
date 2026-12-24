@@ -1,9 +1,14 @@
 package com.parkio.parking.infrastructure.izum;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
+import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.MunicipalTimestampProvenance;
 import java.io.IOException;
 import java.time.Instant;
@@ -27,6 +32,25 @@ class IzumNormalizerTest {
         assertThat(occupancy.timestampProvenance()).isEqualTo(MunicipalTimestampProvenance.FETCH);
         assertThat(occupancy.sourceObservedAt()).isNull();
         assertThat(occupancy.occupancyStatus()).isEqualTo(MunicipalOccupancyFreshness.LIVE);
+    }
+
+    /** The answers read the hours and the word about paying back from the stored metadata. */
+    @Test void theStoredHoursAndTheWordAboutPayingCanBeReadBack() throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        List<IzumParkingRecordDto> records = mapper.readerForListOf(IzumParkingRecordDto.class)
+                .readValue(getClass().getResourceAsStream("/fixtures/municipal/izum/otoparklar-sample.json"));
+
+        assertThat(records).filteredOn(record -> List.of("NEDAP-TR-IZM-004", "NEDAP-TR-IZM-006", "CPS-TR-IZM-B2-01")
+                        .contains(record.ufid()))
+                .extracting(IzumParkingRecordDto::ufid, record -> MunicipalHoursAndFeesPolicy.stated(
+                        MunicipalSourceIdentity.IZUM,
+                        mapper.valueToTree(new IzumNormalizer(mapper).facility(record).sourceMetadata()).toString(), ""))
+                .containsExactlyInAnyOrder(
+                        tuple("NEDAP-TR-IZM-004", new MunicipalHoursAndFees(
+                                new MunicipalOpeningHours("07:00", "22:00"), false, false, null)),
+                        tuple("NEDAP-TR-IZM-006", new MunicipalHoursAndFees(
+                                new MunicipalOpeningHours("07:00", "21:00"), false, true, null)),
+                        tuple("CPS-TR-IZM-B2-01", new MunicipalHoursAndFees(null, true, true, null)));
     }
 
     // CL-F22 (d): a closed car park, or one without a free-space count, has no occupancy to publish.

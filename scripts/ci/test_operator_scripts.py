@@ -140,6 +140,40 @@ class OperatorScriptsTest(unittest.TestCase):
                 run, _ = self.boundaries(code)
                 self.assertEqual(1, run.returncode, run.stdout + run.stderr)
 
+    # --- the restore drill, which writes test rows into the databases it runs on --------------------------------
+
+    def drill(self, compose_file, *args, **env):
+        """The drill of the gateway's database, which Docker says was started with `compose_file`."""
+        (self.folder / "log").unlink(missing_ok=True)
+        self.stand_in("docker", f'echo "$*" >> "$LOG"\ncase "$*" in *config_files*) echo "/srv/{compose_file}" ;; esac\n'
+                                '[ "$1" != exec ] || exit 1\n')
+        return self.run_script(ROOT / "scripts/restore-drill.sh", "--service", "gateway", *args, **env)
+
+    def test_the_drill_needs_the_word_that_the_stack_may_be_thrown_away(self):
+        env_file = self.folder / "env"
+        env_file.write_text("PARKIO_DRILL_CONFIRM=local-or-ci\n", encoding="utf-8", newline="\n")
+        for args in ((), ("--env-file", env_file.as_posix())):  # not from a file that lies on the host
+            with self.subTest(args=args):
+                run, log = self.drill("docker-compose.yml", *args)
+                self.assertEqual((2, ""), (run.returncode, log), run.stdout + run.stderr)
+                self.assertIn("docs/operations/restore-drill-01-isolated-database.md", run.stderr)
+
+    def test_the_drill_never_writes_into_production(self):
+        copy = self.folder / "copy"
+        copy.mkdir()
+        for args in ((), ("--from-dir", copy.as_posix())):
+            with self.subTest(args=args):
+                run, log = self.drill("docker-compose.azure-hosted-beta.yml", *args, PARKIO_DRILL_CONFIRM="local-or-ci")
+                self.assertEqual(2, run.returncode, run.stdout + run.stderr)
+                self.assertIn("parkio-postgres-gateway belongs to production", run.stderr)
+                self.assertNotIn("exec", log)
+        self.assertIn("docker/docker-compose.azure-hosted-beta.yml",
+                      (ROOT / "docker/compose.production.files").read_text(encoding="utf-8").splitlines())
+
+    def test_the_drill_starts_on_a_stack_that_may_be_thrown_away(self):
+        run, log = self.drill("docker-compose.yml", PARKIO_DRILL_CONFIRM="local-or-ci")
+        self.assertIn("exec -i parkio-postgres-gateway psql", log, run.stdout + run.stderr)
+
     # --- the clean-up of the test accounts ---------------------------------------------------------------------
 
     def test_the_cleanup_deletes_every_row_that_refers_to_a_spot_or_a_profile_first(self):
@@ -152,6 +186,8 @@ class OperatorScriptsTest(unittest.TestCase):
                     first, last = (re.search(rf"DELETE FROM {name}\b", script) for name in (child, parent))
                     self.assertTrue(first, f"{child} refers to {parent} and is not deleted")
                     self.assertLess(first.start(), last.start())
+        # This one names its spot without a foreign key.
+        self.assertTrue(re.search(r"DELETE FROM parking_spot_claims\b", script), "claims are not deleted")
 
     @staticmethod
     def children(service, parent):

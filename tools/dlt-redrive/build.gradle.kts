@@ -68,6 +68,11 @@ tasks.register<Test>("integrationTest") {
         requireDocker.get()
     }
     outputs.upToDateWhen { !requireDocker.get() }
+    // A suite that finds no Docker after the probe below fails instead of being skipped (see buildSrc's
+    // parkio.spring-service).
+    if (requireDocker.get()) {
+        systemProperty("junit.jupiter.conditions.deactivate", "org.testcontainers.*")
+    }
     doFirst {
         if (requireDocker.get()) {
             val available = try {

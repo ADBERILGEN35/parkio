@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record NominatimAddress(
+        String house_number,
         String road,
         String pedestrian,
         String suburb,
@@ -23,6 +24,6 @@ public record NominatimAddress(
 
     /** No-args used as a null-safe default in the mapper. */
     public NominatimAddress() {
-        this(null, null, null, null, null, null, null, null, null, null, null, null);
+        this(null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

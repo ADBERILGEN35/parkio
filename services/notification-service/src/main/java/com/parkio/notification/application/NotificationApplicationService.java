@@ -53,6 +53,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -177,7 +178,7 @@ public class NotificationApplicationService {
                 Map.of(
                         "messageKey", "levelUp",
                         "level", Integer.toString(event.newLevel())),
-                Map.of("deeplink", "/gamification"));
+                Map.of("deeplink", "/gamification"), event.occurredAt());
     }
 
     /**
@@ -197,7 +198,7 @@ public class NotificationApplicationService {
         if (event.isRefund()) {
             if (event.relatedEventId() != null) {
                 noticeDecision(event.relatedEventId(), event.userId(), DecisionNotice.APPEAL,
-                        Map.of("points", Long.toString(event.points())), true);
+                        Map.of("points", Long.toString(event.points())), true, event.occurredAt());
             }
             return;
         }
@@ -208,7 +209,7 @@ public class NotificationApplicationService {
                 "totalPoints", Long.toString(event.totalPoints()));
         Map<String, String> link = Map.of("deeplink", "/gamification");
         if (!event.isUploadReward()) {
-            createInAppNotification(userId, NotificationType.POINT_EARNED, reward, link);
+            createInAppNotification(userId, NotificationType.POINT_EARNED, reward, link, event.occurredAt());
             return;
         }
         // The fence runs before the per-activation key, so an erased owner leaves none.
@@ -219,7 +220,8 @@ public class NotificationApplicationService {
         boolean first = claimEvent(spotPublishedNoticeKey(event.relatedEventId()), SPOT_PUBLISHED_NOTICE);
         Optional<Notification> notice = notifications.findById(noticeId);
         if (first && notice.isEmpty()) {
-            createInAppNotification(noticeId, userId, NotificationType.POINT_EARNED, reward, link);
+            createInAppNotification(noticeId, userId, NotificationType.POINT_EARNED, reward, link,
+                    event.occurredAt());
             return;
         }
         Optional<Notification> own = notice.filter(existing -> existing.isOwnedBy(userId));
@@ -233,11 +235,11 @@ public class NotificationApplicationService {
                 .orElse(null);
         if (parkingSpotId == null) {
             // No publication notice of this user still waiting for its reward, so this one is announced on its own.
-            createInAppNotification(userId, NotificationType.POINT_EARNED, reward, link);
+            createInAppNotification(userId, NotificationType.POINT_EARNED, reward, link, event.occurredAt());
             return;
         }
         rewriteNotification(noticeId, userId, NotificationType.SYSTEM,
-                spotPublishedVariables(parkingSpotId, reward), spotPublishedLink(parkingSpotId));
+                spotPublishedVariables(parkingSpotId, reward), spotPublishedLink(parkingSpotId), event.occurredAt());
     }
 
     /**
@@ -255,23 +257,24 @@ public class NotificationApplicationService {
         Map<String, String> cost = Map.of("points", Long.toString(event.points()));
         if (event.isRefund()) {
             if (related != null && PointsDeductedEvent.SOURCE_PARKING_CLAIMED.equals(event.sourceType())) {
-                noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, cost, false);
+                noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, cost, false,
+                        event.occurredAt());
             }
             return;
         }
         if (related != null && PointsDeductedEvent.SOURCE_PENALTY_ILLEGAL_RISK.equals(event.sourceType())) {
-            noticeDecision(related, event.userId(), DecisionNotice.SPOT_REJECTION, cost, true);
+            noticeDecision(related, event.userId(), DecisionNotice.SPOT_REJECTION, cost, true, event.occurredAt());
             return;
         }
         if (related != null && PointsDeductedEvent.ACCOUNT_PENALTY_SOURCES.contains(event.sourceType())) {
-            noticeDecision(related, event.userId(), DecisionNotice.ACCOUNT_DECISION, cost, true);
+            noticeDecision(related, event.userId(), DecisionNotice.ACCOUNT_DECISION, cost, true, event.occurredAt());
             return;
         }
         createInAppNotification(event.userId(), NotificationType.WARNING,
                 Map.of(
                         "messageKey", "pointsDeducted",
                         "points", Long.toString(event.points())),
-                Map.of("deeplink", "/reports"));
+                Map.of("deeplink", "/reports"), event.occurredAt());
     }
 
     /**
@@ -293,20 +296,22 @@ public class NotificationApplicationService {
             // The rule given back names the decision first: a claim's gain goes back with its undo, a penalty's
             // loss with its accepted appeal.
             if (related != null && TrustScoreUpdatedEvent.REASON_SPOT_CLAIMED_OWNER.equals(event.reason())) {
-                noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, change, true);
+                noticeDecision(related, event.userId(), DecisionNotice.CLAIM_UNDONE, change, true,
+                        event.occurredAt());
             } else if (related != null && increased) {
-                noticeDecision(related, event.userId(), DecisionNotice.APPEAL, change, true);
+                noticeDecision(related, event.userId(), DecisionNotice.APPEAL, change, true, event.occurredAt());
             }
             return;
         }
         if (related != null && !increased
                 && TrustScoreUpdatedEvent.REASON_SPOT_REJECTED_OWNER.equals(event.reason())) {
-            noticeDecision(related, event.userId(), DecisionNotice.SPOT_REJECTION, change, true);
+            noticeDecision(related, event.userId(), DecisionNotice.SPOT_REJECTION, change, true, event.occurredAt());
             return;
         }
         if (related != null && !increased
                 && TrustScoreUpdatedEvent.REASON_MODERATION_PENALTY.equals(event.reason())) {
-            noticeDecision(related, event.userId(), DecisionNotice.ACCOUNT_DECISION, change, true);
+            noticeDecision(related, event.userId(), DecisionNotice.ACCOUNT_DECISION, change, true,
+                    event.occurredAt());
             return;
         }
         // Good news is filed with the other score gains, so the clients neither warn nor list it under moderation.
@@ -316,7 +321,7 @@ public class NotificationApplicationService {
                         "previousScore", Integer.toString(event.previousScore()),
                         "newScore", Integer.toString(event.newScore()),
                         "direction", increased ? "increased" : "decreased"),
-                Map.of("deeplink", "/profile"));
+                Map.of("deeplink", "/profile"), event.occurredAt());
     }
 
     public void handleParkingSpotRejected(ParkingSpotRejectedEvent event) {
@@ -325,7 +330,7 @@ public class NotificationApplicationService {
         }
         noticeSpotRejection(event.ownerUserId(), event.parkingSpotId(), NotificationType.WARNING,
                 Map.of("messageKey", "spotRejectedIllegal"),
-                Map.of("deeplink", spotDeeplink(event.parkingSpotId())), false);
+                Map.of("deeplink", spotDeeplink(event.parkingSpotId())), false, event.occurredAt());
     }
 
     /**
@@ -357,11 +362,15 @@ public class NotificationApplicationService {
         if (event.isAppliedAfterEnd()) {
             rejection.put("appliedAfterEnd", "true");
         }
+        if (event.isOfPublishedSpot()) {
+            rejection.put("wasPublished", "true");
+        }
         UUID earlier = spotRejectionNoticeId(parkingSpotId);
         UUID noticeId = notifications.findByIdForUpdate(earlier).filter(n -> n.isOwnedBy(ownerUserId)).isPresent()
                 ? earlier
                 : decisionNoticeId(event.eventId());
-        foldIntoNotice(noticeId, event.eventId(), ownerUserId, DecisionNotice.SPOT_REJECTION, rejection, true);
+        foldIntoNotice(noticeId, event.eventId(), ownerUserId, DecisionNotice.SPOT_REJECTION, rejection, true,
+                event.occurredAt());
     }
 
     /**
@@ -390,7 +399,8 @@ public class NotificationApplicationService {
         Optional<Notification> notice = notifications.findById(noticeId);
         if (first && notice.isEmpty()) {
             createInAppNotification(noticeId, ownerUserId, NotificationType.SYSTEM,
-                    spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId));
+                    spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId),
+                    event.occurredAt());
             return;
         }
         Map<String, String> earlier = notice
@@ -400,7 +410,8 @@ public class NotificationApplicationService {
         if (earlier == null) {
             // No notice of this owner to join, so the publication is announced on its own.
             createInAppNotification(ownerUserId, NotificationType.SYSTEM,
-                    spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId));
+                    spotPublishedVariables(parkingSpotId, Map.of()), spotPublishedLink(parkingSpotId),
+                    event.occurredAt());
             return;
         }
         if ("spotPublished".equals(earlier.get("messageKey"))) {
@@ -408,7 +419,8 @@ public class NotificationApplicationService {
             return;
         }
         rewriteNotification(noticeId, ownerUserId, NotificationType.SYSTEM,
-                spotPublishedVariables(parkingSpotId, earlier), spotPublishedLink(parkingSpotId));
+                spotPublishedVariables(parkingSpotId, earlier), spotPublishedLink(parkingSpotId),
+                event.occurredAt());
     }
 
     /**
@@ -422,7 +434,7 @@ public class NotificationApplicationService {
         if (event.isLiveFailure()) {
             createInAppNotification(event.ownerUserId(), NotificationType.SYSTEM,
                     Map.of("messageKey", "spotReviewFailed"),
-                    Map.of("deeplink", "/my-spots"));
+                    Map.of("deeplink", "/my-spots"), event.occurredAt());
         }
     }
 
@@ -435,9 +447,9 @@ public class NotificationApplicationService {
      * belongs to a session the suspension did not end, and stays active. The user is told once (D-B8): a
      * moderator's suspension by its case's decision ({@link #handleModerationCaseResolved}), the admin panel's by
      * this event, with the case moderation-service records for it when auth-service names one (C3). auth-service's
-     * re-emission of an old suspension ends the sessions as well and is no news. So is any suspension while the
-     * user's newest notice about the account's status already says it is suspended ({@link #claimStatusChange}): a
-     * re-emission under an id this service does not derive, or the event replayed after its inbox row expired.
+     * re-emission of an old suspension ends the sessions as well and is no news. So is any suspension the user's
+     * notices about the account's status already tell ({@link #claimStatusChange}): a re-emission under an id this
+     * service does not derive, or the event replayed after its inbox row expired.
      */
     public void handleUserSuspended(UserSuspendedEvent event) {
         if (!claimEvent(event.eventId(), "UserSuspended")) {
@@ -450,7 +462,8 @@ public class NotificationApplicationService {
                 deviceTokens.save(token);
             }
         }
-        if (!event.announcesItself() || !claimStatusChange(event.userId(), SUSPENDED, event.eventId())) {
+        if (!event.announcesItself()
+                || !claimStatusChange(event.userId(), SUSPENDED, event.eventId(), event.occurredAt())) {
             return;
         }
         UUID caseId = event.announcedCaseId();
@@ -458,33 +471,40 @@ public class NotificationApplicationService {
                 Map.of("messageKey", "accountSuspended"),
                 caseId == null
                         ? Map.of("deeplink", "/reports")
-                        : Map.of("deeplink", "/reports", "caseId", caseId.toString()));
+                        : Map.of("deeplink", "/reports", "caseId", caseId.toString()),
+                event.occurredAt());
     }
 
     /**
-     * Whether a notice that the account is now {@code status} may be created (D-B8): the account's status is told
-     * once per change of the told status. Not while the user's newest account-status notice already says it,
-     * whichever source told it: {@code UserSuspended} or {@code UserRestored}, a moderator's suspension or restore
-     * decision, an accepted appeal that restored the account. A moderator's restore sends its decision and, since
-     * #993 (D-A5), a {@code UserRestored} without a case, on different partitions, so two threads can tell the same
-     * change at once: the user's status changes wait for each other ({@link NotificationLocks#lockAccountStatus}),
-     * so the second reads the first's notice and tells nothing. Each change also claims an inbox key derived from the
-     * change and the notice it follows, or, with no status notice before it, from its own event. The event's id there
-     * is defence in depth: nothing removes the newest status notice of a user who is not erased (the retention keeps
-     * it), but if it were ever missing while the inbox still held the key, one key for every first change would
-     * silence the next (review of #987). The fence runs before the lock and the key, so an erased user leaves none.
+     * Whether a notice that the account became {@code status} at {@code occurredAt} may be created (D-B8): the
+     * account's status is told once per change of the told status. Not when the user's account-status notice next to
+     * that time, before it or after it, already says it, whichever source told it: {@code UserSuspended} or
+     * {@code UserRestored}, a moderator's suspension or restore decision, an accepted appeal that restored the
+     * account. The time decides and not the order of arrival, because the notices stand in the list by their time: a
+     * suspension handled only after the restoration that ended it is told below that restoration, and the next real
+     * suspension is news again. A moderator's restore sends its decision and, since #993 (D-A5), a
+     * {@code UserRestored} without a case, on different partitions, so either can come first and two threads can tell
+     * the same change at once: the user's status changes wait for each other
+     * ({@link NotificationLocks#lockAccountStatus}), so the second reads the first's notice and tells nothing. Each
+     * change also claims an inbox key derived from the change and the notice it follows, or, with no status notice
+     * before it, from its own event. The event's id there is defence in depth: nothing removes the newest status
+     * notice of a user who is not erased (the retention keeps it), but if it were ever missing while the inbox still
+     * held the key, one key for every first change would silence the next (review of #987). The fence runs before the
+     * lock and the key, so an erased user leaves none.
      */
-    private boolean claimStatusChange(UUID userId, String status, UUID sourceEventId) {
+    private boolean claimStatusChange(UUID userId, String status, UUID sourceEventId, Instant occurredAt) {
         if (userId == null || ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
             return false;
         }
         locks.lockAccountStatus(userId);
-        Optional<Notification> newest = notifications.findLatestAccountStatusNotice(userId);
-        if (newest.map(notice -> status.equals(toldStatus(notice))).orElse(false)) {
+        Instant at = noticeTime(occurredAt);
+        Optional<Notification> before = notifications.findLastAccountStatusNoticeUntil(userId, at);
+        Optional<Notification> after = notifications.findFirstAccountStatusNoticeAfter(userId, at);
+        if (Stream.concat(before.stream(), after.stream()).anyMatch(notice -> status.equals(toldStatus(notice)))) {
             return false;
         }
         String change = ACCOUNT_STATUS_NOTICE + "|" + userId + "|" + status + "|after|"
-                + newest.map(notice -> notice.id().toString()).orElse("none|" + sourceEventId);
+                + before.map(notice -> notice.id().toString()).orElse("none|" + sourceEventId);
         return claimEvent(UUID.nameUUIDFromBytes(change.getBytes(StandardCharsets.UTF_8)), ACCOUNT_STATUS_NOTICE);
     }
 
@@ -502,12 +522,13 @@ public class NotificationApplicationService {
         if (!claimEvent(event.eventId(), "UserRestored")) {
             return;
         }
-        if (!event.announcesItself() || !claimStatusChange(event.userId(), RESTORED, event.eventId())) {
+        if (!event.announcesItself()
+                || !claimStatusChange(event.userId(), RESTORED, event.eventId(), event.occurredAt())) {
             return;
         }
         createInAppNotification(event.userId(), NotificationType.SYSTEM,
                 Map.of("messageKey", "accountRestored"),
-                Map.of("deeplink", "/profile"));
+                Map.of("deeplink", "/profile"), event.occurredAt());
     }
 
     /**
@@ -535,7 +556,7 @@ public class NotificationApplicationService {
         if (ModerationDecisionReversedEvent.ACTION_SUSPEND_USER.equals(event.resolutionAction())) {
             reversal.put(DecisionNotice.SUSPENSION_REVERSED, "true");
         }
-        noticeDecision(event.eventId(), event.userId(), DecisionNotice.APPEAL, reversal, true);
+        noticeDecision(event.eventId(), event.userId(), DecisionNotice.APPEAL, reversal, true, event.occurredAt());
     }
 
     /**
@@ -551,7 +572,7 @@ public class NotificationApplicationService {
             return;
         }
         noticeDecision(event.eventId(), event.ownerUserId(), DecisionNotice.CLAIM_UNDONE,
-                Map.of("parkingSpotId", event.spotId().toString()), true);
+                Map.of("parkingSpotId", event.spotId().toString()), true, event.occurredAt());
     }
 
     // --- Auth user events (parkio.auth.user) ---
@@ -606,11 +627,11 @@ public class NotificationApplicationService {
             }
         }
         if (event.appealId() == null) {
-            announce(event.userId(), DecisionNotice.APPEAL, outcome);
+            announce(event.userId(), DecisionNotice.APPEAL, outcome, event.occurredAt());
             return;
         }
         noticeDecision(ModerationDecisionReversedEvent.eventIdFor(event.appealId()), event.userId(),
-                DecisionNotice.APPEAL, outcome, true);
+                DecisionNotice.APPEAL, outcome, true, event.occurredAt());
     }
 
     /**
@@ -619,8 +640,8 @@ public class NotificationApplicationService {
      * event for and which join this notice whichever comes first. A decision the user can appeal carries its
      * {@code caseId}, so the apps can open the appeal for that case: moderation-service decides that
      * ({@code appealable}) with the rule its appeal endpoint applies. A decision on a spot is told by
-     * parking-service's events. A restore is not told when the account's newest status notice already says
-     * restored, such as the {@code UserRestored} a moderator's restore sends beside it ({@link #claimStatusChange}).
+     * parking-service's events. A restore is not told when the account's status notices already say so, such as the
+     * one of the {@code UserRestored} a moderator's restore sends beside it ({@link #claimStatusChange}).
      */
     public void handleModerationCaseResolved(ModerationCaseResolvedEvent event) {
         if (!claimEvent(event.eventId(), "ModerationCaseResolved")) {
@@ -638,10 +659,11 @@ public class NotificationApplicationService {
             decision.put("caseId", event.caseId().toString());
         }
         if (ModerationCaseResolvedEvent.ACTION_RESTORE_USER.equals(event.action())
-                && !claimStatusChange(event.targetId(), RESTORED, event.eventId())) {
+                && !claimStatusChange(event.targetId(), RESTORED, event.eventId(), event.occurredAt())) {
             return;
         }
-        noticeDecision(event.eventId(), event.targetId(), DecisionNotice.ACCOUNT_DECISION, decision, true);
+        noticeDecision(event.eventId(), event.targetId(), DecisionNotice.ACCOUNT_DECISION, decision, true,
+                event.occurredAt());
     }
 
     // --- Queries / commands ---
@@ -793,7 +815,8 @@ public class NotificationApplicationService {
     public Notification createSmartReturnPrompt(UUID userId) {
         return createInAppNotification(userId, NotificationType.SMART_RETURN_PROMPT,
                 Map.of("messageKey", "smartReturnPrompt"),
-                Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return"));
+                Map.of("action", "SMART_RETURN_TODAY", "deeplink", "/profile?section=smart-return"),
+                clock.instant());
     }
 
     /**
@@ -812,7 +835,8 @@ public class NotificationApplicationService {
     public Notification createSmartReturnParkingAvailable(UUID userId, String areaLabel) {
         return createInAppNotification(userId, NotificationType.SMART_RETURN_AVAILABLE,
                 Map.of("messageKey", "smartReturnAvailable"),
-                Map.of("action", "SMART_RETURN_MAP", "deeplink", "/map?smartReturn=1"));
+                Map.of("action", "SMART_RETURN_MAP", "deeplink", "/map?smartReturn=1"),
+                clock.instant());
     }
 
     /**
@@ -837,7 +861,8 @@ public class NotificationApplicationService {
                         "stage", stage),
                 Map.of(
                         "action", "PARKING_SESSION_CONFIRM",
-                        "deeplink", "/map?parkingSession=active"));
+                        "deeplink", "/map?parkingSession=active"),
+                event.occurredAt());
     }
 
     // --- Internals ---
@@ -854,19 +879,19 @@ public class NotificationApplicationService {
      */
     private void noticeSpotRejection(UUID ownerUserId, UUID parkingSpotId, NotificationType type,
                                      Map<String, String> variables, Map<String, String> metadata,
-                                     boolean supersedesEarlierNotice) {
+                                     boolean supersedesEarlierNotice, Instant occurredAt) {
         if (ownerUserId == null || !ownerFence.admitWrite(ownerUserId)) {
             return;
         }
         if (parkingSpotId == null) {
-            createInAppNotification(ownerUserId, type, variables, metadata);
+            createInAppNotification(ownerUserId, type, variables, metadata, occurredAt);
             return;
         }
         UUID noticeId = spotRejectionNoticeId(parkingSpotId);
         boolean first = claimEvent(spotRejectionNoticeKey(parkingSpotId), SPOT_REJECTION_NOTICE);
         Optional<Notification> notice = notifications.findById(noticeId);
         if (first && notice.isEmpty()) {
-            createInAppNotification(noticeId, ownerUserId, type, variables, metadata);
+            createInAppNotification(noticeId, ownerUserId, type, variables, metadata, occurredAt);
             return;
         }
         if (!supersedesEarlierNotice) {
@@ -874,7 +899,8 @@ public class NotificationApplicationService {
         }
         notice.filter(existing -> existing.isOwnedBy(ownerUserId))
                 .filter(existing -> !variables.get("messageKey").equals(existing.metadata().get("messageKey")))
-                .ifPresent(existing -> rewriteNotification(noticeId, ownerUserId, type, variables, metadata));
+                .ifPresent(existing -> rewriteNotification(noticeId, ownerUserId, type, variables, metadata,
+                        occurredAt));
     }
 
     static UUID spotRejectionNoticeKey(UUID parkingSpotId) {
@@ -914,15 +940,15 @@ public class NotificationApplicationService {
      * The fence runs before the key, so an erased user leaves none.
      */
     private void noticeDecision(UUID decisionId, UUID userId, DecisionNotice kind, Map<String, String> facts,
-                                boolean mayCreate) {
+                                boolean mayCreate, Instant occurredAt) {
         if (userId == null || ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
             return;
         }
-        foldIntoNotice(decisionNoticeId(decisionId), decisionId, userId, kind, facts, mayCreate);
+        foldIntoNotice(decisionNoticeId(decisionId), decisionId, userId, kind, facts, mayCreate, occurredAt);
     }
 
     private void foldIntoNotice(UUID noticeId, UUID decisionId, UUID userId, DecisionNotice kind,
-                                Map<String, String> facts, boolean mayCreate) {
+                                Map<String, String> facts, boolean mayCreate, Instant occurredAt) {
         claimEvent(decisionNoticeKey(decisionId), DECISION_NOTICE);
         locks.lockDecision(decisionId);
         Optional<Notification> notice = notifications.findByIdForUpdate(noticeId);
@@ -931,7 +957,8 @@ public class NotificationApplicationService {
                 Map<String, String> known = new LinkedHashMap<>(heldFacts.release(decisionId, userId));
                 known.putAll(facts);
                 DecisionNotice.Content content = kind.compose(known);
-                createInAppNotification(noticeId, userId, content.type(), content.variables(), content.metadata());
+                createInAppNotification(noticeId, userId, content.type(), content.variables(), content.metadata(),
+                        occurredAt);
             } else {
                 // Not told alone, and no notice to join yet: held until an event of the decision creates it. Who may
                 // be told is known only then (the owner's and the claimer's points taken back look alike).
@@ -943,7 +970,7 @@ public class NotificationApplicationService {
             // Another user's notice of the decision, such as the owner's of a claim whose claimer's reward was taken
             // back: what this user may be told is told on its own.
             if (mayCreate) {
-                announce(userId, kind, facts);
+                announce(userId, kind, facts, occurredAt);
             }
             return;
         }
@@ -955,13 +982,13 @@ public class NotificationApplicationService {
         known.keySet().removeAll(RENDERED_KEYS);
         known.putAll(facts);
         DecisionNotice.Content content = kind.compose(known);
-        rewriteNotification(noticeId, userId, content.type(), content.variables(), content.metadata());
+        rewriteNotification(noticeId, userId, content.type(), content.variables(), content.metadata(), occurredAt);
     }
 
     /** A notice of a decision that has no notice to join. */
-    private void announce(UUID userId, DecisionNotice kind, Map<String, String> facts) {
+    private void announce(UUID userId, DecisionNotice kind, Map<String, String> facts, Instant occurredAt) {
         DecisionNotice.Content content = kind.compose(facts);
-        createInAppNotification(userId, content.type(), content.variables(), content.metadata());
+        createInAppNotification(userId, content.type(), content.variables(), content.metadata(), occurredAt);
     }
 
     static UUID decisionNoticeKey(UUID decisionId) {
@@ -998,37 +1025,53 @@ public class NotificationApplicationService {
         return Map.of("deeplink", "/spots/" + parkingSpotId);
     }
 
+    /**
+     * The time a notice carries: its event's, so a notice handled late stands where it belongs in the list, says how
+     * old it is, and is not pushed once it is older than the push limit ({@link NotificationDeliveryService}). An
+     * event without a time (auth-service sends the epoch for one it does not know), or from a producer whose clock
+     * is ahead, is told as of now.
+     */
+    private Instant noticeTime(Instant occurredAt) {
+        Instant now = clock.instant();
+        boolean unknown = occurredAt == null || !occurredAt.isAfter(Instant.EPOCH);
+        return unknown || occurredAt.isAfter(now) ? now : occurredAt;
+    }
+
     private Notification createInAppNotification(UUID userId, NotificationType type, Map<String, String> variables,
-                                                Map<String, String> metadata) {
-        return createInAppNotification(UUID.randomUUID(), userId, type, variables, metadata);
+                                                Map<String, String> metadata, Instant occurredAt) {
+        return createInAppNotification(UUID.randomUUID(), userId, type, variables, metadata, occurredAt);
     }
 
     private record Rendered(NotificationTemplate.RenderedContent content, Map<String, String> metadata) {
     }
 
     private Notification createInAppNotification(UUID id, UUID userId, NotificationType type,
-                                                Map<String, String> variables, Map<String, String> metadata) {
+                                                Map<String, String> variables, Map<String, String> metadata,
+                                                Instant occurredAt) {
         // The sentinel stands for erased users (D-P7): moderation-service names it where an appeal's or a case's
         // user was erased, and nobody is behind it.
         if (ERASED_OWNER_SENTINEL.equals(userId) || !ownerFence.admitWrite(userId)) {
             return null;
         }
-        Instant now = clock.instant();
         Rendered rendered = render(userId, type, variables, metadata);
         Notification notification = notifications.save(new Notification(id, userId, type, NotificationChannel.IN_APP,
                 rendered.content().title(), rendered.content().body(), rendered.metadata(), NotificationStatus.SENT,
-                now, null, null));
-        outbox.append(NotificationCreatedEvent.of(notification, now));
+                noticeTime(occurredAt), null, null));
+        // Its own event says when the notice was written: analytics-service counts the notices of a day by it.
+        outbox.append(NotificationCreatedEvent.of(notification, clock.instant()));
         delivery.enqueuePushDelivery(notification);
         return notification;
     }
 
-    /** Replaces what a notice says and keeps its row: no new notification event and no second push. */
+    /**
+     * Replaces what a notice says and keeps its row: no new notification event and no second push. The notice of
+     * several events has the time of the earliest, whichever of them is handled first.
+     */
     private void rewriteNotification(UUID id, UUID userId, NotificationType type, Map<String, String> variables,
-                                     Map<String, String> metadata) {
+                                     Map<String, String> metadata, Instant occurredAt) {
         Rendered rendered = render(userId, type, variables, metadata);
         notifications.rewriteContent(id, userId, type, rendered.content().title(), rendered.content().body(),
-                rendered.metadata());
+                rendered.metadata(), noticeTime(occurredAt));
     }
 
     private Rendered render(UUID userId, NotificationType type, Map<String, String> variables,

@@ -56,8 +56,8 @@ class WaitlistAdmissionPathTest {
         hasher = new WaitlistHasher(properties);
         when(rateLimiter.check(anyString(), anyString())).thenReturn(Mono.empty());
         when(rateLimiter.checkTokenAttempt(anyString())).thenReturn(Mono.empty());
-        service = new WaitlistApplicationService(repository, hasher, rateLimiter, emailSender, properties,
-                mock(WaitlistOpsNotifier.class), TransactionOperations.withoutTransaction(),
+        service = new WaitlistApplicationService(repository, hasher, rateLimiter, emailSender,
+                () -> Optional.of(() -> { }), properties, mock(WaitlistOpsNotifier.class), TransactionOperations.withoutTransaction(),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -68,7 +68,7 @@ class WaitlistAdmissionPathTest {
             onEventLoop.add(Schedulers.isInNonBlockingThread());
             return Optional.empty();
         });
-        when(repository.insertPendingIfAbsent(any())).thenAnswer(call -> {
+        when(repository.insertPendingIfAbsent(any(), any())).thenAnswer(call -> {
             onEventLoop.add(Schedulers.isInNonBlockingThread());
             return false;
         });

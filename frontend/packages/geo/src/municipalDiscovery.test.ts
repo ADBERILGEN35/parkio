@@ -285,6 +285,18 @@ describe('availability buckets follow the aged presentation (#669)', () => {
     expect(municipalAvailabilityBucket(live, after(15 * 60_000))).toBe('unknown');
   });
 
+  it('counts a car park that is closed now as not available, instead of unknown (DQ-1)', () => {
+    const closed = {
+      ...live,
+      openState: 'CLOSED' as const,
+      availableSpaces: null,
+      freshness: 'UNAVAILABLE' as const,
+      availabilityFreshness: 'UNAVAILABLE' as const,
+    };
+    expect(municipalAvailabilityBucket(closed, after(60_000))).toBe('unavailable');
+    expect(municipalAvailabilityBucket(closed, after(15 * 60_000))).toBe('unknown');
+  });
+
   it('keeps a just-received live facility available on a device clock 20 min ahead', () => {
     const receivedAtMs = OBSERVED_MS + 21 * 60_000;
     expect(municipalAvailabilityBucket(live, { nowMs: receivedAtMs, receivedAtMs })).toBe(

@@ -28,6 +28,7 @@ class RetentionCleanupJobTest {
         jdbc.execute("DROP TABLE IF EXISTS inbox_events");
         jdbc.execute("DROP TABLE IF EXISTS parking_spot_search_logs");
         jdbc.execute("DROP TABLE IF EXISTS parking_spot_view_logs");
+        jdbc.execute("DROP TABLE IF EXISTS parking_spot_claims");
         jdbc.execute("""
                 CREATE TABLE outbox_events (
                     id UUID PRIMARY KEY,
@@ -61,6 +62,40 @@ class RetentionCleanupJobTest {
                     created_at TIMESTAMP WITH TIME ZONE NOT NULL
                 )
                 """);
+        jdbc.execute("""
+                CREATE TABLE parking_spot_claims (
+                    id UUID PRIMARY KEY,
+                    user_id UUID NOT NULL,
+                    spot_id UUID NOT NULL,
+                    claimed_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                    given_back_at TIMESTAMP WITH TIME ZONE
+                )
+                """);
+    }
+
+    /** The claim limits look back a day; no switch keeps older claims, and a backlog drains in batches. */
+    @Test
+    void claimsOlderThanTwoDaysGoAlsoWithEveryOtherCleanupOff() {
+        for (int claim = 0; claim < 3; claim++) {
+            insertClaim(NOW.minus(Duration.ofDays(3 + claim)));
+        }
+        UUID kept = insertClaim(NOW.minus(Duration.ofDays(2)));
+        UUID recent = insertClaim(NOW.minus(Duration.ofHours(23)));
+        RetentionCleanupJob job = new RetentionCleanupJob(
+                jdbc, fixedClock(), false, false, false, Duration.ofDays(7), Duration.ofDays(30),
+                Duration.ofDays(30), 1, 1, 2);
+
+        job.cleanup();
+        assertThat(ids("parking_spot_claims")).hasSize(3).contains(kept, recent);
+        job.cleanup();
+        assertThat(ids("parking_spot_claims")).containsExactlyInAnyOrder(kept, recent);
+    }
+
+    private UUID insertClaim(Instant claimedAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO parking_spot_claims (id, user_id, spot_id, claimed_at) VALUES (?, ?, ?, ?)",
+                id, UUID.randomUUID(), UUID.randomUUID(), Timestamp.from(claimedAt));
+        return id;
     }
 
     @Test

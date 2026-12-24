@@ -4,6 +4,7 @@ import {
   MUNICIPAL_LIVE_AGING_AFTER_MS,
   MUNICIPAL_LIVE_STALE_AFTER_MS,
   municipalAvailabilityCopyKey,
+  municipalClosedNow,
   municipalFreshnessCopyKey,
   municipalObservationAgeMs,
   municipalOccupancyPresentationKind,
@@ -216,6 +217,39 @@ describe('client-side aging of cached live occupancy (#669)', () => {
     it('never reports a negative age', () => {
       expect(municipalObservationAgeMs(live(), behind(0))).toBe(0);
       expect(municipalObservationAgeMs(live(), behind(3 * MINUTE))).toBe(3 * MINUTE);
+    });
+  });
+
+  describe('a car park that the city calls closed (DQ-1)', () => {
+    const closed = live({
+      openState: 'CLOSED',
+      availableSpaces: null,
+      freshness: 'UNAVAILABLE',
+      availabilityFreshness: 'UNAVAILABLE',
+    });
+
+    it('is closed as long as the reading holds, and only out of date after that', () => {
+      expect(municipalClosedNow(closed)).toBe(true);
+      expect(municipalClosedNow(closed, synced(15 * MINUTE - SECOND))).toBe(true);
+      expect(municipalOccupancyPresentationKind(closed, synced(15 * MINUTE - SECOND))).toBe('static');
+      expect(municipalClosedNow(closed, synced(15 * MINUTE))).toBe(false);
+      expect(municipalOccupancyPresentationKind(closed, synced(15 * MINUTE))).toBe('stale_live');
+    });
+
+    it.each([
+      ['20 minutes ahead', 21 * MINUTE],
+      ['20 minutes behind', -19 * MINUTE],
+    ])('counts from its receipt on a device clock that is %s', (_, offset) => {
+      const receivedAtMs = OBSERVED_MS + offset;
+      expect(municipalClosedNow(closed, { nowMs: receivedAtMs + 14 * MINUTE, receivedAtMs })).toBe(true);
+      expect(municipalClosedNow(closed, { nowMs: receivedAtMs + 15 * MINUTE, receivedAtMs })).toBe(false);
+    });
+
+    it('is not worked out from anything but that word', () => {
+      for (const openState of ['OPEN', null, undefined] as const) {
+        expect(municipalClosedNow({ ...closed, openState }, synced(MINUTE))).toBe(false);
+        expect(municipalOccupancyPresentationKind({ ...closed, openState }, synced(15 * MINUTE))).toBe('static');
+      }
     });
   });
 

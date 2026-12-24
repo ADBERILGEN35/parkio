@@ -11,10 +11,11 @@ import { accountMutationKey, useSignedInAccount } from '@/data/hooks/useAccountM
 import { reportsKeys } from '@/data/keys';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { isFinalAppealError, mapAppealError } from './appealErrors';
 
 const TEXTAREA_CLASS =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ring-1 ring-outline-variant/40 placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm placeholder:text-outline focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 export interface AppealFormProps {
   readonly caseId: string;
@@ -59,8 +60,10 @@ export function AppealForm({
     defaultValues: { caseId, note: initialNote },
   });
 
-  // Set before the request goes: two presses in one moment, before the disabled form shows, send one.
+  const submitRef = useRef<HTMLButtonElement>(null);
+  // Set before the request goes: two presses in one moment, before the busy button shows, send one.
   const inFlight = useRef(false);
+  const onPage = useOnPage();
   // Not `useAccountMutation`: a suspended person's app session can end before the answer, and the
   // outcome is told all the same.
   const { accountId, isAnotherSignedIn } = useSignedInAccount();
@@ -85,12 +88,11 @@ export function AppealForm({
         return;
       }
       if (isFinalAppealError(error)) {
-        // The list was stale: read it again so the decision no longer offers an appeal. The inline
-        // message below explains why, so no second, generic toast.
+        // The list was stale: read it again so the decision no longer offers an appeal.
         onClosed?.();
         return;
       }
-      showError(t('parking:reports.appealError'));
+      if (!onPage.current) showError(t('parking:reports.appealError'));
     },
   });
 
@@ -106,7 +108,11 @@ export function AppealForm({
     appealMutation.mutate(values);
   };
   const onSubmit = handleSubmit((values) => send(values, false));
-  const onSendWithoutNote = handleSubmit((values) => send(values, true));
+  const onSendWithoutNote = handleSubmit((values) => {
+    // This button goes away with its question: the keyboard goes on from the one that says "sending".
+    submitRef.current?.focus();
+    send(values, true);
+  });
 
   const appealClosed = appealMutation.isError && isFinalAppealError(appealMutation.error);
   const noteLength = watch('note')?.length ?? 0;
@@ -120,10 +126,7 @@ export function AppealForm({
   return (
     <>
       <form onSubmit={onSubmit}>
-        <fieldset
-          disabled={appealMutation.isPending || appealClosed}
-          className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0"
-        >
+        <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <Input
             label={t('parking:reports.caseId')}
             readOnly
@@ -137,6 +140,8 @@ export function AppealForm({
             <textarea
               rows={3}
               maxLength={APPEAL_NOTE_MAX_LENGTH}
+              // Not `disabled`: the keyboard may be here, and the note stays readable.
+              readOnly={appealMutation.isPending || appealClosed}
               aria-describedby={errors.note ? `${noteCounterId} ${noteErrorId}` : noteCounterId}
               aria-invalid={errors.note ? true : undefined}
               className={TEXTAREA_CLASS}
@@ -161,7 +166,7 @@ export function AppealForm({
           ) : null}
 
           <div className="flex flex-wrap gap-sm">
-            <Button type="submit" disabled={appealMutation.isPending}>
+            <Button ref={submitRef} type="submit" busy={appealMutation.isPending} aria-disabled={appealClosed}>
               {appealMutation.isPending ? t('parking:reports.submitting') : t('parking:reports.submitAppeal')}
             </Button>
             {askedAboutEmptyNote ? (
@@ -177,6 +182,7 @@ export function AppealForm({
           <FriendlyApiErrorMessage
             error={appealMutation.error}
             mapper={(error) => mapAppealError(error, t)}
+            fallback={t('parking:reports.appealError')}
           />
         </div>
       ) : null}

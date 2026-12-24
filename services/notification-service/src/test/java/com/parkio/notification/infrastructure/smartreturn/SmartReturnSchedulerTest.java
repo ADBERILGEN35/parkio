@@ -50,6 +50,8 @@ class SmartReturnSchedulerTest {
     private static final String RUNS_FAILED = "parkio.smart_return.morning_prompt_runs_failed_total";
     private static final Duration BUDGET = Duration.ofSeconds(60);
     private static final String CRON = "0 */5 8-10 * * *";
+    private static final Duration MAX_LATE = Duration.ofMinutes(60);
+    private static final String TOO_LATE = "parkio.smart_return.return_checks_too_late_total";
 
     private SmartReturnUserClient users;
     private SmartReturnParkingClient parking;
@@ -72,13 +74,13 @@ class SmartReturnSchedulerTest {
         notifications = mock(NotificationApplicationService.class);
         scheduler = new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
-                true, true, "UTC", 100, 10, BUDGET, CRON);
+                true, true, "UTC", 100, 10, BUDGET, CRON, MAX_LATE);
     }
 
     @Test
     void morningPromptClaimsAndCreatesPromptOnce() {
         UUID user = UUID.randomUUID();
-        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), 100))
+        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), null, 100))
                 .thenReturn(List.of(new SmartReturnUserClient.PromptCandidate(user)));
 
         SmartReturnSchedulerTickSummary summary = scheduler.sendMorningPrompts();
@@ -92,13 +94,14 @@ class SmartReturnSchedulerTest {
 
     @Test
     void morningPromptWithNoClaimedCandidatesSendsNothing() {
-        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), 100)).thenReturn(List.of());
+        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), null, 100)).thenReturn(List.of());
 
         SmartReturnSchedulerTickSummary summary = scheduler.sendMorningPrompts();
 
         assertThat(summary.enabled()).isTrue();
         assertThat(summary.eligibleUsers()).isZero();
         assertThat(summary.notificationsCreated()).isZero();
+        assertThat(summary.failures()).isZero();
         verify(notifications, never()).createSmartReturnPrompt(any());
     }
 
@@ -117,7 +120,7 @@ class SmartReturnSchedulerTest {
         for (UUID user : eligible) {
             verify(notifications, times(1)).createSmartReturnPrompt(user);
         }
-        verify(users, times(3)).claimDuePrompts(LocalDate.of(2026, 6, 6), 100);
+        verify(users, times(3)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
     }
 
     /** #732: user-service marks each claimed user for the day, so a repeated or retried run prompts no one twice. */
@@ -201,13 +204,13 @@ class SmartReturnSchedulerTest {
         }).when(notifications).createSmartReturnPrompt(any());
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         SmartReturnScheduler slow = new SmartReturnScheduler(users, parking, notifications, clock, registry,
-                true, true, "UTC", 2, 10, BUDGET, CRON);
+                true, true, "UTC", 2, 10, BUDGET, CRON, MAX_LATE);
 
         SmartReturnSchedulerTickSummary first = slow.sendMorningPrompts();
 
         // The first batch's two prompts use the 60 s: no second batch is claimed.
         assertThat(first.notificationsCreated()).isEqualTo(2);
-        verify(users, times(1)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(users, times(1)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
         assertThat(registry.counter(CAPPED, "reason", "time").count()).isEqualTo(1.0);
 
         slow.sendMorningPrompts();
@@ -249,7 +252,7 @@ class SmartReturnSchedulerTest {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
         new SmartReturnScheduler(users, parking, notifications, clock, registry,
-                true, true, "UTC", 2, 10, BUDGET, CRON).sendMorningPrompts();
+                true, true, "UTC", 2, 10, BUDGET, CRON, MAX_LATE).sendMorningPrompts();
 
         assertThat(warnings()).singleElement().satisfies(message -> assertThat(message)
                 .contains("last run of the day")
@@ -481,7 +484,8 @@ class SmartReturnSchedulerTest {
         eligibleUsers(5);
 
         new SmartReturnScheduler(users, parking, notifications, Clock.fixed(Instant.parse("2026-06-06T08:00:00Z"),
-                ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 2, 2, BUDGET, "-").sendMorningPrompts();
+                ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 2, 2, BUDGET, "-", MAX_LATE)
+                .sendMorningPrompts();
 
         assertThat(warnings()).singleElement().satisfies(message -> assertThat(message).contains("last run of the day"));
     }
@@ -498,7 +502,7 @@ class SmartReturnSchedulerTest {
 
         SmartReturnSchedulerTickSummary summary = scheduler(NOW, 2, 10, registry).sendMorningPrompts();
 
-        verify(this.users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(this.users, times(2)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
         verify(notifications, times(1)).createSmartReturnPrompt(users.get(0));
         verify(notifications, times(1)).createSmartReturnPrompt(users.get(1));
         verify(notifications, never()).createSmartReturnPrompt(users.get(2));
@@ -515,7 +519,7 @@ class SmartReturnSchedulerTest {
         List<UUID> all = List.of(UUID.fromString("00000000-0000-4000-8000-000000000001"),
                 UUID.fromString("00000000-0000-4000-8000-000000000002"),
                 UUID.fromString("00000000-0000-4000-8000-000000000003"));
-        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenReturn(
+        when(users.claimDuePrompts(any(LocalDate.class), any(), anyInt())).thenReturn(
                 List.of(new SmartReturnUserClient.PromptCandidate(all.get(0)), new SmartReturnUserClient.PromptCandidate(all.get(1))),
                 List.of(new SmartReturnUserClient.PromptCandidate(all.get(1)), new SmartReturnUserClient.PromptCandidate(all.get(2))));
 
@@ -524,7 +528,7 @@ class SmartReturnSchedulerTest {
         for (UUID user : all) {
             verify(notifications, times(1)).createSmartReturnPrompt(user);
         }
-        verify(users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(users, times(2)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
         assertThat(summary.eligibleUsers()).isEqualTo(3);
         assertThat(summary.notificationsCreated()).isEqualTo(3);
         assertThat(summary.failures()).isEqualTo(1);
@@ -545,7 +549,8 @@ class SmartReturnSchedulerTest {
         Duration[] outOfBounds = {Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMinutes(5).plusSeconds(1)};
         for (Duration budget : outOfBounds) {
             assertThatThrownBy(() -> new SmartReturnScheduler(users, parking, notifications,
-                    Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 100, 10, budget, CRON))
+                    Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), true, true, "UTC", 100, 10, budget, CRON,
+                    MAX_LATE))
                     .as("budget " + budget)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("morning-prompt-run-budget");
@@ -589,14 +594,14 @@ class SmartReturnSchedulerTest {
     void featureFlagOffPreventsSchedulerWork() {
         SmartReturnScheduler disabled = new SmartReturnScheduler(users, parking, notifications,
                 Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
-                false, true, "UTC", 100, 10, BUDGET, CRON);
+                false, true, "UTC", 100, 10, BUDGET, CRON, MAX_LATE);
 
         SmartReturnSchedulerTickSummary morningSummary = disabled.sendMorningPrompts();
         SmartReturnSchedulerTickSummary returnSummary = disabled.runReturnChecks();
 
         assertThat(morningSummary.enabled()).isFalse();
         assertThat(returnSummary.enabled()).isFalse();
-        verify(users, never()).claimDuePrompts(LocalDate.of(2026, 6, 6), 100);
+        verify(users, never()).claimDuePrompts(LocalDate.of(2026, 6, 6), null, 100);
         verify(users, never()).claimDueReturnChecks(NOW, 100);
     }
 
@@ -725,6 +730,96 @@ class SmartReturnSchedulerTest {
         verify(users, times(1)).completeReturnCheck(user, CLAIMED_AT, true, NOW);
     }
 
+    /**
+     * FL-7: the check is handed out until the end of the day, so after an outage it can come hours after the planned
+     * return. The user is home then: the check ends without a search and without a notice.
+     */
+    @Test
+    void aCheckLongAfterThePlannedReturnEndsWithoutANotice() {
+        UUID late = UUID.randomUUID();
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        when(users.claimDueReturnChecks(NOW, 100))
+                .thenReturn(List.of(candidateBackAt(late, NOW.minus(Duration.ofHours(4)))));
+        spotsNearEveryHome();
+
+        SmartReturnSchedulerTickSummary summary = scheduler(NOW, 100, 10, registry).runReturnChecks();
+
+        verifyNoAvailabilityNotification();
+        verify(parking, never()).searchNearby(any(), anyDouble(), anyDouble(), anyInt(), anyInt());
+        verify(users).completeReturnCheck(late, CLAIMED_AT, false, NOW);
+        assertThat(registry.counter(TOO_LATE).count()).isEqualTo(1.0);
+        assertThat(registry.counter("parkio.smart_return.return_checks_no_spots_total").count()).isZero();
+        assertThat(summary.returnChecksClaimed()).isEqualTo(1);
+        assertThat(summary.tooLate()).isEqualTo(1);
+        assertThat(summary.noSpots()).isZero();
+        assertThat(summary.notificationsCreated()).isZero();
+        assertThat(summary.failures()).isZero();
+    }
+
+    @Test
+    void aCheckUpToTheLimitAfterThePlannedReturnStillLooksForSpots() {
+        UUID atTheLimit = UUID.randomUUID();
+        UUID withoutATime = UUID.randomUUID();
+        Instant limit = NOW.minus(MAX_LATE);
+        when(users.claimDueReturnChecks(NOW, 100))
+                .thenReturn(List.of(candidateBackAt(atTheLimit, limit), candidateBackAt(withoutATime, null)));
+        spotsNearEveryHome();
+
+        scheduler.runReturnChecks();
+
+        verify(notifications).createSmartReturnParkingAvailable(atTheLimit, "Konak", limit);
+        verify(notifications).createSmartReturnParkingAvailable(withoutATime, "Konak", null);
+    }
+
+    /** A slow tick: the time that counts is the one at which a candidate has its turn, not the start of the tick. */
+    @Test
+    void aCandidateThatGrowsTooLateWhileItsTickRunsGetsNoNotice() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        Instant limit = NOW.minus(MAX_LATE);
+        MutableClock clock = new MutableClock(NOW);
+        when(users.claimDueReturnChecks(NOW, 100))
+                .thenReturn(List.of(candidateBackAt(first, limit), candidateBackAt(second, limit)));
+        when(parking.searchNearby(any(), anyDouble(), anyDouble(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            clock.advance(Duration.ofSeconds(10));
+            return List.of(spot());
+        });
+
+        SmartReturnSchedulerTickSummary summary =
+                scheduler(clock, 100, 10, new SimpleMeterRegistry()).runReturnChecks();
+
+        verify(notifications).createSmartReturnParkingAvailable(first, "Konak", limit);
+        verify(notifications, never()).createSmartReturnParkingAvailable(second, "Konak", limit);
+        // Completed with the time it was given up at, so that the apps can tell it from a check that found nothing.
+        verify(users).completeReturnCheck(second, CLAIMED_AT, false, NOW.plusSeconds(10));
+        assertThat(summary.notificationsCreated()).isEqualTo(1);
+        assertThat(summary.tooLate()).isEqualTo(1);
+    }
+
+    @Test
+    void aLimitOfZeroOrLessIsRefused() {
+        for (Duration limit : new Duration[] {Duration.ZERO, Duration.ofMinutes(-1), null}) {
+            assertThatThrownBy(() -> new SmartReturnScheduler(users, parking, notifications,
+                    Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(),
+                    true, true, "UTC", 100, 10, BUDGET, CRON, limit))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("parkio.smart-return.scheduler.return-check-max-late");
+        }
+    }
+
+    private void spotsNearEveryHome() {
+        when(parking.searchNearby(any(), anyDouble(), anyDouble(), anyInt(), anyInt())).thenReturn(List.of(spot()));
+    }
+
+    private static SmartReturnParkingClient.NearbySpot spot() {
+        return new SmartReturnParkingClient.NearbySpot(UUID.randomUUID(), "Konak", "AVAILABLE", NOW.plusSeconds(900));
+    }
+
+    private static SmartReturnUserClient.ReturnCheckCandidate candidateBackAt(UUID user, Instant expectedReturnAt) {
+        return new SmartReturnUserClient.ReturnCheckCandidate(
+                user, 38.4237, 27.1428, "Saved home area", 1000, expectedReturnAt, false, CLAIMED_AT);
+    }
+
     private SmartReturnScheduler scheduler(Instant now, int batchSize) {
         return scheduler(now, batchSize, 10, new SimpleMeterRegistry());
     }
@@ -736,7 +831,7 @@ class SmartReturnSchedulerTest {
     /** One scheduler for several runs, as Spring keeps it; the test moves the clock between them. */
     private SmartReturnScheduler scheduler(Clock clock, int batchSize, int maxBatches, MeterRegistry registry) {
         return new SmartReturnScheduler(users, parking, notifications, clock, registry,
-                true, true, "UTC", batchSize, maxBatches, BUDGET, CRON);
+                true, true, "UTC", batchSize, maxBatches, BUDGET, CRON, MAX_LATE);
     }
 
     /**
@@ -755,12 +850,12 @@ class SmartReturnSchedulerTest {
             promptedOn.put(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)), null);
         }
         AtomicInteger calls = new AtomicInteger();
-        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> {
+        when(users.claimDuePrompts(any(LocalDate.class), any(), anyInt())).thenAnswer(invocation -> {
             if (failing.contains(calls.incrementAndGet())) {
                 throw new IllegalStateException("synthetic claim failure");
             }
             LocalDate day = invocation.getArgument(0);
-            int limit = invocation.getArgument(1);
+            int limit = invocation.getArgument(2);
             List<SmartReturnUserClient.PromptCandidate> claimed = new ArrayList<>();
             for (Map.Entry<UUID, LocalDate> user : promptedOn.entrySet()) {
                 if (claimed.size() == limit) {
@@ -782,8 +877,8 @@ class SmartReturnSchedulerTest {
         for (int n = 1; n <= count; n++) {
             all.add(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)));
         }
-        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> all.stream()
-                .limit(invocation.<Integer>getArgument(1))
+        when(users.claimDuePrompts(any(LocalDate.class), any(), anyInt())).thenAnswer(invocation -> all.stream()
+                .limit(invocation.<Integer>getArgument(2))
                 .map(SmartReturnUserClient.PromptCandidate::new)
                 .toList());
         return List.copyOf(all);

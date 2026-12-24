@@ -199,7 +199,7 @@ export function DestinationSearchPanel({
           placeholder={t('assistant.searchPlaceholder')}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 rounded-xl border-0 bg-surface-container px-md py-sm text-body-md text-on-surface outline-none ring-0 placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary"
+          className="min-w-0 flex-1 rounded-xl border border-control-border bg-surface-container px-md py-sm text-body-md text-on-surface placeholder:text-on-surface-variant focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           autoComplete="off"
         />
         <button

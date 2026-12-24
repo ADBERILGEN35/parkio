@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Regression check: an integrationTest run with requireDocker must execute, never reuse a result.
+# Regression check: an integrationTest run with requireDocker must execute, never reuse a result, and never
+# skip a suite because Docker is missing.
 #
 # Run it after a real `integrationTest -Pparkio.integrationTest.requireDocker=true` run. It runs one
 # module's integrationTest again with a `docker` stub on PATH that always fails, twice:
@@ -7,6 +8,9 @@
 #   - from-cache: the test results are deleted, so a cacheable task would be restored.
 # Each time the task must execute, reach the Docker check and fail with its message. Passing means a
 # reused result stood in for tests that never ran (#205 review B1).
+#
+# Then it runs once with the real `docker` and without Docker in the test process only (docker-lost), as when
+# the daemon goes away after the Docker check. The suites must fail for it; passing means they were skipped.
 #
 # With --without-flag it checks the other side, so the guard does not cost builds without the flag
 # their caching: it runs the task without requireDocker (Docker needed), then again, which must be
@@ -80,4 +84,24 @@ for case in up-to-date from-cache; do
     failed=1
   fi
 done
+
+# DOCKER_HOST alone does not hide Docker, Testcontainers would go on to the local socket. TLS without its
+# certificate folder stops its search for Docker altogether.
+cat > "$work/docker-lost.init.gradle" <<'EOF'
+allprojects {
+    tasks.withType(Test).configureEach {
+        environment 'DOCKER_HOST', 'tcp://127.0.0.1:1'
+        environment 'DOCKER_TLS_VERIFY', '1'
+        environment 'DOCKER_CERT_PATH', '/nonexistent'
+    }
+}
+EOF
+gradle "$work/docker-lost.log" --init-script "$work/docker-lost.init.gradle" -Pparkio.integrationTest.requireDocker=true
+if [ "$rc" -ne 0 ] && grep -rqs '<failure message="[^"]*org\.testcontainers\.dockerclient\.' "$results"; then
+  echo "ok: docker-lost: the suites failed for the missing Docker ($outcome)"
+else
+  echo "::error::docker-lost: integrationTest did not fail its suites without Docker in the test process (exit $rc; $outcome)"
+  tail -20 "$work/docker-lost.log"
+  failed=1
+fi
 exit "$failed"

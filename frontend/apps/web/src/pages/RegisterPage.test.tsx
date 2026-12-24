@@ -541,7 +541,7 @@ describe('RegisterPage', () => {
     expect(
       await screen.findByText('We could not reach the server. Check your internet connection and try again.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create account' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('does not blame the connection when the registration answer comes too late', async () => {

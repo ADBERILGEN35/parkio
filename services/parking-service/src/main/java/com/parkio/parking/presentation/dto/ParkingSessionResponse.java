@@ -49,12 +49,12 @@ public record ParkingSessionResponse(
         @Schema(description = "The community spot this record was started by claiming; null otherwise",
                 format = "uuid", nullable = true)
         UUID spotId,
-        @Schema(description = "While ACTIVE: until when (exclusive) cancelling this record takes the claim "
-                + "back and re-opens the spot, if the spot's lifetime has not ended; a past instant means "
+        @Schema(description = "While ACTIVE: until when (exclusive) ending this record, by cancel or by "
+                + "complete, takes the claim back and re-opens the spot; a past instant means "
                 + "the window has closed; null when it cannot", type = "string", format = "date-time",
                 nullable = true)
         Instant claimUndoableUntil,
-        @Schema(description = "For a cancelled record of a claim: whether cancelling re-opened the spot; "
+        @Schema(description = "For a cancelled record of a claim: whether ending it re-opened the spot; "
                 + "null for any other record",
                 allowableValues = {"SPOT_REOPENED", "SPOT_STAYS_TAKEN"}, nullable = true)
         String claimUndoResult) {

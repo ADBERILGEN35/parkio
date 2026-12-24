@@ -14,6 +14,7 @@
   "lazyMap": {
     "failed": "Harita yüklenemedi. Sayfanın geri kalanı kullanılabilir.",
     "pickerFailed": "Harita yüklenemedi. Yeri yukarıda aratabilir ya da koordinatlarını “Gelişmiş koordinatlar” bölümüne girebilirsiniz.",
+    "pinAtCentre": "Pini haritanın ortasına koy",
     "pickerReloadNote": "Sayfayı yenilemek haritayı geri getirebilir, ancak burada girilen fotoğraf ve bilgiler silinir."
   },
   "relative": {
@@ -84,7 +85,7 @@
     "HIGH_TRUST": "Yüksek güven",
     "MEDIUM_TRUST": "Orta güven",
     "LOW_TRUST": "Düşük güven",
-    "UNTRUSTED": "Güvenilmez",
+    "UNTRUSTED": "Çok düşük güven",
     "HATCHBACK": "Hatchback",
     "ANY": "Tüm araçlar"
   },
@@ -139,7 +140,7 @@
   },
   "accessDenied": {
     "title": "Erişim reddedildi",
-    "forbidden": "Yasak",
+    "forbidden": "Bu sayfa hesabınıza açık değil",
     "adminRequired": "Bu alan için yönetici rolü gerekir.",
     "privilegedRequired": "Bu alan için moderatör veya yönetici rolü gerekir.",
     "goToMap": "Haritaya git"

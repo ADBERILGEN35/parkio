@@ -24,6 +24,7 @@ import {
   type NotificationPages,
 } from '@/data/query-options/notifications';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { isModerationNotification } from '@/lib/localizeNotification';
 import { resolveNotificationNavigation } from '@/lib/notificationDeepLinks';
 import { ROUTE_IDS, buildRoutePath } from '@/routing/route-manifest';
@@ -105,7 +106,7 @@ export function NotificationsPage() {
               pressedMarkAll.current = true;
               markAllRead.mutate();
             }}
-            disabled={markAllRead.isPending}
+            busy={markAllRead.isPending}
           >
             <Icon name="done_all" className="text-[1.125rem] leading-none" />
             {markAllRead.isPending ? t('notifications.marking') : t('notifications.markAllRead')}
@@ -347,6 +348,7 @@ function NotificationItem({
   const navigate = useNavigate();
   const roles = useAuthStore((s) => s.roles);
   const unread = isUnreadNotification(notification);
+  const onPage = useOnPage();
 
   // `quiet`: marked while following the row to its page, where a toast would only distract.
   const markRead = useAccountMutation<AppNotification, boolean>(notificationsKeys.all, {
@@ -362,7 +364,7 @@ function NotificationItem({
       if (!quiet) showSuccess(t('notifications.markReadSuccess'));
     },
     onError: (_error, quiet) => {
-      if (!quiet) showError(t('notifications.markReadError'));
+      if (!quiet && !onPage.current) showError(t('notifications.markReadError'));
     },
   });
 
@@ -395,7 +397,11 @@ function NotificationItem({
     <NotificationItemCard
       notification={notification}
       action={action}
-      error={markRead.isError ? <FriendlyApiErrorMessage error={markRead.error} /> : null}
+      error={
+        markRead.isError ? (
+          <FriendlyApiErrorMessage error={markRead.error} fallback={t('notifications.markReadError')} />
+        ) : null
+      }
     />
   );
 }

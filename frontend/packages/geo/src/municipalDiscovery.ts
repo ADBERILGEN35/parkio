@@ -1,6 +1,7 @@
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
 import { MUNICIPAL_FACILITY_TYPES } from '@parkio/types';
 import {
+  municipalClosedNow,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
 } from './municipalOccupancyPresentation';
@@ -66,6 +67,7 @@ export function hasActiveMunicipalFilters(filters: MunicipalFacilityFilters): bo
  * what the user sees:
  * - live or aging, spaces &gt; 0 → available
  * - live or aging, spaces === 0 → unavailable
+ * - closed now, as the city says → unavailable
  * - anything else → unknown: stale, unavailable, invalid or missing
  *   freshness, or no published `availableSpaces`
  *
@@ -76,6 +78,7 @@ export function municipalAvailabilityBucket(
   facility: MunicipalFacility,
   clock?: MunicipalFreshnessClock,
 ): Exclude<MunicipalAvailabilityFilter, 'all'> {
+  if (municipalClosedNow(facility, clock)) return 'unavailable';
   const kind = municipalOccupancyPresentationKind(facility, clock);
   const spaces = facility.availableSpaces;
   if ((kind !== 'live' && kind !== 'aging') || spaces == null) return 'unknown';

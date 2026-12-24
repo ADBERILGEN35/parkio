@@ -20,6 +20,7 @@ import { meKeys } from '@/data/keys';
 import { enumLabel, vehicleFitCaption } from '@/lib/format';
 import { TRANSLATED_ERROR, fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { useFollowServerValues } from './useFollowServerValues';
 
 const VEHICLE_ICONS: Record<VehicleType, string> = {
@@ -62,13 +63,16 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   const { usersApi } = useParkioSdk();
   const { t } = useTranslation(['settings', 'common']);
   const queryClient = useQueryClient();
+  const onPage = useOnPage();
   const mutation = useAccountMutation(meKeys.vehicle(), {
     mutationFn: usersApi.upsertMyVehicle,
     onSuccess: (vehicle) => {
       queryClient.setQueryData(meKeys.vehicle(), vehicle);
       showSuccess(t('vehicle.savedToast'));
     },
-    onError: () => showError(t('vehicle.saveError')),
+    onError: () => {
+      if (!onPage.current) showError(t('vehicle.saveError'));
+    },
   });
 
   const serverValues = useMemo<VehicleUpsertFormValues>(
@@ -90,7 +94,12 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues, normalizeVehicleValue);
+  useFollowServerValues(
+    { getValues, reset, setValue },
+    serverValues,
+    normalizeVehicleValue,
+    mutation.isError ? undefined : mutation.variables,
+  );
   const typeLabelId = useId();
   const plateHintId = useId();
   const typeErrorId = useId();
@@ -117,7 +126,7 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
 
   return (
     <form onSubmit={onSubmit}>
-      <fieldset disabled={mutation.isPending} className="m-0 flex flex-col gap-md border-0 p-0">
+      <fieldset className="m-0 flex flex-col gap-md border-0 p-0">
         {!hasVehicle ? (
           <div className="flex items-start gap-sm rounded-xl bg-surface-container-low p-md">
             <Icon name="directions_car" className="text-[1.25rem] leading-none text-primary" />
@@ -200,14 +209,16 @@ function VehicleForm({ vehicle }: { vehicle: VehicleProfile }) {
           </p>
         </div>
 
-        {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+        {mutation.isError ? (
+          <FriendlyApiErrorMessage error={mutation.error} fallback={t('vehicle.saveError')} />
+        ) : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[0.875rem] leading-none" />
             {t('vehicle.savedInline')}
           </p>
         ) : null}
-        <Button type="submit" disabled={mutation.isPending} className="self-start">
+        <Button type="submit" busy={mutation.isPending} className="self-start">
           {mutation.isPending ? t('vehicle.saving') : t('vehicle.save')}
         </Button>
       </fieldset>
