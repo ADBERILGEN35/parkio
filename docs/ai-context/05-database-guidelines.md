@@ -25,7 +25,8 @@
   (`spring.jpa.hibernate.ddl-auto=validate`, not `update`).
 - Migrations are forward-only and reviewed; one logical change per migration.
 - A statement that reads or rewrites a whole existing table needs a `lock_timeout` and a word about the
-  table's size: [database-migration-policy.md](../operations/database-migration-policy.md#locks).
+  table's size, and `CONCURRENTLY` stays out of migrations:
+  [database-migration-policy.md](../operations/database-migration-policy.md#locks).
 
 ## Persistence patterns
 

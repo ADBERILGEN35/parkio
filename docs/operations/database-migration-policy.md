@@ -10,8 +10,10 @@ Managed PostgreSQL: `parkio_parking` begins at V2 behind an explicit Flyway base
 
 ## Locks
 
-A migration runs while people use the app. A statement that reads or rewrites a whole table keeps others from writing to
-it, some also from reading. While it waits for its lock, every later statement on that table waits behind it.
+Flyway runs the migrations while a service starts, after its old container has stopped. As long as a statement reads or
+rewrites a whole table, the service is not there. About four minutes after its start (`start_period` of 180 s and five
+failed checks) the container counts as unhealthy. The statement also has to wait first for whoever has the table open,
+such as a backup or an operator. `lock_timeout` limits this wait, not the time that the statement itself takes.
 
 - Say in a comment how large the table is, or how long the statement takes, and limit the wait for the lock before the
   first statement that needs it:
@@ -30,8 +32,8 @@ it, some also from reading. While it waits for its lock, every later statement o
   In the same migration the lock of the first statement stays during the check.
 - For `NOT NULL` on an existing column, do the same with `CHECK (column IS NOT NULL)`. `SET NOT NULL` in the migration
   after that does not read the table any more.
-- A new column without a default, or with a constant one, changes only the catalogue. `gen_random_uuid()`, an identity and
-  a generated column rewrite the table.
+- A new column without a default, with a constant one or with `now()` changes only the catalogue. `gen_random_uuid()`, an
+  identity and a generated column rewrite the table; the check assumes the same of every other function.
 - `CONCURRENTLY` never stands in a migration. `CREATE INDEX CONCURRENTLY` waits for every open transaction, with Flyway's
   default lock also for Flyway's own: the service never starts. After a kill an INVALID index stays, and `IF NOT EXISTS`
   takes it for the finished one. For a large table an operator builds the index that way before the release
@@ -39,5 +41,7 @@ it, some also from reading. While it waits for its lock, every later statement o
   block that refuses an index that is INVALID or defined in another way. V23 of notification-service is the model.
 
 `scripts/ci/check_migration_locks.py` refuses a new migration that holds a whole existing table without the limit and the
-comment. The CI gate runs it for each pull request; before a push, `python3 scripts/ci/check_migration_locks.py` compares
-with `origin/api`.
+comment, and `CONCURRENTLY` in any case. It only looks for words: whoever reviews the migration has to read the comment
+and judge the time. What it does not see stands at the top of the script, among it a change to a migration that `api`
+already has. The CI gate runs it for each pull request; before a push, `python3 scripts/ci/check_migration_locks.py`
+compares with `origin/api`.

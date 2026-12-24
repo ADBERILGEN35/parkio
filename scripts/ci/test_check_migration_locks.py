@@ -70,7 +70,7 @@ class OneMigration(unittest.TestCase):
             ("ALTER TABLE spots ADD COLUMN b int CONSTRAINT c CHECK (b > 0)", "ADD COLUMN with CHECK"),
             ("ALTER TABLE spots ADD COLUMN b int UNIQUE", "ADD COLUMN with UNIQUE"),
             ("ALTER TABLE spots ADD b int DEFAULT 1 REFERENCES users (id)", "ADD COLUMN with REFERENCES and DEFAULT"),
-            ("ALTER TABLE spots ADD b text[] DEFAULT ARRAY['x', 'y'] CHECK (cardinality(b) > 0)", "ADD COLUMN with CHECK"),
+            ("ALTER TABLE spots ADD b text[] DEFAULT ARRAY['x', 'y'] CHECK (b <> '{}')", "ADD COLUMN with CHECK"),
             ("ALTER TABLE spots ADD COLUMN b uuid NOT NULL DEFAULT gen_random_uuid()", "ADD COLUMN with a new value"),
             ("ALTER TABLE spots ADD COLUMN b float8 DEFAULT random_normal()", "ADD COLUMN with a new value"),
             ("ALTER TABLE spots ADD COLUMN b text DEFAULT public.own_code()", "ADD COLUMN with a new value"),
@@ -314,8 +314,8 @@ class WhatIsRead(unittest.TestCase):
                          "        ALTER TABLE spots ADD CONSTRAINT c CHECK (a > 0);\n    END IF;\nEND\n$$;\n")
         self.assertEqual(len(found), 1, found)
         self.assertIn(":4: CHECK on spots", found[0])
-        self.assertEqual(findings("DO $$\nBEGIN\n    ", SIZE, "    PERFORM set_config('lock_timeout', '5s', true);\n    ",
-                                  INDEX, "END\n$$;\n"), [])
+        self.assertEqual(findings("DO $$\nBEGIN\n", SIZE, "PERFORM set_config('lock_timeout', '5s', true);\n", INDEX,
+                                  "END\n$$;\n"), [])
 
     def test_the_migrations_that_the_message_and_the_page_name_as_examples_pass(self):
         page = (check.ROOT / "docs/operations/database-migration-policy.md").read_text(encoding="utf-8")

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """A new migration does not hold a whole table without a limit and a word about the table's size.
 
-A migration runs when a service starts, while people use the app. Some statements read or rewrite the whole
-table and let nobody else write, or even read, until they are done. While such a statement waits for its own
-lock, everything that comes after it waits as well. This check reads the migrations that a branch adds and
-refuses these statements on a table that exists already:
+Flyway runs the migrations while a service starts, after its old container has stopped. As long as a statement reads
+or rewrites a whole table the service is not there, and about four minutes after its start the container counts as
+unhealthy. The statement also has to wait first for whoever has the table open, such as a backup. This check reads
+the migrations that a branch adds and refuses these statements on a table that exists already:
 
   - CREATE INDEX
   - ALTER COLUMN ... TYPE and SET NOT NULL
@@ -15,15 +15,21 @@ refuses these statements on a table that exists already:
   - UPDATE and DELETE in a migration that has altered the table before: its lock stays as well
 
 They pass when a lock_timeout other than 0 is set before the table is locked and a comment names the table together
-with its size, or with the time that the statement takes. A table that the branch creates itself is empty and
-needs neither. Migrations that the base has are not read, because an applied migration never changes.
+with its size, or with the time that the statement takes. The check only looks for words: whether the comment is true,
+and the time is short enough, is for the reviewer to judge. A table that the branch creates itself is empty and needs
+neither.
 
 CREATE, DROP and REINDEX ... CONCURRENTLY are refused whatever stands beside them. CREATE INDEX CONCURRENTLY waits for
 the transaction that holds Flyway's default lock, so the start of the service never ends, and after a kill an index
 stays that is not valid. DROP INDEX does without, and REINDEX fails inside Flyway's transaction.
 
-Not seen: SQL that EXECUTE puts together at run time, and an UPDATE or DELETE of many rows without such an ALTER TABLE:
-it holds the rows and not the table.
+Not seen:
+  - SQL in a string or in a function: EXECUTE, DO '...', a function that the migration defines and calls
+  - what the text does not tell: a new column of a domain that has a check, PRIMARY KEY USING INDEX on a column that
+    may be null, CREATE TABLE IF NOT EXISTS of a table that exists (it counts as new)
+  - TRUNCATE, LOCK TABLE, REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, SET LOGGED, ATTACH PARTITION, ALTER DOMAIN
+  - an UPDATE or DELETE without an ALTER TABLE before it: it holds the rows and not the table
+  - a migration of the base that the branch changes. Where it has run, Flyway's checksum stops the next start.
 
 Usage: check_migration_locks.py [BASE]   (default origin/api; exit 1 lists every finding, 2: it could not look)
 """
