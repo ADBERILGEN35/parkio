@@ -23,7 +23,7 @@ RAM values are current hard ceilings, not reservations. Recommended figures incl
 
 | Component | Image / port | Persistence | RAM min / recommended | CPU and disk risk | Beta class / exposure | Health / backup / main failure |
 |---|---|---|---|---|---|---|
-| Caddy | `caddy:2.8-alpine`; 80,443 TCP; 443 UDP | cert/config volumes | 256 MiB / 256 MiB | low CPU; certificate state | Mandatory; only public container | admin API health; back up volume; DNS/ACME failure |
+| Caddy | `caddy:2.11.9-alpine`; 80,443 TCP; 443 UDP | cert/config volumes | 256 MiB / 256 MiB | low CPU; certificate state | Mandatory; only public container | admin API health; back up volume; DNS/ACME failure |
 | Web | built nginx; internal 80 | immutable image | 128 / 128 MiB | low | Mandatory for web beta; Caddy only | HTTP health; rebuild; wrong baked API URL |
 | Gateway | built Java; internal 8080 | gateway DB | 640 / 768 MiB | JWT/rate-limit CPU sensitive | Mandatory; Caddy only | readiness; DB dump; auth/JWKS/Redis failure |
 | Auth | built Java; 8081 | auth DB | 768 / 1024 MiB | BCrypt/RSA startup/load | Mandatory; internal | readiness; DB dump; email/JWT/Redis failure |

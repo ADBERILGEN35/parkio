@@ -18,11 +18,15 @@
 #        - N-17 (infra_pin_moves.py): an infra service goes from a mutable tag
 #          to exactly its digest pin in docker/docker-compose.infra-release-pins.yml.
 #      Also accepted once (N-17): adding pull_policy: never when the base had none.
+#      Also accepted: an infra service goes from one digest pin to another as the infra pin file
+#      records it in the service's "# previous:" line (infra_pin_moves.py, accepted_upgrades).
 #      Also accepted once (#617, app_healthcheck_moves.py): one of the ten app
 #      services goes from healthcheck start_period 1m0s to exactly 3m0s; only
 #      that key is then left out of the comparison.
 #      Also accepted once (media_storage_account_move.py): media-service goes from MinIO's root
 #      account to the account minio-setup creates for it.
+#      Also accepted once (edge_memory_move.py): the memory limit of caddy goes from 96 MiB to
+#      exactly 256 MiB; only that key is then left out of the comparison.
 #   2. activation overlay: gateway gains exactly group_add + one bind mount
 #      (create_host_path=false) + EXPORT_DIR; nothing else changes;
 #   3. overlay without PARKIO_WAITLIST_OPS_INBOX_GID fails to render.
@@ -669,15 +673,17 @@ def strip_allowlisted_env(model, from_base=False):
 # the image; any other image change, and any later change of these pins, still fails.
 # N-17 (#378): the authorized one-way move of infra services from mutable tags to the digest pins of
 # docker/docker-compose.infra-release-pins.yml (infra_pin_moves.py). Base and head images are both
-# dropped for an accepted move (base still names a tag). Later digest retargets still fail.
+# dropped for an accepted move (base still names a tag). A later digest change is accepted only from the
+# digest the pin file records as previous to its pin; any other one still fails.
 # N-17 also accepts adding pull_policy: never when the base had none (provenance lock).
 sys.dont_write_bytecode = True
 sys.path.insert(0, f"{root}/scripts/slack_biz/deploy/civo")
 from app_pin_moves import APP_PIN_FILE, accepted_moves
-from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves
+from infra_pin_moves import INFRA_PIN_FILE, accepted_moves as accepted_infra_moves, accepted_upgrades
 # #617: the app healthcheck start period widened from 1m0s to 3m0s (app_healthcheck_moves.py). Only
 # that exact move, and only that key, is compared away; any other healthcheck change still fails.
 from app_healthcheck_moves import accepted_moves as accepted_start_period_moves, without_start_period
+import edge_memory_move
 import media_storage_account_move
 try:
     app_pin_text = open(f"{root}/{APP_PIN_FILE}", encoding="utf-8").read()
@@ -693,6 +699,9 @@ for svc, pin in sorted(moves.items()):
 infra_moves = accepted_infra_moves(base["services"], dis["services"], infra_pin_text)
 for svc, pin in sorted(infra_moves.items()):
     print(f"      accepted N-17 infra pin: {svc} -> {pin}")
+infra_upgrades = accepted_upgrades(base["services"], dis["services"], infra_pin_text)
+for svc, (old, new) in sorted(infra_upgrades.items()):
+    print(f"      accepted infra pin change: {svc} {old} -> {new}")
 start_period_moves = accepted_start_period_moves(base["services"], dis["services"])
 for svc, (old, new) in sorted(start_period_moves.items()):
     print(f"      accepted #617 healthcheck start_period: {svc} {old} -> {new}")
@@ -700,6 +709,9 @@ for svc, (old, new) in sorted(start_period_moves.items()):
 media_account_move = media_storage_account_move.accepted(base["services"], dis["services"])
 if media_account_move:
     print("      accepted media storage account: media-service root -> the account minio-setup creates")
+edge_memory_moved = edge_memory_move.accepted(base["services"], dis["services"])
+if edge_memory_moved:
+    print("      accepted memory limit: caddy 96 MiB -> 256 MiB")
 
 # 1. disabled default vs base
 check("same service set", set(base["services"]) == set(dis["services"]),
@@ -707,7 +719,7 @@ check("same service set", set(base["services"]) == set(dis["services"]),
 base_cmp, dis_cmp = strip_allowlisted_env(base, from_base=True), strip_allowlisted_env(dis)
 for svc in moves:
     dis_cmp["services"][svc].pop("image", None)
-for svc in infra_moves:
+for svc in (*infra_moves, *infra_upgrades):
     base_cmp["services"][svc].pop("image", None)
     dis_cmp["services"][svc].pop("image", None)
 base_cmp["services"] = without_start_period(base_cmp["services"], start_period_moves)
@@ -715,6 +727,9 @@ dis_cmp["services"] = without_start_period(dis_cmp["services"], start_period_mov
 if media_account_move:
     base_cmp["services"] = media_storage_account_move.without_move(base_cmp["services"])
     dis_cmp["services"] = media_storage_account_move.without_move(dis_cmp["services"])
+if edge_memory_moved:
+    base_cmp["services"] = edge_memory_move.without_limit(base_cmp["services"])
+    dis_cmp["services"] = edge_memory_move.without_limit(dis_cmp["services"])
 for svc in base["services"]:
     if (base["services"][svc].get("pull_policy") in (None, "")
             and dis["services"][svc].get("pull_policy") == "never"):
@@ -729,7 +744,7 @@ images = {s: dis["services"][s].get("image") for s in dis["services"] if s not i
 base_images = {s: base["services"][s].get("image") for s in base["services"] if s not in MINIO_IMAGE_SERVICES}
 for svc in moves:
     images[svc] = base_images.get(svc)
-for svc in infra_moves:
+for svc in (*infra_moves, *infra_upgrades):
     images[svc] = base_images.get(svc)
 check("all images/pins identical to base", images == base_images)
 for svc in ("gateway-service", "auth-service", "web"):

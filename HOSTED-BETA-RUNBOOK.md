@@ -418,9 +418,9 @@ uses only the user account.
 These are optional unless an operator deliberately pins images or tunes runtime
 limits. Defaults come from compose files. The `*_IMAGE` defaults are digests in `docker/docker-compose.yml`
 (Caddy: `docker/docker-compose.hosted-beta.yml`). In production they come from
-`docker/docker-compose.infra-release-pins.yml`, which leaves these variables without effect; only
-`MINIO_IMAGE` and `MINIO_MC_IMAGE` still count there
-([minio-upgrade-runbook.md](docs/operations/minio-upgrade-runbook.md)).
+`docker/docker-compose.infra-release-pins.yml`, which leaves these variables without effect, except three:
+`MINIO_IMAGE` and `MINIO_MC_IMAGE` ([minio-upgrade-runbook.md](docs/operations/minio-upgrade-runbook.md)), and
+`CADDY_IMAGE`, which must stay unset there (its row below).
 
 | Variable | Req | Default / example | Secret |
 |----------|-----|-------------------|--------|
@@ -428,7 +428,8 @@ limits. Defaults come from compose files. The `*_IMAGE` defaults are digests in 
 | `PARKIO_GIT_SHA` | Script-set | current git SHA | No |
 | `PARKIO_IMAGE_CREATED` | Script-set | UTC timestamp | No |
 | `PARKIO_IMAGE_VERSION` | Optional | git tag or `0.0.1-SNAPSHOT` | No |
-| `POSTGRES_IMAGE`, `POSTGIS_IMAGE`, `REDIS_IMAGE`, `KAFKA_IMAGE`, `KAFKA_EXPORTER_IMAGE`, `BLACKBOX_EXPORTER_IMAGE`, `NODE_EXPORTER_IMAGE`, `MINIO_IMAGE`, `MINIO_MC_IMAGE`, `CLAMAV_IMAGE`, `CADDY_IMAGE`, `PROMETHEUS_IMAGE`, `ALERTMANAGER_IMAGE`, `GRAFANA_IMAGE`, `LOKI_IMAGE`, `PROMTAIL_IMAGE`, `TEMPO_IMAGE` | Optional | a digest, see above | No |
+| `POSTGRES_IMAGE`, `POSTGIS_IMAGE`, `REDIS_IMAGE`, `KAFKA_IMAGE`, `KAFKA_EXPORTER_IMAGE`, `BLACKBOX_EXPORTER_IMAGE`, `NODE_EXPORTER_IMAGE`, `MINIO_IMAGE`, `MINIO_MC_IMAGE`, `CLAMAV_IMAGE`, `PROMETHEUS_IMAGE`, `ALERTMANAGER_IMAGE`, `GRAFANA_IMAGE`, `LOKI_IMAGE`, `PROMTAIL_IMAGE`, `TEMPO_IMAGE` | Optional | a digest, see above | No |
+| `CADDY_IMAGE` | Optional | `caddy:2.11.9-alpine` by digest; leave it unset in production, a value would win over the pin ([edge-proxy-upgrade.md](docs/operations/edge-proxy-upgrade.md)) | No |
 | `CLAMAV_PORT` | Optional | `3310`; not public in hosted overlay | No |
 | `JAVA_TOOL_OPTIONS` | Optional | JVM cgroup-safe defaults | No |
 | `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE` | Optional | `30s` | No |

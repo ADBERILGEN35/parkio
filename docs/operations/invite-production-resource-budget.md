@@ -41,13 +41,13 @@ exact dependency closure; unknown, missing, or newly reachable services fail.
 
 ## Three-number reconciliation
 
-### 15,936 MiB: Azure hosted-beta
+### 16,096 MiB: Azure hosted-beta
 
 This is the actual five-file `azure-hosted-beta` merged model and its 32-service
 runtime target, including the ten local Postgres services and the 128 MiB
 `minio-setup`. Alertmanager, Loki, Promtail, and Tempo are excluded by the Azure
-profile. The Azure overlay resolves web/Caddy/Kafka/Prometheus/Grafana to
-64/96/1024/576/224 MiB. The former source-only AWK calculation reconstructed
+profile. The Azure overlay resolves web/Kafka/Prometheus/Grafana to
+64/1024/576/224 MiB. The former source-only AWK calculation reconstructed
 these overrides from `docker-compose.hosted-beta.yml`; it did not resolve the
 merged model and has been removed. Azure now uses the shared parser with its own
 inventory.
@@ -58,9 +58,9 @@ Relative to invite-production after the R11E Tempo correction, Azure is:
 15872
 + 2816  ten local Postgres services
 - 1792  Alertmanager, Loki, Promtail, Tempo absent in Azure
-- 1088  Azure web/Caddy/Kafka/Prometheus/Grafana reductions
+-  928  Azure web/Kafka/Prometheus/Grafana reductions
 +  128  Azure minio-setup limit
-= 15936 MiB
+= 16096 MiB
 ```
 
 ### 15,872 MiB: invite configured model

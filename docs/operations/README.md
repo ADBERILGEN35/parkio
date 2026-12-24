@@ -47,6 +47,7 @@ Before any command that starts or makes a container: a root shell, the env file,
 | [rollback-runbook.md](rollback-runbook.md) | What can be taken back and what only goes forward |
 | [hosted-beta-disk-cleanup.md](hosted-beta-disk-cleanup.md) | Room on the disk, without losing the way back |
 | [minio-upgrade-runbook.md](minio-upgrade-runbook.md), [minio-ghcr-amd64.md](minio-ghcr-amd64.md) | A new version of the photo store, and where its images come from |
+| [edge-proxy-upgrade.md](edge-proxy-upgrade.md) | A new version of the proxy (Caddy), and the way back |
 | [media-storage-account.md](media-storage-account.md) | The account of media-service in the photo store and its password |
 | [registry-pull-recovery.md](registry-pull-recovery.md) | Images that cannot be fetched, and copies of them |
 | [gmp-release-pins.md](gmp-release-pins.md) | The files that pin each image by its digest |
