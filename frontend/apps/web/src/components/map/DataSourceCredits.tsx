@@ -12,7 +12,7 @@ export function DataSourceCredits() {
   const { t } = useTranslation('map');
   return (
     <details className="text-label-sm text-on-surface-variant">
-      <summary className="cursor-pointer py-1 font-semibold text-primary">{t('municipal.credits.title')}</summary>
+      <summary className="cursor-pointer py-1.5 font-semibold text-primary">{t('municipal.credits.title')}</summary>
       <ul className="m-0 list-none p-0">
         {LICENCES.map(([source, href]) => (
           <li key={source}>
@@ -20,7 +20,7 @@ export function DataSourceCredits() {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-block py-1 font-semibold text-primary hover:underline"
+              className="inline-block py-1.5 font-semibold text-primary hover:underline"
             >
               {t(`municipal.credits.${source}`)}
             </a>

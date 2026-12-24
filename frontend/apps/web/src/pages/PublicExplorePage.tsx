@@ -246,8 +246,11 @@ export function PublicExplorePage() {
     (id: string | null) => {
       setSelectedId(id);
       if (id !== null) moveFocusToPreview();
+      // The card scrolls in a low window: for the next car park it starts at the title again.
+      const card = previewRef.current?.firstElementChild;
+      if (card) card.scrollTop = 0;
     },
-    [moveFocusToPreview],
+    [moveFocusToPreview, previewRef],
   );
   const selectedDistanceMeters =
     selected && userLocation
@@ -829,8 +832,10 @@ export function PublicExplorePage() {
             </Suspense>
 
             {selected ? (
-              <div ref={previewRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-40 tight:max-h-[70%] tight:overflow-y-auto p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[23.75rem] md:p-0">
+              // No higher than the page: in a low window the card scrolls, so that its title and close button stay in reach.
+              <div ref={previewRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col p-md pb-[max(1rem,env(safe-area-inset-bottom))] tight:max-h-[70%] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:max-h-[calc(100%-32px)] md:w-[23.75rem] md:p-0">
                 <SelectedMunicipalFacilityPreview
+                  className="thin-scrollbar overflow-y-auto overscroll-contain"
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
                   freshnessClock={freshnessClock}
