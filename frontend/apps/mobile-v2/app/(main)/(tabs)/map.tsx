@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Linking, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
@@ -23,6 +23,7 @@ import type {
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { spotCommunityWarning } from '@/components/spots/statusVisuals';
 import { appConfig } from '@/config/env';
+import { parkingKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MapSearchOverlay } from '@/features/map/MapSearchOverlay';
@@ -836,7 +837,12 @@ export default function MapScreen() {
     selectedSpot && distanceFrom
       ? haversineMeters(distanceFrom, { lat: selectedSpot.latitude, lng: selectedSpot.longitude })
       : null;
-  const showSpotGone = spotGoneIn === spotSearchKey && !selectedSpot && !selectedMunicipal;
+  // The driver may have taken it: the map can be read again before their claim is answered, and that
+  // answer can get lost. Then the parking record names the spot.
+  const claiming = useIsMutating({ mutationKey: parkingKeys.claimSpot() }) > 0;
+  const parkedThere = selectionListedIn === `${spotSearchKey}/${activeParkingSession.data?.spotId}`;
+  const showSpotGone =
+    spotGoneIn === spotSearchKey && !claiming && !parkedThere && !selectedSpot && !selectedMunicipal;
   const nearestOther = useMemo(() => {
     if (!showSpotGone || !distanceFrom) return null;
     let nearest: { id: string; at: LatLng; distanceMeters: number } | null = null;
@@ -1184,6 +1190,10 @@ export default function MapScreen() {
         spot={selectedSpot}
         distanceMeters={selectedDistance}
         onClose={() => setSelectedSpotId(null)}
+        onClaimed={() => {
+          setSelectedSpotId(null);
+          setSpotGoneIn(null);
+        }}
         closeOnBack={focused}
         onOpenDetail={(spotId) => {
           setSelectedSpotId(null);
