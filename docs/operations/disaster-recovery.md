@@ -19,7 +19,7 @@ any isolated copy unexposed).
 | Kafka cluster loss | N/A | Kafka → restart relays (they send only the outbox rows that are not published yet) | Consumer lag expected |
 | Complete environment loss | Offsite backups if configured | Infra may be rebuilt; data restore **BLOCKED** | All kill switches off; keep apps unexposed |
 | Corrupted migration | Forward fix (restoring a dump is **BLOCKED**) | Stop service → forward fix | See flyway runbook |
-| Compromised secrets | Rotate all `PARKIO_*` secrets | Rolling restart | Session epoch invalidate |
+| Compromised secrets | [secret-expiration.md](runbooks/secret-expiration.md), a row for each secret | Recreate the services it names; a restart keeps the old value | Session epoch invalidate |
 | Ransomware / security | Isolate host; preserve backups and evidence (restore **BLOCKED**) | Escalate; no supported restore | SEV-0 |
 
 ## Startup Order (compose)
@@ -36,7 +36,7 @@ Reference `docker/docker-compose.yml` + `docker-compose.apps.yml`:
 
 - Flyway `success` on each service
 - `/actuator/health/readiness` green
-- Smoke: `scripts/smoke-hosted-beta.sh` or runtime-validation
+- Smoke: `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account`, then sign in once in the app
 - Outbox age < threshold
 - Compare row counts / checksum samples (manual)
 

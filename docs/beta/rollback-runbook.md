@@ -7,7 +7,7 @@
 >
 > **U13:** the production list pins every app service, so a live hosted-beta or azure-hosted-beta
 > rollback with this script is refused (exit 3: nothing to re-point). Recover from a bad release with a forward fix, a deploy of
-> corrected pins. Committed migrations are forward-fix only (see "Every app service pinned" below).
+> corrected pins ([steps](../../HOSTED-BETA-RUNBOOK.md#rollback-checklist)). Committed migrations are forward-fix only (see "Every app service pinned" below).
 
 Restore a previous hosted-beta deployment using an immutable `sha-<gitSha>` image
 set recorded in a deploy manifest.
@@ -129,8 +129,12 @@ Or re-checkout the old commit and run `./scripts/deploy-hosted-beta.sh` (that is
 jq -r .gitSha deploy-artifacts/current.json
 docker inspect parkio-gateway-service-1 \
   --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
-PARKIO_REAL_USER_PASSWORD='<from the secret store>' ./scripts/smoke-hosted-beta.sh
+PARKIO_GATEWAY_URL=https://<PARKIO_DOMAIN> PARKIO_SMOKE_EXPECT_DIRECT_BLOCKED=1 \
+  PARKIO_REAL_USER_PASSWORD='<from the secret store>' ./scripts/smoke-hosted-beta.sh
 ```
+
+In production, after a forward fix: `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account`,
+then sign in once in the app.
 
 ## Related
 

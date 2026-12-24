@@ -72,7 +72,7 @@ One verification mail per address per cooldown. Within it the resend answers `42
 Never ship default passwords. Promote an **existing ACTIVE + verified** account:
 
 1. On the host, set `PARKIO_ADMIN_BOOTSTRAP_ENABLED=true` and `PARKIO_ADMIN_BOOTSTRAP_TOKEN` (a new value of `openssl rand -hex 32`) in `docker/.env.azure-hosted-beta`.
-2. In the deployment directory:
+2. In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), after its rehearsal:
    ```bash
    ./scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate auth-service
    # when it is healthy: both secrets from the env file, printed nowhere
@@ -108,9 +108,9 @@ It is a one-shot command in the auth-service image, selected by the `suspension-
 
 What it sends: one `UserSuspended` per suspended account on `parkio.moderation.action`, with the nil case id and no moderator id (the original decision is not looked up; a suspension in the panel sends a fresh case id and the administrator's id), `occurredAt` = the account's `status_changed_at` (the Unix epoch when that is empty), and a fixed `eventId` per account and suspension time. It only writes them to auth-service's outbox; the running auth-service publishes them. A consumer that has seen a newer status change for the account ignores it (every consumer orders status events by `occurredAt`); a consumer that has seen this `eventId` skips it. auth-service records the `eventId` in its own inbox when it appends the event, so its consumer does not apply it again and a second run sends nothing new. Side effect: notification-service adds one more in-app "account suspended" notice for each of these accounts.
 
-1. **Dry run.** On the host, in the deployment directory, with the production file set:
+1. **Dry run.** In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
    ```bash
-   docker compose <the production -f files> run --rm --no-deps \
+   scripts/parkio-prod-compose.sh run --rm --no-deps \
      -e SPRING_PROFILES_ACTIVE=suspension-reemission \
      -e PARKIO_AUTH_SUSPENSION_REEMISSION_DRY_RUN=true \
      auth-service 2>&1 | tee -ia suspension-reemission.log; echo "exit=${PIPESTATUS[0]}"

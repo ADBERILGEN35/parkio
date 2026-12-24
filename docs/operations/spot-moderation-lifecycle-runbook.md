@@ -201,23 +201,24 @@ ignore it, so owners are not notified again.
    failed spot that are still on the media.
 3. **Dry run on parking-service.** Start parking-service once with the runner on, as the only
    parking-service, so the stack's scheduled jobs do not run twice (the same one-off runner pattern
-   as [legacy-policy-reset.md](legacy-policy-reset.md)); use the deployed stack's own compose files
-   and env file:
+   as [legacy-policy-reset.md](legacy-policy-reset.md)). First the shell with the registry sign-in, as in
+   [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host). The command starts
+   with a rehearsal: when that is refused, parking-service keeps running.
 
    ```bash
-   docker compose <stack -f/--env-file flags> stop parking-service
-   docker compose <stack -f/--env-file flags> run --rm \
+   w=scripts/parkio-prod-compose.sh
+   $w --dry-run up -d --no-build --no-deps parking-service && $w stop parking-service && $w run --rm --no-deps \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
      parking-service 2>&1 | tee -ia review-failure-reemission.log
    ```
 
    Keep the output: `run --rm` removes the container when it stops, so its lines are not in
-   `docker compose logs parking-service` afterwards; `tee -ia` appends every run's output to the
+   `docker logs parkio-parking-service-1` afterwards; `tee -ia` appends every run's output to the
    file (`-i` keeps it writing through Ctrl-C). The file holds spot ids and counts, no user id; keep
    it with the run's evidence. Wait for the line `Review failure re-emission DRY_RUN`, stop the
-   container (Ctrl-C), and `docker compose <stack flags> start parking-service`. A dry run writes
-   nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
+   container (Ctrl-C), and `scripts/parkio-prod-compose.sh start parking-service`, also when the
+   container ended with an error: parking is off until then. A dry run writes nothing. The line reports `scanned` (failed spots of owners not erased), `emitted` (the events
    an execution would append), `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`,
    `erasedOwnerSpots`, `complete`, `startAfter` and `lastSpotId`. One run walks at most
    `..._BATCH_SIZE` × `..._MAX_BATCHES` spots (200 × 50 = 10,000 by default); past that it stops
@@ -640,9 +641,12 @@ before #821" steps in [Human review](#human-review-the-spot-review-queue).
    `-e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MAX_BATCHES=<total / 200 + 1>` on every run.
 3. **Dry run.**
 
+   In the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host), with
+   a rehearsal first, as in the #814 steps:
+
    ```bash
-   docker compose <stack -f/--env-file flags> stop parking-service
-   docker compose <stack -f/--env-file flags> run --rm \
+   w=scripts/parkio-prod-compose.sh
+   $w --dry-run up -d --no-build --no-deps parking-service && $w stop parking-service && $w run --rm --no-deps \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_ENABLED=true \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_MODE=ERASED_OWNER_SPOTS \
      -e PARKIO_PARKING_REVIEW_FAILURE_REEMISSION_DRY_RUN=true \
@@ -650,11 +654,11 @@ before #821" steps in [Human review](#human-review-the-spot-review-queue).
    ```
 
    Keep the output, as in the #814 steps: `run --rm` removes the container, so neither the totals
-   line nor the WARN lines naming `withoutHistory` spots are in `docker compose logs
-   parking-service` afterwards. `tee -ia` appends every run's output to the file (spot ids and
+   line nor the WARN lines naming `withoutHistory` spots are in `docker logs
+   parkio-parking-service-1` afterwards. `tee -ia` appends every run's output to the file (spot ids and
    counts, no user id; keep it with the run's evidence). Wait for the line
    `Erased-owner spot re-emission DRY_RUN`, stop the container (Ctrl-C) and
-   `docker compose <stack flags> start parking-service`. A dry run writes nothing. `scanned` is the
+   `scripts/parkio-prod-compose.sh start parking-service`, also after an error. A dry run writes nothing. `scanned` is the
    number of sentinel spots the run walked: the step 2 total when the line says `complete=true`,
    at most the cap otherwise. `emitted` is the events an execution would append, then
    `alreadyInOutbox`, `withoutHistory`, `noLongerEligible`, `complete`, `failed`, `startAfter` and
@@ -769,35 +773,35 @@ Every transition logs one line from `ParkingApplicationService` carrying `spotId
 
 ```bash
 # Trace one spot end to end
-docker compose logs parking-service | grep '<spot-uuid>'
+docker logs parkio-parking-service-1 2>&1 | grep '<spot-uuid>'
 
 # Everything that failed review in the last deploy
-docker compose logs parking-service | grep 'Moderation failed terminally'
+docker logs parkio-parking-service-1 2>&1 | grep 'Moderation failed terminally'
 
 # Spots the timeout job could not process (WARN, with the spot id and the cause)
-docker compose logs parking-service | grep 'Moderation timeout skipped'
+docker logs parkio-parking-service-1 2>&1 | grep 'Moderation timeout skipped'
 
 # Elapsed spots the expiry job could not process (WARN, with the spot id and the cause)
-docker compose logs parking-service | grep 'Spot expiry skipped'
+docker logs parkio-parking-service-1 2>&1 | grep 'Spot expiry skipped'
 
-# The re-emission runners (#814, #841) run in a one-off `docker compose run --rm` container, so
-# their lines are not in `docker compose logs`: grep the file the run's output was tee'd into
+# The re-emission runners (#814, #841) run in a one-off container that is removed at its end, so
+# `docker logs` does not have their lines: grep the file the run's output was tee'd into
 grep 'Review failure re-emission' review-failure-reemission.log
 grep 'Erased-owner spot re-emission' erased-owner-reemission.log
 
 # The invariant alarm — this should return nothing, ever
-docker compose logs parking-service | grep 'Invariant violated'
+docker logs parkio-parking-service-1 2>&1 | grep 'Invariant violated'
 ```
 
-## Hosted-beta validation
+## Validation on a local stack
 
-Use a disposable account. `<API>` is `https://<PARKIO_DOMAIN>`, `$TOKEN` a bearer token
-for that account.
+**Only on a local stack:** the hosted beta is production, and step 1 stops the photo check for everybody. The
+commands run in `docker/`. `$API` is `http://localhost:8080`, `$TOKEN` a bearer token of a disposable account.
 
 1. **Stall moderation.** Stop the AI consumer so no verdict can arrive:
 
    ```bash
-   docker compose stop ai-validation-service
+   docker compose -f docker-compose.yml -f docker-compose.apps.yml stop ai-validation-service
    ```
 
 2. **Create a spot** (upload media first, then):
@@ -827,7 +831,7 @@ for that account.
 4. **Approve it** and confirm the TTL starts only now:
 
    ```bash
-   docker compose start ai-validation-service
+   docker compose -f docker-compose.yml -f docker-compose.apps.yml start ai-validation-service
    # …or, for the human path, resolve the spot's moderation case with APPROVE.
    curl -fsS "$API/api/v1/parking/my-spots/<spot-id>" \
      -H "Authorization: Bearer $TOKEN" | jq '{status, expiresAt}'
@@ -842,7 +846,7 @@ for that account.
    spot and watch:
 
    ```bash
-   docker compose logs -f parking-service | grep -E 'Moderation retry|Moderation review SLA|Moderation failed'
+   docker logs -f parkio-parking-service-1 2>&1 | grep -E 'Moderation retry|Moderation review SLA|Moderation failed'
    ```
 
    Expect two retry lines, then one terminal failure, then `status: "REVIEW_FAILED"`.
