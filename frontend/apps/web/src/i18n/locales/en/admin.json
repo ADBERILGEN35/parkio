@@ -19,7 +19,8 @@
     "USER": "User",
     "MODERATOR": "Moderator",
     "ADMIN": "Admin",
-    "SUPER_ADMIN": "Super admin"
+    "SUPER_ADMIN": "Super admin",
+    "HOST_COMMAND": "Server command"
   },
   "status": {
     "ACTIVE": "Active",
@@ -202,6 +203,7 @@
       "ADMIN_USER_ROLE_REVOKED": "Role removed",
       "ADMIN_VERIFICATION_RESENT": "Verification e-mail resent",
       "ADMIN_SESSION_REVOKED": "Session revoked",
+      "ADMIN_USER_DELETION_REQUESTED": "Account deletion requested",
       "ADMIN_BOOTSTRAP_SUPER_ADMIN": "First super admin created"
     },
     "targets": {

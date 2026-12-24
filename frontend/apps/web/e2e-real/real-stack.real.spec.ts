@@ -171,7 +171,7 @@ test('closed registration is visible when the stack is closed', async ({ page, r
   expect(mode, 'default/local auth registration mode').toBe('CLOSED');
   await page.goto('/register');
   await expect(page.getByText(/New account registrations are currently closed/i)).toBeVisible();
-  await expect(page.getByLabel('Full name')).toHaveCount(0);
+  await expect(page.getByLabel('Display name')).toHaveCount(0);
 });
 
 test('registers a real pending account through the gateway', async ({ page, request }) => {
@@ -183,7 +183,7 @@ test('registers a real pending account through the gateway', async ({ page, requ
 
   const email = `q5-${Date.now()}-${Math.random().toString(16).slice(2)}@${emailDomain}`;
   await page.goto('/register');
-  await page.getByLabel('Full name').fill('Q5 Real E2E');
+  await page.getByLabel('Display name').fill('Q5 Real E2E');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
   await page.getByLabel('Confirm password').fill(E2E_PASSWORD);

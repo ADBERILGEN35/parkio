@@ -1,10 +1,9 @@
-import type { PublicSpot, Spot } from '@parkio/types';
+import type { PublicSpot, Spot, SpotRejection } from '@parkio/types';
 import { delay, http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
 import i18n from '@/i18n';
@@ -855,7 +854,6 @@ describe('SpotDetailPage', () => {
     });
 
     it('keeps a photo on screen when only its link could not be renewed', async () => {
-      const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
       useSpotHandlers();
       let linkCalls = 0;
       server.use(
@@ -866,18 +864,14 @@ describe('SpotDetailPage', () => {
             : HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 });
         }),
       );
-      renderSpotDetail();
+      const { queryClient } = renderSpotDetail();
       const shown = await screen.findByRole('img', { name: 'Parking spot' });
 
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh photo link' }));
+      await act(() => queryClient.refetchQueries({ queryKey: parkingKeys.spotMediaAccessUrl(SPOT_ID) }));
 
-      await waitFor(() => expect(linkCalls).toBe(2));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh photo link' })).toBeEnabled());
+      expect(linkCalls).toBe(2);
       expect(photo()).toBe(shown);
       expect(screen.queryByText('The photo is temporarily unavailable.')).not.toBeInTheDocument();
-      // The photo says nothing about the press that failed.
-      expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't refresh the photo link.");
-      showError.mockRestore();
     });
   });
 
@@ -953,28 +947,58 @@ describe('SpotDetailPage', () => {
     expect(screen.getByText('12 / 1000 characters')).toBeInTheDocument();
   });
 
-  it('re-requests the signed URL when "Refresh photo link" is clicked', async () => {
-    let mediaCalls = 0;
-    useMySpots();
-    server.use(
-      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
-      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => {
-        mediaCalls += 1;
-        return HttpResponse.json({
-          spotId: SPOT_ID,
-          mediaId: spot.mediaId,
-          accessUrl: 'https://signed.example/photo.jpg',
-          expiresAt: '2026-06-11T10:05:00Z',
-        });
-      }),
-    );
-
+  it('describes the spot, not how the page works (PG-8)', async () => {
+    useSpotHandlers();
     renderSpotDetail();
-    const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: 'Refresh photo link' }));
+    expect(await screen.findByRole('img', { name: 'Parking spot' })).toBeInTheDocument();
+    expect(await screen.findByTestId('spot-map')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /photo link/i })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(
+      /photo link|41\.01|verification history|record was last updated|on the main map/i,
+    );
+  });
 
-    await waitFor(() => expect(mediaCalls).toBe(2));
+  it('opens the position of a live spot of another driver in a map (PG-1)', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    useSpotHandlers();
+    serveSpotWith({ viewerOwnsSpot: false });
+    renderSpotDetail();
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Directions/ }));
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      'https://www.openstreetmap.org/?mlat=41.01&mlon=29.02#map=18/41.01/29.02',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    open.mockRestore();
+  });
+
+  it.each([
+    ['the own spot', { viewerOwnsSpot: true }],
+    ['a spot that ended', { viewerOwnsSpot: false, status: 'EXPIRED' as const }],
+  ])('offers no way to %s (PG-1)', async (_, change) => {
+    useSpotHandlers();
+    serveSpotWith(change);
+    const { queryClient } = renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole('button', { name: /directions/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['PENDING_VALIDATION', /^Your photo is being checked, usually in under a minute\./],
+    ['PENDING_REVIEW', /^Waiting for a moderator;/],
+  ] as const)('tells the owner of a %s spot what happens now (PG-9)', async (status, note) => {
+    useSpotHandlers();
+    serveSpotWith({ status, viewerOwnsSpot: true, expiresAt: null });
+    renderSpotDetail();
+
+    expect(await screen.findByText('You shared this spot')).toBeInTheDocument();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/You cannot verify or claim/)).not.toBeInTheDocument();
   });
 });
 
@@ -983,7 +1007,19 @@ function serveSpotWith(change: Partial<PublicSpot>) {
   server.use(http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json({ ...spot, ...change })));
 }
 
-describe('SpotDetailPage with a rejection that came after the listing ended (D-B6)', () => {
+function refusal(code: string, source: string): SpotRejection {
+  return {
+    code,
+    source,
+    message: 'Sunucunun cümlesi.',
+    moderatorNote: null,
+    rejectedAt: '2026-06-11T09:30:00Z',
+    rejectedBy: null,
+    policyVersion: null,
+  };
+}
+
+describe('SpotDetailPage after a refusal (D-B6, PG-3, PG-11)', () => {
   function serveDecision() {
     const reads = { decisions: 0 };
     server.use(
@@ -1021,6 +1057,47 @@ describe('SpotDetailPage with a rejection that came after the listing ended (D-B
       '/reports?caseId=0b8f6c3a-0000-0000-0000-0000000000c1',
     );
   });
+
+  it('tells the owner why a moderator took the spot down while it was live, and where to appeal (PG-11)', async () => {
+    useSpotHandlers();
+    serveSpotWith({
+      status: 'REJECTED',
+      viewerOwnsSpot: true,
+      rejection: refusal('MANUAL_MODERATOR_REJECTION', 'MODERATOR'),
+    });
+    serveDecision();
+    renderSpotDetail();
+
+    expect(await screen.findByText('Reason: Wrong location.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Appeal this decision' })).toHaveAttribute(
+      'href',
+      '/reports?caseId=0b8f6c3a-0000-0000-0000-0000000000c1',
+    );
+    expect(screen.queryByText(/after its listing ended/)).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    'offers a new photo after an automatic refusal to the owner only (owner: %s, PG-3)',
+    async (viewerOwnsSpot) => {
+      useSpotHandlers();
+      serveSpotWith({ status: 'REJECTED', viewerOwnsSpot, rejection: refusal('IMAGE_TOO_DARK', 'AI_POLICY') });
+      const reads = serveDecision();
+      const { queryClient } = renderSpotDetail();
+
+      expect(await screen.findByText('The photo is too dark to evaluate.')).toBeInTheDocument();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const sentence = screen.queryByText('You can share the same place again with a new photo.');
+      const link = screen.queryByRole('link', { name: 'Share a spot' });
+      if (viewerOwnsSpot) {
+        expect(sentence).toBeInTheDocument();
+        expect(link).toHaveAttribute('href', '/upload');
+      } else {
+        expect(sentence).not.toBeInTheDocument();
+        expect(link).not.toBeInTheDocument();
+      }
+      expect(reads.decisions).toBe(0);
+    },
+  );
 
   it('neither asks nor tells anybody else', async () => {
     useSpotHandlers();

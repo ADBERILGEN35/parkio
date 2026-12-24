@@ -103,7 +103,10 @@
     "notListedFor": "{{vehicle}} için listelenmemiş",
     "closeAria": "Önizlemeyi kapat",
     "selectedAria": "Seçilen park yeri: {{address}}",
-    "viewSpotDetails": "Park yeri detaylarını gör"
+    "viewSpotDetails": "Park yeri detaylarını gör",
+    "directions": "Yol tarifi",
+    "directionsA11y": "Yol tarifi: park yerinin konumu harici harita uygulamasında, yeni sekmede açılır",
+    "nearestOther": "En yakın diğer yer: {{distance}}"
   },
   "sheet": {
     "handleAria": "Arama sonuçları, {{state}}. Yeniden boyutlandırmak için sürükleyin veya ok tuşlarını kullanın.",

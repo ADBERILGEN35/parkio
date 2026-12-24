@@ -51,6 +51,10 @@
     "goToMap": "Go to map",
     "goToLogin": "Go to login"
   },
+  "help": {
+    "title": "Help and contact",
+    "contact": "For questions, problems and requests to delete your account, write to us:"
+  },
   "errorBoundary": {
     "reloading": "Reloading app…",
     "title": "Something went wrong",
@@ -219,7 +223,7 @@
     "PARKING_FILLED_BY_USER": "Spot marked filled",
     "PENALTY_FAKE": "Penalty: fake content",
     "PENALTY_SPAM": "Penalty: spam",
-    "PENALTY_ILLEGAL_RISK": "Penalty: risky share"
+    "PENALTY_ILLEGAL_RISK": "Penalty: rejected share"
   },
   "unknownEnum": "Unknown",
   "communityWarning": {

@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
-import { LateRejectionNote } from '@/components/product/LateRejectionNote';
+import { RejectionFollowUp } from '@/components/product/RejectionFollowUp';
 import { SpotResultCard } from '@/components/product/SpotResultCard';
 import { useMySpotsQuery } from '@/data/hooks/useParkingQueries';
 import { isListedSpot } from '@/lib/communityWarning';
@@ -121,7 +121,7 @@ function OutcomeNote({ spot }: { spot: Spot }) {
   return (
     <>
       {note ? <p className="m-0 mt-xs text-body-md text-on-surface-variant">{t(note)}</p> : null}
-      <LateRejectionNote spot={spot} />
+      <RejectionFollowUp spot={spot} />
       {action ? (
         <Link
           to={action.to}

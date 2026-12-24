@@ -256,6 +256,41 @@ describe('GamificationPage', () => {
     ).toHaveLength(2);
   });
 
+  // The rewards that gamification-service seeds (V4__create_reward_rules.sql).
+  it.each([
+    [
+      'en',
+      'How to earn points',
+      [
+        ['Share a valid spot', '+5'],
+        ['Your spot gets verified', '+20'],
+        ["Verify someone else's spot", '+5'],
+        ['Someone takes your spot', '+30'],
+        ['Mark that you took a spot', '+10'],
+      ],
+    ],
+    [
+      'tr',
+      'Nasıl puan kazanılır?',
+      [
+        ['Geçerli bir park yeri paylaşın', '+5'],
+        ['Paylaştığınız yer doğrulansın', '+20'],
+        ['Başka bir paylaşımı doğrulayın', '+5'],
+        ['Paylaştığınız yer alınsın', '+30'],
+        ['Aldığınız yeri işaretleyin', '+10'],
+      ],
+    ],
+  ] as const)('lists the five actions that earn points, with their points (%s, PG-17)', async (locale, title, actions) => {
+    await withLocale(locale);
+    useGamificationHandlers();
+    renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });
+
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+    for (const [action, points] of actions) {
+      expect(screen.getByText(action).closest('li')).toHaveTextContent(`${action}${points}`);
+    }
+  });
+
   it('highlights the current level in the roadmap', async () => {
     useGamificationHandlers();
     renderWithProviders(<GamificationPage />, { initialEntries: ['/gamification'] });

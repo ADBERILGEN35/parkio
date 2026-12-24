@@ -881,6 +881,7 @@ export function UploadPage() {
                 className="sr-only"
                 onChange={onFileChange}
               />
+              <p className="m-0 text-body-md text-on-surface">{t('upload.photoContent')}</p>
               {file ? (
                 <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md sm:flex-row sm:items-center">
                   <div className="h-28 w-full shrink-0 overflow-hidden rounded-xl bg-surface-container-high sm:w-40">
@@ -1634,6 +1635,9 @@ function SuccessPanel({ spot }: { spot: Spot }) {
           {t('upload.successTitle')}
         </h2>
         <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} />
+        {spot.status === 'PENDING_VALIDATION' ? (
+          <p className="m-0 max-w-sm text-body-md text-on-surface">{t('parking:mySpots.pendingValidationNote')}</p>
+        ) : null}
         <p className="m-0 max-w-sm text-body-md text-on-surface-variant">
           {t('upload.successRedirect')}
         </p>

@@ -1,3 +1,4 @@
+import { SUPPORT_CONTACT_EMAIL } from '@parkio/types';
 import { onlineManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -290,6 +291,40 @@ describe('PublicExplorePage', () => {
 
     expect(within(header).getByRole('link', { name: 'Go to map' })).toHaveAttribute('href', '/map');
     expect(within(header).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
+  // Without an account there is no profile that could hold them.
+  it('keeps help, contact, the terms and the privacy policy behind one button of the header (PG-10)', async () => {
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse()),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    const user = userEvent.setup();
+    const header = await screen.findByRole('banner');
+    const toggle = within(header).getByText('Help and contact').closest('summary')!;
+    const address = within(header).getByText(SUPPORT_CONTACT_EMAIL);
+    expect(address).not.toBeVisible();
+
+    await user.click(toggle);
+    expect(address).toBeVisible();
+    expect(address).toHaveAttribute('href', `mailto:${SUPPORT_CONTACT_EMAIL}`);
+    expect(within(header).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://parkio.dev/terms/');
+    expect(within(header).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+      'href',
+      'https://parkio.dev/privacy/',
+    );
+
+    within(header).getByRole('link', { name: 'Terms' }).focus();
+    await user.keyboard('{Escape}');
+    expect(address).not.toBeVisible();
+    expect(toggle).toHaveFocus();
+
+    await user.click(toggle);
+    expect(address).toBeVisible();
+    await user.click(screen.getByTestId('public-explore-destination-search'));
+    expect(address).not.toBeVisible();
   });
 
   it('puts the page heading and the map in the main landmark', async () => {

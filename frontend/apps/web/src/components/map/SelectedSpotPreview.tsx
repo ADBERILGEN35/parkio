@@ -2,6 +2,7 @@ import { Icon, IconButton, StatusBadge, cn, getTrustFreshnessVisual } from '@par
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
+import { SpotDirectionsButton } from '@/components/product/SpotDirectionsButton';
 import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { spotStatusLabel } from '@/lib/localized-status';
@@ -89,14 +90,17 @@ export function SelectedSpotPreview({ spot, onClose, className }: SelectedSpotPr
         </div>
       </div>
 
-      <Link
-        to={`/spots/${spot.id}`}
-        state={mapLinkState(mapSearch, spot.distanceMeters)}
-        className="mt-md inline-flex w-full items-center justify-center gap-xs rounded-full bg-primary px-lg py-md text-label-md font-semibold text-on-primary no-underline shadow-md transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
-      >
-        <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
-        {t('preview.viewSpotDetails')}
-      </Link>
+      <div className="mt-md flex flex-wrap gap-sm">
+        <Link
+          to={`/spots/${spot.id}`}
+          state={mapLinkState(mapSearch, spot.distanceMeters)}
+          className="inline-flex flex-auto items-center justify-center gap-xs rounded-full bg-primary px-sm py-md text-label-md font-semibold text-on-primary no-underline shadow-md transition-colors hover:bg-primary-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+        >
+          <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />
+          {t('preview.viewSpotDetails')}
+        </Link>
+        {spot.viewerOwnsSpot ? null : <SpotDirectionsButton spot={spot} className="flex-auto px-sm" />}
+      </div>
     </div>
   );
 }

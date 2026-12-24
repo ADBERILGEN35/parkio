@@ -24,8 +24,8 @@ import { enumLabel, formatNumber, formatRelativeAgo } from '@/lib/format';
 
 /**
  * Your Impact (`/gamification`, labelled "Impact" in the nav). A user-facing
- * impact/rewards view — a level/points hero, recent activity, current benefits
- * and a level roadmap — composed of independent read-only queries via
+ * impact/rewards view — a level/points hero, what earns points, recent activity, current
+ * benefits and a level roadmap — composed of independent read-only queries via
  * `gamificationApi` (one key per endpoint). Uses existing fields only: no
  * streaks, achievements, heatmaps, rewards or level names are invented.
  */
@@ -48,6 +48,7 @@ export function GamificationPage() {
 
       <div className="flex flex-col gap-lg">
         <LevelHero />
+        <EarnPointsCard />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-2 lg:items-start">
           <RecentActivityCard />
           <BenefitsCard />
@@ -177,6 +178,38 @@ function LevelHeroContent({ level }: { level: LevelStanding }) {
         </p>
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------------- */
+/* What earns points                                                         */
+/* ------------------------------------------------------------------------- */
+
+/** The rewards that gamification-service seeds (`V4__create_reward_rules.sql`); no endpoint lists them. */
+const REWARDS = [
+  { action: 'gamification.earn.share', points: 5 },
+  { action: 'gamification.earn.verified', points: 20 },
+  { action: 'gamification.earn.verify', points: 5 },
+  { action: 'gamification.earn.taken', points: 30 },
+  { action: 'gamification.earn.take', points: 10 },
+] as const;
+
+function EarnPointsCard() {
+  const { t } = useTranslation('parking');
+  return (
+    <Card title={t('gamification.earnTitle')}>
+      <ul className="m-0 grid list-none grid-cols-1 gap-sm p-0 md:grid-cols-2">
+        {REWARDS.map(({ action, points }) => (
+          <li
+            key={action}
+            className="flex items-center justify-between gap-sm rounded-xl border border-outline-variant/40 bg-surface-container-low p-md"
+          >
+            <span className="min-w-0 text-body-md text-on-surface">{t(action)}</span>
+            <SoftBadge tone="success">+{points}</SoftBadge>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

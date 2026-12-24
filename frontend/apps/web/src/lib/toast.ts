@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast, type ExternalToast } from 'sonner';
 
 type ToastKind = 'success' | 'error' | 'warning' | 'info' | 'copyable';
 
@@ -52,6 +52,12 @@ export function showWarning(message: string) {
   toast.warning(message, { id: toastId('warning', message) });
 }
 
-export function showInfo(message: string) {
-  toast.info(message, { id: toastId('info', message) });
+/** With `more`, a second line and a button, it stays longer: there has to be time to read and press. */
+export function showInfo(message: string, more?: Pick<ExternalToast, 'description' | 'action'>) {
+  toast.info(message, { id: toastId('info', message), ...(more && { ...more, duration: 10_000 }) });
+}
+
+/** Takes an info off the screen before its time, once what it says or offers no longer fits. */
+export function dismissInfo(message: string) {
+  toast.dismiss(toastId('info', message));
 }

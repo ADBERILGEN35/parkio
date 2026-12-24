@@ -51,6 +51,10 @@
     "goToMap": "Haritaya git",
     "goToLogin": "Giriş yap"
   },
+  "help": {
+    "title": "Yardım ve iletişim",
+    "contact": "Sorularınız, karşılaştığınız sorunlar ve hesap silme talepleriniz için bize yazın:"
+  },
   "errorBoundary": {
     "reloading": "Uygulama yenileniyor…",
     "title": "Bir şeyler ters gitti",
@@ -154,7 +158,7 @@
   },
   "freshness": {
     "fresh": "Yeni",
-    "recent": "Yakın",
+    "recent": "Az önce",
     "aging": "Eskiyor",
     "stale": "Eski"
   },
@@ -219,7 +223,7 @@
     "PARKING_FILLED_BY_USER": "Park yeri dolu işaretlendi",
     "PENALTY_FAKE": "Ceza: sahte içerik",
     "PENALTY_SPAM": "Ceza: spam",
-    "PENALTY_ILLEGAL_RISK": "Ceza: riskli paylaşım"
+    "PENALTY_ILLEGAL_RISK": "Ceza: reddedilen paylaşım"
   },
   "unknownEnum": "Bilinmiyor",
   "communityWarning": {

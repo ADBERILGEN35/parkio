@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ZodTypeAny } from 'zod';
+import { ADMIN_AUDIT_ACTIONS } from '@parkio/types';
 import {
   adminAuditListParamsSchema,
   adminAuditPageResponseSchema,
@@ -730,6 +731,14 @@ describe('admin audit contract', () => {
 
   it('reads an event from an older server, without them', () => {
     expect(adminAuditPageResponseSchema.parse(pageOf(adminAudit)).content).toEqual([adminAudit]);
+  });
+
+  it('knows every action of the audit log, the deletion on request by e-mail included (CT-1)', () => {
+    expect(ADMIN_AUDIT_ACTIONS).toContain('ADMIN_USER_DELETION_REQUESTED');
+    for (const actionType of ADMIN_AUDIT_ACTIONS) {
+      const event = { ...adminAudit, actionType };
+      expect(adminAuditPageResponseSchema.parse(pageOf(event)).content).toEqual([event]);
+    }
   });
 
   it('sends a role change only with a reason', () => {

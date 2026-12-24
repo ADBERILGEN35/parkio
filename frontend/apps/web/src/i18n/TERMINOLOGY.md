@@ -75,10 +75,13 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|---|
 | Sign in | Giriş yap | Sign in | |
 | Register (link) | Kayıt ol | Create account | The form's button is "Hesap oluştur". |
+| Waitlist | Bekleme listesi | Waitlist | The landing page's list, while registration is closed. The link is "Bekleme listesine katıl" / "Join the waitlist", as there. |
 | Sign out | Çıkış yap | Sign out | |
+| Display name | Görünen ad | Display name | The name other users can read. Not "Ad soyad" / "Full name", which only the landing page's waitlist asks for. |
 | Email | E-posta | Email | |
 | Password | Şifre | Password | |
 | Change password | Şifreyi değiştir | Change password | |
+| Help and contact | Yardım ve iletişim | Help and contact | The address people can write to, with the terms and the privacy policy. |
 | Terms of use | Kullanım Koşulları | Terms of use | Document title. |
 | Privacy policy | Gizlilik Politikası | Privacy policy | Document title. |
 
@@ -90,6 +93,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Municipal facility | Belediye otoparkı, belediye tesisi | Municipal facility | |
 | A share (the act, or the shared spot) | Paylaşım | Share | |
 | View spot | Park yerini görüntüle | View spot | |
+| Directions (to a spot) | Yol tarifi | Directions | Opens the place in an external map. Only for a live spot of another driver. |
 | Verify a spot | Doğrula | Verify | |
 | Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
 | Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). |
@@ -105,6 +109,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | You (badge) | Siz | You | Not "Sen". |
 | Locked | Kilitli | Locked | |
 | Fresh (trust) | Yeni | Fresh | |
+| Recent (trust, 10 to 30 minutes) | Az önce | Recent | Not "Yakın": beside a distance it reads as "near". |
 
 ### Spot status
 
@@ -222,4 +227,4 @@ These labels are neutral. The gamification service records the owner's reward an
 | `PARKING_FILLED_BY_USER` | Park yeri dolu işaretlendi | Spot marked filled |
 | `PENALTY_FAKE` | Ceza: sahte içerik | Penalty: fake content |
 | `PENALTY_SPAM` | Ceza: spam | Penalty: spam |
-| `PENALTY_ILLEGAL_RISK` | Ceza: riskli paylaşım | Penalty: risky share |
+| `PENALTY_ILLEGAL_RISK` | Ceza: reddedilen paylaşım | Penalty: rejected share |

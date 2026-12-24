@@ -1,5 +1,5 @@
 import type { AdminAuditDetails, AdminAuditEvent, AdminAuditListParams, AdminPage } from '@parkio/types';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -61,6 +61,31 @@ function renderPage(path: string) {
     { authRoles: ['ADMIN'], initialEntries: [path] },
   );
 }
+
+// The one-shot command that deletes an account on request by e-mail acts for no account.
+describe('AdminAuditPage with a row of the host command (CT-1)', () => {
+  it('names the action and the command, and links to no account for it', async () => {
+    const target = 'aaaaaaaa-0000-0000-0000-000000000009';
+    listAuditEvents.mockReset().mockResolvedValue(
+      pageOf([
+        {
+          ...auditEvent('event-deletion', 'ADMIN_USER_DELETION_REQUESTED', 'corr-deletion'),
+          actorUserId: '00000000-0000-0000-0000-000000000000',
+          actorRoles: 'HOST_COMMAND',
+          targetResourceId: target,
+        },
+      ]),
+    );
+    renderPage('/admin/audit');
+
+    const event = (await screen.findByText('Account deletion requested')).closest('li')!;
+    expect(event).toHaveTextContent(/actor Server command/);
+    expect(event).not.toHaveTextContent(/HOST_COMMAND|00000000-0000/);
+    expect(within(event).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      `/admin/users/${target}`,
+    ]);
+  });
+});
 
 describe('AdminAuditPage correlation search', () => {
   beforeEach(() => {

@@ -1815,6 +1815,31 @@ describe('UploadPage', () => {
     expect(router.state.location.pathname).toBe('/map');
   });
 
+  it('asks at the photo step to keep faces and plates out of the photo (PG-15)', () => {
+    renderUpload();
+
+    expect(screen.getByText('Keep faces and readable licence plates out of the photo.')).toBeInTheDocument();
+    // The server writes the image anew, without its EXIF block (ImageIoImageNormalizer).
+    expect(screen.getByText(/ The location stored in the photo file is removed\.$/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['PENDING_VALIDATION', true],
+    ['ACTIVE', false],
+  ] as const)('says after sharing that the photo is checked first (%s, PG-9)', async (status, checked) => {
+    vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());
+    vi.mocked(parkingApi.createParkingSpot).mockResolvedValue({ ...createdSpot, status });
+    renderUpload();
+    const user = userEvent.setup();
+    await advanceToReview(user);
+    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+
+    await screen.findByRole('heading', { name: 'Spot created' });
+    const note = screen.queryByText(/^Your photo is being checked, usually in under a minute\./);
+    if (checked) expect(note).toBeInTheDocument();
+    else expect(note).not.toBeInTheDocument();
+  });
+
   it('says once, on the page, that the spot was created, and takes the keyboard there (LK-28)', async () => {
     vi.mocked(showSuccess).mockClear();
     vi.mocked(mediaApi.uploadMedia).mockResolvedValue(uploadedMedia());

@@ -160,7 +160,7 @@ async function installMockApi(context: BrowserContext) {
 
 async function register(page: Page, account: Account) {
   await page.goto('/register');
-  await page.getByLabel('Full name').fill('Registrant A');
+  await page.getByLabel('Display name').fill('Registrant A');
   await page.getByLabel('Email').fill(account.email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
@@ -215,7 +215,7 @@ test('A registers, B signs in in the same tab: no profile PATCH', async ({ conte
 test('the registration carries the name, and the form asks for no phone number', async ({ context, page }) => {
   const api = await installMockApi(context);
   await page.goto('/register');
-  await expect(page.getByLabel('Full name')).toBeVisible();
+  await expect(page.getByLabel('Display name')).toBeVisible();
   await expect(page.locator('input[type="tel"]')).toHaveCount(0);
   await expect(page.getByLabel(/Phone/)).toHaveCount(0);
 
