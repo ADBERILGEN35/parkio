@@ -52,9 +52,11 @@ import {
 import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQueries';
 import { claimUndoTime } from '@/data/parking/claimUndo';
 import { mapParkingActionError, mapParkingReportError } from '@/data/parking/errors';
+import { isGivenBackRefusal, rememberGivenBack, useGivenBack } from '@/data/parking/givenBackSpot';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
+import '@/i18n/onDemandTexts';
 import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
@@ -632,7 +634,7 @@ function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
           <p className="m-0 text-body-md text-on-surface-variant">{t('spotDetail.claimedBody')}</p>
           {undoTime ? (
             <p className="m-0 text-body-md text-on-surface-variant">
-              {t('map:parkingSession.cancel.undoUntil', { time: undoTime })}
+              {t('onDemand:claimUndo.undoUntil', { time: undoTime })}
             </p>
           ) : null}
           <Link to="/map" className={LINK_BUTTON_CLASSES}>
@@ -696,6 +698,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
 
   const verifyMutation = useVerifySpotMutation(spot.id);
   const claimMutation = useClaimSpotMutation(spot.id);
+  const givenBack = useGivenBack(spot.id);
 
   const pending =
     verifyMutation.isPending || claimMutation.isPending || report.mutation.isPending;
@@ -729,6 +732,12 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
       },
       onError: (error) => {
         setConfirmingClaim(false);
+        if (isGivenBackRefusal(error)) {
+          // For good, so the page says it in the place of the claim, once.
+          rememberGivenBack(queryClient, spot.id);
+          claimMutation.reset();
+          return;
+        }
         if (isActiveParkingSessionConflict(error)) {
           void refetchActiveParkingSession(queryClient, sdk)
             .catch(() => undefined);
@@ -834,10 +843,22 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
           {/* Claim as filled */}
           <div className="mt-lg flex flex-col gap-sm border-t border-outline-variant/30 pt-lg">
             <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.claim')}</h3>
-            <p className="m-0 text-label-sm text-on-surface-variant">
-              {t('spotDetail.claimHint')}
-            </p>
-            {claimed ? (
+            {givenBack ? (
+              <p
+                ref={(said) => {
+                  afterQuestionRef.current = said;
+                }}
+                tabIndex={-1}
+                className="m-0 text-body-md text-on-surface-variant focus:outline-none"
+              >
+                {t('errors:code.SPOT_ALREADY_GIVEN_BACK')}
+              </p>
+            ) : (
+              <p className="m-0 text-label-sm text-on-surface-variant">
+                {t('spotDetail.claimHint')}
+              </p>
+            )}
+            {givenBack ? null : claimed ? (
               <p className="m-0 flex items-center gap-xs text-body-md font-medium text-secondary">
                 <Icon name="check_circle" className="text-[1rem] leading-none" />
                 {t('spotDetail.claimConfirmed')}

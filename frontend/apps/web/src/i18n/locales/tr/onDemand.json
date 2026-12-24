@@ -1,0 +1,11 @@
+{
+  "claimUndo": {
+    "leaveBody": "Park yerinden ayrıldığınızı onaylayın. Şimdi bitirirseniz park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
+    "confirmBodyUndo": "Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
+    "confirmBodyStaysTaken": "Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.",
+    "undoUntil": "Yanlışlıkla mı işaretlediniz? Saat {{time}} olmadan iptal ederseniz park yeri yeniden açılır.",
+    "spotReopened": "Park kaydı iptal edildi. Park yeri yeniden açıldı.",
+    "spotStaysTaken": "Park kaydı iptal edildi. Park yeri dolu kaldı.",
+    "ended": "Park oturumu sona erdi."
+  }
+}

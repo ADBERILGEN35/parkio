@@ -47,4 +47,12 @@ describe('mapParkingActionError', () => {
     );
     expect(refused(409, 'SPOT_NOT_CLAIMABLE')).toBe('This spot is no longer available for this action.');
   });
+
+  it('says how long to wait after too many claims, or only to wait when the server names no time', () => {
+    const body = apiErrorBody('CLAIM_LIMIT_REACHED', 'Internal text');
+    expect(mapParkingActionError(new ParkioApiError(429, body, { retryAfterMs: 2_400_000 }))).toBe(
+      'You have claimed too many spots in a short time. Wait 40 minutes before trying again.',
+    );
+    expect(refused(429, 'CLAIM_LIMIT_REACHED')).toMatch(/^You have claimed too many spots in a short time\. .+\.$/);
+  });
 });

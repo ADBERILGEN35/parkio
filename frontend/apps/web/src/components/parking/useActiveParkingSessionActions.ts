@@ -12,6 +12,7 @@ import {
   useConfirmActiveParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
 import { forgetClaimIntent } from '@/data/mutation-options/parking';
+import { rememberGivenBack } from '@/data/parking/givenBackSpot';
 import {
   readEndedParkingSession,
   refetchActiveParkingSession,
@@ -64,12 +65,21 @@ export interface ActiveParkingSessionActions {
   confirmAlreadyLeft: () => void;
 }
 
-/** What a request that ended the record did, as the server says; `null` when its answer was lost. */
-function endedMessageKey(op: 'complete' | 'cancel', ended: ParkingSessionResponse | null): string {
+/**
+ * What a request that ended the record did, as the server says; `ended` is null when its answer was lost.
+ * Leaving a claimed spot inside its undo window (`undoable`) cancels the record, so the pressed button
+ * alone does not tell.
+ */
+function endedMessageKey(
+  op: 'complete' | 'cancel',
+  ended: ParkingSessionResponse | null,
+  undoable: boolean,
+): string {
+  if (!ended && op === 'complete' && undoable) return 'onDemand:claimUndo.ended';
   const cancelled = ended ? ended.status === 'CANCELLED' : op === 'cancel';
   if (!cancelled) return 'parkingSession.complete.success';
-  if (ended?.claimUndoResult === 'SPOT_REOPENED') return 'parkingSession.cancel.spotReopened';
-  if (ended?.claimUndoResult === 'SPOT_STAYS_TAKEN') return 'parkingSession.cancel.spotStaysTaken';
+  if (ended?.claimUndoResult === 'SPOT_REOPENED') return 'onDemand:claimUndo.spotReopened';
+  if (ended?.claimUndoResult === 'SPOT_STAYS_TAKEN') return 'onDemand:claimUndo.spotStaysTaken';
   return 'parkingSession.cancel.success';
 }
 
@@ -240,6 +250,16 @@ export function useActiveParkingSessionActions(options: {
     [isStillSignedIn, queryClient, sdk],
   );
 
+  const tellEnded = useCallback(
+    (op: 'complete' | 'cancel', ended: ParkingSessionResponse | null) => {
+      if (session.spotId && ended?.claimUndoResult === 'SPOT_REOPENED') {
+        rememberGivenBack(queryClient, session.spotId);
+      }
+      showSuccess(t(endedMessageKey(op, ended, Boolean(session.claimUndoableUntil))));
+    },
+    [queryClient, session.claimUndoableUntil, session.spotId, t],
+  );
+
   const runTerminal = useCallback(
     async (op: 'complete' | 'cancel') => {
       if (inFlightRef.current) return;
@@ -268,8 +288,8 @@ export function useActiveParkingSessionActions(options: {
           return;
         }
 
-        showSuccess(t(endedMessageKey(op, result)));
-        trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
+        tellEnded(op, result);
+        trackParkingSessionEnded(result.status === 'CANCELLED' ? 'cancelled' : 'completed');
         setPhase('idle');
       } catch (error) {
         if (!isCurrent(targetId)) {
@@ -303,7 +323,7 @@ export function useActiveParkingSessionActions(options: {
             // Only a claim has more to tell than that the record ended.
             const ended = session.spotId ? await readEndedParkingSession(sdk, targetId) : null;
             if (!isCurrent(targetId)) return;
-            showSuccess(t(endedMessageKey(op, ended)));
+            tellEnded(op, ended);
             setPhase('idle');
             return;
           }
@@ -335,7 +355,7 @@ export function useActiveParkingSessionActions(options: {
         if (!isStillSignedIn()) setPhase('idle');
       }
     },
-    [cancelMutation, completeMutation, isCurrent, isStillSignedIn, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t],
+    [cancelMutation, completeMutation, isCurrent, isStillSignedIn, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t, tellEnded],
   );
 
   const confirmComplete = useCallback(async () => {

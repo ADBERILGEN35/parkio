@@ -1,5 +1,6 @@
 import type { ParkioApiError } from '@parkio/api-client';
 import i18n from 'i18next';
+import { describeLocalizedApiError } from '@/i18n/map-api-error';
 
 /** Friendly wording for expected report failures; null falls back to FriendlyApiErrorMessage. */
 export function mapParkingReportError(error: ParkioApiError): string | null {
@@ -33,6 +34,10 @@ export function mapParkingActionError(error: ParkioApiError): string | null {
   // The same request is still running: nothing is known about the spot yet.
   if (error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS') {
     return i18n.t('errors:code.IDEMPOTENCY_REQUEST_IN_PROGRESS');
+  }
+  // Says how long to wait, which the server named.
+  if (error.code === 'CLAIM_LIMIT_REACHED') {
+    return describeLocalizedApiError(error, i18n.t).message;
   }
   if (error.status === 409) {
     return error.code === 'ALREADY_VERIFIED'
