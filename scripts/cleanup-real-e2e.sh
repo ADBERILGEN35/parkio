@@ -12,7 +12,8 @@
 #                  plus their verification / status-history / view-log rows and what the
 #                  outcome, trust, fraud, reward and decision records hold about them
 #   media        : media files owned by the seed accounts, plus their validation results
-#                  (NOTE: the MinIO object bytes are not deleted here — see docs)
+#                  (NOTE: the photos in MinIO are not deleted here, and without their rows
+#                  nothing leads to them; deleting an account in the app removes its photos)
 #   moderation   : reports filed by the seed accounts
 #   notification : notifications addressed to the seed accounts
 #   auth/user    : the seed ACCOUNTS themselves — only with --accounts

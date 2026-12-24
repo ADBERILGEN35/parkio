@@ -17,6 +17,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +26,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
@@ -45,6 +48,11 @@ import org.springframework.transaction.support.TransactionOperations;
  * exponential backoff ({@code base-backoff * 2^(attemptCount-1)}) until
  * {@code max-attempts} is reached, then it is marked FAILED (terminal). A failing
  * attempt never throws, so one bad attempt cannot roll back the rest of the batch.
+ *
+ * <p><b>Backlog:</b> a tick goes on with the next batch while the last one was full, for at most {@code max-run}
+ * (DB-11): with a pause after every batch, most pushes of a busy evening would grow older than {@code max-age} in the
+ * queue. It pauses after a full batch of which the provider took nothing. Going on would use up the retries of the
+ * whole queue on a provider that is down.
  *
  * <p><b>Scheduler:</b> the tick runs on its own scheduler ({@link PushDeliverySchedulingConfig}), not on Spring
  * Boot's single shared thread. While Expo does not answer, a tick waits out the read timeout once per attempt, and
@@ -67,7 +75,10 @@ public class PushDeliveryWorker {
     static final String REASON_PROVIDER_ERROR = "PROVIDER_ERROR";
     /** Recorded when the user turned the notifications switch off after the attempt was queued (#666). */
     static final String REASON_NOTIFICATIONS_SWITCH_OFF = "NOTIFICATIONS_SWITCH_OFF";
-    /** Recorded for an attempt older than {@code max-age}: a late push is worse than none. */
+    /**
+     * Recorded for an attempt that waited longer than {@code max-age}, or whose notification tells of something
+     * longer ago than that: a late push is worse than none.
+     */
     static final String REASON_EXPIRED = "EXPIRED";
     static final String REASON_MISSING_DEVICE_TOKEN = "MISSING_DEVICE_TOKEN";
     static final String REASON_NOTIFICATION_NOT_FOUND = "NOTIFICATION_NOT_FOUND";
@@ -83,11 +94,13 @@ public class PushDeliveryWorker {
     private final int maxAttempts;
     private final Duration baseBackoff;
     private final Duration maxAge;
+    private final Duration maxRun;
     private final TransactionOperations transactions;
     private final Counter workerSuccess;
     private final Counter workerFailure;
     private final Counter deliveryRetry;
     private final Counter deliveryExpired;
+    private volatile boolean stopping;
 
     public PushDeliveryWorker(
             NotificationDeliveryAttemptRepository attempts,
@@ -102,10 +115,15 @@ public class PushDeliveryWorker {
             @Value("${parkio.notification.delivery.push.max-attempts:5}") int maxAttempts,
             @Value("${parkio.notification.delivery.push.base-backoff-ms:30000}") long baseBackoffMs,
             @Value("${parkio.notification.delivery.push.max-age:60m}") Duration maxAge,
+            @Value("${parkio.notification.delivery.push.max-run:5m}") Duration maxRun,
             TransactionOperations transactions) {
         if (maxAge == null || maxAge.isNegative() || maxAge.isZero()) {
             throw new IllegalStateException(
                     "parkio.notification.delivery.push.max-age (PARKIO_PUSH_DELIVERY_MAX_AGE) must be greater than 0");
+        }
+        if (maxRun == null || maxRun.isNegative() || maxRun.isZero()) {
+            throw new IllegalStateException(
+                    "parkio.notification.delivery.push.max-run (PARKIO_PUSH_DELIVERY_MAX_RUN) must be greater than 0");
         }
         this.attempts = attempts;
         this.deviceTokens = deviceTokens;
@@ -118,6 +136,7 @@ public class PushDeliveryWorker {
         this.maxAttempts = maxAttempts;
         this.baseBackoff = Duration.ofMillis(baseBackoffMs);
         this.maxAge = maxAge;
+        this.maxRun = maxRun;
         this.transactions = transactions;
         this.workerSuccess = Counter.builder("parkio.notification.delivery.worker.success.count")
                 .description("Push delivery attempts handed off to the provider by this worker")
@@ -139,10 +158,29 @@ public class PushDeliveryWorker {
         if (!enabled) {
             return;
         }
-        int processed = processPendingBatch();
+        Instant end = clock.instant().plus(maxRun);
+        int processed = 0;
+        boolean goOn = true;
+        while (goOn) {
+            Batch batch = sendBatch();
+            processed += batch.handled();
+            goOn = batch.handled() > 0 && batch.handled() == batchSize && !batch.providerTookNothing()
+                    && !stopping && !Thread.currentThread().isInterrupted();
+            if (goOn && !clock.instant().isBefore(end)) {
+                log.info("Push delivery tick used up its {} after {} attempt(s); the next tick goes on", maxRun,
+                        processed);
+                goOn = false;
+            }
+        }
         if (processed > 0) {
             log.debug("Push delivery worker processed {} attempt(s)", processed);
         }
+    }
+
+    /** The stop phase waits for a running tick and interrupts its send in the end, so no further batch begins. */
+    @EventListener(ContextClosedEvent.class)
+    void stopAfterThisBatch() {
+        stopping = true;
     }
 
     /**
@@ -158,22 +196,25 @@ public class PushDeliveryWorker {
      * outcome. The attempts it has not sent stay untouched for the next tick.
      */
     public int processPendingBatch() {
-        if (!enabled) {
-            return 0;
-        }
+        return enabled ? sendBatch().handled() : 0;
+    }
+
+    private Batch sendBatch() {
         expireStaleBacklog();
         Set<UUID> seen = new HashSet<>();
         int handled = 0;
+        int taken = 0;
+        int refused = 0;
         while (handled < batchSize) {
             if (Thread.currentThread().isInterrupted()) {
                 log.warn("Push delivery tick interrupted after {} attempt(s); the rest wait for the next tick", handled);
                 break;
             }
-            Boolean delivered;
+            Outcome outcome;
             try {
-                delivered = transactions.execute(status -> {
+                outcome = transactions.execute(status -> {
                     List<NotificationDeliveryAttempt> claimed = attempts.claimDue(clock.instant(), 1);
-                    // An attempt due again at once (no backoff) waits for the next tick.
+                    // An attempt due again at once (no backoff) waits for the next batch.
                     if (claimed.isEmpty() || !seen.add(claimed.get(0).id())) {
                         return null;
                     }
@@ -183,20 +224,45 @@ public class PushDeliveryWorker {
                 log.warn("Push delivery tick stopped: recording an attempt failed", ex);
                 break;
             }
-            if (delivered == null) {
+            if (outcome == null) {
                 break;
             }
-            if (!delivered) {
+            if (outcome == Outcome.INTERRUPTED) {
                 log.warn("Push delivery tick interrupted after {} attempt(s); the rest wait for the next tick", handled);
                 break;
             }
             handled++;
+            if (outcome == Outcome.TAKEN) {
+                taken++;
+            } else if (outcome == Outcome.REFUSED) {
+                refused++;
+            }
         }
-        return handled;
+        return new Batch(handled, taken, refused);
+    }
+
+    private record Batch(int handled, int taken, int refused) {
+
+        /** It was asked, and refused every push or did not answer: it is down, or it does not accept this service. */
+        boolean providerTookNothing() {
+            return refused > 0 && taken == 0;
+        }
+    }
+
+    /** What became of one claimed attempt. */
+    private enum Outcome {
+        /** The provider took the push. */
+        TAKEN,
+        /** The provider refused it or did not answer. */
+        REFUSED,
+        /** It ended without a send: too old, switched off, or its token or notification is gone. */
+        NOT_SENT,
+        /** The interrupt came before the send, and the attempt is untouched. */
+        INTERRUPTED
     }
 
     /**
-     * Expires the whole stale backlog in one statement before the tick claims anything. Claimed one at a time,
+     * Expires the whole stale backlog in one statement before a batch claims anything. Claimed one at a time,
      * oldest first, a large backlog (delivery switched on after a long pause) would fill every batch, and the fresh
      * pushes queued behind it would grow stale themselves before their turn.
      */
@@ -214,43 +280,43 @@ public class PushDeliveryWorker {
         }
     }
 
-    /**
-     * Delivers one claimed attempt and records its outcome. Returns false, and leaves the
-     * attempt untouched, when the tick was interrupted before the send started.
-     */
-    private boolean deliver(NotificationDeliveryAttempt attempt) {
+    /** Delivers one claimed attempt and records its outcome. */
+    private Outcome deliver(NotificationDeliveryAttempt attempt) {
         if (attempt.createdAt() != null && attempt.createdAt().plus(maxAge).isBefore(clock.instant())) {
             // Queued while delivery was off or stalled: a session reminder or "spots near home" hours late misleads.
-            attempt.markSkipped(REASON_EXPIRED, clock.instant());
-            attempts.save(attempt);
-            deliveryExpired.increment();
-            log.debug("Push attempt {} skipped: older than {}", attempt.id(), maxAge);
-            return true;
+            expire(attempt);
+            return Outcome.NOT_SENT;
         }
         if (!pushAllowed(attempt)) {
             // The user turned the notifications switch off after this push was queued (#666).
             attempt.markSkipped(REASON_NOTIFICATIONS_SWITCH_OFF, clock.instant());
             attempts.save(attempt);
             log.debug("Push attempt {} skipped: notifications switch off", attempt.id());
-            return true;
+            return Outcome.NOT_SENT;
         }
         if (attempt.deviceTokenId() == null) {
             fail(attempt, REASON_MISSING_DEVICE_TOKEN);
-            return true;
+            return Outcome.NOT_SENT;
         }
         Optional<DeviceToken> token = deviceTokens.findById(attempt.deviceTokenId());
         if (token.isEmpty() || !token.get().active()) {
             fail(attempt, "DEVICE_TOKEN_INACTIVE");
-            return true;
+            return Outcome.NOT_SENT;
         }
         Optional<Notification> notification = notifications.findById(attempt.notificationId());
         if (notification.isEmpty()) {
             fail(attempt, REASON_NOTIFICATION_NOT_FOUND);
-            return true;
+            return Outcome.NOT_SENT;
+        }
+        if (notification.get().isOlderThan(maxAge, clock.instant())) {
+            // Queued in time, but the limit counts from what the notification tells. An event of the same decision
+            // that came later can also have moved it back.
+            expire(attempt);
+            return Outcome.NOT_SENT;
         }
         if (Thread.currentThread().isInterrupted()) {
             // The interrupt landed during the lookups (#659): a send now would fail at once.
-            return false;
+            return Outcome.INTERRUPTED;
         }
         DeviceToken target = token.get();
         Notification n = notification.get();
@@ -265,17 +331,24 @@ public class PushDeliveryWorker {
         } catch (RuntimeException ex) {
             log.warn("Push sender threw for attempt {}", attempt.id(), ex);
             fail(attempt, REASON_PROVIDER_ERROR, null);
-            return true;
+            return Outcome.REFUSED;
         }
         if (result.delivered()) {
             attempt.markSent(result.providerMessageId(), clock.instant());
             attempts.save(attempt);
             workerSuccess.increment();
             log.debug("Push attempt {} delivered (providerMessageId={})", attempt.id(), result.providerMessageId());
-        } else {
-            fail(attempt, result.failureReason(), target);
+            return Outcome.TAKEN;
         }
-        return true;
+        fail(attempt, result.failureReason(), target);
+        return Outcome.REFUSED;
+    }
+
+    private void expire(NotificationDeliveryAttempt attempt) {
+        attempt.markSkipped(REASON_EXPIRED, clock.instant());
+        attempts.save(attempt);
+        deliveryExpired.increment();
+        log.debug("Push attempt {} skipped: older than {}", attempt.id(), maxAge);
     }
 
     /** The push preference as the attempt is sent; no row means the switch was never turned off. */

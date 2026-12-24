@@ -1,0 +1,98 @@
+package com.parkio.gamification.infrastructure.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.parkio.gamification.infrastructure.persistence.jpa.OutboxEventJpaRepository;
+import java.util.Arrays;
+import java.util.List;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Which index answers which statement, on synthetic tables in which reading everything is the wrong plan. The
+ * tables are filled at V22, so the migrations after it run on a used database, as they do on a deploy.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+class IndexUsePostgresIT {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+
+    private static JdbcTemplate jdbc;
+
+    @BeforeAll
+    static void migrateFilledTables() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        jdbc = new JdbcTemplate(dataSource);
+        migrateTo(dataSource, "22");
+        jdbc.execute("""
+                INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, occurred_at,
+                                           published, dead_lettered, acknowledged_deadletter, acknowledged_at, created_at)
+                SELECT gen_random_uuid(), 'Synthetic', gen_random_uuid(), 'IndexUse', '{}', now() - n * interval '20 seconds',
+                       n > 30, n <= 20, n <= 10, CASE WHEN n <= 10 THEN now() END, now() - n * interval '20 seconds'
+                FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                INSERT INTO user_level_progress (user_id, total_points, current_level, updated_at)
+                SELECT gen_random_uuid(), (n * 7919) % 5000, 1, now() - n * interval '1 minute'
+                FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                INSERT INTO leaderboard_exclusions (user_id, suspended, changed_at)
+                SELECT user_id, true, now() FROM user_level_progress ORDER BY total_points DESC LIMIT 20""");
+        jdbc.execute("ANALYZE");
+        migrateTo(dataSource, "latest");
+    }
+
+    @Test
+    void everyOutboxQueryOfTheRelayAndTheGaugesReadsAnIndex() {
+        List<String> queries = Arrays.stream(OutboxEventJpaRepository.class.getDeclaredMethods())
+                .map(method -> method.getAnnotation(Query.class))
+                .filter(query -> query != null && query.value().contains("outbox_events"))
+                .map(query -> query.value().replace(":limit", "100"))
+                .toList();
+
+        assertThat(queries).hasSize(5).allSatisfy(query ->
+                assertThat(plan(query)).as(query).doesNotContain("Seq Scan"));
+        // The backlog count, as Hibernate derives it from the method's name.
+        assertThat(plan("SELECT count(id) FROM outbox_events WHERE NOT published AND NOT dead_lettered"))
+                .contains("idx_outbox_events_relayable");
+        assertThat(plan("SELECT COUNT(*) FROM outbox_events WHERE dead_lettered = true AND acknowledged_deadletter = true"))
+                .contains("idx_outbox_events_acknowledged_deadletter_age");
+    }
+
+    @Test
+    void theIndexesNoQueryNeedsAreGoneAndTheRankingReadsItsOwn() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .contains("idx_user_level_progress_ranking")
+                .doesNotContain("idx_outbox_events_unpublished", "idx_user_level_progress_points");
+        // UserLevelProgressJpaRepository.findRanking, the only query that orders by points.
+        assertThat(plan("""
+                SELECT * FROM user_level_progress p
+                WHERE NOT EXISTS (SELECT 1 FROM leaderboard_exclusions e
+                                  WHERE e.user_id = p.user_id AND e.suspended = true)
+                ORDER BY p.total_points DESC, p.updated_at, p.user_id
+                FETCH FIRST 20 ROWS ONLY"""))
+                .contains("idx_user_level_progress_ranking")
+                .doesNotContain("Seq Scan on user_level_progress")
+                .doesNotContain("Sort");
+    }
+
+    private static String plan(String statement) {
+        return String.join("\n", jdbc.queryForList("EXPLAIN " + statement, String.class));
+    }
+
+    private static void migrateTo(DriverManagerDataSource dataSource, String version) {
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(version).load().migrate();
+    }
+}
