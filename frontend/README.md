@@ -1036,6 +1036,8 @@ product surface:
   provider's fonts out of its style, because they come without a cache header and each new map
   would download them again, and sets the letters as close as the provider's, so that no street
   loses its name. A browser that hides what is drawn on a canvas keeps the provider's.
+- **Icons** — on a sharp screen the provider's icon sheet of double size; the single one, a third
+  of the bytes, when the browser reports data saving or a connection slower than 4G.
 - **Performance policy:** markers remain plain React markers while visible result
   counts are beta-sized. Add clustering once typical visible result sets exceed
   roughly 75 markers or map interaction shows measurable frame drops; do not add

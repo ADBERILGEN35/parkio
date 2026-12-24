@@ -1,4 +1,10 @@
-import { Map as MapLibreMap, type StyleSpecification, type StyleSwapOptions } from 'maplibre-gl';
+import {
+  Map as MapLibreMap,
+  type RequestTransformFunction,
+  type ResourceType,
+  type StyleSpecification,
+  type StyleSwapOptions,
+} from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isChunkLoadError } from '@/lib/chunkReload';
 import {
@@ -221,7 +227,7 @@ describe('whether the browser gives the map a WebGL 2 context (D-F3a)', () => {
   });
 });
 
-describe('the fonts of the labels (PF-1)', () => {
+describe('the fonts of the labels, and the icons beside them (PF-1, PF-7)', () => {
   const STYLE_ADDRESS = 'https://api.maptiler.com/maps/streets-v2/style.json?key=test';
   const PROVIDED: StyleSpecification = {
     version: 8,
@@ -255,6 +261,10 @@ describe('the fonts of the labels (PF-1)', () => {
     );
   }
   const AS_DRAWN = [0, 80, 203, 255];
+
+  function stubConnection(connection: { saveData: boolean; effectiveType?: string } | undefined) {
+    vi.stubGlobal('navigator', Object.create(navigator, { connection: { value: connection } }));
+  }
 
   /** Gives a map its style as every map of the app gets it, and returns what MapLibre then works with. */
   function giveStyle(style: string | StyleSpecification | null) {
@@ -317,5 +327,36 @@ describe('the fonts of the labels (PF-1)', () => {
 
     expect(asked).toBeNull();
     expect(options.transformStyle).toBeUndefined();
+  });
+
+  // PF-7: sharp icons stay the rule.
+  it.each([
+    ['nothing, as Safari and Firefox do', undefined],
+    ['a 4G connection', { saveData: false, effectiveType: '4g' }],
+    ['no speed', { saveData: false }],
+  ])('come with the sharp icon sheet when the browser reports %s', (_report, connection) => {
+    stubCanvas(AS_DRAWN);
+    stubConnection(connection);
+
+    expect(giveStyle(STYLE_ADDRESS).setTransformRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['data saving', { saveData: true, effectiveType: '4g' }],
+    ['a 3G connection', { saveData: false, effectiveType: '3g' }],
+    ['a 2G connection', { saveData: false, effectiveType: '2g' }],
+    ['a slow 2G connection', { saveData: false, effectiveType: 'slow-2g' }],
+  ])('come with the icon sheet of a third of the size when the browser reports %s', (_report, connection) => {
+    stubCanvas(AS_DRAWN);
+    stubConnection(connection);
+    const { setTransformRequest } = giveStyle(STYLE_ADDRESS);
+    const request = setTransformRequest.mock.calls[0]![0] as RequestTransformFunction;
+    const sheet = 'https://api.maptiler.com/maps/streets-v2/sprite';
+
+    expect(request(`${sheet}@2x.png?key=test`, 'SpriteImage' as ResourceType)).toEqual({ url: `${sheet}.png?key=test` });
+    expect(request(`${sheet}@2x.json?key=test`, 'SpriteJSON' as ResourceType)).toEqual({ url: `${sheet}.json?key=test` });
+    // A screen of single size asks for the small sheet anyway.
+    expect(request(`${sheet}.png?key=test`, 'SpriteImage' as ResourceType)).toEqual({ url: `${sheet}.png?key=test` });
+    expect(request('https://api.maptiler.com/tiles/v3/12/2356/1577.pbf?key=test', 'Tile' as ResourceType)).toBeUndefined();
   });
 });

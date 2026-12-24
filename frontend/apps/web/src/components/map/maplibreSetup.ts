@@ -1,7 +1,12 @@
 // MapLibre GL ships the styles for its canvas, controls, popups and attribution
 // as a stylesheet. Importing this module once from any map component pulls the
 // bundled CSS into the build (Vite handles the asset URL rewriting).
-import { Map as MapLibreMap, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
+import {
+  Map as MapLibreMap,
+  setWorkerUrl,
+  type RequestTransformFunction,
+  type StyleSpecification,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 does not find its worker file in a bundled app, so the app names it. On the dev
 // server Vite's `?worker&url` serves the file as it is. The production build answers this exact
@@ -48,6 +53,19 @@ function withDeviceFonts(_previous: StyleSpecification | undefined, provided: St
   return style;
 }
 
+/**
+ * On a screen of double size MapLibre asks for the icon sheet of that size, 348 kB, and draws nothing
+ * until it is there. The single size has a third of the bytes; its icons look a little softer.
+ */
+const smallIcons: RequestTransformFunction = (url, type) =>
+  type?.startsWith('Sprite') ? { url: url.replace('@2x.', '.') } : undefined;
+
+/** Whether fewer bytes are worth softer icons: the visitor saves data, or the connection is slower than 4G. */
+function prefersSmallFiles(): boolean {
+  const { connection } = navigator;
+  return connection?.saveData === true || /[23]g$/.test(connection?.effectiveType ?? '');
+}
+
 const { setStyle } = MapLibreMap.prototype;
 
 /**
@@ -56,6 +74,7 @@ const { setStyle } = MapLibreMap.prototype;
  * they were there. The request for the style stays MapLibre's own, and so do its failure and the retry.
  */
 MapLibreMap.prototype.setStyle = function (style, options) {
+  if (style && prefersSmallFiles()) this.setTransformRequest(smallIcons);
   // No style: the map is being removed, perhaps while its style still loads. A transform would wait for that.
   if (!style || !readsCanvas()) return setStyle.call(this, style, options);
   return setStyle.call(this, style, { ...options, transformStyle: withDeviceFonts });
