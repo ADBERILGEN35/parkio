@@ -3,10 +3,10 @@
 > Community-powered parking intelligence for drivers who need fresh, trustworthy
 > parking availability signals.
 
-[![Backend CI](https://github.com/ADBERILGEN35/parkio/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/ADBERILGEN35/parkio/actions/workflows/backend-ci.yml)
-[![Frontend CI](https://github.com/ADBERILGEN35/parkio/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/ADBERILGEN35/parkio/actions/workflows/frontend-ci.yml)
-[![Security CI](https://github.com/ADBERILGEN35/parkio/actions/workflows/security-ci.yml/badge.svg)](https://github.com/ADBERILGEN35/parkio/actions/workflows/security-ci.yml)
-[![Supply chain](https://github.com/ADBERILGEN35/parkio/actions/workflows/supply-chain.yml/badge.svg)](https://github.com/ADBERILGEN35/parkio/actions/workflows/supply-chain.yml)
+[![Backend CI](https://github.com/ADBERILGEN35/parkio/actions/workflows/backend-ci.yml/badge.svg?branch=api)](https://github.com/ADBERILGEN35/parkio/actions/workflows/backend-ci.yml?query=branch%3Aapi)
+[![Frontend CI](https://github.com/ADBERILGEN35/parkio/actions/workflows/frontend-ci.yml/badge.svg?branch=api)](https://github.com/ADBERILGEN35/parkio/actions/workflows/frontend-ci.yml?query=branch%3Aapi)
+[![Security CI](https://github.com/ADBERILGEN35/parkio/actions/workflows/security-ci.yml/badge.svg?branch=api)](https://github.com/ADBERILGEN35/parkio/actions/workflows/security-ci.yml?query=branch%3Aapi)
+[![Supply chain](https://github.com/ADBERILGEN35/parkio/actions/workflows/supply-chain.yml/badge.svg?branch=api)](https://github.com/ADBERILGEN35/parkio/actions/workflows/supply-chain.yml?query=branch%3Aapi)
 
 Parkio helps drivers find, share, verify, and manage real-world parking
 availability through a community-powered, privacy-conscious platform. A driver
