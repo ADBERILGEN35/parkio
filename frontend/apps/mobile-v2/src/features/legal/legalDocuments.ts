@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
-import * as Linking from 'expo-linking';
 import { useT } from '@/i18n/LocaleProvider';
+import { openLink } from '@/lib/openLink';
 import { useToast } from '@/providers/ToastProvider';
 
 /**
@@ -19,23 +19,13 @@ export const LEGAL_DOCUMENT_LABEL_KEYS = {
   privacy: 'legal.privacy',
 } as const satisfies Record<LegalDocument, string>;
 
-/** Opens the document in the browser. Resolves false when nothing could open it. */
-export async function openLegalDocument(document: LegalDocument): Promise<boolean> {
-  try {
-    await Linking.openURL(LEGAL_DOCUMENT_URLS[document]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Opens a legal document, and says so in a toast when it could not be opened. */
 export function useOpenLegalDocument(): (document: LegalDocument) => Promise<void> {
   const t = useT();
   const toast = useToast();
   return useCallback(
     async (document: LegalDocument) => {
-      if (!(await openLegalDocument(document))) {
+      if (!(await openLink(LEGAL_DOCUMENT_URLS[document]))) {
         toast.show(t('legal.openFailed'), 'error');
       }
     },

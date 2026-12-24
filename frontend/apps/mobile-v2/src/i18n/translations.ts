@@ -1083,6 +1083,8 @@ export const tr = {
   'profile.about.footer': '© {year} Parkio · Harita verisi: OpenStreetMap katkıda bulunanlar',
   'profile.about.privacyNote':
     'Parkio gözetim için değil, güven için kuruldu: fotoğraf konum verisi (EXIF) sunucuda silinir.',
+  'support.title': 'Yardım ve iletişim',
+  'support.noMailApp': 'E-posta uygulaması açılamadı. Bize {email} adresinden yazabilirsiniz.',
   // The document titles, as web and the documents name them (parkio.dev/terms, parkio.dev/privacy).
   'legal.terms': 'Kullanım Koşulları',
   'legal.privacy': 'Gizlilik Politikası',
@@ -2366,6 +2368,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.about.footer': '© {year} Parkio · Map data: OpenStreetMap contributors',
   'profile.about.privacyNote':
     'Parkio is built for trust, not surveillance: photo location metadata (EXIF) is stripped on the server.',
+  'support.title': 'Help and contact',
+  'support.noMailApp': 'No mail app could be opened. You can write to us at {email}.',
   'legal.terms': 'Terms of Service',
   'legal.privacy': 'Privacy Policy',
   'legal.opensInBrowser': 'Opens in your browser.',
