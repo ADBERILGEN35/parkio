@@ -131,6 +131,15 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
 
     @Override
     public boolean withdrawByTokenHash(String tokenHash, Instant now) {
+        return withdrawWhere("withdraw_token_hash", tokenHash, now);
+    }
+
+    @Override
+    public boolean withdrawById(UUID id, Instant now) {
+        return withdrawWhere("id", id, now);
+    }
+
+    private boolean withdrawWhere(String column, Object value, Instant now) {
         // Keep withdraw_token_hash (the hash of a random value, on a row without address and name from here on),
         // so that the same link pressed again is recognised and answered like the first time.
         int updated = jdbcTemplate.update("""
@@ -142,11 +151,11 @@ public class JdbcWaitlistInterestRepository implements WaitlistInterestRepositor
                     full_name = NULL,
                     verification_token_hash = NULL,
                     verification_expires_at = NULL
-                WHERE withdraw_token_hash = ?
+                WHERE %s = ?
                   AND status IN ('PENDING', 'CONFIRMED')
-                """,
+                """.formatted(column),
                 Timestamp.from(now),
-                tokenHash);
+                value);
         return updated > 0;
     }
 

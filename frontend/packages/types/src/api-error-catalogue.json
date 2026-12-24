@@ -551,6 +551,14 @@
     "tr": "E-posta gönderilemedi. Lütfen daha sonra yeniden deneyin.",
     "en": "The email could not be sent. Please try again later."
   },
+  "WAITLIST_ENTRY_ALREADY_WITHDRAWN": {
+    "tr": "Bu kayıt listeden zaten çıkmış.",
+    "en": "This entry has already left the list."
+  },
+  "WAITLIST_ENTRY_NOT_FOUND": {
+    "tr": "Bekleme listesinde böyle bir kayıt yok.",
+    "en": "There is no such entry on the waitlist."
+  },
   "WAITLIST_EXPORT_FILTER_INVALID": {
     "tr": "Dışa aktarma filtresi geçersiz.",
     "en": "The export filter is invalid."

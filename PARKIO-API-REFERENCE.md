@@ -208,6 +208,11 @@ A moderator cannot decide on a spot they submitted: a queue decision or a resolu
 
 Every refused or failed admin action is an audit row too (`result: FAILURE`, `details.errorCode`). Audit rows carry `actorEmail`, `targetEmail` (null for a deleted account) and `details`; see `docs/operations/ADMIN-PANEL.md`. `resend-verification` within its cooldown answers `429 RATE_LIMITED` with `Retry-After`. Ending one session refuses every current access token of the account once (`401 TOKEN_REVOKED`); the other sessions renew with their refresh token.
 
+### Waitlist (ADMIN/SUPER_ADMIN)
+`POST /waitlist/admin/search` `{email}` → `{entry}`: the entry of the list that holds this address now, in any letter case, or `null`. Someone who left is not found: their address is deleted. The address goes in the body, never in a URL.
+
+`POST /waitlist/admin/{entryId}/withdraw` (no body) → `{status: 'withdrawn'}`: takes the entry off the list as its owner's own link does (address and name deleted, counted as withdrawn, no mail) and leaves an audit row in the gateway's database. `409 WAITLIST_ENTRY_ALREADY_WITHDRAWN` when it had left before, `404 WAITLIST_ENTRY_NOT_FOUND` for an unknown id.
+
 ### Waitlist (public)
 `POST /waitlist` `{email, fullName?, city?, role?: 'driver'|'tester'|'partner', consentTimestamp, consent: true, consentTextVersion: 'waitlist-consent-v1', source: 'parkio.dev-landing', locale?}` → `{status: 'accepted'}` (CL-F18: `consent` and a registered `consentTextVersion` are required unless the gateway runs `PARKIO_WAITLIST_CONSENT_REQUIRED=false`; 400 `WAITLIST_CONSENT_REQUIRED` / `WAITLIST_CONSENT_VERSION_INVALID`)
 
