@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
  * functional correctness (candidates evaluated + replay identical), not a wall-clock
  * microbenchmark. Production request-path budget remains {@code ParkingProperties}
  * default {@code timeBudgetMillis=25}. Exceeded-budget behavior is covered separately
- * with budget {@code 0}.
+ * with clocks that the tests move themselves: a warm JVM needs less than a millisecond.
  */
 class ExposureShadowApplicationServiceTest {
 
@@ -81,16 +81,19 @@ class ExposureShadowApplicationServiceTest {
 
     @Test
     void timeBudgetExceededReturnsFailedWithoutThrowing() {
+        AtomicLong nanos = new AtomicLong();
         RecordingObserver observer = new RecordingObserver();
         ExposureShadowApplicationService service = new ExposureShadowApplicationService(
-                observer, Clock.fixed(NOW, ZoneOffset.UTC));
-        ParkingSpot spot = spot(UUID.randomUUID(), 41.0, 29.0);
+                observer, Clock.fixed(NOW, ZoneOffset.UTC), SpotRuleSettings.DEFAULTS,
+                () -> nanos.getAndAdd(TimeUnit.MILLISECONDS.toNanos(30)));
 
         ExposureShadowProcessingResult result = service.evaluateNearbySearch(
-                List.of(spot), 41.0, 29.0, 1500, 10, true, 0);
+                List.of(spot(UUID.randomUUID(), 41.0, 29.0)), 41.0, 29.0, 1500, 10, true, 25);
 
         assertThat(result.status()).isEqualTo(ExposureShadowProcessingResult.Status.FAILED);
         assertThat(result.failureStage()).contains(ExposureShadowFailureStage.TIME_BUDGET_EXCEEDED);
+        assertThat(observer.budgetExceeded).isEqualTo(1);
+        assertThat(observer.candidateCount).isZero();
     }
 
     /** The last candidate can use the budget up: the comparison sorts every candidate and is not free. */

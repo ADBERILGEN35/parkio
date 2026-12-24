@@ -31,6 +31,12 @@ The two times of a row go out as `openingHours`, and as `openAroundTheClock: tru
 parks add `PAZAR GÜNLERİ KAPALI` (closed on Sundays) in `EK_BILGI`: the city names a day with other hours, so the
 answers carry none for them. After a new list, look for other notes about days in that column.
 
+The lists have no column for who may use a car park. Every car park behind a barrier is for subscribers
+(`RESTRICTED`), and one car park of the other lists says so in `EK_BILGI`: Göztepe Katlı, `ABONE OTOPARKI`. The
+city's tariff list agrees: these two entries have a price by the month and none by the hour. `IzelmanAccessPolicy`
+reads the note at the import, and once more when a row is read, because rows from an earlier import say `PUBLIC`.
+All other car parks are `PUBLIC`. After a new list, look for other notes about who may use a car park, too.
+
 A published street has a detail like a car park: `GET /parking/facilities/{id}` answers for its id under the
 same conditions as the lists, so no row leads to "not found".
 
