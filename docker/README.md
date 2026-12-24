@@ -73,8 +73,13 @@ docker compose ps             # all should become "healthy"
 
 `docker compose` automatically reads `./.env` when run from this directory.
 Before starting the application overlay, set `PARKIO_JWT_PRIVATE_KEY_PEM` in the
-git-ignored `.env` to a PKCS#8 RSA private key. Double-quoted `.env` values may
+git-ignored `.env` to a PKCS#8 RSA private key
+([how to make one](BETA_RUNBOOK.md#generate-the-jwt-signing-key-required)). Double-quoted `.env` values may
 use `\n` escapes; the committed `.env.example` intentionally leaves the key blank.
+
+**Docker Desktop (Windows, Mac):** add `--scale node-exporter=0` to every `up` on this page. The host exporter
+mounts `/` of a Linux host. Docker Desktop answers "path / is mounted on / but it is not a shared or slave
+mount", and the whole `up` stops there. Nothing else needs it on a local stack.
 
 ## Full stack (infrastructure + all services)
 
@@ -318,8 +323,8 @@ Static validation without starting containers:
    avoid production rate limits, then switch back.)*
 5. `curl https://${PARKIO_DOMAIN}/actuator/health` → `{"status":"UP"}`.
 6. `curl https://${PARKIO_DOMAIN}/api/v1/auth/.well-known/jwks.json` → a `keys` array.
-7. From the SPA: register → login → upload a photo → confirm it renders from
-   `https://${PARKIO_MEDIA_DOMAIN}/...`.
+7. From the SPA: login → upload a photo → confirm it renders from `https://${PARKIO_MEDIA_DOMAIN}/...`. Registration is
+   closed by default (`PARKIO_REGISTRATION_MODE`); `scripts/seed-real-e2e.sh --target hosted-beta` creates the account.
 
 ### Transactional email
 Hosted beta uses Resend for email verification and password reset delivery:
