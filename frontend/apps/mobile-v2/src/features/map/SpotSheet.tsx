@@ -27,6 +27,8 @@ export interface SpotSheetProps {
   spot: PublicSpot | null;
   distanceMeters: number | null;
   onClose: () => void;
+  /** This driver's claim succeeded, perhaps after the spot had left the map. Without it: `onClose`. */
+  onClaimed?: () => void;
   onOpenDetail: (spotId: string) => void;
   /** Android Back closes the sheet; false while the map screen is not on screen. */
   closeOnBack?: boolean;
@@ -55,6 +57,7 @@ function OpenSpotSheet({
   spot: openedSpot,
   distanceMeters,
   onClose,
+  onClaimed = onClose,
   onOpenDetail,
   closeOnBack = true,
 }: SpotSheetProps & { spot: PublicSpot }) {
@@ -170,7 +173,7 @@ function OpenSpotSheet({
             viewerOwnsSpot={spot.viewerOwnsSpot}
             communityWarning={spot.communityWarning}
             // Closed by the driver's own claim, not by the next answer, which no longer lists it.
-            onClaimed={onClose}
+            onClaimed={onClaimed}
           />
         )}
         {directions ? <SpotDirectionsButton spot={spot} /> : null}
