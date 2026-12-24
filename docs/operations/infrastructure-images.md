@@ -1,6 +1,6 @@
 # Infrastructure images
 
-Parkio runs fourteen images that it does not build for its own services: the proxy, the databases, the broker, the cache, the object storage, the virus scanner and the monitoring. They are pinned by digest in `docker/docker-compose.infra-release-pins.yml`. Dependabot does not raise them (decision O8 in the [update strategy](../security/DEPENDENCY-UPDATE-AND-VULNERABILITY-STRATEGY.md)), so a person updates each one in a pull request of its own, the proxy first.
+Production uses fourteen images that Parkio does not build for its own services: the proxy, the databases, the broker, the cache, the object storage, the virus scanner and the monitoring. They are pinned by digest in `docker/docker-compose.infra-release-pins.yml`. A new pin takes effect when the container is made again on the host, not before. Dependabot does not raise the pins (decision O8 in the [update strategy](../security/DEPENDENCY-UPDATE-AND-VULNERABILITY-STRATEGY.md)), so a person updates each one in a pull request of its own, the proxy first.
 
 ## The weekly report
 
@@ -8,13 +8,18 @@ The job `Infrastructure images (age, findings with a fix)` belongs to the workfl
 
 It renders production's Compose model, scans every image in it that we do not build for a service or the web app, and writes one table to the summary of the run: when the image was built, its age, its operating system, and the HIGH and CRITICAL findings that a newer package fixes. The scans are in the artifact `infrastructure-image-report` for 90 days.
 
+Two things it cannot see:
+
+- **What the host runs.** It reads the pins on its branch, so it is green for the proxy as soon as the new pin is merged, whether or not the container was made again. On the host, `docker inspect --format '{{.Config.Image}}' parkio-caddy` shows the image that a container was made from.
+- **Some of the programs themselves.** Of PostgreSQL, Redis, Kafka, ClamAV, MinIO, Prometheus and Grafana the scanner judges only the packages around the program. The scan of PostgreSQL 16.4, for example, does not name CVE-2025-1094, which 16.7 fixed. A row with 0 does not say that the program is current: read its release notes.
+
 | Result | Meaning | What to do |
 | --- | --- | --- |
 | Red, `The proxy needs an update` | The newest `caddy:2` closes a HIGH or CRITICAL finding that the pinned proxy still has | Upgrade the proxy, `docs/operations/edge-proxy-upgrade.md` |
-| Red, `Infrastructure images` | An image could not be read, so the table would be incomplete | Run it again; if the image is gone, it needs a new pin |
+| Red, `Infrastructure images` | The message says which: an image could not be read (its row says `not read`, the others are complete), an image has no digest, or the internet reaches a second service | Run it again first. An image that is gone needs a new pin |
 | Warning, `Old infrastructure images` | An image is older than a year, or its operating system is out of support | Plan an update |
 
-Nothing else makes it red. A finding names a library in the image, not a way to attack Parkio: only the proxy can be reached from the internet, and a finding that its newest version has too cannot be closed by an update. A pull request gets the same table, and a warning in place of the error.
+Nothing else makes it red. A finding names a library in the image, not a way to attack Parkio: only the proxy can be reached from the internet, and a finding that its newest version has too cannot be closed by an update. A pull request gets the same table, and for the proxy a warning in place of the error.
 
 ## Updating an image
 
@@ -32,16 +37,16 @@ cd /opt/parkio
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
 NEW="$(./scripts/parkio-prod-compose.sh config --images | grep '^clamav/clamav@')"
 docker pull "$NEW"
-docker exec parkio-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 silence add --author=operator --duration=20m \
+docker exec parkio-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 silence add --author=operator --duration=30m \
   --comment="planned work on the virus scanner" 'alertname=~"ClamAVDown|MediaScanFailing"'
 ./scripts/parkio-prod-compose.sh --dry-run up -d --no-build --no-deps clamav
 ./scripts/parkio-prod-compose.sh up -d --no-build --no-deps --wait --wait-timeout 600 clamav
 docker exec parkio-clamav clamd --version
 ```
 
-The dry run may name only `parkio-clamav`. Until the new container is healthy, uploads are refused with 503; nothing else waits for it. Then upload one photo in the app. The signatures stay in the volume.
+The dry run may name only `parkio-clamav`. Until the new container is healthy, uploads are refused with 503; nothing else waits for it. The silence covers the slowest start: it may take ten minutes, and `MediaScanFailing` looks back over fifteen. Then upload one photo in the app. The signatures stay in the volume.
 
-To go back, start it with the digest of the `# previous:` line, and put that digest back into the pin with a pull request:
+To go back, set the silence again, start the container with the digest of the `# previous:` line, and put that digest back into the pin with a pull request:
 
 ```bash
 printf 'services:\n  clamav:\n    image: %s\n' '<previous digest>' > /root/parkio-clamav-back.yml
@@ -50,7 +55,7 @@ printf 'services:\n  clamav:\n    image: %s\n' '<previous digest>' > /root/parki
 
 ## What to update next
 
-Read on 24 December 2026. The internet reaches none of these, and nothing of this list is done yet. The findings are those of the weekly report, critical / high with a fix, in the image of production and in the proposed one.
+Read on 24 December 2026. The internet reaches none of these, and nothing of this list is done yet. The findings are those of the weekly report, critical / high with a fix, in the pinned image and in the proposed one.
 
 | Image | Production | Take | Findings | Reason, and what to watch |
 | --- | --- | --- | --- | --- |
