@@ -60,9 +60,9 @@ address.
 
 Dispatch it on `api` with `mode` = `local` (default) and `source_sha` = the candidate's `source_sha`. It
 builds the service images from that commit in the runner, starts them with synthetic accounts, needs no
-secret and takes about 25 minutes. The commit under test is in the run's name. The run rebuilds the images
-instead of loading the candidate's bytes, and serves the web app from the development server, not from the
-web image.
+secret and takes less than half an hour. The commit under test is in the run's name. The run rebuilds the
+images instead of loading the candidate's bytes, and serves the web app from the development server, not
+from the web image.
 
 **Condition for section 2:** the publication is approved only when this run is green for the same
 `source_sha`. No workflow checks it; the person who approves does.
