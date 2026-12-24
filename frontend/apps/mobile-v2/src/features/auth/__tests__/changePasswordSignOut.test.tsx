@@ -334,6 +334,20 @@ describe('change password and another account', () => {
     expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
   });
 
+  // Every session is closed after a change: "your session has ended" alone would hide that the password may be new.
+  it('says that the password may have changed when the session ended first and the answer is lost', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    act(() => useAuthStore.getState().clearSession('expired'));
+    await change.fails(new NetworkError());
+
+    expect(useAuthStore.getState().sessionEndReason).toBe('passwordOutcomeUnknown');
+    expect(mockCalls).toEqual([]);
+  });
+
   // The change closes every session: another request can be refused before the answer is here.
   it('still says that the password has changed when only the session has ended', async () => {
     const change = held(mockChangePassword);

@@ -68,6 +68,34 @@ export function MapListToggle({
   );
 }
 
+/**
+ * The same way in where the cards leave that button no room: smaller, in a row that they have in any
+ * case, so that they get no higher. Not for a screen reader, which has the button there too.
+ */
+export function MapListEntry({ fits, onPress }: { fits: boolean; onPress: () => void }) {
+  const t = useT();
+  const { colors } = useTheme();
+  const readerOn = useScreenReaderOn();
+  if (fits || readerOn) return null;
+  return (
+    <PressableScale
+      onPress={onPress}
+      // Drawn 30 dp high, as the filters beside it on the driver's map.
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={t('map.list.open')}
+      accessibilityHint={t('map.list.openHint')}
+      testID="map-list-entry"
+      style={[styles.entry, { backgroundColor: colors.surfaceContainer1 }]}
+    >
+      <MaterialCommunityIcons name="format-list-bulleted" size={16} color={colors.primaryInk} />
+      <AppText variant="labelSm" numberOfLines={1}>
+        {t('map.list.open')}
+      </AppText>
+    </PressableScale>
+  );
+}
+
 const styles = StyleSheet.create({
   // As high as the locate button beside it.
   pill: {
@@ -79,4 +107,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   label: { fontFamily: 'Inter_600SemiBold' },
+  entry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+  },
 });

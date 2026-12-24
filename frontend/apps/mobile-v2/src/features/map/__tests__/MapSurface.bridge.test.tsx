@@ -125,6 +125,19 @@ describe('MapSurface bridge readiness', () => {
     expect(view.getByTestId('map-init-error')).toBeTruthy();
   });
 
+  // The list that lies over the map says it in its own words.
+  it('shows its error only while nothing covers it', () => {
+    const onError = jest.fn();
+    const { view, rerender } = renderSurface({ onError, covered: true });
+    act(() => {
+      jest.advanceTimersByTime(MAP_BOOT_TIMEOUT_MS);
+    });
+    expect(onError).toHaveBeenCalledWith('timeout');
+    expect(view.queryByTestId('map-init-error', { includeHiddenElements: true })).toBeNull();
+    rerender({ onError, covered: false });
+    expect(view.getByTestId('map-init-error')).toBeTruthy();
+  });
+
   it('does not time out once the document has booted', () => {
     const onError = jest.fn();
     renderSurface({ onError });

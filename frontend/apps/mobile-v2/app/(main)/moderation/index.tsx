@@ -13,7 +13,7 @@ import {
   type ModerationSeverity,
   type ModerationStatus,
 } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Button } from '@/components/ui/Button';
@@ -81,6 +81,14 @@ export default function ModerationQueueScreen() {
     queryFn: () => moderationApi.getModerationAppeals(),
     enabled: staff && section === 'appeals',
   });
+  const { state: casesState, failure: casesFailure } = useQueryScreen(
+    cases,
+    section === 'cases' ? status : null,
+  );
+  const { state: appealsState, failure: appealsFailure } = useQueryScreen(
+    appeals,
+    section === 'appeals' ? section : null,
+  );
 
   const resolveAppeal = useSessionMutation({
     mutationFn: (input: { appealId: string; accepted: boolean }) =>
@@ -113,8 +121,6 @@ export default function ModerationQueueScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
-  const casesState = queryScreenState(cases);
-  const appealsState = queryScreenState(appeals);
   const statusFilters: ModerationStatus[] = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED', 'EXPIRED'];
   const openAppeals = (appeals.data ?? []).filter((appeal) => appeal.status === 'OPEN');
 
@@ -152,12 +158,7 @@ export default function ModerationQueueScreen() {
               <Skeleton height={84} radius={16} />
             </View>
           ) : casesState !== 'ready' ? (
-            <QueryFailureState
-              state={casesState}
-              error={cases.error}
-              title={t('mod.loadError')}
-              onRetry={() => void cases.refetch()}
-            />
+            <QueryFailureState {...casesFailure} title={t('mod.loadError')} />
           ) : (cases.data ?? []).length === 0 ? (
             <EmptyState title={t('mod.empty')} />
           ) : (
@@ -192,12 +193,7 @@ export default function ModerationQueueScreen() {
           <Skeleton height={84} radius={16} />
         </View>
       ) : appealsState !== 'ready' ? (
-        <QueryFailureState
-          state={appealsState}
-          error={appeals.error}
-          title={t('mod.appeals.loadError')}
-          onRetry={() => void appeals.refetch()}
-        />
+        <QueryFailureState {...appealsFailure} title={t('mod.appeals.loadError')} />
       ) : openAppeals.length === 0 ? (
         <EmptyState title={t('mod.appeals.empty')} />
       ) : (

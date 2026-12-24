@@ -1,36 +1,26 @@
-import { useState } from 'react';
+import { useSteadyFailure } from '@/hooks/useSteadyFailure';
 import { apiErrorCode } from '@/lib/apiErrors';
 import { discoveryLoadState } from './discoveryQueryState';
 
-/**
- * Where a read stands that is asked again by itself every half minute. One that has never had an
- * answer drops its failure while the next request runs, so its notice would go, come back and be
- * read out again each time. Here the failure stays until there is an answer; only a retry by hand
- * shows the loading.
- */
+/** {@link useSteadyFailure} for a discovery read, with the words for each kind of failure (#683). */
 export function useSteadyLoad(
   read: Parameters<typeof discoveryLoadState>[0] & { refetch: () => unknown },
   /** What is asked: another search starts afresh. */
   search: string,
 ) {
-  const state = discoveryLoadState(read);
-  const code = read.isError ? apiErrorCode(read.error) : null;
-  const [last, setLast] = useState({ search, state, code });
-  const [asked, setAsked] = useState(false);
-  if (
-    state !== 'loading' &&
-    (last.search !== search || last.state !== state || last.code !== code)
-  ) {
-    setLast({ search, state, code });
-  }
-  const stays = state === 'loading' && !asked && last.search === search && last.state !== 'ready';
-  return {
-    state: stays ? last.state : state,
-    /** The server's code for the failure. */
-    code: stays ? last.code : code,
-    retry: () => {
-      setAsked(true);
-      void Promise.resolve(read.refetch()).finally(() => setAsked(false));
+  const { state, error, retry } = useSteadyFailure(
+    {
+      state: discoveryLoadState(read),
+      error: read.isError ? read.error : null,
+      refetch: read.refetch,
     },
+    search,
+  );
+  return {
+    state,
+    error,
+    /** The server's code for the failure. */
+    code: error ? apiErrorCode(error) : null,
+    retry,
   };
 }

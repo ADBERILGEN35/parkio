@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { isParkioApiError } from '@parkio/api-client';
 import { isModerationCaseReason, type ModerationReport } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -162,8 +162,8 @@ export function CaseReportsSection({ caseId }: { caseId: string }) {
     enabled: caseId.length > 0,
     retry: false,
   });
-  if (reports.isError && !reports.data && isMissingEndpoint(reports.error)) return null;
-  const state = queryScreenState(reports);
+  const { state, failure } = useQueryScreen(reports, caseId);
+  if (state === 'error' && isMissingEndpoint(failure.error)) return null;
   const items = uniqueReports(reports.data?.pages);
 
   return (
@@ -174,12 +174,7 @@ export function CaseReportsSection({ caseId }: { caseId: string }) {
       {state === 'loading' ? (
         <Skeleton height={56} radius={12} />
       ) : state !== 'ready' ? (
-        <QueryFailureState
-          state={state}
-          error={reports.error}
-          title={t('mod.reports.loadError')}
-          onRetry={() => void reports.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('mod.reports.loadError')} />
       ) : items.length === 0 ? (
         <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
           {t('mod.reports.caseEmpty')}
@@ -207,8 +202,8 @@ export function ReportsWithoutCaseList() {
     getNextPageParam: nextPage,
     retry: false,
   });
-  const missing = reports.isError && !reports.data && isMissingEndpoint(reports.error);
-  const state = queryScreenState(reports);
+  const { state, failure } = useQueryScreen(reports);
+  const missing = state === 'error' && isMissingEndpoint(failure.error);
   const items = uniqueReports(reports.data?.pages);
 
   return (
@@ -223,12 +218,7 @@ export function ReportsWithoutCaseList() {
       ) : state === 'loading' ? (
         <Skeleton height={72} radius={14} />
       ) : state !== 'ready' ? (
-        <QueryFailureState
-          state={state}
-          error={reports.error}
-          title={t('mod.reports.loadError')}
-          onRetry={() => void reports.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('mod.reports.loadError')} />
       ) : items.length === 0 ? (
         <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
           {t('mod.reports.withoutCaseEmpty')}

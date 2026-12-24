@@ -4,7 +4,6 @@ import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { NotFoundError, isParkioApiError } from '@parkio/api-client';
 import { municipalObservationAgeMs } from '@parkio/geo';
 import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
@@ -22,7 +21,9 @@ import {
   parseFacilityRouteId,
   parseOptionalDistanceMeters,
 } from '@/features/municipal/municipalFacilityDetailFields';
-import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
+import { discoveryFailureCopyKey } from '@/features/map/discoveryQueryState';
+import { useGone } from '@/features/map/useGone';
+import { useSteadyLoad } from '@/features/map/useSteadyLoad';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
@@ -32,6 +33,7 @@ import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useWriteToSupport } from '@/features/support/useWriteToSupport';
+import { useLoadedNews } from '@/hooks/useLoadedNews';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatDistance, formatMonth } from '@/lib/time';
@@ -96,6 +98,13 @@ export function MunicipalFacilityDetailScreen() {
     initialDataUpdatedAt: () => listedFacility(queryClient, facilityId)?.updatedAt,
     refetchOnMount: 'always',
   });
+  // Paused (offline) and rate-limited reads get their own copy, not an endless skeleton or a
+  // raw server message (#683). An id the client refused is a not-found link.
+  const load = useSteadyLoad(detailQuery, facilityId);
+  const loadState = load.state;
+  const gone = useGone(detailQuery, facilityId);
+  const isNotFound = facilityId.length === 0 || gone || loadState === 'invalid_link';
+  useLoadedNews(isNotFound ? 'not_found' : loadState, facilityId);
   const [pulling, setPulling] = useState(false);
   const refreshOnPull = useCallback(async () => {
     setPulling(true);
@@ -157,28 +166,14 @@ export function MunicipalFacilityDetailScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
-  // Paused (offline) and rate-limited reads get their own copy, not an endless skeleton or a
-  // raw server message (#683). An id the client refused is a not-found link.
-  const loadState = discoveryLoadState(detailQuery);
-  const isNotFound =
-    facilityId.length === 0 ||
-    detailQuery.error instanceof NotFoundError ||
-    (isParkioApiError(detailQuery.error) && detailQuery.error.status === 404) ||
-    loadState === 'invalid_link';
-
-  const showLoading = facilityId.length > 0 && loadState === 'loading';
-  const showError =
-    facilityId.length > 0 &&
-    !detailQuery.data &&
-    !isNotFound &&
-    (detailQuery.isError || loadState === 'offline');
-  const showNotFound = isNotFound && !showLoading;
+  const showLoading = !isNotFound && loadState === 'loading';
+  const showError = !isNotFound && !showLoading && !detailQuery.data;
   // Gone while a pull or a press asks again, so that a second failure is a new message.
   const refreshFailed = detailQuery.isError && !pulling;
   const errorBody =
     loadState === 'offline' || loadState === 'rate_limited'
       ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
-      : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
+      : describeApiError(load.error, t).message || t('map.municipal.detail.errorBody');
 
   const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
@@ -213,9 +208,9 @@ export function MunicipalFacilityDetailScreen() {
           <Skeleton height={140} radius={16} />
           <Skeleton height={100} radius={16} />
         </View>
-      ) : showNotFound ? (
+      ) : isNotFound ? (
         <EmptyState
-          spoken={detailQuery.data !== undefined}
+          spoken
           title={t('map.municipal.detail.notFound')}
           body={t('map.municipal.detail.notFoundBody')}
           ctaLabel={t('common.back')}
@@ -223,10 +218,11 @@ export function MunicipalFacilityDetailScreen() {
         />
       ) : showError ? (
         <EmptyState
+          spoken
           title={t('map.municipal.detail.error')}
           body={errorBody}
           ctaLabel={t('common.retry')}
-          onCtaPress={() => void detailQuery.refetch()}
+          onCtaPress={load.retry}
         />
       ) : fields ? (
         <ScrollView

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
@@ -187,20 +188,40 @@ export function DiscoveryErrorCard({
  * A background refetch failed (#669): the cached results stay on the map, and the user
  * learns they may be out of date and can retry.
  */
-export function MapRefreshFailedCard({ onRetry }: { onRetry: () => void }) {
+export function MapRefreshFailedCard({
+  onRetry,
+}: {
+  /** Asks again; resolves to whether that failed too. */
+  onRetry: () => Promise<boolean>;
+}) {
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
   const message = t('map.refreshFailed.body');
+  const [trying, setTrying] = useState(false);
+  // A press that brings no more is a new message; a search that fails once more by itself is none.
+  const [failedTries, setFailedTries] = useState(0);
+  const retry = async () => {
+    setTrying(true);
+    const failed = await onRetry();
+    setTrying(false);
+    if (failed) setFailedTries((count) => count + 1);
+  };
   return (
     <Glass radius={16} contentStyle={styles.noticeContent}>
-      <Spoken message={message} accessibilityRole="alert" style={styles.noticeText}>
+      <Spoken key={failedTries} message={message} accessibilityRole="alert" style={styles.noticeText}>
         <MaterialCommunityIcons name="sync-alert" size={20} color={colors.tertiary} />
         <AppText variant="bodySm" style={styles.noticeBody}>
           {message}
         </AppText>
       </Spoken>
-      <Button label={t('map.refreshFailed.retry')} size="sm" variant="tonal" onPress={onRetry} />
+      <Button
+        label={t('map.refreshFailed.retry')}
+        size="sm"
+        variant="tonal"
+        loading={trying}
+        onPress={() => void retry()}
+      />
     </Glass>
   );
 }

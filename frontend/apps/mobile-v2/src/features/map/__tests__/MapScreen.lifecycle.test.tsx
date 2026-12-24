@@ -380,7 +380,10 @@ describe('MapScreen location quality and selection', () => {
     expect(mockNearbySpots.mock.calls.at(-1)?.slice(0, 3)).toEqual([HERE, 1000, 10]);
   });
 
-  it('leaves Android Back to the screen on top while the map is not focused', async () => {
+  it.each([
+    ['sheet of a spot', () => act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id))],
+    ['list', () => fireEvent.press(screen.getByRole('button', { name: 'Liste' }))],
+  ])('leaves Android Back to the screen on top while the map is not focused, with the %s open', async (_what, open) => {
     const active = new Set<() => boolean | null | undefined>();
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
       active.add(handler);
@@ -388,10 +391,10 @@ describe('MapScreen location quality and selection', () => {
     });
     renderWithProviders(<MapScreen />);
     const cleanups = focusScreen();
-    act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));
+    open();
     await waitFor(() => expect(active.size).toBe(1));
 
-    // Another tab: the sheet stays mounted behind it, but Back is not taken.
+    // Another tab: it stays mounted behind that, but Back is not taken.
     blurScreen(cleanups);
     expect(active.size).toBe(0);
 

@@ -61,6 +61,17 @@ describe.each(STEPS)('the photo on its way, on %s', (_name, step) => {
     expect(said()).toEqual([words]);
   });
 
+  it('is said to be ready, once', () => {
+    const said = listenOnIos();
+    const view = renderWithProviders(step());
+    upload('scanning', 1);
+    act(() => draft().setMediaId('0b8f6c3a-0000-4000-8000-000000000011'));
+    upload('ready', 1);
+    expect(liveRegionOf(screen.getByText('Fotoğraf hazır'))).not.toBeNull();
+    view.rerender(step());
+    expect(said()).toEqual(['Güvenlik taraması…', 'Fotoğraf hazır']);
+  });
+
   it('is said to have failed again after another try', () => {
     const said = listenOnIos();
     renderWithProviders(step());
@@ -80,6 +91,17 @@ describe.each(STEPS)('the photo on its way, on %s', (_name, step) => {
     expect(StyleSheet.flatten(row?.props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
     expect(StyleSheet.flatten(words.props.style)).toMatchObject({ flexBasis: 130, flexGrow: 1, flexShrink: 1 });
   });
+});
+
+it('gives no line on the last step to a photo that was ready before', () => {
+  act(() => {
+    draft().reset();
+    draft().setUpload('ready', 1);
+  });
+  const said = listenOnIos();
+  renderWithProviders(<ReviewStep onRetryUpload={jest.fn()} />);
+  expect(screen.queryByText('Fotoğraf hazır')).toBeNull();
+  expect(said()).toEqual([]);
 });
 
 it('says that a risky place cannot be shared', () => {

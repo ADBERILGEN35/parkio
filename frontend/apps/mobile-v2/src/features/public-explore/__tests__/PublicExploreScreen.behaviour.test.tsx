@@ -443,16 +443,27 @@ describe('PublicExploreScreen map behaviour', () => {
     jest.restoreAllMocks();
   });
 
-  it('offers the list only where the cards leave room for its button', () => {
+  it('offers the list among the cards where they leave its button no room', () => {
     renderWithProviders(<PublicExploreScreen />);
     focusScreen();
     const lay = (testID: string, y: number, height: number) =>
       fireEvent(screen.getByTestId(testID), 'layout', { nativeEvent: { layout: { x: 0, y, width: 300, height } } });
     lay('explore-buttons', 400, 48);
+    const entry = () => screen.queryByTestId('map-list-entry');
     lay('explore-top-overlay', 0, 300);
-    expect(screen.getByRole('button', { name: 'Liste' })).toBeOnTheScreen();
+    expect(screen.getByTestId('map-list-toggle')).toHaveAccessibleName('Liste');
+    expect(entry()).not.toBeOnTheScreen();
     lay('explore-top-overlay', 0, 400);
-    expect(screen.queryByRole('button', { name: 'Liste' })).not.toBeOnTheScreen();
+    expect(screen.queryByTestId('map-list-toggle')).not.toBeOnTheScreen();
+    expect(entry()).toHaveAccessibleName('Liste');
+
+    fireEvent.press(entry()!);
+    expect(screen.getByText('Yakındaki park yerleri')).toBeOnTheScreen();
+    expect(entry()).not.toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Harita' }));
+    expect(entry()).toBeOnTheScreen();
+    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    expect(entry()).not.toBeOnTheScreen();
   });
 
   // The search is asked again once a minute; an empty place must not be told each time.
@@ -616,7 +627,10 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(lastInterval()).toBe(60_000);
   });
 
-  it('leaves Android Back to the screen on top while Explore is not focused', async () => {
+  it.each([
+    ['card of a car park', () => act(() => mockMapProps.onMunicipalTap?.(facility.id))],
+    ['list', () => fireEvent.press(screen.getByRole('button', { name: 'Liste' }))],
+  ])('leaves Android Back to the screen on top while Explore is not focused, with the %s open', async (_what, open) => {
     const active = new Set<() => boolean | null | undefined>();
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
       active.add(handler);
@@ -624,10 +638,10 @@ describe('PublicExploreScreen map behaviour', () => {
     });
     renderWithProviders(<PublicExploreScreen />);
     const cleanups = focusScreen();
-    act(() => mockMapProps.onMunicipalTap?.(facility.id));
+    open();
     await waitFor(() => expect(active.size).toBe(1));
 
-    // A pushed screen covers Explore: the sheet stays mounted behind it, but Back is not taken.
+    // A pushed screen covers Explore: it stays mounted behind that, but Back is not taken.
     act(() => {
       for (const cleanup of cleanups) cleanup();
     });
