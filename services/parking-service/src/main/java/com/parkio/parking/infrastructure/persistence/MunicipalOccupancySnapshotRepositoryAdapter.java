@@ -1,5 +1,7 @@
 package com.parkio.parking.infrastructure.persistence;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
 import com.parkio.parking.externalsource.NormalizedMunicipalOccupancy;
 import java.sql.SQLException;
@@ -8,9 +10,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -77,6 +81,38 @@ public class MunicipalOccupancySnapshotRepositoryAdapter implements MunicipalOcc
                 .param("occupied", value.occupiedSpaces()).param("available", value.availableSpaces())
                 .param("status", value.occupancyStatus().name()).param("hash", value.rawRecordHash()).update();
         return inserted == 1;
+    }
+
+    @Override
+    public Set<UUID> insertAllIfAbsent(UUID sourceId, UUID syncRunId, Collection<Reading> readings) {
+        if (readings.isEmpty()) {
+            return Set.of();
+        }
+        ArrayNode rows = JsonNodeFactory.instance.arrayNode();
+        for (Reading reading : readings) {
+            NormalizedMunicipalOccupancy value = reading.occupancy();
+            rows.addObject().put("facility", reading.facilityId().toString())
+                    .put("link", reading.sourceLinkId().toString())
+                    .put("observed", value.sourceObservedAt() == null ? null : value.sourceObservedAt().toString())
+                    .put("fetched", value.fetchedAt().toString())
+                    .put("provenance", value.timestampProvenance().name()).put("capacity", value.capacityTotal())
+                    .put("occupied", value.occupiedSpaces()).put("available", value.availableSpaces())
+                    .put("status", value.occupancyStatus().name()).put("hash", value.rawRecordHash());
+        }
+        return new HashSet<>(jdbc.sql("""
+                INSERT INTO municipal_occupancy_snapshots
+                    (id,facility_id,source_id,source_link_id,sync_run_id,source_observed_at,fetched_at,
+                     timestamp_provenance,capacity_total,occupied_spaces,available_spaces,
+                     occupancy_status,raw_record_hash,created_at)
+                SELECT gen_random_uuid(),r.facility,:sourceId,r.link,:runId,r.observed,r.fetched,
+                       r.provenance,r.capacity,r.occupied,r.available,r.status,r.hash,r.fetched
+                FROM jsonb_to_recordset(CAST(:readings AS jsonb)) AS r(
+                    facility uuid,link uuid,observed timestamptz,fetched timestamptz,provenance text,
+                    capacity integer,occupied integer,available integer,status text,hash text)
+                ON CONFLICT ON CONSTRAINT uq_municipal_occupancy_snapshots_dedupe DO NOTHING
+                RETURNING source_link_id
+                """).param("sourceId", sourceId).param("runId", syncRunId).param("readings", rows.toString())
+                .query(UUID.class).list());
     }
 
     @Override

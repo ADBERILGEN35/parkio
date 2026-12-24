@@ -1,6 +1,8 @@
 # infra
 
-Infrastructure-as-code for deploying Parkio.
+> **History: a plan of August 2026 for managed databases at Azure. It was not carried out.** Production runs on one
+> virtual machine at Google Cloud, with its databases in containers
+> ([deploy-runbook.md](../docs/beta/deploy-runbook.md)). The states below are those of August 2026.
 
 ## Managed PostgreSQL (PP-01B)
 

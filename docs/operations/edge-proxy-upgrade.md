@@ -93,10 +93,11 @@ ordered in either direction. HTTPS is away for a few seconds on all three hosts.
 
 ## Way back
 
-The old image stays on the host until the next upgrade; do not prune it. Without a change to the deploy tree:
+The old image stays on the host until the next upgrade; do not prune it. Without a change to the deploy tree, with
+`OLD` as step 1 printed it after `from` (in a new shell it is empty: set it again, or the proxy keeps the new image):
 
 ```bash
-printf 'services:\n  caddy:\n    image: %s\n' "$OLD" > /root/parkio-caddy-back.yml
+printf 'services:\n  caddy:\n    image: %s\n' "${OLD:?set it to the image that step 1 printed}" > /root/parkio-caddy-back.yml
 ./scripts/parkio-prod-compose.sh -f /root/parkio-caddy-back.yml up -d --no-build --no-deps --wait --wait-timeout 60 caddy
 ```
 

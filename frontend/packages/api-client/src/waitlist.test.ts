@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient } from './client';
-import { AccountNotActiveError, UserStatusUnavailableError } from './sdk-errors';
+import { AccountNotActiveError, UserStatusUnavailableError, ValidationError } from './sdk-errors';
 import { MemoryTokenStorage } from './token-storage';
 import { WAITLIST_SOURCE, createWaitlistApi, isWaitlistRole } from './waitlist';
 
@@ -223,6 +223,68 @@ describe('waitlist api', () => {
         status: 502,
         code: 'UNKNOWN_ERROR',
       });
+    });
+  });
+
+  describe('taking someone off the list (PG-20)', () => {
+    const ENTRY_ID = '00000000-0000-4000-8000-000000000001';
+    const ADDRESS = 'leaving.person@example.test';
+    const api = createWaitlistApi(
+      createApiClient({ baseURL: BASE, tokenStorage: new MemoryTokenStorage() }),
+    );
+
+    it('looks an address up in the body of the request, never in its URL', async () => {
+      const entry = { id: ENTRY_ID, email: ADDRESS, fullName: null, status: 'PENDING' };
+      let url = '';
+      let body: unknown;
+      server.use(
+        http.post(`${BASE}/waitlist/admin/search`, async ({ request }) => {
+          url = request.url;
+          body = await request.json();
+          return HttpResponse.json({ entry });
+        }),
+      );
+
+      await expect(api.adminFindByAddress(ADDRESS)).resolves.toEqual(entry);
+
+      expect(url).toBe(`${BASE}/waitlist/admin/search`);
+      expect(body).toEqual({ email: ADDRESS });
+    });
+
+    it('gives null when nobody on the list has the address', async () => {
+      server.use(http.post(`${BASE}/waitlist/admin/search`, () => HttpResponse.json({ entry: null })));
+
+      await expect(api.adminFindByAddress(ADDRESS)).resolves.toBeNull();
+    });
+
+    it('takes an entry off by its id and says when it had left before', async () => {
+      let answers = 0;
+      server.use(
+        http.post(`${BASE}/waitlist/admin/${ENTRY_ID}/withdraw`, () => {
+          answers += 1;
+          return answers === 1
+            ? HttpResponse.json({ status: 'withdrawn' })
+            : HttpResponse.json(
+                {
+                  code: 'WAITLIST_ENTRY_ALREADY_WITHDRAWN',
+                  message: 'refused',
+                  traceId: 'trace-1',
+                  timestamp: '2026-12-24T10:00:00Z',
+                },
+                { status: 409 },
+              );
+        }),
+      );
+
+      await expect(api.adminWithdraw(ENTRY_ID)).resolves.toEqual({ status: 'withdrawn' });
+      await expect(api.adminWithdraw(ENTRY_ID)).rejects.toMatchObject({
+        status: 409,
+        code: 'WAITLIST_ENTRY_ALREADY_WITHDRAWN',
+      });
+    });
+
+    it('sends nothing for an id that is not one', async () => {
+      await expect(api.adminWithdraw('../../users')).rejects.toBeInstanceOf(ValidationError);
     });
   });
 });

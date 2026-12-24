@@ -13,7 +13,7 @@ Companion scripts (same directory):
 | [`parking-session-indexes-validate.sql`](./parking-session-indexes-validate.sql) | Read-only existence + validity checks |
 
 Database: **`postgres-parking`** (`parkio-postgres-parking`).  
-PostgreSQL: **14+** (Parkio Compose uses `postgres:16-alpine`).  
+PostgreSQL: **14+** (the parking database runs PostgreSQL 16 with PostGIS).
 `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY` need PostgreSQL 9.2+;
 `IF NOT EXISTS` on concurrent create needs **9.5+**. Treat **14+** as the
 supported floor for Parkio.
@@ -72,7 +72,7 @@ changes). Index-only.
 
 ```bash
 docker exec -i parkio-postgres-parking \
-  psql -U parkio -d parkio_parking -v ON_ERROR_STOP=1 \
+  psql -U parkio_parking -d parkio_parking -v ON_ERROR_STOP=1 \
   < docs/operations/sql/parking-session-indexes-validate.sql
 ```
 
@@ -86,11 +86,11 @@ statements one-by-one (scripts below do that).
 
 ```bash
 docker exec -i parkio-postgres-parking \
-  psql -U parkio -d parkio_parking -v ON_ERROR_STOP=1 \
+  psql -U parkio_parking -d parkio_parking -v ON_ERROR_STOP=1 \
   < docs/operations/sql/parking-session-indexes-concurrent-drop.sql
 
 docker exec -i parkio-postgres-parking \
-  psql -U parkio -d parkio_parking -v ON_ERROR_STOP=1 \
+  psql -U parkio_parking -d parkio_parking -v ON_ERROR_STOP=1 \
   < docs/operations/sql/parking-session-indexes-concurrent-create.sql
 ```
 

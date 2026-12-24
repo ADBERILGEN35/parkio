@@ -41,6 +41,11 @@ export interface WaitlistAdminEntry {
   consentTextVersion?: string;
 }
 
+/** Mirrors `WaitlistAdminSearchResponse`: null when no entry of the list holds the address. */
+export interface WaitlistAdminSearchResult {
+  entry: WaitlistAdminEntry | null;
+}
+
 export interface WaitlistAdminCounts {
   pending: number;
   confirmed: number;

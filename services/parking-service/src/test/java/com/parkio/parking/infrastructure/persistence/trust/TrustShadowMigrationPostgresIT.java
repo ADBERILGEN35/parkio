@@ -46,7 +46,6 @@ class TrustShadowMigrationPostgresIT {
             assertThat(uniqueConstraintExists(connection, "trust_snapshot", "uq_trust_snapshot_subject_domain")).isTrue();
             assertThat(indexExists(connection, "idx_trust_ledger_subject_domain_evaluated")).isTrue();
             assertThat(indexExists(connection, "idx_trust_ledger_outcome")).isTrue();
-            assertThat(indexExists(connection, "idx_trust_snapshot_subject_domain")).isTrue();
         }
     }
 

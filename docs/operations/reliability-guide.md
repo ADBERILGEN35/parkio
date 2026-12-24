@@ -80,7 +80,7 @@ Why not higher:
 | Resend email | no retry in request thread; bounded connect/read timeout; failures are logged/metriced and surfaced |
 | Kafka producer | idempotent producer, `acks=all`, bounded request/delivery/max-block timeouts; outbox relay retries by polling persisted rows |
 | Kafka consumer | manual ack; 2 retries 500 ms apart, or about five minutes of retries while the database is away, then DLT ([details](../architecture/kafka-transport.md#consumer-error-handling)) |
-| Redis | bounded command timeout; no app-level retry loop |
+| Redis | bounded command timeout; no app-level retry loop; parking-service looks the address up again after 5 seconds, so it follows a container that came back with another one |
 | JDBC/Hikari | bounded connection/validation timeout; no app-level retry loop |
 | MinIO/S3 | bounded connect/read/write/call timeout; no app-level retry loop |
 | ClamAV | bounded connect/read timeout; fail-closed |
@@ -134,9 +134,7 @@ or durable-through-outbox rather than circuit-broken.
 - Kafka listeners use manual ack and DLT routing.
 - No `newCachedThreadPool` or unbounded custom executor was found in application code.
 
-## Chaos Runbook
-
-Run only against local or CI Compose stacks:
+## Chaos drill: local or CI stack only
 
 ```bash
 PARKIO_CHAOS_CONFIRM=local-or-ci ./scripts/chaos-compose-validation.sh \

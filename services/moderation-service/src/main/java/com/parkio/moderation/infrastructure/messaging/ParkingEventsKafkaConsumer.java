@@ -33,7 +33,9 @@ import org.springframework.stereotype.Component;
  * {@code ParkingSpotCreated} records the spot's owner, so the owner's account erasure can close the
  * spot's moderation (#841). {@code ParkingSpotExpired}, {@code ParkingSpotMarkedFilled} and
  * {@code ParkingSpotClaimed} record that a published spot ended, which staff see on its case; the case
- * stays open. {@code ParkingSpotClaimUndone} takes a recorded claim back. Other lifecycle events and unknown future types are ignored and acked. On failure the record is retried and
+ * stays open. The case of a spot its owner took back before it was published closes as {@code EXPIRED}.
+ * {@code ParkingSpotClaimUndone} takes a recorded claim back. Other lifecycle events and unknown future
+ * types are ignored and acked. On failure the record is retried and
  * ultimately dead-lettered by the container's error handler (reuses the service's
  * {@code moderationKafkaListenerContainerFactory} → {@code parkio.dlt.moderation}).
  */

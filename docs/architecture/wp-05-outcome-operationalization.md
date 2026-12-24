@@ -43,6 +43,7 @@ The repository already persisted most outcome-relevant facts as append-only or d
 | Moderator rejection / approval | `ParkingApplicationService.rejectSpot()` / `approveSpot()` -> `applyModeratorDecision()` | `ParkingSpot.reject(...)` / `activate(...)` | moderation reason via `recordHistory()` | `ParkingSpotReviewFailedEvent.of(...)` or `ParkingSpotActivatedEvent.of(...)` | same transaction; inbox on moderation consumer handles duplicate Kafka delivery |
 | Review failure | `ParkingApplicationService.failOverdueSpot(...)` / `failModeration(...)` | `ParkingSpot.failReview(...)` | `ParkingSpotReviewFailedEvent.REASON_*` via `recordHistory()` | `ParkingSpotReviewFailedEvent.of(...)` | bounded retries driven by `ModerationTimeoutJob` |
 | Expiration | `ParkingApplicationService.expireIfElapsed()` | `ParkingSpot.expire(...)` | `EXPIRED` history row | `ParkingSpotExpiredEvent.of(...)` | invoked directly and from `ParkingExpiryJob`; aggregate status guard makes repeats no-ops |
+| Withdrawal by the owner | `ParkingApplicationService.withdrawSpot()` | `ParkingSpot.withdraw(...)` | `WITHDRAWN_BY_OWNER` history row, `parking_spots.end_reason` | `ParkingSpotExpiredEvent.of(..., "WITHDRAWN_BY_OWNER")` | same transaction, spot row locked before it is read; a repeat is a no-op. Enqueues no outcome trigger: it says nothing about whether the place was free |
 
 ### Scheduler / retry patterns already in repository
 

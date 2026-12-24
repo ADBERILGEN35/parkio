@@ -269,7 +269,7 @@ class TrustShadowPersistencePostgresIT {
         List<UUID> claimed = new TransactionTemplate(transactionManager).execute(tick -> List.of(
                         new ValidatedOutcomeForTrustReadRepositoryAdapter(outcomeRows, historyReader,
                                 TrustShadowObserverPort.noop(), attempts,
-                                new TrustShadowPolicy(TrustPolicyConfig.POLICY_VERSION), year)
+                                new TrustShadowPolicy(TrustPolicyConfig.POLICY_VERSION), year, Clock.systemUTC())
                                 .claimPendingReporterOutcomes(10).stream().map(ValidatedOutcomeForTrust::outcomeRecord),
                         new ValidatedOutcomeForRewardReadRepositoryAdapter(outcomeRows, historyReader,
                                 RewardShadowObserverPort.noop(), rewardAttempts, year)
@@ -1080,7 +1080,7 @@ class TrustShadowPersistencePostgresIT {
                 OutcomeConfidence.of(confidence),
                 reason,
                 false,
-                evaluatedAt);
+                Instant.now().truncatedTo(ChronoUnit.MICROS));
     }
 
     private static UUID fixedReporter() {

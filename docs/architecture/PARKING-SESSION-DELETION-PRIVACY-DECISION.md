@@ -147,6 +147,7 @@ Shared `@parkio/api-client` exposes start/active/complete/cancel/history — **n
 |---|---|---|
 | `parking_sessions` | Yes | V15 |
 | Session API responses (precise coords) | Yes | `ParkingSessionResponse` |
+| `parking_spot_claims` | Yes | V66: who claimed which spot when, and when it was given back; no coordinates. Counts the claims of an account although its session is deleted |
 | `idempotency_records.response_body` (session JSON) | Yes | V10 + `IdempotencyService` |
 | `parking_spots` | Yes | V2 — claim mutates status |
 | `parking_spot_status_history` (`CLAIMED`) | Yes | V4 + `claimSpot` |
@@ -268,6 +269,7 @@ Rejected alternative: leave ACTIVE stranded after auth user is gone.
 | `parking_sessions` (terminal, owner) | User | Yes | — | — | Private parking memory | S1-P0-07 |
 | `parking_sessions` (ACTIVE, product delete) | User | No (conflict) | — | Until terminal | Lifecycle integrity | Client + API |
 | `parking_sessions` (account erasure) | User | Yes (after forced terminal) | — | — | Erasure | S1-P1-04 |
+| `parking_spot_claims` | User | **No** on session delete; yes on account erasure | — | 2 days after the claim | Claim limits per hour and day, and no second claim of a spot given back | `RetentionCleanupJob`, `AccountErasureHandler` |
 | Session API cache (mobile RQ) | User device | Clear on delete success / logout | — | — | Prevent stale coords | Client task with history UI |
 | `idempotency_records` with session body | User | Delete expired + purge on erase when practical | — | ≤ TTL (24h default) | Replay safety | Sweeper + erase hook |
 | `parking_spots` (claimed) | Spot owner (reporter) | **No** on claimant session delete | — | Product map truth | Shared observation | None for session delete |

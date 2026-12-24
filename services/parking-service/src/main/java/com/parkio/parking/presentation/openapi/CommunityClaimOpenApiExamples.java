@@ -63,12 +63,20 @@ public final class CommunityClaimOpenApiExamples {
             {"code":"SPOT_NOT_CLAIMABLE","message":"Spot is not claimable.",
              "traceId":"4c8dc12a-2f74-45dc-93e8-03ee2bdd775d","timestamp":"2026-07-22T12:04:00Z"}
             """;
+    public static final String SPOT_ALREADY_GIVEN_BACK = """
+            {"code":"SPOT_ALREADY_GIVEN_BACK","message":"You gave this spot back, so you cannot claim it again.",
+             "traceId":"4c8dc12a-2f74-45dc-93e8-03ee2bdd775d","timestamp":"2026-07-22T12:04:00Z"}
+            """;
     public static final String ACTIVE_SESSION_EXISTS = """
             {"code":"ACTIVE_PARKING_SESSION_EXISTS","message":"The user already has an active parking session.",
              "traceId":"4c8dc12a-2f74-45dc-93e8-03ee2bdd775d","timestamp":"2026-07-22T12:04:00Z"}
             """;
     public static final String GENERIC_CONFLICT = """
             {"code":"CONFLICT","message":"The request conflicts with the current state of the resource.",
+             "traceId":"4c8dc12a-2f74-45dc-93e8-03ee2bdd775d","timestamp":"2026-07-22T12:04:00Z"}
+            """;
+    public static final String CLAIM_LIMIT_REACHED = """
+            {"code":"CLAIM_LIMIT_REACHED","message":"You can claim at most 6 spots in 60 minutes and 20 in 24 hours.",
              "traceId":"4c8dc12a-2f74-45dc-93e8-03ee2bdd775d","timestamp":"2026-07-22T12:04:00Z"}
             """;
     public static final String RATE_LIMITED = """

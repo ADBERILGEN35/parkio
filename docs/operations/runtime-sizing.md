@@ -258,6 +258,7 @@ interval: 15s  timeout: 5s  retries: 5  start_period: 180s
 | Tempo traces | 48h block retention | `tempo.yml` (`PARKIO_TEMPO_RETENTION`) |
 | Kafka topic logs | 7 days / 2 GiB per partition, 256 MiB segments | `KAFKA_LOG_RETENTION_*` (beta overlay) |
 | Outbox/inbox tables | 7 days / 30 days | `parkio.lifecycle.retention.*` (RetentionCleanupJob) |
+| `parking_spot_claims` (parking) | 2 days | RetentionCleanupJob, no setting |
 | `idempotency_records` (media, parking) | 24 hours, swept hourly | `PARKIO_IDEMPOTENCY_TTL` (`IdempotencyService.deleteExpired`) |
 | Postgres data / MinIO media | **unbounded** (real data) | Monitored, not capped — see below |
 
@@ -291,7 +292,7 @@ These are topology limits of the single-host beta, documented in
 `docs/architecture/production-readiness.md`. P1.5 does not (and is not meant to) fix them:
 
 - **Single Kafka broker, RF=1** — `acks=all` only guarantees one replica; broker disk loss
-  loses unconsumed events. Outbox rows are the durable replay source.
+  loses unconsumed events. Published outbox rows stay for 7 days, but nothing sends them again by itself.
 - **Single-node Postgres ×9, no PITR** — backups are logical `pg_dump` (CI restore-drilled);
   RPO = time since last dump. No WAL archiving / streaming replica.
 - **Single Redis / single MinIO** — no replication; loss degrades rate-limiting/sessions /
@@ -303,23 +304,21 @@ These are topology limits of the single-host beta, documented in
 
 ## 9. Operational quick reference
 
-```bash
-# Full hosted-beta stack (base + apps + beta overlay, in that order):
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.apps.yml \
-  -f docker-compose.hosted-beta.yml \
-  up -d --build
+`up` is refused without the registry sign-in of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 
-# Watch health roll-up:
-docker compose ps
+```bash
+# Health of all containers:
+docker ps -a --filter name=parkio
 
 # Confirm a service became healthy (readiness):
-docker inspect --format '{{.State.Health.Status}}' parkio-auth-service  # via container name/id
+docker inspect --format '{{.State.Health.Status}}' parkio-auth-service-1
 
 # Verify a JVM honoured its container limit (heap should be ~65% of mem_limit (media-service 50%)):
-docker exec <ctr> java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
+docker exec parkio-<service>-1 java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
 
-# Graceful stop (sends SIGTERM, waits stop_grace_period):
-docker compose stop auth-service
+# Recreate one service, for example after a changed limit (production):
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service
+
+# Graceful stop (sends SIGTERM, waits stop_grace_period). It stays off, also after a restart of the machine, until somebody starts it:
+scripts/parkio-prod-compose.sh stop auth-service
 ```

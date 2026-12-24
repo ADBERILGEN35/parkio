@@ -18,10 +18,10 @@ State machine for a spot submission:
 | `VERIFIED`      | Accepted as a valid, available spot.                           |
 | `CLAIMED`       | A user announced intent to take the spot.                      |
 | `CLAIM_CONFIRMED` | Claim succeeded (basis for the larger reward).               |
-| `EXPIRED`       | Validity window elapsed without claim, or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
+| `EXPIRED`       | Validity window elapsed without claim, the owner withdrew the spot (end reason `WITHDRAWN_BY_OWNER`), or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
 | `REJECTED`      | Failed moderation / invalid.                                   |
 | `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, the AI-gate retries ran out, or the owner's account was erased while the spot waited on moderation (history reason `OWNER_ERASED`). Never published; not a penalty. |
-| `WITHDRAWN`     | Removed by the contributor.                                    |
+| `WITHDRAWN`     | Removed by the contributor. No status of its own in parking-service: such a spot is `EXPIRED` with the end reason `WITHDRAWN_BY_OWNER`, because installed apps cannot show a status they do not know. |
 
 Allowed transitions (high level):
 `DRAFT → SUBMITTED → AI_REVIEWED → VERIFIED → CLAIMED → CLAIM_CONFIRMED`,
@@ -122,11 +122,24 @@ moderators; two `FILLED` reports end it as `FILLED`. The kill switch
 `parkio.parking.verification.single-report-hides` (default `false`) restores the
 visibility rule that one report hides a `SUSPICIOUS` spot; it does not restore the
 old verify answers (a hidden spot answers `SPOT_NOT_FOUND` to every report). A spot
-that is hidden from a caller or
-was never public answers `SPOT_NOT_FOUND` on detail, photo, verify and claim, like
-an unknown id; a spot that was public and has ended keeps `SPOT_NOT_CLAIMABLE`,
+that is hidden from a caller,
+was never public or was withdrawn answers `SPOT_NOT_FOUND` on detail, photo, verify and claim,
+like an unknown id; a spot that was public and has ended otherwise keeps `SPOT_NOT_CLAIMABLE`,
 `SPOT_EXPIRED` or `SPOT_NOT_VERIFIABLE`. The driver who claimed a spot can still
 open it, as taken, with their parking record.
+
+Leaving within 5 minutes of a claim gives the spot back, whether the driver cancels
+the parking record or completes it: the spot is listed again and the rewards of the
+claim are reversed. The same driver cannot claim that spot again. An account claims
+at most 6 spots in any 60 minutes and 20 in any 24 hours, counted whatever became of
+them (`parkio.parking.claim.*`, owner decision 2026-12-24).
+
+The owner can withdraw a spot of their own while it waits for its review or is published and
+nobody has taken it (`POST /parking/spots/{id}/withdraw`, owner decision 2026-12-24). From then
+on only its owner and moderators see it and its photo, and a review that finishes later does not
+publish it. Points already given stay, nobody is told, and the photo stays used: sharing the place
+again needs a new one. A claim and a withdrawal at the same moment wait for each other, so exactly
+one of them succeeds.
 
 Who pays for a rejected spot (owner decision D-B2, 2026-12-10, refined the same day): the
 owner pays the documented penalty when a **human moderator rejects, through a case, a spot

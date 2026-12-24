@@ -123,13 +123,17 @@ that still holds a plaintext `minio/` tree.
 Azure auth precedence: `BACKUP_AZURE_SAS_TOKEN` → `AZURE_STORAGE_SAS_TOKEN` → `BACKUP_AZURE_STORAGE_KEY` / `AZURE_STORAGE_KEY` → `az login`.
 MinIO offsite uploads are client-side sealed to `minio.tar.gz.enc` (same passphrase); plaintext `minio/` is never uploaded.
 
-## Isolated verification (no live overwrite)
+## Restore drills: local or CI stack only
+
+They write test rows into the databases and the bucket of the stack they run on, so never on the production host. A real
+copy is proven by [restore-drill-01-isolated-database.md](restore-drill-01-isolated-database.md).
 
 ```bash
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill.sh --keep-backups
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill-minio.sh
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill-failure-modes.sh
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill-offsite.sh
+export PARKIO_DRILL_CONFIRM=local-or-ci PARKIO_ENV_FILE=docker/.env
+./scripts/restore-drill.sh --keep-backups
+./scripts/restore-drill-minio.sh
+./scripts/restore-drill-failure-modes.sh
+./scripts/restore-drill-offsite.sh
 ```
 
 `restore-drill-offsite.sh` encrypts, uploads, **deletes the local stamp**, pulls to a new directory, verifies checksums, restores all 10 DBs + MinIO from the retrieved copy.
@@ -164,8 +168,9 @@ The authorized live acceptance of `BackupStale` delivery (synthetic second textf
 
 1. Read `/var/log/parkio-backup.log` or script stdout.
 2. Check `parkio_backup_last_success` and `parkio_backup_offsite_last_success`.
-3. `docker compose ps` for postgres-* and minio.
-4. Re-run `backup-hosted-beta.sh` with production mode still set. After an offsite outage,
+3. `docker ps -a --filter name=parkio-postgres --filter name=parkio-minio`.
+4. Run the nightly job again: `sudo flock -n /var/lock/parkio-backup.lock /opt/parkio/scripts/run-production-backup.sh`.
+   After an offsite outage,
    follow [Offsite outage](#offsite-outage) instead: a successful plain run prunes every stamp
    older than `BACKUP_RETENTION_DAYS`, whether or not it ever reached offsite.
 5. Do not report success if only the local copy exists.

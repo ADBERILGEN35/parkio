@@ -1,7 +1,16 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.application.MunicipalTwins;
+import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
+import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
+import com.parkio.parking.externalsource.MunicipalListDatePolicy;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 }, havingValue = "true")
 public class RoadsideParkingController {
     private final JdbcClient jdbc;
+    private final MunicipalTwins twins;
 
-    public RoadsideParkingController(JdbcClient jdbc) {
+    public RoadsideParkingController(JdbcClient jdbc, MunicipalTwins twins) {
         this.jdbc = jdbc;
+        this.twins = twins;
     }
 
     @GetMapping("/nearby")
@@ -32,8 +43,11 @@ public class RoadsideParkingController {
                 || radiusMeters <= 0 || radiusMeters > 5000 || limit <= 0 || limit > 50) {
             throw new IllegalArgumentException("invalid roadside nearby query");
         }
+        // The app draws these streets on the signed-in map, which always shows İZUM.
+        Set<UUID> withheld = twins.reviewed(lat, lng, radiusMeters, Set.of(MunicipalSourceIdentity.IZUM)).streets();
         return jdbc.sql("SELECT s.id,s.display_name,s.district,s.neighborhood,s.address_or_description,"
-                        + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.updated_at "
+                        + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.source_content_at,"
+                        + "s.opening_hours_json "
                         + "FROM municipal_roadside_segments s "
                         + "WHERE s.active=true AND s.publication_status='PUBLISHED' "
                         + "AND EXISTS ("
@@ -44,23 +58,36 @@ public class RoadsideParkingController {
                         + ") "
                         + "AND s.location IS NOT NULL AND ST_DWithin(s.location, "
                         + "ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius) "
+                        + (withheld.isEmpty() ? "" : "AND s.id NOT IN (:withheld) ")
                         + "ORDER BY ST_Distance(s.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography) "
                         + "LIMIT :limit")
                 .param("lat", lat).param("lng", lng).param("radius", radiusMeters).param("limit", limit)
+                .param("withheld", withheld)
                 .query((rs, row) -> {
-                    java.sql.Timestamp updated = rs.getTimestamp("updated_at");
+                    java.sql.Timestamp contentAt = rs.getTimestamp("source_content_at");
+                    var hours = MunicipalHoursAndFeesPolicy.ofStreet(rs.getString("opening_hours_json"));
                     return new RoadsideView(
-                        rs.getObject("id", UUID.class), rs.getString("display_name"), rs.getString("district"),
+                        rs.getObject("id", UUID.class),
+                        MunicipalDisplayNamePolicy.displayName(IzelmanSourceKeys.ROADSIDE, null,
+                                rs.getString("display_name"), rs.getString("address_or_description")),
+                        rs.getString("district"),
                         rs.getString("neighborhood"), rs.getString("address_or_description"),
                         rs.getDouble("latitude"), rs.getDouble("longitude"),
                         (Integer) rs.getObject("capacity_total"), null, rs.getString("source_age_classification"),
-                        "Izmir Metropolitan Municipality / IZELMAN A.S.", true,
-                        updated == null ? null : updated.toInstant());
+                        "Izmir Metropolitan Municipality / IZELMAN A.S.", true, null,
+                        MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE,
+                                contentAt == null ? null : contentAt.toInstant()),
+                        hours.openingHours(), hours.aroundTheClock());
                 }).list();
     }
 
+    /**
+     * {@code updatedAt} is always null: nobody reads a street, and the time of our import passed for a reading.
+     * {@code sourceListDate} is the day of the city's list.
+     */
     public record RoadsideView(
             UUID id, String displayName, String district, String neighborhood, String address,
             double latitude, double longitude, Integer capacityTotal, Integer availableSpaces,
-            String sourceAgeClassification, String attribution, boolean legalStatusUnknown, Instant updatedAt) {}
+            String sourceAgeClassification, String attribution, boolean legalStatusUnknown, Instant updatedAt,
+            LocalDate sourceListDate, MunicipalOpeningHours openingHours, Boolean openAroundTheClock) {}
 }
