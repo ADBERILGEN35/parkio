@@ -648,13 +648,14 @@ describe('MapScreen discovery (#683)', () => {
     });
 
     // On a small screen with large text the cards reach down to it, and it would lie on their words and buttons.
-    it('leaves the cards free where it does not fit, and is there for a screen reader all the same', async () => {
+    it('has its button among the cards where they leave it no room, but not for a screen reader', async () => {
       const listeners = jest.spyOn(AccessibilityInfo, 'addEventListener');
       const view = renderWithProviders(<MapScreen />);
       await waitFor(() => expect(view.getByTestId('map-surface')).toBeTruthy());
       const lay = (testID: string, y: number, height: number) =>
         fireEvent(view.getByTestId(testID), 'layout', { nativeEvent: { layout: { x: 0, y, width: 300, height } } });
-      const listButton = () => view.queryByRole('button', { name: 'Liste' });
+      const listButton = () => view.queryByTestId('map-list-toggle');
+      const entry = () => within(view.getByTestId('map-top-overlay')).queryByRole('button', { name: 'Liste' });
       const { top } = StyleSheet.flatten(view.getByTestId('map-top-overlay').props.style as never) as { top: number };
 
       lay('map-locate-column', 400, 48);
@@ -663,8 +664,10 @@ describe('MapScreen discovery (#683)', () => {
       // Very large text makes the button, and so the row, higher; the row stands on its lower edge.
       lay('map-locate-column', 392, 56);
       expect(listButton()).toBeOnTheScreen();
+      expect(entry()).not.toBeOnTheScreen();
       lay('map-top-overlay', top, 401 - top);
       expect(listButton()).not.toBeOnTheScreen();
+      expect(entry()).toBeOnTheScreen();
       const buttons = within(view.getByTestId('map-locate-column'));
       expect(buttons.getByLabelText('Konumuma git')).toBeOnTheScreen();
 
@@ -672,8 +675,18 @@ describe('MapScreen discovery (#683)', () => {
       const tell = (on: boolean) => heard.forEach(([event, hear]) => event === 'screenReaderChanged' && hear(on));
       act(() => tell(true));
       expect(listButton()).toBeOnTheScreen();
+      expect(entry()).not.toBeOnTheScreen();
       act(() => tell(false));
       expect(listButton()).not.toBeOnTheScreen();
+
+      fireEvent.press(entry()!);
+      expect(view.getByTestId('map-list-fallback')).toBeOnTheScreen();
+      expect(entry()).not.toBeOnTheScreen();
+      fireEvent.press(view.getByRole('button', { name: 'Harita' }));
+      expect(view.queryByTestId('map-list-fallback')).not.toBeOnTheScreen();
+      expect(entry()).toBeOnTheScreen();
+      act(() => (mockMapSurfaceProps.current.onSpotTap as (id: string) => void)(spot.id));
+      expect(entry()).not.toBeOnTheScreen();
     });
 
     it('shows no way to a map that cannot be drawn, and leaves a screen reader where it is', async () => {

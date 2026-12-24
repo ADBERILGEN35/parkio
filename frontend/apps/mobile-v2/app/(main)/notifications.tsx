@@ -6,7 +6,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { joinNotificationPages, replaceNotification } from '@parkio/api-client';
 import { isUnreadNotification, type AppNotification, type NotificationType } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
@@ -27,7 +27,7 @@ import { useSessionMutation } from '@/data/useSessionMutation';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { isModerationNotification, localizeNotification } from '@/features/notifications/localizeNotification';
-import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
+import { lostPointsRoute, ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import { useUnreadNotificationCount } from '@/features/notifications/unreadNotifications';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -65,8 +65,8 @@ function routeFor(notification: AppNotification): string {
   if (deeplink.includes('parkingSession=active') || deeplink.startsWith('/map')) {
     return '/(main)/(tabs)/map';
   }
-  // The server links every loss of points to the reports; the reason is on the page of the points.
-  if (notification.metadata?.messageKey === 'pointsDeducted') return '/(main)/impact';
+  const lostPoints = lostPointsRoute(notification.metadata?.messageKey);
+  if (lostPoints) return lostPoints;
   if (deeplink === '/reports') return '/(main)/reports';
   const owned = ownedDeeplinkRoute(deeplink);
   if (owned) return owned;
@@ -135,7 +135,7 @@ export default function NotificationsScreen() {
   /** Why mark all read failed, with the trace id support asks for, as on the sign-in form (#771). */
   const markAllReadFailure = markAllRead.isError ? describeApiError(markAllRead.error, t) : null;
 
-  const state = queryScreenState(query);
+  const { state, failure } = useQueryScreen(query);
   const pages = query.data?.pages;
   const notifications = useMemo(() => joinNotificationPages(pages ?? []), [pages]);
   const unread = useMemo(() => notifications.filter(isUnreadNotification), [notifications]);
@@ -302,12 +302,7 @@ export default function NotificationsScreen() {
           <Skeleton height={72} radius={14} />
         </View>
       ) : state !== 'ready' ? (
-        <QueryFailureState
-          state={state}
-          error={query.error}
-          title={t('notifications.loadError')}
-          onRetry={() => void query.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('notifications.loadError')} />
       ) : filtered.length === 0 ? (
         <>
           <EmptyState title={emptyTitle()} />

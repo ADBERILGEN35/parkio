@@ -7,7 +7,7 @@ import { parkingKeys } from '@/data/keys';
 import { parkingApi } from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
-import { listenOnIos } from '@/test/screenReader';
+import { listenOnIos, liveRegionOf } from '@/test/screenReader';
 import { MunicipalFacilityDetailScreen } from '../MunicipalFacilityDetailScreen';
 
 const mockId = '70db58f2-4cca-4010-9315-fa46b30fba1e';
@@ -164,6 +164,32 @@ describe('a car park opened from the list or the map', () => {
     expect(said()).toEqual(['Tesis bulunamadı']);
   });
 
+  it('stays gone when a later request fails in another way, until an answer comes', async () => {
+    const said = listenOnIos();
+    ownAnswer.mockRejectedValue(new NotFoundError(refused('RESOURCE_NOT_FOUND')));
+    const { queryClient } = open(lists({ minutesOld: 1, free: 12 }));
+    await answered();
+    const again = async () => {
+      act(() => void queryClient.refetchQueries({ queryKey: parkingKeys.municipalFacility(mockId) }).catch(() => undefined));
+      await answered();
+    };
+
+    const down = new ServerError(503, refused('SERVICE_UNAVAILABLE'));
+    ownAnswer.mockRejectedValue(down);
+    await again();
+    expect(ownAnswer).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Tesis bulunamadı')).toBeOnTheScreen();
+    expect(free(12)).not.toBeOnTheScreen();
+    expect(said()).toEqual(['Tesis bulunamadı']);
+
+    ownAnswer.mockResolvedValue(carPark(7, Date.now()));
+    await again();
+    expect(free(7)).toBeOnTheScreen();
+    ownAnswer.mockRejectedValue(down);
+    await again();
+    expect(free(7)).toBeOnTheScreen();
+  });
+
   it('shows a street car park from the list of its own', () => {
     const street: RoadsideSegment = {
       id: mockId,
@@ -190,5 +216,66 @@ describe('a car park opened from the list or the map', () => {
   it('starts empty when no list has it, as after a link', () => {
     open(() => undefined);
     expect(screen.getByLabelText('Yükleniyor…')).toBeOnTheScreen();
+  });
+
+  describe('that no list has', () => {
+    const FAILED = 'Tesis yüklenemedi';
+    const failed = () => new ServerError(503, refused('SERVICE_UNAVAILABLE'));
+    let said: () => string[];
+    beforeEach(() => {
+      said = listenOnIos();
+      ownAnswer.mockImplementation(async () => Promise.reject(failed()));
+    });
+
+    /** As its timer does, and coming back to the app. */
+    async function askAgain(client: QueryClient) {
+      act(() => void client.refetchQueries({ queryKey: parkingKeys.municipalFacility(mockId) }).catch(() => undefined));
+      await answered();
+    }
+
+    it('says once that it did not load, keeps that while it asks again, and says when it has come', async () => {
+      const { queryClient } = open(() => undefined);
+      await answered();
+      expect(screen.getByText(FAILED)).toBeOnTheScreen();
+      expect(liveRegionOf(screen.getByText(FAILED))).not.toBeNull();
+
+      let refuse: (error: unknown) => void = () => undefined;
+      ownAnswer.mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)));
+      await askAgain(queryClient);
+      expect(screen.getByText(FAILED)).toBeOnTheScreen();
+      await act(async () => refuse(failed()));
+      await answered();
+      expect(said()).toEqual([FAILED]);
+
+      ownAnswer.mockResolvedValue(carPark(7, Date.now()));
+      await askAgain(queryClient);
+      expect(free(7)).toBeOnTheScreen();
+      expect(said()).toEqual([FAILED, 'İçerik yüklendi.']);
+    });
+
+    it('says it again when "Tekrar dene" brings no more', async () => {
+      open(() => undefined);
+      await answered();
+      let refuse: (error: unknown) => void = () => undefined;
+      ownAnswer.mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)));
+      fireEvent.press(screen.getByText('Tekrar dene'));
+      await answered();
+      expect(screen.getByLabelText('Yükleniyor…')).toBeOnTheScreen();
+      await act(async () => refuse(failed()));
+      await answered();
+      expect(said()).toEqual([FAILED, FAILED]);
+    });
+
+    it('says once that it does not exist, also after asking again', async () => {
+      ownAnswer.mockImplementation(async () => Promise.reject(new NotFoundError(refused('RESOURCE_NOT_FOUND'))));
+      const { queryClient } = open(() => undefined);
+      await answered();
+      expect(said()).toEqual(['Tesis bulunamadı']);
+
+      ownAnswer.mockReturnValue(new Promise(() => undefined));
+      await askAgain(queryClient);
+      expect(screen.getByText('Tesis bulunamadı')).toBeOnTheScreen();
+      expect(said()).toEqual(['Tesis bulunamadı']);
+    });
   });
 });

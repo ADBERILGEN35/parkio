@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -51,7 +51,7 @@ export default function ParkingHistoryScreen() {
 
   const { query, items } = history;
   // Offline, the first page waits without an answer: grey boxes would never end (MB-11).
-  const listState = queryScreenState(query);
+  const { state: listState, failure } = useQueryScreen(query);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -77,12 +77,7 @@ export default function ParkingHistoryScreen() {
           <Skeleton height={64} radius={14} />
         </View>
       ) : listState !== 'ready' ? (
-        <QueryFailureState
-          state={listState}
-          error={query.error}
-          title={t('parkingSession.history.error')}
-          onRetry={() => void history.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('parkingSession.history.error')} />
       ) : items.length === 0 ? (
         <EmptyState
           title={t('parkingSession.history.emptyTitle')}

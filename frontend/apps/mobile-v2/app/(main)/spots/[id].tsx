@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { PageInFront } from '@/components/ui/announce';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Glass } from '@/components/ui/Glass';
@@ -24,12 +25,10 @@ import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { spotStatusLabel } from '@/components/spots/spotStatusLabel';
 import { RejectionFollowUp } from '@/features/moderation/appeal/RejectionFollowUp';
 import { DecisionCard } from '@/features/moderation/decision';
-import {
-  discoveryFailureCopyKey,
-  discoveryFailureKind,
-  discoveryLoadState,
-} from '@/features/map/discoveryQueryState';
+import { discoveryFailureCopyKey, discoveryFailureKind } from '@/features/map/discoveryQueryState';
 import { MapSurface } from '@/features/map/MapSurface';
+import { useGone } from '@/features/map/useGone';
+import { useSteadyLoad } from '@/features/map/useSteadyLoad';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
 import { SpotDirectionsButton, canDriveTo } from '@/features/spots/SpotDirectionsButton';
@@ -49,6 +48,7 @@ import {
   activeParkingSessionQueryOptions,
   spotDetailQueryOptions,
 } from '@/data/query-options/parking';
+import { useLoadedNews } from '@/hooks/useLoadedNews';
 import { countLabel } from '@/i18n/countLabel';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import {
@@ -63,19 +63,41 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 /** The report is held here: its form stays when the spot ends while a note is being written. */
 export default function SpotDetailScreen() {
+  const t = useT();
   const params = useLocalSearchParams<{ id: string }>();
   const spotId = typeof params.id === 'string' ? params.id : '';
-  const report = useSpotReport(spotId);
+  const queryClient = useQueryClient();
+  // The answer, by its time, that the page had when a press was refused with the sentence of a gone spot.
+  const [goneSaidOf, setGoneSaidOf] = useState<number>();
+  const onRefused = (sentence: string) => {
+    if (sentence !== t('spot.notFound')) return;
+    setGoneSaidOf(queryClient.getQueryState(parkingKeys.spot(spotId))?.dataUpdatedAt);
+  };
+  const report = useSpotReport(spotId, onRefused);
+  const inFront = useContext(PageInFront);
   return (
     <>
-      <SpotDetail spotId={spotId} report={report} />
+      {/* What happens to the spot while the sheet of the report covers it is said when the sheet goes. */}
+      <PageInFront.Provider value={inFront && !report.open}>
+        <SpotDetail spotId={spotId} report={report} onRefused={onRefused} goneSaidOf={goneSaidOf} />
+      </PageInFront.Provider>
       <SpotReportSheets report={report} />
     </>
   );
 }
 
 /** Full-screen spot detail (pen `Z7mqs4`, brief §12.4) with status variants. */
-function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) {
+function SpotDetail({
+  spotId,
+  report,
+  onRefused,
+  goneSaidOf,
+}: {
+  spotId: string;
+  report: SpotReport;
+  onRefused: (sentence: string) => void;
+  goneSaidOf: number | undefined;
+}) {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
@@ -119,7 +141,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
 
   // A 404 on a later poll means the spot was taken, expired or removed while it was open. The
   // query keeps its last data, which must not be shown as a free spot. Other errors keep it.
-  const gone = spotQuery.isError && discoveryFailureKind(spotQuery.error) === 'not_found';
+  const gone = useGone(spotQuery, spotId);
   const isOwnSpot = ownership === 'own';
   useEffect(() => {
     if (gone && isOwnSpot) {
@@ -137,8 +159,11 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
 
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as
   // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
-  const loadState =
-    spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : discoveryLoadState(spotQuery);
+  const load = useSteadyLoad(spotQuery, spotId);
+  const answer = spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : load.state;
+  // The public answer hides an owner's spot that waits for its review: "gone" only once it is known whose it is.
+  const loadState = answer === 'not_found' && ownership === 'unknown' ? 'loading' : answer;
+  useLoadedNews(spot || claimedByMe ? 'ready' : loadState, spotId);
 
   if (claimedByMe) {
     return (
@@ -177,6 +202,8 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
         <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
           <EmptyState
             heading
+            // Not twice: a press may have been refused with it, and no other answer came since.
+            spoken={goneSaidOf !== spotQuery.dataUpdatedAt}
             title={t(loadState === 'invalid_link' ? 'spot.invalidLink' : 'spot.notFound')}
             ctaLabel={t('common.back')}
             onCtaPress={backToMap}
@@ -191,9 +218,10 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
         <ScreenHeader title="" onBack={backToMap} />
         <EmptyState
           heading
+          spoken
           title={t(discoveryFailureCopyKey(loadState, 'spot.loadError'))}
           ctaLabel={t('map.state.retry')}
-          onCtaPress={() => void spotQuery.refetch()}
+          onCtaPress={load.retry}
         />
       </SafeAreaView>
     );
@@ -531,6 +559,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               viewerOwnsSpot={spot.viewerOwnsSpot}
               communityWarning={spot.communityWarning}
               report={report}
+              onRefused={onRefused}
               onClaimed={(claimed) => {
                 if (claimed?.parkingSessionId) {
                   queryClient.setQueryData(parkingKeys.spot(spotId), claimed);

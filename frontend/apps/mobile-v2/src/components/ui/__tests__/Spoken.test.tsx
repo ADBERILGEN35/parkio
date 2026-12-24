@@ -59,6 +59,13 @@ describe('a text that is said', () => {
     expect(announce).toHaveBeenLastCalledWith('18:00', { queue: false });
   });
 
+  it('is said by its name where that is not what is written', () => {
+    const said = listenOnIos();
+    renderWithProviders(<SpokenText accessibilityLabel="18 dakika kaldı">18 dk</SpokenText>);
+    expect(screen.getByText('18 dk')).toHaveAccessibleName('18 dakika kaldı');
+    expect(said()).toEqual(['18 dakika kaldı']);
+  });
+
   it('is silent while it is no news', () => {
     const said = listenOnIos();
     renderWithProviders(<SpokenText spoken={false}>%40</SpokenText>);

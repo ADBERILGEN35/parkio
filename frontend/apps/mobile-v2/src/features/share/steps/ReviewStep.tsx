@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PublicSpot } from '@parkio/types';
@@ -50,6 +50,10 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
   }, [draft]);
 
   const uploadPending = draft.uploadPhase === 'uploading' || draft.uploadPhase === 'scanning';
+  // Its line stays for a photo that has become ready here; one that was ready before needs none.
+  const [waited, setWaited] = useState(uploadPending);
+  if (uploadPending && !waited) setWaited(true);
+  const uploadDone = waited && draft.uploadPhase === 'ready';
   const uploadFailed = draft.uploadPhase === 'failed';
   const failureCode = uploadFailed ? draft.uploadErrorCode : null;
   const { uploadRetryAt } = draft;
@@ -93,19 +97,25 @@ export function ReviewStep({ onRetryUpload }: ReviewStepProps) {
         </View>
       </Card>
 
-      {uploadPending && (
+      {(uploadPending || uploadDone) && (
         <View style={styles.uploadRow}>
-          <MaterialCommunityIcons name="progress-upload" size={16} color={colors.onSurfaceVariant} />
+          <MaterialCommunityIcons
+            name={uploadDone ? 'check-circle-outline' : 'progress-upload'}
+            size={16}
+            color={uploadDone ? colors.secondary : colors.onSurfaceVariant}
+          />
           <SpokenText
             variant="bodySm"
-            color={colors.onSurfaceVariant}
+            color={uploadDone ? colors.secondary : colors.onSurfaceVariant}
             style={styles.uploadText}
             onlyChanges
-            spoken={draft.uploadPhase === 'scanning'}
+            spoken={draft.uploadPhase !== 'uploading'}
           >
-            {draft.uploadPhase === 'scanning'
-              ? t('share.upload.scanning')
-              : t('share.upload.uploading', { percent: Math.round(draft.uploadProgress * 100) })}
+            {uploadDone
+              ? t('share.upload.ready')
+              : draft.uploadPhase === 'scanning'
+                ? t('share.upload.scanning')
+                : t('share.upload.uploading', { percent: Math.round(draft.uploadProgress * 100) })}
           </SpokenText>
         </View>
       )}

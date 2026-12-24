@@ -18,7 +18,7 @@ describe('what the sources give a screen reader', () => {
   // AY-15: the library calls every sheet "Bottom Sheet" and makes it one element, which hides all in it on an iPhone.
   it('opens the library of the dragged sheets in one place, and shows the title of each sheet', () => {
     expect(
-      sources.filter(({ text }) => text.includes("'@gorhom/bottom-sheet'")).map(({ file }) => file),
+      sources.filter(({ text }) => /["'`]@gorhom\/bottom-sheet\b/.test(text)).map(({ file }) => file),
     ).toEqual(['src/components/ui/DragSheet.tsx', 'src/providers/AppProviders.tsx']);
 
     const filesWith = (tag: string) =>

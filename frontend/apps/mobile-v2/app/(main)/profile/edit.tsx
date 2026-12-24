@@ -10,7 +10,7 @@ import {
   normalizePhoneNumber,
   stripDisplayName,
 } from '@parkio/validation';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -91,7 +91,7 @@ export default function ProfileEditScreen() {
 
   const profile = useQuery(myProfileQueryOptions());
   // Save sends what differs from the stored values, so the form needs them first.
-  const screenState = queryScreenState(profile);
+  const { state: screenState, failure } = useQueryScreen(profile);
   // `loaded`: the stored values the form was last filled from. A field still equal to them follows
   // every newer stored value; a field the user changed keeps their text.
   const [form, setForm] = useState<{
@@ -147,12 +147,7 @@ export default function ProfileEditScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.menu.account')} />
       {screenState === 'offline' || screenState === 'error' ? (
-        <QueryFailureState
-          state={screenState}
-          error={profile.error}
-          title={t('profile.account.loadError')}
-          onRetry={() => void profile.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('profile.account.loadError')} />
       ) : screenState === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />

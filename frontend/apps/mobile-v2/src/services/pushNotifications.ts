@@ -4,7 +4,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { hasAdminRole, hasPrivilegedRole } from '@parkio/types';
 import { Platform } from 'react-native';
 import { appealRouteFor } from '@/features/moderation/appealRoute';
-import { ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
+import { lostPointsRoute, ownedDeeplinkRoute } from '@/features/notifications/ownedDeeplinkRoute';
 import type { ParkioLocale } from '@/i18n/translations';
 import { isSmartReturnOutcome, SMART_RETURN_OUTCOME_ROUTE } from '@/features/smart-return/returnOutcome';
 import { notificationsApi } from '@/services/api';
@@ -630,6 +630,7 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
     deeplink?: unknown;
     caseId?: unknown;
     notificationType?: unknown;
+    messageKey?: unknown;
   } | undefined;
   const deeplink = typeof data?.deeplink === 'string' ? data.deeplink : '';
   // The return notification opens the map on the return outcome, ahead of the morning prompt (#780).
@@ -642,8 +643,9 @@ function routeFromResponse(response: NotificationsTypes.NotificationResponse): s
   const raw = typeof data?.route === 'string' ? data.route : '';
   // My spots, the profile and one spot, as the in-app list opens them.
   const route = mappedRoute(raw) ?? mappedRoute(deeplink) ?? ownedDeeplinkRoute(deeplink) ?? FALLBACK_ROUTE;
+  if (route !== '/(main)/reports') return route;
   // A decision about the user names its case: open that case's appeal (#667).
-  return route === '/(main)/reports' ? (appealRouteFor(data?.caseId) ?? route) : route;
+  return appealRouteFor(data?.caseId) ?? lostPointsRoute(data?.messageKey) ?? route;
 }
 
 /** Own entries only: a payload such as "constructor" must not resolve to an inherited member. */

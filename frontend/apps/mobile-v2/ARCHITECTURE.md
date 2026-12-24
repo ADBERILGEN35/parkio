@@ -91,11 +91,14 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   the running parking record is there too (`src/features/parking/parkedCarCopy.ts`): it is shown when
   the server cannot be reached, and goes at the end of the record and with the session (addition of
   2026-12-24 to PARKIO-ADR-PARKING-SESSION-OFFLINE-001).
-- **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
+- **Load states:** `useQueryScreen` (`src/components/feedback/QueryFailureState.tsx`)
   tells loading, offline, error and data apart for the query behind a screen. A query
   that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
   its empty state only for loaded data; offline and error show `QueryFailureState`
   with a retry, and a paused query also reloads by itself when the connection returns.
+  A failure stays on the screen while the app asks again by itself (`useSteadyFailure`), so a
+  screen reader says it once; that the content has come after all is said too (`useLoadedNews`).
+  What the server has called gone (404) stays gone until an answer comes (`useGone`).
   A cold start waits at most 5 s for the session refresh (`START_REFRESH_WAIT_MS`), then shows
   `session-restore`; the answer still counts when it comes, and no second refresh runs beside it.
 - **Screen readers:** news that appears without a change of page is shown with `SpokenText`, or
@@ -111,8 +114,8 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
 - **List of the map:** "Liste" on both maps opens the results by distance in the map's place
   (`MapListFallback`), with the filters in use; the same button or Back returns to the map. Where
   the cards over the map reach down to the button, as on a small screen with large text, only a
-  screen reader gets it (`useListButtonRoom`, `useScreenReaderOn`). The same list stands in for a
-  map that cannot be drawn.
+  screen reader gets it (`useListButtonRoom`, `useScreenReaderOn`); a smaller one among the cards
+  takes its place (`MapListEntry`). The same list stands in for a map that cannot be drawn.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.

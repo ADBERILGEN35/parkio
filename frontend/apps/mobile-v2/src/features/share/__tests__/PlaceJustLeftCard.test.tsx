@@ -37,6 +37,15 @@ describe('PlaceJustLeftCard', () => {
     expect(screen.getByTestId('place-just-left').props.accessibilityLiveRegion).toBe('polite');
   });
 
+  it('is read out again for the next place, in the same words', () => {
+    const said = listenOnIos();
+    offer();
+    passMinutes(2);
+    offer();
+    expect(said()).toHaveLength(2);
+    expect(said()[1]).toBe(said()[0]);
+  });
+
   it('forgets where the driver was after five minutes, not only the card', () => {
     offer();
     passMinutes(4.5);

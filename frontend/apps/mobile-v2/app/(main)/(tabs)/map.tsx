@@ -38,7 +38,7 @@ import {
   ViewLimitCard,
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
-import { MapListToggle, useListButtonRoom } from '@/features/map/MapListToggle';
+import { MapListEntry, MapListToggle, useListButtonRoom } from '@/features/map/MapListToggle';
 import { MapListTopEdge } from '@/features/map/MapListTopEdge';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { LOCATION_FIX_CURRENT_MS, LOCATION_REREAD_AFTER_MS } from '@/features/map/locationFreshness';
@@ -307,22 +307,6 @@ export default function MapScreen() {
       assistant.selectAssistantDestination(destination, origin);
     },
     [assistant],
-  );
-
-  const onQuickFavouriteParking = useCallback(
-    (facilityId: string) => {
-      setSelectedSpotId(null);
-      if (municipalDiscovery && municipalFilters.layerEnabled) {
-        setSelectedMunicipalId(facilityId);
-      } else {
-        setSelectedMunicipalId(null);
-        router.push({
-          pathname: '/(main)/facilities/[id]',
-          params: { id: facilityId },
-        });
-      }
-    },
-    [municipalDiscovery, municipalFilters.layerEnabled, router],
   );
 
   // Municipal results have their own limit (#683).
@@ -844,6 +828,26 @@ export default function MapScreen() {
     [assistant, spaEnabled, stayHere],
   );
 
+  // A saved car park opens as its card where the map shows it, and as its page everywhere else: the list leaves out
+  // one that is far away, that the filters hide, or that İZUM's own record stands for.
+  const onQuickFavouriteParking = useCallback(
+    (facilityId: string) => {
+      setSelectedSpotId(null);
+      const shown =
+        !municipalNearby.isPlaceholderData &&
+        municipalFacilities.some((facility) => facility.id === facilityId);
+      if (shown) {
+        stayHere();
+        setSelectedMunicipalId(facilityId);
+        setSheetOpening((opening) => opening + 1);
+        return;
+      }
+      setSelectedMunicipalId(null);
+      router.push({ pathname: '/(main)/facilities/[id]', params: { id: facilityId } });
+    },
+    [municipalFacilities, municipalNearby.isPlaceholderData, router, stayHere],
+  );
+
   const clearSelection = useCallback(() => {
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
@@ -913,9 +917,13 @@ export default function MapScreen() {
   const spotsRefreshFailed = nearby.isError && nearby.data !== undefined && !viewLimited;
   const municipalRefreshFailed =
     municipalLayerActive && municipalNearby.isError && municipalNearby.data !== undefined;
-  const retryRefresh = () => {
-    if (spotsRefreshFailed) void nearby.refetch();
-    if (municipalRefreshFailed) void municipalNearby.refetch();
+  /** Resolves to whether it failed again. */
+  const retryRefresh = async () => {
+    const answers = await Promise.all([
+      spotsRefreshFailed ? nearby.refetch() : null,
+      municipalRefreshFailed ? municipalNearby.refetch() : null,
+    ]);
+    return answers.some((answer) => answer?.isError);
   };
 
   const distanceFrom = currentPosition ?? effectiveSearchCenter;
@@ -1154,10 +1162,15 @@ export default function MapScreen() {
         ) : null}
         {municipalDiscovery ? (
           <View style={styles.municipalChrome} pointerEvents="box-none">
-            <MunicipalFilterEntry
-              filters={municipalFilters}
-              onPress={() => setMunicipalFilterSheetOpen(true)}
-            />
+            <View style={styles.entries} pointerEvents="box-none">
+              <MunicipalFilterEntry
+                filters={municipalFilters}
+                onPress={() => setMunicipalFilterSheetOpen(true)}
+              />
+              {listShown || sheetOpen || showRecommendations ? null : (
+                <MapListEntry fits={listButton.fits} onPress={() => setListOpen(true)} />
+              )}
+            </View>
             <MunicipalSummaryBanner
               visible={
                 showMunicipalSummary &&
@@ -1418,5 +1431,6 @@ const styles = StyleSheet.create({
   map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   topOverlay: { position: 'absolute', left: 12, right: 12, maxWidth: PAGE_MAX_WIDTH, gap: 8 },
   municipalChrome: { gap: 8 },
+  entries: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   buttons: { position: 'absolute', right: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
 });

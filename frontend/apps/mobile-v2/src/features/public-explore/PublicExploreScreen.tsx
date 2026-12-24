@@ -32,7 +32,7 @@ import {
   type DiscoveryFailureKind,
 } from '@/features/map/discoveryQueryState';
 import { MapListFallback } from '@/features/map/MapListFallback';
-import { MapListToggle, useListButtonRoom } from '@/features/map/MapListToggle';
+import { MapListEntry, MapListToggle, useListButtonRoom } from '@/features/map/MapListToggle';
 import { MapListTopEdge } from '@/features/map/MapListTopEdge';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
@@ -496,12 +496,17 @@ export function PublicExploreScreen() {
                 {t('publicExplore.subtitle')}
               </AppText>
             </View>
-            <Button
-              label={t('publicExplore.signIn')}
-              variant="tonal"
-              size="sm"
-              onPress={() => router.push('/(auth)/login')}
-            />
+            <View style={styles.headerActions}>
+              <Button
+                label={t('publicExplore.signIn')}
+                variant="tonal"
+                size="sm"
+                onPress={() => router.push('/(auth)/login')}
+              />
+              {listShown || sheetOpen ? null : (
+                <MapListEntry fits={listButton.fits} onPress={() => setListOpen(true)} />
+              )}
+            </View>
           </Glass>
         ) : null}
 
@@ -647,6 +652,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   headerText: { flex: 1, gap: 2 },
+  headerActions: { alignItems: 'flex-end', gap: 12 },
   locationHint: { alignSelf: 'stretch' },
   locationHintText: { flex: 1 },
   locationHintContent: {

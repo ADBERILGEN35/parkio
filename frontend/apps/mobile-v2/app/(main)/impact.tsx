@@ -3,7 +3,11 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PointTransactionEntry } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import {
+  QueryFailureState,
+  queryScreenState,
+  useQueryScreen,
+} from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -55,14 +59,29 @@ export default function ImpactScreen() {
     return span > 0 ? (standing.totalPoints - standing.currentLevelMinPoints) / span : 1;
   })();
 
+  const loadMissing = () =>
+    Promise.all(
+      [level, points, policy, levels]
+        .filter((read) => read.data === undefined)
+        .map((read) => read.refetch()),
+    );
   const levelState = queryScreenState(level);
-  const loading = levelState === 'loading' || queryScreenState(policy) === 'loading';
-  const pointsState = queryScreenState(points);
-  const loadMissing = () => {
-    for (const read of [level, points, policy, levels]) {
-      if (read.data === undefined) void read.refetch();
-    }
-  };
+  const { state: standingState, failure: standingFailure } = useQueryScreen({
+    state:
+      levelState === 'loading' || queryScreenState(policy) === 'loading'
+        ? 'loading'
+        : currentLevel !== undefined
+          ? 'ready'
+          : levelState === 'offline'
+            ? 'offline'
+            : 'error',
+    error: level.error ?? policy.error,
+    refetch: loadMissing,
+  });
+  const { state: pointsState, failure: pointsFailure } = useQueryScreen(
+    { state: queryScreenState(points), error: points.error, refetch: loadMissing },
+    standingState === 'ready' ? '' : null,
+  );
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -71,19 +90,14 @@ export default function ImpactScreen() {
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}
       >
-        {loading ? (
+        {standingState === 'loading' ? (
           <View style={styles.loading}>
             <Skeleton height={64} />
             <Skeleton height={200} radius={16} />
             <Skeleton height={90} radius={16} />
           </View>
-        ) : currentLevel === undefined ? (
-          <QueryFailureState
-            state={levelState === 'offline' ? 'offline' : 'error'}
-            error={level.error ?? policy.error}
-            title={t('impact.error')}
-            onRetry={loadMissing}
-          />
+        ) : standingState !== 'ready' || currentLevel === undefined ? (
+          <QueryFailureState {...standingFailure} title={t('impact.error')} />
         ) : (
           <>
             {/* Level hero */}
@@ -161,12 +175,7 @@ export default function ImpactScreen() {
               {pointsState === 'loading' ? (
                 <Skeleton height={56} radius={10} />
               ) : pointsState !== 'ready' ? (
-                <QueryFailureState
-                  state={pointsState}
-                  error={points.error}
-                  title={t('impact.recent.error')}
-                  onRetry={loadMissing}
-                />
+                <QueryFailureState {...pointsFailure} title={t('impact.recent.error')} />
               ) : points.data && points.data.recentTransactions.length > 0 ? (
                 points.data.recentTransactions.slice(0, 12).map((entry, index) => (
                   <LedgerRow key={`${entry.createdAt}-${index}`} entry={entry} locale={locale} now={now} />
