@@ -54,6 +54,7 @@ action, diagnostics, recovery, and escalation.
 | [media-service storage account](media-storage-account.md) | The MinIO account of media-service: policy, host switch, rollback, rotation |
 | [Runtime Validation](runtime-validation.md) | Compose stack verification |
 | [Performance Capacity](performance-capacity.md) | Sizing guidance |
+| [Infrastructure images](infrastructure-images.md) | The images that Parkio does not build: weekly report, how to update one |
 | [Outcome Validation Runbook](outcome-validation-runbook.md) | WP-05.10 outcome job |
 | [DLQ Redrive Runbook](dlq-redrive-runbook.md) | Kafka DLT recovery |
 | [Municipal Parking Source Runbook](municipal-parking-source-runbook.md) | DATA-WP-01 İZUM sync / stale / rollback |
