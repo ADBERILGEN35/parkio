@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_gate  # noqa: E402
@@ -39,11 +40,11 @@ for _file in FILES:
 
 
 def code_of(name, text):
-    """The text without comments, with @ for each variable, and once more with quoted parts joined: "a" / "b", ("a", "b")."""
+    """The text without comments, with @ for each variable, and once more with quoted parts joined: "a" / "b", ("a", "b"), "a"/b."""
     comment = re.compile(r"^\s*(//|/?\*).*|\s//\s.*" if SLASH_COMMENTS.search(name) else r"^\s*#.*|\s#\s.*")
     text = "\n".join(comment.sub("", line) for line in text.splitlines())
     text = re.sub(r"\$\{[^}]*\}|\$\w+", "@", text)
-    return text + "\n" + re.sub(r"""["']\s*[,/]\s*["']""", "/", text)
+    return text + "\n" + re.sub(r"""["']\s*[,/]\s*["']|(?<=[\w@])["']/(?=[\w@])""", "/", text)
 
 
 def named(name, text=None):
@@ -73,13 +74,13 @@ def reads(workflow, stop=()):
     definition = WORKFLOWS[workflow]
     steps = [value for job in definition["jobs"].values() for step in job["steps"]
              for value in (step.get("run"), step.get("with"), step.get("env"))]
-    found = {}
+    found, followed = {}, set(stop)
     waiting = [(f".github/workflows/{workflow}", "\n".join(map(str, [*steps, definition.get("env")])))]
     while waiting:
         name, text = waiting.pop()
         for file, itself in named(name, text).items():
-            if itself and file not in found and file not in stop and any(
-                    kind.search(file) for kind in (SCRIPT, COMPOSE, DOCKERFILE)):
+            if itself and file not in followed and any(kind.search(file) for kind in (SCRIPT, COMPOSE, DOCKERFILE)):
+                followed.add(file)
                 waiting.append((file, None))
             found.setdefault(file, set()).add(name)
     return found
@@ -104,6 +105,27 @@ def required(*changed):
 
 class PathFilterTest(unittest.TestCase):
     maxDiff = None
+
+
+class NamedFiles(PathFilterTest):
+    def test_a_file_is_found_however_the_code_puts_its_name_together(self):
+        file = "docs/operations/alerting.md"
+        for script, code in (("x.sh", f"cat {file}"), ("x.sh", f'cat "$ROOT/{file}"'), ("x.sh", f'cat "$ROOT"/{file}'),
+                             ("x.sh", f'cat "${{ROOT}}"/"{file}"'), ("x.sh", f"cat '../'{file}"),
+                             ("x.sh", 'cat "$ROOT/docs"/operations/alerting.md'),
+                             ("x.py", 'open(ROOT / "docs" / "operations" / "alerting.md")'),
+                             ("x.mjs", "readFileSync(path.join(root, 'docs', 'operations/alerting.md'))")):
+            with self.subTest(code=code):
+                self.assertTrue(named(f"scripts/{script}", code_of(script, code)).get(file))
+
+    def test_a_script_is_followed_also_when_its_folder_was_named_first(self):
+        # Which of the two comes first is up to the order of a set, and that differs from run to run.
+        names = {".github/workflows/w.yml": {"scripts/a.sh": False, "scripts/b.sh": True},
+                 "scripts/b.sh": {"scripts/a.sh": True}, "scripts/a.sh": {"docs/a.md": True}}
+        with mock.patch.dict(WORKFLOWS, {"w.yml": {"jobs": {}}}), \
+                mock.patch.dict(globals(), named=lambda name, text=None: names[name]):
+            self.assertEqual(reads("w.yml"), {"scripts/a.sh": {".github/workflows/w.yml", "scripts/b.sh"},
+                                              "scripts/b.sh": {".github/workflows/w.yml"}, "docs/a.md": {"scripts/a.sh"}})
 
 
 class StackFilters(PathFilterTest):
