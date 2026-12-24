@@ -238,6 +238,20 @@ class IntegrationScope(PathFilterTest):
                               "scripts/azure/sql/managed-parking-public-census.sql"}, seen)
         self.assertEqual(missed, {}, "read by integration tests: PATH_REGEX in backend-integration.yml must match it")
 
+    def test_only_other_services_and_docker_leave_the_timing_class_out(self):
+        timing = scope("backend-integration.yml", "timing")
+        others = {path.split("/")[1] for path in listed("services/*/build.gradle.kts")} - {"auth-service"}
+        left_out = {path for path in (*FILES, "services/new-service/Dockerfile") if self.IN_SCOPE(path) and not timing(path)}
+        self.assertEqual({path.split("/")[0] for path in left_out}, {"docker", "services"})
+        self.assertEqual({path.split("/")[1] for path in left_out if path.startswith("services/")}, others)
+        # The class starts auth-service, which is built from no other service. Tests of that module read docker/, but
+        # neither this one nor a helper that it could be started with.
+        self.assertNotIn('":services:', (ROOT / "services/auth-service/build.gradle.kts").read_text(encoding="utf-8"))
+        readers = {file for file in listed("services/auth-service/src") if file.endswith(".java") and left_out & named(file).keys()}
+        self.assertIn("InviteOperatorTokenPolicyTest.java", {posixpath.basename(file) for file in readers})
+        self.assertEqual([file for file in sorted(readers) if "AccountExistenceTiming" in file
+                          or not re.search(r"@(Parameterized)?Test\b", (ROOT / file).read_text(encoding="utf-8"))], [])
+
 
 class JavaAnalysisScope(PathFilterTest):
     """CodeQL for Java (7 to 11 minutes: it builds the backend): the step `java` of Security CI's selection job."""
