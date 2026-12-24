@@ -21,6 +21,9 @@ jest.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: jest.fn(() => false),
 }));
 
+// The map of the pin picker needs the native web view.
+jest.mock('@/features/map/MapSurface', () => ({ MapSurface: () => null }));
+
 jest.mock('expo-location', () => ({
   Accuracy: { Lowest: 1, Low: 2, Balanced: 3, High: 4, Highest: 5, BestForNavigation: 6 },
   getLastKnownPositionAsync: jest.fn(),

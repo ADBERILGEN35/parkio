@@ -23,6 +23,7 @@ import {
   trackRecentParkingRecordFailed,
 } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
+import { nameParkedCarPlace } from './parkedCarCopy';
 import {
   recentParkingAttemptKey,
   recordRecentParkingAfterPark,
@@ -44,6 +45,8 @@ export interface ParkHereAtTargetInput {
   latitude: number;
   longitude: number;
   target?: ParkedCarTargetRef | null;
+  /** What the driver called the place, without a target. Kept on this phone only, never sent. */
+  placeName?: string | null;
   originSurface?: SpaParkHereOriginSurface;
 }
 
@@ -119,6 +122,7 @@ export function useParkHereAtTarget() {
 
       const running = (session: ParkingSessionResponse): ParkHereAtTargetOutcome => {
         unclearAttemptRef.current = null;
+        nameParkedCarPlace(session.id, input.target?.displayLabel ?? input.placeName);
         queryClient.setQueryData(parkingKeys.activeSession(), session);
         setPhase('success');
         return { status: 'success', session };

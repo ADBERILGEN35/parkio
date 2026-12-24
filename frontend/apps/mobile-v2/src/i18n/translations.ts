@@ -1233,6 +1233,9 @@ export const tr = {
   'parkingSession.active.a11y': 'Aktif park oturumu, geçen süre {time}',
   'parkingSession.active.elapsed': '{duration}',
   'parkingSession.active.elapsedA11y': 'Geçen süre {duration}',
+  'parkingSession.active.showOnMap': 'Haritada göster',
+  'parkingSession.lastKnown.started': 'Başlangıç: {time}',
+  'parkingSession.lastKnown.offline': 'Son bilinen bilgi, çevrimdışı',
   'parkingSession.complete.cta': 'Ayrıldım',
   'parkingSession.complete.a11y': 'Park oturumunu tamamla',
   'parkingSession.complete.busy': 'Tamamlanıyor…',
@@ -1345,6 +1348,15 @@ export const tr = {
   'parkingSession.start.reconcileFailedBody': 'Mevcut park oturumu alınamadı. Tekrar deneyin.',
   'parkingSession.start.rejectedTitle': 'Başlatılamadı',
   'parkingSession.start.rejectedBody': 'Park oturumu başlatılamadı. Tekrar deneyin.',
+  'parkingSession.start.markOnMap': 'Haritada işaretle',
+  'parkingSession.start.pinTitle': 'Arabanız nerede?',
+  'parkingSession.start.pinHint':
+    'Arabanızın yerini aratın ya da haritayı kaydırarak pini arabanızın üzerine getirin.',
+  'parkingSession.start.pinInaccurate':
+    'Konumunuz ancak yaklaşık {accuracy} hata payıyla bulundu. Haritayı kaydırarak pini arabanızın üzerine getirin ya da bu konumu olduğu gibi kaydedin.',
+  'parkingSession.start.pinSearch': 'Adres veya yer ara',
+  'parkingSession.start.pinSet': 'Arabanızın yeri işaretlendi.',
+  'parkingSession.start.pinSave': 'Bu yeri kaydet',
 
   // --- Parked car unification (WP-SPA-11) ---
   'parkedCar.markerA11y': 'Park ettiğim araç',
@@ -2561,6 +2573,9 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.active.a11y': 'Active parking session, elapsed {time}',
   'parkingSession.active.elapsed': '{duration}',
   'parkingSession.active.elapsedA11y': 'Elapsed time {duration}',
+  'parkingSession.active.showOnMap': 'Show on map',
+  'parkingSession.lastKnown.started': 'Started: {time}',
+  'parkingSession.lastKnown.offline': 'Last known information, offline',
   'parkingSession.complete.cta': 'I left',
   'parkingSession.complete.a11y': 'Complete parking session',
   'parkingSession.complete.busy': 'Completing…',
@@ -2672,6 +2687,15 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.start.reconcileFailedBody': 'Could not load your parking session. Try again.',
   'parkingSession.start.rejectedTitle': 'Could not start',
   'parkingSession.start.rejectedBody': 'The parking session could not be started. Try again.',
+  'parkingSession.start.markOnMap': 'Mark on the map',
+  'parkingSession.start.pinTitle': 'Where is your car?',
+  'parkingSession.start.pinHint':
+    "Search for your car's place, or move the map until the pin is on your car.",
+  'parkingSession.start.pinInaccurate':
+    'Your location is only accurate to about {accuracy}. Move the map until the pin is on your car, or save this location as it is.',
+  'parkingSession.start.pinSearch': 'Search for an address or place',
+  'parkingSession.start.pinSet': "Your car's place is marked.",
+  'parkingSession.start.pinSave': 'Save this place',
 
   // --- Parked car unification (WP-SPA-11) ---
   'parkedCar.markerA11y': 'My parked car',

@@ -17,7 +17,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { parkingApi } from '@/services/api';
 import { trackParkHereFailed, trackParkingSessionStarted } from '@/services/spaTelemetry';
 import { useAuthStore } from '@/state/authStore';
-import { acquireParkingPosition } from './acquireParkingPosition';
+import { acquireParkingPosition, type RoughParkingFix } from './acquireParkingPosition';
 
 /** Stable domain conflict when the user already has an ACTIVE session. */
 export const ACTIVE_PARKING_SESSION_EXISTS = 'ACTIVE_PARKING_SESSION_EXISTS';
@@ -52,6 +52,8 @@ export interface StartParkingSessionControls {
   busy: boolean;
   /** Bounded in-memory key for the current submitted attempt (null until submit). */
   attemptKey: string | null;
+  /** `locationInaccurate`: the position that was too rough, and when it was read. */
+  roughPlace: (RoughParkingFix & { readAt: number }) | null;
   start: () => Promise<void>;
   retry: () => Promise<void>;
   reset: () => void;
@@ -99,6 +101,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
 
   const [phase, setPhase] = useState<StartParkingPhase>('idle');
   const [attemptKey, setAttemptKey] = useState<string | null>(null);
+  const [roughPlace, setRoughPlace] = useState<StartParkingSessionControls['roughPlace']>(null);
   const [boundIdentity, setBoundIdentity] = useState(`${userId ?? 'anon'}:${sessionEpoch}`);
 
   const keyRef = useRef<string | null>(null);
@@ -237,6 +240,7 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
           } else if (fix.reason === 'timeout') {
             setPhase('locationTimeout');
           } else if (fix.reason === 'inaccurate') {
+            setRoughPlace(fix.rough && { ...fix.rough, readAt: Date.now() });
             setPhase('locationInaccurate');
           } else {
             setPhase('locationFailed');
@@ -441,5 +445,14 @@ export function useStartParkingSession(location: LocationState): StartParkingSes
     phase === 'submitting' ||
     phase === 'reconciling';
 
-  return { phase, busy, attemptKey, start, retry, reset };
+  return {
+    phase,
+    busy,
+    attemptKey,
+    // Not after a change of phase: another person may be signed in, or the driver has moved on.
+    roughPlace: phase === 'locationInaccurate' ? roughPlace : null,
+    start,
+    retry,
+    reset,
+  };
 }

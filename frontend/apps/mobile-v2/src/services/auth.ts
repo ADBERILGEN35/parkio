@@ -3,6 +3,7 @@ import type { AuthResponse } from '@parkio/types';
 import { runRegisteredSessionQueryCleanup } from '@/data/sessionQueryCleanup';
 import { clearPendingAuthGateIntent } from '@/features/auth/authGateIntents';
 import { claimPerUserState, clearPerUserState } from '@/features/auth/perUserState';
+import { forgetParkedCarCopy } from '@/features/parking/parkedCarCopy';
 import { useAuthStore } from '@/state/authStore';
 import { authApi } from './api';
 import { clearAppErrors } from './appErrors';
@@ -62,6 +63,8 @@ export async function bootstrapSession(): Promise<void> {
       return;
     }
     if (!tokenStorage.getRefreshToken()) {
+      // Nobody is signed in: what an earlier sign-out could not remove goes now.
+      void forgetParkedCarCopy();
       return;
     }
     slow = setTimeout(() => useAuthStore.getState().markRestorePending(), START_REFRESH_WAIT_MS);

@@ -18,6 +18,8 @@ Invalid destination 뿯↽ fail closed (controls disabled + toast on press attem
 
 Coordinates, maps URLs, and share messages stay in memory for the action only.
 No AsyncStorage / SecureStore / SQLite / share-draft store / React Query write of coords.
+(The running record itself has a read-only copy on the phone since 2026-12-24: see the addition to
+[PARKIO-ADR-PARKING-SESSION-OFFLINE-001](PARKING-SESSION-OFFLINE-DRAFT-DECISION.md).)
 
 ## Navigation strategy
 
