@@ -1,17 +1,17 @@
 # Parkio hosted-beta auth release pin.
-# Current pin: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620.
-# Record (digest kind, config digest, rollback): docs/releases/pin-evidence-auth-service-2d0258b44c74.md.
-# Rollback target is the previous pin (a234b6da83f2 release): the pin record below and the evidence file's rollback row.
+# Current pin: source/OCI 73e0d8428b97ce19c2beedc39b39d7c947e4ad6d; candidate run 51613990977; publish run 51618344030.
+# Record (digest kind, config digest, rollback): docs/releases/pin-evidence-auth-service-73e0d8428b97.md.
+# Rollback target is the previous pin (2d0258b44c74 release): the pin record below and the evidence file's rollback row.
 # Digest kind: platform manifest linux/amd64 (pin=@sha256 manifest digest; image id=config digest).
 # Needs PARKIO_LOGIN_THROTTLE_HMAC_KEY in the host env (preflight refuses without it).
 # Applied via docker/compose.production.files (after GMP pins, with web pin).
 #
 # Practical digest update: change ONLY the services.auth-service.image line below.
-# pin record auth-service: source/OCI 2d0258b44c74c63f82930fbbfc28bd5f9c34feda; candidate run 51333748558; publish run 51336220620; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/auth-service@sha256:01924b2fe4be9d2078ce521bf383e69e1486da511c11a251a0368167529aa433; config=sha256:81ff3c0a55805aaf203bf8e943d2cb5c2f04aeab5e28d8a7b81fcc8bbad11a02); rollback ghcr.io/adberilgen35/parkio/auth-service@sha256:c300aa306f81ef86b998d9bb26edc551593b5da204538446dfec10b738fc0c7e (previous pin, source a234b6da); cosign_verify_attestation=PASS (publish run 51336220620)
+# pin record auth-service: source/OCI 73e0d8428b97ce19c2beedc39b39d7c947e4ad6d; candidate run 51613990977; publish run 51618344030; digest kind=platform manifest linux/amd64 (pin=ghcr.io/adberilgen35/parkio/auth-service@sha256:41a42463f733705bb8a7bddea1a2437f7d2c89da0cf2ce783a1597c76f32dc3c; config=sha256:2f3dc4554bb6ef51b210836684d14ae3e25c39a69815e32347e0e76e4f69852c); rollback ghcr.io/adberilgen35/parkio/auth-service@sha256:01924b2fe4be9d2078ce521bf383e69e1486da511c11a251a0368167529aa433 (previous pin, source 2d0258b4); cosign_verify_attestation=PASS (publish run 51618344030)
 
 name: parkio
 
 services:
   auth-service:
-    image: ghcr.io/adberilgen35/parkio/auth-service@sha256:01924b2fe4be9d2078ce521bf383e69e1486da511c11a251a0368167529aa433
+    image: ghcr.io/adberilgen35/parkio/auth-service@sha256:41a42463f733705bb8a7bddea1a2437f7d2c89da0cf2ce783a1597c76f32dc3c
     pull_policy: never
