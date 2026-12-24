@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import { DEFAULT_MAP_CENTER, type LatLng } from '@parkio/geo';
 import { NetworkError, toParkioError } from '@parkio/api-client';
 import { parkingKeys } from '@/data/keys';
@@ -8,6 +9,7 @@ import * as api from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { acquireParkingPosition, type ParkingFixResult } from '../acquireParkingPosition';
+import { keepParkedCarCopy, useParkedCarCopyStore } from '../parkedCarCopy';
 import { ParkHereStartControl } from '../ParkHereStartControl';
 
 jest.mock('@/services/api', () => ({
@@ -219,6 +221,20 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
       expect(mockMap.shown).toEqual(LOOKING_AT);
       expect(screen.getByRole('button', { name: 'Bu yeri kaydet' })).toBeDisabled();
     });
+
+    it('is not offered when a later try ends without any position', async () => {
+      openControl();
+      fireEvent.press(await screen.findByRole('button', { name: 'Park ettim' }));
+      expect(await screen.findByText('Konum yeterince kesin değil')).toBeOnTheScreen();
+      readPosition.mockResolvedValue({ ok: false, reason: 'timeout' });
+      press('Tekrar dene');
+      expect(await screen.findByText('Konum zaman aşımına uğradı')).toBeOnTheScreen();
+      press('Haritada işaretle');
+
+      expect(await screen.findByText('Arabanız nerede?')).toBeOnTheScreen();
+      expect(mockMap.shown).toEqual(LOOKING_AT);
+      expect(screen.getByRole('button', { name: 'Bu yeri kaydet' })).toBeDisabled();
+    });
   });
 
   it('takes a move of the app, or of a resized map, for no answer', async () => {
@@ -257,8 +273,11 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
     expect(mockMap.shown).toEqual(CAR);
     expect(screen.queryByRole('button', { name: /^Konak Pier/ })).toBeNull();
     save();
-    await waitFor(() => expect(startParkingSession).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText('Arabanız nerede?')).not.toBeOnTheScreen());
     expect(sent()[0]).toEqual({ latitude: CAR.lat, longitude: CAR.lng });
+    // The server is not told the name; the copy of the record on this phone has it.
+    await keepParkedCarCopy(running(CAR));
+    expect(useParkedCarCopyStore.getState().copy?.placeName).toBe('Konak Pier');
   });
 
   describe('a save that fails', () => {
@@ -295,6 +314,24 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
 
       expect(await screen.findByText('Park kaydedilemedi. Tekrar deneyin.')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Haritada işaretle' })).toBeOnTheScreen();
+    });
+
+    it('is over with the next "Park ettim", whose failure has words of its own', async () => {
+      jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+      readPosition.mockResolvedValue({ ok: false, reason: 'approximate' });
+      startParkingSession.mockRejectedValueOnce(toParkioError(503, undefined));
+      await parkWithoutPosition();
+      swipeTo(CAR);
+      save();
+      expect(await screen.findByRole('alert')).toBeOnTheScreen();
+      press('Geri');
+
+      // The exact position is on now, and still none comes.
+      press('Ayarları aç');
+      readPosition.mockResolvedValue({ ok: false, reason: 'timeout' });
+      fireEvent.press(await screen.findByRole('button', { name: 'Park ettim' }));
+      expect(await screen.findByText('Konum zaman aşımına uğradı')).toBeOnTheScreen();
+      expect(screen.queryByText('Park kaydedilemedi. Tekrar deneyin.')).not.toBeOnTheScreen();
     });
   });
 

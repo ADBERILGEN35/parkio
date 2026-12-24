@@ -19,7 +19,7 @@ import SessionRestoreScreen from '../../../../app/session-restore';
 import { ActiveParkingSessionBanner } from '../ActiveParkingSessionBanner';
 import { ParkHereStartControl } from '../ParkHereStartControl';
 import { ParkedCarBar } from '../ParkedCarBar';
-import { __resetParkedCarCopyForTests } from '../parkedCarCopy';
+import { __resetParkedCarCopyForTests, useParkedCarCopyStore } from '../parkedCarCopy';
 import { useActiveParkingSession } from '../useActiveParkingSession';
 import { useParkHereAtTarget, type ParkHereAtTargetInput } from '../useParkHereAtTarget';
 
@@ -104,6 +104,14 @@ const location: LocationState = {
 };
 
 describe('the parked car when the server cannot be reached', () => {
+  let client: QueryClient;
+  /** Reads the record as the screens do, and hands the cache to the test. */
+  function Record() {
+    client = useQueryClient();
+    useActiveParkingSession();
+    return null;
+  }
+
   beforeEach(() => {
     jest.clearAllMocks();
     openURL.mockResolvedValue(true);
@@ -196,6 +204,31 @@ describe('the parked car when the server cannot be reached', () => {
       expect(screen.getByText(LAST_KNOWN)).toBeOnTheScreen();
     });
 
+    it('says nothing of "offline" while the first request is on its way', async () => {
+      askServer.mockReturnValue(new Promise(() => undefined));
+      await startApp(<ActiveParkingSessionBanner />);
+      await waitFor(() => expect(useParkedCarCopyStore.getState().copy).toEqual(COPY));
+
+      expect(screen.getByLabelText('Aktif park oturumu yükleniyor…')).toBeOnTheScreen();
+      expect(screen.queryByText(LAST_KNOWN)).not.toBeOnTheScreen();
+    });
+
+    it('does not take the place of the record, and of its actions, when a later request fails', async () => {
+      askServer.mockResolvedValueOnce(RUNNING).mockRejectedValue(new NetworkError());
+      await startApp(
+        <>
+          <Record />
+          <ActiveParkingSessionBanner />
+        </>,
+      );
+      expect(await screen.findByRole('button', { name: 'Ayrıldım' })).toBeOnTheScreen();
+      await act(async () => void (await client.refetchQueries({ queryKey: parkingKeys.activeSession() })));
+
+      expect(await screen.findByTestId('active-parking-refresh-error')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Ayrıldım' })).toBeOnTheScreen();
+      expect(screen.queryByText(LAST_KNOWN)).not.toBeOnTheScreen();
+    });
+
     it('offers no second start for a car that is parked', async () => {
       onlineManager.setOnline(false);
       await startApp(
@@ -221,13 +254,6 @@ describe('the parked car when the server cannot be reached', () => {
   });
 
   describe('what is kept', () => {
-    let client: QueryClient;
-    function Record() {
-      client = useQueryClient();
-      useActiveParkingSession();
-      return null;
-    }
-
     it('follows the answers of the server, with the address of a claimed spot', async () => {
       const spotId = '0b8f6c3a-0000-4000-8000-000000000001';
       askServer.mockResolvedValue({ ...RUNNING, parkingSource: 'COMMUNITY', spotId });

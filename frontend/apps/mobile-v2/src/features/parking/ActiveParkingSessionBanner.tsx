@@ -94,11 +94,16 @@ export function ActiveParkingSessionBanner() {
   const confirmStillParked = useCallback(async () => {
     if (!query.data || confirmingActive || terminal.busy) return;
     setConfirmingActive(true);
+    // The request can outlast the session: its answer, or its failure, is not the next account's.
+    const { sessionEpoch } = useAuthStore.getState();
+    const sameSession = () => useAuthStore.getState().sessionEpoch === sessionEpoch;
     try {
       const updated = await parkingApi.confirmActiveParkingSession(query.data.id);
+      if (!sameSession()) return;
       queryClient.setQueryData(parkingKeys.activeSession(), updated);
       await queryClient.invalidateQueries({ queryKey: activeParkingSessionQueryOptions().queryKey });
     } catch (error) {
+      if (!sameSession()) return;
       if (
         isParkioApiError(error) &&
         (error.code === PARKING_SESSION_NOT_ACTIVE || error.code === PARKING_SESSION_NOT_FOUND)

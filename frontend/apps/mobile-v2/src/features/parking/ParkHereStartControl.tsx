@@ -50,6 +50,12 @@ export function ParkHereStartControl({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [markError, setMarkError] = useState<string | null>(null);
 
+  // Each try fails for a reason of its own: what the last save said is over.
+  const start = async () => {
+    setMarkError(null);
+    await startControls.start();
+  };
+
   const retry = async () => {
     setMarkError(null);
     await startControls.retry();
@@ -89,7 +95,7 @@ export function ParkHereStartControl({
     <>
       {hidden ? null : (
         <StartCard
-          controls={{ ...startControls, retry }}
+          controls={{ ...startControls, start, retry }}
           marking={marked.busy}
           markError={markError}
           onMark={() => {

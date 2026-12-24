@@ -50,8 +50,11 @@ const running = (minutesAgo: number) => ({
 
 const bar = () => screen.findByRole('button', { name: /^Aktif park oturumu, geçen süre 1:05:\d\d/ });
 
-/** The answer of the server has reached the bar. */
-const answered = () => act(async () => void (await getActiveParkingSession.mock.results[0]?.value));
+/** The answer has reached the bar: the query library tells React in a timer it sets with the answer. */
+async function answered({ queryClient }: ReturnType<typeof renderWithProviders>) {
+  await waitFor(() => expect(queryClient.getQueryData(parkingKeys.activeSession())).toBeDefined());
+  await act(async () => new Promise((done) => setTimeout(done, 0)));
+}
 
 describe('the running record on the other tabs (D-P18)', () => {
   beforeEach(() => {
@@ -75,9 +78,8 @@ describe('the running record on the other tabs (D-P18)', () => {
   it('is left to the card of the map on the map tab, and asks the server nothing when the tab changes', async () => {
     mockOpen.tab = 'map';
     const view = renderWithProviders(<TabsLayout />);
-    await waitFor(() => expect(getActiveParkingSession).toHaveBeenCalledTimes(1));
-    await answered();
-    expect(screen.queryByTestId('parked-car-bar')).toBeNull();
+    await answered(view);
+    expect(screen.queryByTestId('parked-car-bar')).not.toBeOnTheScreen();
 
     mockOpen.tab = 'profile';
     view.rerender(<TabsLayout />);
@@ -88,9 +90,8 @@ describe('the running record on the other tabs (D-P18)', () => {
   it('is not there without a running record, and goes when the record ends', async () => {
     getActiveParkingSession.mockResolvedValue(null);
     const view = renderWithProviders(<TabsLayout />);
-    await waitFor(() => expect(getActiveParkingSession).toHaveBeenCalledTimes(1));
-    await answered();
-    expect(screen.queryByTestId('parked-car-bar')).toBeNull();
+    await answered(view);
+    expect(screen.queryByTestId('parked-car-bar')).not.toBeOnTheScreen();
 
     act(() => view.queryClient.setQueryData(parkingKeys.activeSession(), running(65)));
     expect(await bar()).toBeOnTheScreen();
