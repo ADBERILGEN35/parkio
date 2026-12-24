@@ -469,7 +469,7 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     renderDetail(`/facilities/${FACILITY_ID}`);
 
     const info = await screen.findByTestId('municipal-facility-info');
-    expect(within(info).getByText('Opening hours').nextElementSibling).toHaveTextContent('Every day 07:00–23:00');
+    expect(within(info).getByText('Opening hours').nextElementSibling).toHaveTextContent(/^07:00–23:00$/);
     expect(within(info).getByText('Payment').nextElementSibling).toHaveTextContent('Free, according to the city');
     expect(info).toHaveTextContent('City list, November 2022');
   });

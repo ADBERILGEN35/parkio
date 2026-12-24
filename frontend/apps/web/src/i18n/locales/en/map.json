@@ -208,7 +208,6 @@
     "operator": "Operator",
     "hours": {
       "label": "Opening hours",
-      "daily": "Every day {{opens}}–{{closes}}",
       "always": "Open 24 hours"
     },
     "fee": {

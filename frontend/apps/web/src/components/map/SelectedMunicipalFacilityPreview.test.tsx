@@ -159,7 +159,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
         onClose={() => undefined}
       />,
     );
-    expect(screen.getByText('Opening hours').nextElementSibling).toHaveTextContent('Every day 08:00–22:00');
+    expect(screen.getByText('Opening hours').nextElementSibling).toHaveTextContent(/^08:00–22:00$/);
     expect(screen.getByText('Payment').nextElementSibling).toHaveTextContent('First 15 min free');
   });
 

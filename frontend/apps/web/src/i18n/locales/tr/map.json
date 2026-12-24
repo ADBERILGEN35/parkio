@@ -208,7 +208,6 @@
     "operator": "İşletmeci",
     "hours": {
       "label": "Çalışma saatleri",
-      "daily": "Her gün {{opens}}–{{closes}}",
       "always": "24 saat açık"
     },
     "fee": {

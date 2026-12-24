@@ -11,9 +11,8 @@ export function municipalHoursText(
   t: TFunction,
 ): string | null {
   if (openingHours) {
-    // Midnight at the end of the day, which some lists write as its beginning.
-    const closes = openingHours.closes === '00:00' ? '24:00' : openingHours.closes;
-    return t('municipal.hours.daily', { ns: 'map', opens: openingHours.opens, closes });
+    // The two times alone: most lists name no day. Some write midnight at the end of the day as its beginning.
+    return `${openingHours.opens}–${openingHours.closes === '00:00' ? '24:00' : openingHours.closes}`;
   }
   return openAroundTheClock && !closed ? t('municipal.hours.always', { ns: 'map' }) : null;
 }

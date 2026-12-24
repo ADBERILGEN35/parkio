@@ -101,7 +101,10 @@ export interface MunicipalFacility {
    * lists of November 2022. Null for a car park that is read live; absent from an older server.
    */
   sourceListDate?: string | null;
-  /** The same hours on every day; null when they are unknown, differ by weekday or go around the clock. */
+  /**
+   * One pair of hours: the city names no other for any day it mentions, which is not "every day". Null when they are
+   * unknown, differ by weekday or go around the clock.
+   */
   openingHours?: MunicipalOpeningHours | null;
   /** `true`: the city says 24 hours. Says nothing about now: ask `openState`. */
   openAroundTheClock?: boolean | null;
