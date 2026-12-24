@@ -23,11 +23,19 @@ public class WaitlistApplicationService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     /** Rows per export query; with the keyset this bounds what one export holds in memory. */
     static final int EXPORT_PAGE_SIZE = 1_000;
+    /** Waiting confirmations that one run looks at; the others follow in the next runs. */
+    static final int QUEUE_BATCH_SIZE = 100;
+    /**
+     * Failures after which a run stops, because the provider is away or has had enough. More than one, so that a
+     * single mail that fails every time does not hold up everybody behind it.
+     */
+    private static final int QUEUE_MAX_FAILURES = 3;
 
     private final WaitlistInterestRepository repository;
     private final WaitlistHasher hasher;
     private final WaitlistRateLimiter rateLimiter;
     private final WaitlistEmailSender emailSender;
+    private final WaitlistMailBudget mailBudget;
     private final WaitlistProperties properties;
     private final WaitlistOpsNotifier opsNotifier;
     private final TransactionOperations transactions;
@@ -38,6 +46,7 @@ public class WaitlistApplicationService {
             WaitlistHasher hasher,
             WaitlistRateLimiter rateLimiter,
             WaitlistEmailSender emailSender,
+            WaitlistMailBudget mailBudget,
             WaitlistProperties properties,
             WaitlistOpsNotifier opsNotifier,
             TransactionOperations transactions,
@@ -46,6 +55,7 @@ public class WaitlistApplicationService {
         this.hasher = hasher;
         this.rateLimiter = rateLimiter;
         this.emailSender = emailSender;
+        this.mailBudget = mailBudget;
         this.properties = properties;
         this.opsNotifier = opsNotifier;
         this.transactions = transactions;
@@ -126,12 +136,18 @@ public class WaitlistApplicationService {
                                 maybeResendPending(existing.get().emailHash(), email);
                                 return true;
                             }
-                            boolean inserted = repository.insertPendingIfAbsent(interest);
-                            if (inserted) {
-                                deliverConfirmation(email, verificationToken, withdrawToken, locale, emailHash, 0L, 0);
+                            Optional<WaitlistMailBudget.Place> place = placeForConfirmation();
+                            if (!repository.insertPendingIfAbsent(interest, place.isPresent() ? null : now)) {
+                                place.ifPresent(WaitlistMailBudget.Place::giveBack);
+                                maybeResendPending(emailHash, email);
                                 return true;
                             }
-                            maybeResendPending(emailHash, email);
+                            if (place.isPresent()) {
+                                deliverConfirmation(email, verificationToken, withdrawToken, locale, emailHash, 0L, 0,
+                                        null, place.get());
+                            } else {
+                                logQueued(emailHash);
+                            }
                             return true;
                         })
                         .subscribeOn(Schedulers.boundedElastic()))
@@ -254,13 +270,7 @@ public class WaitlistApplicationService {
                         Optional<WaitlistInterest> before = repository.findByWithdrawTokenHash(tokenHash);
                         boolean withdrawn = repository.withdrawByTokenHash(tokenHash, now);
                         if (withdrawn && before.isPresent()) {
-                            try {
-                                emailSender.sendWithdrawalNotice(before.get().email(), before.get().locale());
-                            } catch (RuntimeException ex) {
-                                log.warn(
-                                        "Waitlist withdrawal notice delivery failed; emailHash={}",
-                                        before.get().emailHash());
-                            }
+                            sendWithdrawalNotice(before.get());
                             return true;
                         }
                         // Pressed again, a reopened mail or a repeat after a lost answer: the row left the
@@ -276,6 +286,24 @@ public class WaitlistApplicationService {
                 .flatMap(ok -> Boolean.TRUE.equals(ok)
                         ? Mono.empty()
                         : Mono.error(new WaitlistTokenException("WAITLIST_TOKEN_INVALID")));
+    }
+
+    /**
+     * Best effort. The row has just lost its address, so a notice cannot wait for a later day: above the day's
+     * number of mails it is left out.
+     */
+    private void sendWithdrawalNotice(WaitlistInterest left) {
+        try {
+            Optional<WaitlistMailBudget.Place> place = mailBudget.take();
+            if (place.isEmpty()) {
+                log.info("Waitlist withdrawal notice left out, today's mails are used up; emailHash={}",
+                        left.emailHash());
+                return;
+            }
+            sendCounted(place.get(), () -> emailSender.sendWithdrawalNotice(left.email(), left.locale()));
+        } catch (RuntimeException ex) {
+            log.warn("Waitlist withdrawal notice delivery failed; emailHash={}", left.emailHash());
+        }
     }
 
     public Mono<Void> resend(String emailRaw, String clientIp) {
@@ -409,6 +437,62 @@ public class WaitlistApplicationService {
                 && lastActivity.plus(properties.getResendCooldown()).isAfter(now)) {
             return;
         }
+        Optional<WaitlistMailBudget.Place> place = placeForConfirmation();
+        if (place.isEmpty()) {
+            // The row keeps its tokens, so a link that the person already has works until the new mail goes out.
+            repository.queueConfirmation(emailHash, now);
+            logQueued(emailHash);
+            return;
+        }
+        sendNewLinks(row, email, place.get());
+    }
+
+    /** Nobody overtakes: while others wait for their confirmation mail, the next one joins them. */
+    private Optional<WaitlistMailBudget.Place> placeForConfirmation() {
+        return repository.hasQueuedConfirmations() ? Optional.empty() : mailBudget.take();
+    }
+
+    private static void logQueued(String emailHash) {
+        log.info("Waitlist confirmation waits, today's mails are used up; emailHash={}", emailHash);
+    }
+
+    /**
+     * Sends the confirmation mails that wait, the longest waiting first, as far as today's number allows.
+     *
+     * @return how many went out
+     */
+    public int sendQueuedConfirmations() {
+        if (!properties.isAdmissionsEnabled()) {
+            return 0;
+        }
+        int sent = 0;
+        int failed = 0;
+        for (WaitlistInterest row : repository.findQueuedConfirmations(QUEUE_BATCH_SIZE)) {
+            Optional<WaitlistMailBudget.Place> place = mailBudget.take();
+            if (place.isEmpty()) {
+                break;
+            }
+            try {
+                if (sendNewLinks(row, row.email(), place.get())) {
+                    sent++;
+                }
+            } catch (WaitlistEmailDeliveryException ex) {
+                if (ex.mailNotAccepted()) {
+                    repository.dropQueuedConfirmation(row.emailHash());
+                    log.warn("Waitlist confirmation given up, the provider does not accept the mail; emailHash={}",
+                            row.emailHash());
+                } else if (++failed == QUEUE_MAX_FAILURES) {
+                    break;
+                }
+            }
+        }
+        return sent;
+    }
+
+    /** @return false when another request took the row first, so that nothing was sent here */
+    private boolean sendNewLinks(WaitlistInterest row, String email, WaitlistMailBudget.Place place) {
+        String emailHash = row.emailHash();
+        Instant now = clock.instant();
         String verificationToken = newToken();
         String withdrawToken = newToken();
         int nextResendCount = row.resendCount() + (row.verificationSentAt() == null ? 0 : 1);
@@ -423,34 +507,38 @@ public class WaitlistApplicationService {
                 now.plus(properties.getTokenTtl()),
                 now,
                 now.minus(properties.getResendCooldown()));
-        if (claimed.isPresent()) {
-            deliverConfirmation(
-                    email,
-                    verificationToken,
-                    withdrawToken,
-                    row.locale(),
-                    emailHash,
-                    claimed.getAsLong(),
-                    nextResendCount,
-                    row);
+        if (claimed.isEmpty()) {
+            place.giveBack();
+            return false;
+        }
+        deliverConfirmation(
+                email,
+                verificationToken,
+                withdrawToken,
+                row.locale(),
+                emailHash,
+                claimed.getAsLong(),
+                nextResendCount,
+                row,
+                place);
+        return true;
+    }
+
+    /** Sends a counted mail; one that certainly did not go out does not count. */
+    private static void sendCounted(WaitlistMailBudget.Place place, Runnable send) {
+        try {
+            send.run();
+        } catch (WaitlistEmailDeliveryException ex) {
+            if (ex.nothingWentOut()) {
+                place.giveBack();
+            }
+            throw ex;
         }
     }
 
-    private void deliverConfirmation(
-            String email,
-            String verificationToken,
-            String withdrawToken,
-            String locale,
-            String emailHash,
-            long claimVersion,
-            int resendCountAfterSuccess) {
-        deliverConfirmation(email, verificationToken, withdrawToken, locale, emailHash, claimVersion,
-                resendCountAfterSuccess, null);
-    }
-
     /**
-     * {@code previous} is the row as it was before a resend rotated its tokens. When the new mail
-     * cannot be delivered its links are restored, so the link the person already has keeps working.
+     * {@code previous} is the row as it was before a resend rotated its tokens, or {@code null} for a new row. When
+     * the new mail cannot be delivered its links are restored, so the link the person already has keeps working.
      */
     private void deliverConfirmation(
             String email,
@@ -460,9 +548,10 @@ public class WaitlistApplicationService {
             String emailHash,
             long claimVersion,
             int resendCountAfterSuccess,
-            WaitlistInterest previous) {
+            WaitlistInterest previous,
+            WaitlistMailBudget.Place place) {
         try {
-            emailSender.sendConfirmation(email, verificationToken, withdrawToken, locale);
+            sendCounted(place, () -> emailSender.sendConfirmation(email, verificationToken, withdrawToken, locale));
         } catch (RuntimeException ex) {
             log.warn("Waitlist confirmation delivery failed after durable write; emailHash={}", emailHash);
             try {
@@ -479,7 +568,9 @@ public class WaitlistApplicationService {
             } catch (RuntimeException releaseEx) {
                 ex.addSuppressed(releaseEx);
             }
-            throw new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex);
+            throw ex instanceof WaitlistEmailDeliveryException failure
+                    ? failure
+                    : new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex);
         }
         // Provider succeeded: bookkeeping failures must not release the claim or report delivery
         // failure (that would trigger a second outbound email on retry).

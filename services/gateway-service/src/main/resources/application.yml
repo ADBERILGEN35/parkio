@@ -449,6 +449,11 @@ parkio:
     token-rate-limit:
       max-attempts: ${PARKIO_WAITLIST_TOKEN_RATE_LIMIT_MAX:120}
       window: PT1H
+    # Mails a day (UTC) to all addresses together, so that a flood of made-up addresses cannot use up the
+    # provider's quota, which the accounts' mails share. A sign-up above it is stored and gets its mail on a
+    # later day, the longest waiting first. 0 = no limit.
+    mail:
+      daily-limit: ${PARKIO_WAITLIST_MAIL_DAILY_LIMIT:40}
     email:
       provider: ${PARKIO_WAITLIST_EMAIL_PROVIDER:logging}
       allow-logging-provider: ${PARKIO_WAITLIST_ALLOW_LOGGING_PROVIDER:true}

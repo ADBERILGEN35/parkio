@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Resend-backed waitlist mailer (https://resend.com/docs/api-reference/emails).
@@ -93,6 +94,9 @@ public class ResendWaitlistEmailSender implements WaitlistEmailSender {
                     .body(body)
                     .retrieve()
                     .toBodilessEntity();
+        } catch (RestClientResponseException ex) {
+            throw new WaitlistEmailDeliveryException(
+                    "WAITLIST_EMAIL_DELIVERY_FAILED", ex, ex.getStatusCode().value());
         } catch (RestClientException ex) {
             throw new WaitlistEmailDeliveryException("WAITLIST_EMAIL_DELIVERY_FAILED", ex);
         }

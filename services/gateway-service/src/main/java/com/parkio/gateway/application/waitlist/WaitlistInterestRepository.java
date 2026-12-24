@@ -8,8 +8,25 @@ import java.util.UUID;
 
 public interface WaitlistInterestRepository {
 
-    /** @return true when a new pending row was inserted */
-    boolean insertPendingIfAbsent(WaitlistInterest interest);
+    /**
+     * @param confirmationQueuedAt since when the row waits for its confirmation mail, or {@code null} when the
+     *     caller sends it right away
+     * @return true when a new pending row was inserted
+     */
+    boolean insertPendingIfAbsent(WaitlistInterest interest, Instant confirmationQueuedAt);
+
+    /** Lets a pending row wait for a confirmation mail; one that waits already keeps its place. */
+    void queueConfirmation(String emailHash, Instant queuedAt);
+
+    boolean hasQueuedConfirmations();
+
+    long countQueuedConfirmations();
+
+    /** The pending rows that wait for their confirmation mail, the longest waiting first. */
+    List<WaitlistInterest> findQueuedConfirmations(int limit);
+
+    /** Ends the wait of a row without a mail. */
+    void dropQueuedConfirmation(String emailHash);
 
     Optional<WaitlistInterest> findById(UUID id);
 
@@ -53,7 +70,7 @@ public interface WaitlistInterestRepository {
      * Records a successful outbound confirmation attempt bound to the winning claim.
      * A stale claim (superseded by a newer claim) updates zero rows and returns false.
      * {@code resend_count} is advanced with {@code GREATEST} so overlapping completions
-     * cannot hold the counter back.
+     * cannot hold the counter back. The row does not wait for a mail any longer.
      */
     boolean markVerificationSent(String emailHash, long claimVersion, Instant sentAt, int resendCount);
 
