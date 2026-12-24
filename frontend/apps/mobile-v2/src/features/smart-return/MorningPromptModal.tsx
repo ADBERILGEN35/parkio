@@ -127,6 +127,8 @@ export function MorningPromptModal({
 
           <Pressable
             onPress={() => setEditing((value) => !value)}
+            // Drawn 32 dp high.
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel={t('smartReturn.today.editTime')}
             style={[styles.timeChip, { backgroundColor: colors.surfaceContainer2 }]}

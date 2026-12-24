@@ -10,7 +10,13 @@ export function SearchAreaChip({ onPress }: { onPress: () => void }) {
   const t = useT();
   const { colors, mode } = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('map.searchThisArea')}>
+    <Pressable
+      onPress={onPress}
+      // Drawn 28 dp high.
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={t('map.searchThisArea')}
+    >
       <Glass radius={999} contentStyle={styles.content}>
         <MaterialCommunityIcons name="refresh" size={14} color={colors.primaryInk} />
         <AppText variant="labelSm" color={mode === 'dark' ? colors.primaryFixedDim : colors.primary}>

@@ -1,4 +1,5 @@
 import { Redirect, Stack, usePathname } from 'expo-router';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { peekPendingAuthGateIntent } from '@/features/auth/authGateIntents';
 import { resolvePostLoginHref } from '@/features/auth/resolvePostLoginHref';
 import { useAuthStore } from '@/state/authStore';
@@ -6,6 +7,8 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 /** Opened from a mail: they also work on a phone where somebody is signed in (D-D6). */
 const MAIL_LINK_PATHS: readonly string[] = ['/reset-password', '/verify-email'];
+
+const pageLayout = pageColumn();
 
 export default function AuthLayout() {
   const theme = useTheme();
@@ -28,6 +31,7 @@ export default function AuthLayout() {
 
   return (
     <Stack
+      screenLayout={pageLayout}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },

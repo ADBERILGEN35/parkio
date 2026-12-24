@@ -87,6 +87,6 @@ describe('LocationStep asking for the location', () => {
 
     expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
     // The system may still ask once more, so the button offers the dialog, by name.
-    expect(screen.getByText(tr['common.allow'])).toBeOnTheScreen();
+    expect(screen.getByText(tr['share.location.askPermission'])).toBeOnTheScreen();
   });
 });

@@ -71,7 +71,7 @@ describe('onboarding system back', () => {
   it('returns from the second permission card to the first', async () => {
     renderWithProviders(<PermissionsScreen />);
     await act(async () => {
-      fireEvent.press(screen.getByRole('button', { name: tr['common.notNow'] }));
+      fireEvent.press(screen.getByRole('button', { name: tr['common.next'] }));
     });
     expect(screen.getByText(tr['onboarding.permission.notifications.title'])).toBeOnTheScreen();
 
@@ -83,7 +83,7 @@ describe('onboarding system back', () => {
     renderWithProviders(<PermissionsScreen />);
     for (let card = 0; card < 3; card += 1) {
       await act(async () => {
-        fireEvent.press(screen.getByRole('button', { name: tr['common.notNow'] }));
+        fireEvent.press(screen.getByRole('button', { name: tr['common.next'] }));
       });
     }
 

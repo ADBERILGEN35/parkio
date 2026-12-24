@@ -24,7 +24,15 @@ export function PasswordChecklist({ password }: { password: string }) {
       {RULES.map((rule) => {
         const ok = state[rule.id];
         return (
-          <View key={rule.id} style={styles.item}>
+          <View
+            key={rule.id}
+            style={styles.item}
+            // On the screen the icon says it.
+            accessible
+            accessibilityLabel={t(ok ? 'auth.passwordRule.met' : 'auth.passwordRule.needed', {
+              rule: t(rule.key),
+            })}
+          >
             <MaterialCommunityIcons
               name={ok ? 'check-circle' : 'circle-outline'}
               size={14}

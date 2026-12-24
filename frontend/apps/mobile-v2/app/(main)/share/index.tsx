@@ -34,6 +34,7 @@ import { useShareWizardBack } from '@/features/share/useShareWizardBack';
 import { useCreateSpot } from '@/features/share/useCreateSpot';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
 import { useT } from '@/i18n/LocaleProvider';
+import { debugLog } from '@/lib/debugLog';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -77,7 +78,7 @@ export default function ShareWizardScreen() {
   const pickFromGallery = async (
     pick: () => Promise<MediaPickResult> = pickImageFromGallery,
   ) => {
-    console.info('[ShareSheet] share wizard gallery bootstrap');
+    debugLog('[ShareSheet] share wizard gallery bootstrap');
     const generation = useShareDraftStore.getState().generation;
     const selection = beginMediaSelection();
     const result = await pick();
