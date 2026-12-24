@@ -9,6 +9,7 @@ import errors from '../locales/en/errors.json';
 import validation from '../locales/en/validation.json';
 import legal from '../locales/en/legal.json';
 import explore from '../locales/en/explore.json';
+import onDemand from '../locales/en/onDemand.json';
 
 /**
  * The English catalogues every page may read (the staff ones are in `staff.ts`), without the messages
@@ -28,4 +29,5 @@ export const catalogues = {
   validation,
   legal,
   explore,
+  onDemand,
 };

@@ -173,4 +173,28 @@ test.describe('public Explore on a direct load', () => {
     await expect(header.getByRole('link', { name: 'Go to map' })).toHaveCount(0);
     await expect(page).toHaveURL(/\/explore$/);
   });
+
+  for (const [width, textSize] of [[360, 16], [320, 32], [768, 16]] as const) {
+    test(`keeps the header and its help inside a window of ${width} px with text of ${textSize} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 });
+      // Chromium's setting "Font size", which moves the root font size and the rem of the media queries.
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: textSize, fixed: textSize } });
+      await installMockApi(page, { hasSession: false });
+      await mockEmptyDiscovery(page);
+      await page.goto('/explore');
+
+      const header = page.getByRole('banner');
+      await expect(header.getByRole('link', { name: 'Sign in' })).toBeVisible();
+      await header.locator('summary').click();
+      await expect(header.getByRole('link', { name: 'info@parkio.dev' })).toBeVisible();
+      const outside = await header.locator('a, summary, details p, details > div').evaluateAll((parts) =>
+        parts
+          .map((part) => ({ part, box: part.getBoundingClientRect() }))
+          .filter(({ box }) => box.left < 0 || box.right > window.innerWidth)
+          .map(({ part, box }) => `${part.tagName} "${part.textContent?.trim().slice(0, 30)}" ${box.left}..${box.right}`),
+      );
+      expect(outside).toEqual([]);
+    });
+  }
 });

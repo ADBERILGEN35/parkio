@@ -79,7 +79,8 @@ public final class LocalizedNotificationCatalog {
     /**
      * The AI gate rejects only a share still waiting to be published; a moderator can also take down a published
      * one, or reject one that had already ended, which the notice says (C5). The reason itself is a code the
-     * clients translate on the owner's spots, where the link leads.
+     * clients translate on the owner's spots, where the link leads. After an automatic refusal nothing keeps the
+     * owner from sharing the place again, but the same photo would be refused (PG-3).
      */
     private static Template spotRejectedTemplate(NotificationLocale locale, Map<String, String> variables) {
         boolean automatic = "AI".equals(variables.get("source"));
@@ -87,14 +88,28 @@ public final class LocalizedNotificationCatalog {
             return new Template("Paylaşımınız reddedildi", automatic
                     ? "Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için park yeri yayınlanmadı."
                             + " Nedenini Yerlerim sayfasında görebilirsiniz."
+                            + " Aynı yeri yeni bir fotoğrafla yeniden paylaşabilirsiniz."
                     : "Paylaştığınız park yeri bir moderatör tarafından reddedildi." + afterEnd(locale, variables)
-                            + " Nedenini Yerlerim sayfasında görebilirsiniz.");
+                            + ("true".equals(variables.get("wasPublished")) ? reasonAndAppeal(locale)
+                                    : " Nedenini Yerlerim sayfasında görebilirsiniz."));
         }
         return new Template("Your shared spot was rejected", automatic
                 ? "The photo of the parking spot you shared did not pass the automatic check, so the spot was not"
                         + " published. You can see why in My spots."
+                        + " You can share the same place again with a new photo."
                 : "The parking spot you shared was rejected by a moderator." + afterEnd(locale, variables)
-                        + " You can see why in My spots.");
+                        + ("true".equals(variables.get("wasPublished")) ? reasonAndAppeal(locale)
+                                : " You can see why in My spots."));
+    }
+
+    /**
+     * A moderator takes down a published share through a case, whose reason and appeal are on the owner's page of
+     * reports (PG-11). A share refused in the review queue has no case of the owner's, so nothing to appeal.
+     */
+    private static String reasonAndAppeal(NotificationLocale locale) {
+        return locale == NotificationLocale.TR
+                ? " Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz."
+                : " You can see the reason in My reports and appeal the decision there.";
     }
 
     /** A moderator's rejection that reached the share after it had ended (C5): it did not take the share down. */
@@ -130,7 +145,7 @@ public final class LocalizedNotificationCatalog {
             body.append(tr ? " Bu nedenle {points} puan düşüldü." : " {points} points were deducted for it.");
         }
         body.append(trustLowered(locale, variables));
-        body.append(tr ? " Nedenini Yerlerim sayfasında görebilirsiniz." : " You can see why in My spots.");
+        body.append(reasonAndAppeal(locale));
         return new Template(tr ? "Paylaşımınız reddedildi" : "Your shared spot was rejected", body.toString());
     }
 

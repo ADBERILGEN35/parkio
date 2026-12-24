@@ -30,12 +30,12 @@ overlay. `scripts/ci/test_operator_documents.py` compares this table with those 
 | prometheus | 576 MB | keeps 7 days |
 | minio | 512 MB | |
 | redis | 384 MB | |
+| caddy | 256 MB | a burst of parallel requests stopped it at 96 MB ([edge-proxy-upgrade.md](edge-proxy-upgrade.md#memory)) |
 | grafana | 224 MB | in the file set, but not running on the host |
 | kafka-exporter, alertmanager | 128 MB | |
-| caddy | 96 MB | |
 | node-exporter, blackbox-exporter, web | 64 MB | |
 
-Loki, Tempo and Promtail are off. The limits add up to 15,936 MB, about 97 % of a 16 GB host
+Loki, Tempo and Promtail are off. The limits add up to 16,096 MB, about 98 % of a 16 GB host
 (16,384 MB), so the 85 % rule below is **not** kept there. That was accepted for the beta
 ([AZURE-GO-NO-GO.md](../azure/AZURE-GO-NO-GO.md), decision 5): the limits are ceilings, and the services
 use far less in normal operation. Read `HostHighMemoryUsage` with that in mind, and give a new
@@ -102,7 +102,7 @@ readiness healthcheck, and log rotation.
 | postgres-analytics | 320 MB | 0.75 | Analytics write volume. |
 | postgres-user/media/gamification/notification/moderation/ai-validation | 256 MB each | 0.5 each | Light per-service DBs (shared_buffers default 128 MB + work_mem + conns). |
 | redis | 384 MB | 0.5 | Caches, rate-limit token buckets, login-failure/idempotency keys (appendonly). Redis itself is capped below this with `--maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb}` and `noeviction` ([alert-response-runbook.md](alert-response-runbook.md#redismemoryhigh)); raise both together. |
-| kafka | 1280 MB | 2.0 | `KAFKA_HEAP_OPTS=-Xmx768m`; the rest is OS page cache (Kafka depends on it). |
+| kafka | 1280 MB | 2.0 | `KAFKA_HEAP_OPTS=-Xmx768m`; the rest is OS page cache (Kafka depends on it). The health check adds a JVM of about 100 MB for a few seconds each minute. |
 | minio | 512 MB | 1.0 | S3 object storage for media bytes. |
 | clamav | 1536 MB | 2.0 | **Dominant single consumer** — loads the full signature DB (~1.3 GB) into RAM. |
 | kafka-exporter | 128 MB | 0.25 | Metrics exporter. |
@@ -258,6 +258,7 @@ interval: 15s  timeout: 5s  retries: 5  start_period: 180s
 | Tempo traces | 48h block retention | `tempo.yml` (`PARKIO_TEMPO_RETENTION`) |
 | Kafka topic logs | 7 days / 2 GiB per partition, 256 MiB segments | `KAFKA_LOG_RETENTION_*` (beta overlay) |
 | Outbox/inbox tables | 7 days / 30 days | `parkio.lifecycle.retention.*` (RetentionCleanupJob) |
+| `parking_spot_claims` (parking) | 2 days | RetentionCleanupJob, no setting |
 | `idempotency_records` (media, parking) | 24 hours, swept hourly | `PARKIO_IDEMPOTENCY_TTL` (`IdempotencyService.deleteExpired`) |
 | Postgres data / MinIO media | **unbounded** (real data) | Monitored, not capped — see below |
 
@@ -291,7 +292,7 @@ These are topology limits of the single-host beta, documented in
 `docs/architecture/production-readiness.md`. P1.5 does not (and is not meant to) fix them:
 
 - **Single Kafka broker, RF=1** — `acks=all` only guarantees one replica; broker disk loss
-  loses unconsumed events. Outbox rows are the durable replay source.
+  loses unconsumed events. Published outbox rows stay for 7 days, but nothing sends them again by itself.
 - **Single-node Postgres ×9, no PITR** — backups are logical `pg_dump` (CI restore-drilled);
   RPO = time since last dump. No WAL archiving / streaming replica.
 - **Single Redis / single MinIO** — no replication; loss degrades rate-limiting/sessions /
@@ -303,23 +304,21 @@ These are topology limits of the single-host beta, documented in
 
 ## 9. Operational quick reference
 
-```bash
-# Full hosted-beta stack (base + apps + beta overlay, in that order):
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.apps.yml \
-  -f docker-compose.hosted-beta.yml \
-  up -d --build
+`up` is refused without the registry sign-in of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 
-# Watch health roll-up:
-docker compose ps
+```bash
+# Health of all containers:
+docker ps -a --filter name=parkio
 
 # Confirm a service became healthy (readiness):
-docker inspect --format '{{.State.Health.Status}}' parkio-auth-service  # via container name/id
+docker inspect --format '{{.State.Health.Status}}' parkio-auth-service-1
 
 # Verify a JVM honoured its container limit (heap should be ~65% of mem_limit (media-service 50%)):
-docker exec <ctr> java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
+docker exec parkio-<service>-1 java -XX:+PrintFlagsFinal -version | grep -E 'MaxHeapSize|MaxRAMPercentage'
 
-# Graceful stop (sends SIGTERM, waits stop_grace_period):
-docker compose stop auth-service
+# Recreate one service, for example after a changed limit (production):
+scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service
+
+# Graceful stop (sends SIGTERM, waits stop_grace_period). It stays off, also after a restart of the machine, until somebody starts it:
+scripts/parkio-prod-compose.sh stop auth-service
 ```

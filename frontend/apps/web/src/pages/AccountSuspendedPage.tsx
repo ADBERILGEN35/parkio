@@ -96,7 +96,7 @@ export function AccountSuspendedPage() {
           </a>
         </p>
         <div className="mt-lg flex justify-center">
-          <Button onClick={onSignOut} disabled={signingOut}>
+          <Button onClick={onSignOut} busy={signingOut}>
             <Icon name="logout" className="text-[1rem] leading-none" />
             {signingOut ? t('auth:suspended.signingOut') : t('auth:suspended.signOut')}
           </Button>

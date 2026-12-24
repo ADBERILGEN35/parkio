@@ -40,9 +40,13 @@ function beforeFirstInput(): boolean {
   return typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive === false;
 }
 
-/** Whether the element that had the focus has gone, and the user has not put it anywhere else. */
+/**
+ * Whether the element that had the focus has gone, and the user has not put it anywhere else. A control that has
+ * just become disabled counts: it is the active element for a moment longer, then a browser takes the focus away.
+ */
 export function isFocusLost(): boolean {
-  return !document.activeElement || document.activeElement === document.body;
+  const active = document.activeElement;
+  return !active || active === document.body || active.matches(':disabled');
 }
 
 /** Goes on from `target` when the focus was lost, and shows a keyboard user where that is. */

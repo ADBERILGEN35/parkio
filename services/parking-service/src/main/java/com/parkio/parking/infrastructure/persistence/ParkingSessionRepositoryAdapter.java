@@ -110,40 +110,52 @@ public class ParkingSessionRepositoryAdapter implements ParkingSessionRepository
     @Override
     public List<ParkingSession> findStaleActiveCandidates(
             Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
-        if (limit < 1) {
-            throw new IllegalArgumentException("limit must be positive");
-        }
         return jpa.findStaleActiveCandidates(
                         Objects.requireNonNull(confirmedAtOrBefore, "confirmedAtOrBefore"),
                         Objects.requireNonNull(startedAtOrBefore, "startedAtOrBefore"),
-                        PageRequest.of(0, limit))
+                        firstPage(limit))
                 .getContent();
     }
 
     @Override
-    public List<ParkingSession> findReminderCandidates(
-            int currentReminderStage,
+    public List<ParkingSession> findRemindedStaleCandidates(
+            Instant secondReminderAtOrBefore,
             Instant confirmedAtOrBefore,
             Instant startedAtOrBefore,
             int limit) {
+        return jpa.findRemindedStaleCandidates(
+                        Objects.requireNonNull(secondReminderAtOrBefore, "secondReminderAtOrBefore"),
+                        Objects.requireNonNull(confirmedAtOrBefore, "confirmedAtOrBefore"),
+                        Objects.requireNonNull(startedAtOrBefore, "startedAtOrBefore"),
+                        firstPage(limit))
+                .getContent();
+    }
+
+    @Override
+    public List<ParkingSession> findFirstReminderCandidates(
+            Instant confirmedAtOrBefore, Instant secondDueAtOrBefore, int limit) {
+        return jpa.findFirstReminderCandidates(
+                        Objects.requireNonNull(confirmedAtOrBefore, "confirmedAtOrBefore"),
+                        Objects.requireNonNull(secondDueAtOrBefore, "secondDueAtOrBefore"),
+                        firstPage(limit))
+                .getContent();
+    }
+
+    @Override
+    public List<ParkingSession> findSecondReminderCandidates(
+            Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit) {
+        return jpa.findSecondReminderCandidates(
+                        Objects.requireNonNull(confirmedAtOrBefore, "confirmedAtOrBefore"),
+                        Objects.requireNonNull(startedAtOrBefore, "startedAtOrBefore"),
+                        firstPage(limit))
+                .getContent();
+    }
+
+    private static PageRequest firstPage(int limit) {
         if (limit < 1) {
             throw new IllegalArgumentException("limit must be positive");
         }
-        if (currentReminderStage < 0 || currentReminderStage > 1) {
-            throw new IllegalArgumentException("currentReminderStage must be 0 or 1");
-        }
-        Objects.requireNonNull(confirmedAtOrBefore, "confirmedAtOrBefore");
-        PageRequest page = PageRequest.of(0, limit);
-        // The optional start ceiling selects a query variant instead of being folded into a
-        // `(:param IS NULL OR ...)` guard: an untyped bind next to IS NULL is unparseable on
-        // PostgreSQL (SQLState 42P18). See ParkingSessionJpaRepository#findReminderCandidates.
-        if (startedAtOrBefore == null) {
-            return jpa.findReminderCandidates(currentReminderStage, confirmedAtOrBefore, page)
-                    .getContent();
-        }
-        return jpa.findReminderCandidatesStartedAtOrBefore(
-                        currentReminderStage, confirmedAtOrBefore, startedAtOrBefore, page)
-                .getContent();
+        return PageRequest.of(0, limit);
     }
 
     @Override

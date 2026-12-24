@@ -1,5 +1,6 @@
 package com.parkio.parking.presentation;
 
+import com.parkio.parking.application.geocoding.GeocodeCaller;
 import com.parkio.parking.application.geocoding.GeocodeNear;
 import com.parkio.parking.application.geocoding.GeocodeSearchOutcome;
 import com.parkio.parking.application.geocoding.GeocodingService;
@@ -30,8 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
  * gateway-injected {@code X-User-Id} header and required (fail closed). Query and
  * limit validation lives in {@link GeocodingService} and surfaces as HTTP 400; so does
  * the optional near point ({@code lat} + {@code lng}, both or neither, #811).
- * A provider outage degrades to an empty list marked {@code degraded} (HTTP 200), never an
- * error, so the typeahead can tell it from a search that matched nothing.
+ * A provider outage degrades to a list marked {@code degraded} (HTTP 200) with the car parks that matched, or
+ * none, never an error, so the typeahead can tell it from a search that matched nothing.
  */
 @Tag(name = "Geocoding", description = "Forward geocoding (place text → coordinates)")
 @StandardApiResponses
@@ -65,7 +66,7 @@ public class GeocodingController {
         requireUserId(userId);
         // Parsed here rather than by Spring, so only plain decimals pass, as on the public search.
         GeocodeNear near = GeocodeNear.parse(lat, lng);
-        GeocodeSearchOutcome outcome = geocodingService.search(query, limit, near);
+        GeocodeSearchOutcome outcome = geocodingService.search(query, limit, near, GeocodeCaller.SIGNED_IN);
         return new GeocodeSearchResponse(
                 outcome.results().stream().map(GeocodeResultResponse::from).toList(), outcome.degraded());
     }

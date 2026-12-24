@@ -64,11 +64,11 @@ function normalizeStaffReports(raw: unknown): StaffReport[] {
 const ROUTE_MISSING_CODES = new Set(['', 'NOT_FOUND', 'UNKNOWN_ERROR']);
 
 /**
- * Whether the route itself is missing: moderation-service before #908 answers the case read 404
+ * Whether the route itself is missing: an older moderation-service answers a read it does not know 404
  * with no domain code, and `GET /moderation/reports` 405 (it only takes POST there). Only then is
  * the section left out; every other failure (an outage too) is shown with a retry.
  */
-function isReportReadUnavailable(error: unknown): boolean {
+export function isStaffReadUnavailable(error: unknown): boolean {
   if (!isParkioApiError(error)) return false;
   if (error.status === 405) return true;
   return error.status === 404 && ROUTE_MISSING_CODES.has(error.code ?? '');
@@ -110,7 +110,7 @@ function ReadError({
 /** Whose case a refusal of the reports read names: the caller's own spot or own account. */
 export type OwnCase = 'spot' | 'account';
 
-function ownCaseOf(error: unknown): OwnCase | null {
+export function ownCaseOf(error: unknown): OwnCase | null {
   if (!isParkioApiError(error) || error.status !== 403) return null;
   if (error.code === 'OWN_SPOT_DECISION') return 'spot';
   if (error.code === 'OWN_CASE_DECISION') return 'account';
@@ -144,7 +144,7 @@ export function AccountRef({ userId }: { userId: string }) {
   );
 }
 
-function reasonLabel(t: (key: string) => string, reason: string): string {
+export function reasonLabel(t: (key: string) => string, reason: string): string {
   const key = `reason.${reason}`;
   const translated = t(key);
   return translated !== key ? translated : i18n.t('common:unknownEnum');
@@ -275,7 +275,7 @@ export function CaseReportsSection({
     focusRow(listRef, index);
   }, [reports.length]);
 
-  if (query.isError && (isReportReadUnavailable(query.error) || ownCaseOf(query.error))) return null;
+  if (query.isError && (isStaffReadUnavailable(query.error) || ownCaseOf(query.error))) return null;
 
   return (
     <section aria-labelledby={`case-reports-${caseId}`} className="flex flex-col gap-sm">
@@ -349,7 +349,7 @@ export function ReportsWithoutCaseCard() {
     else focusRow(listRef, 0);
   }, [busy, query.isPlaceholderData, query.isError, query.data]);
 
-  if (query.isError && isReportReadUnavailable(query.error)) return null;
+  if (query.isError && isStaffReadUnavailable(query.error)) return null;
 
   return (
     <Card title={t('reports.withoutCaseTitle')}>

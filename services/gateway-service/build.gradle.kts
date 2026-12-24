@@ -44,6 +44,8 @@ dependencies {
     }
 
     testImplementation(libs.spring.boot.starter.test)
+    // The stub name server and Redis. Without the fixtures' own dependencies: spring-kafka has no place here.
+    testImplementation((testFixtures(project(":platform:parkio-platform")) as ModuleDependency).setTransitive(false))
     // @AutoConfigureMetrics: the Prometheus endpoint tests need metrics export in the test context.
     testImplementation(libs.spring.boot.micrometer.metrics.test)
     testImplementation(libs.spring.boot.starter.webflux.test)

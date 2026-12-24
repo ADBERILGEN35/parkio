@@ -53,6 +53,9 @@ jobs:
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
 
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 

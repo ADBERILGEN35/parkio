@@ -135,7 +135,7 @@ function AppealSessionForm({ controls }: { controls: AppealSessionControls }) {
         {...register('password')}
       />
       {controls.openError ? <SessionRefusal error={controls.openError} /> : null}
-      <Button type="submit" className="self-start" disabled={controls.opening}>
+      <Button type="submit" className="self-start" busy={controls.opening}>
         {controls.opening ? t('auth:suspended.appeal.opening') : t('auth:suspended.appeal.open')}
       </Button>
     </form>

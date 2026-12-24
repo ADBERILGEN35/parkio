@@ -74,6 +74,7 @@ const FORBIDDEN_PARKING_METHODS = new Set([
   'verifySpot',
   'claimSpot',
   'createParkingSpot',
+  'withdrawSpot',
 ]);
 
 /**

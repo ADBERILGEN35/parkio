@@ -59,7 +59,8 @@ The gateway is the **only public ingress** for backend APIs. It:
   create/claim/verify and media upload validate and persist idempotency in their
   owning service databases; the gateway holds no idempotency state.
 
-It holds **no business state and no database**.
+It holds **no business state**. Its only database (`postgres-gateway`) belongs to the waitlist: the routes do not
+use it, and while it cannot be used the gateway starts all the same and answers 503 on `/api/v1/waitlist/**`.
 
 > **Trust boundary — downstream services must be private.** The `X-User-*` identity
 > headers are an *internal trust* contract: they are believable only because the

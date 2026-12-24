@@ -30,3 +30,8 @@ declare module '*?address' {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** What the browser says about the visitor's connection. Chromium does; Safari and Firefox say nothing. */
+interface Navigator {
+  readonly connection?: { readonly saveData?: boolean; readonly effectiveType?: string };
+}

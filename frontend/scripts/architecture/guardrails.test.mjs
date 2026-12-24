@@ -1391,6 +1391,8 @@ test('backend-scope guard is skipped only for change sets started solely by rele
     'docker/.env.invite-production.example',
     'docker/web-hosted-beta.release-bake.env',
     'docs/operations/mobile-release-policy.md',
+    'docker/caddy/Caddyfile',
+    '.github/workflows/release.yml',
   ]) {
     assert.equal(isFrontendCiReleaseInputPath(releaseInput), true);
     assert.equal(isBackendScopeGuardTriggerPath(releaseInput), false);
@@ -1575,6 +1577,17 @@ test('WP-05 rejects page-level parking mutation API calls and duplicate spot-cac
         }
       `,
       'apps/web/src/pages/UploadPage.tsx',
+    ).some((v) => v.rule === 'wp05-page-parking-mutation-api'),
+  );
+  assert.ok(
+    findWp05CoreParkingViolations(
+      `
+        export function Bad() {
+          const { parkingApi } = useParkioSdk();
+          return parkingApi.withdrawSpot(id);
+        }
+      `,
+      'apps/web/src/components/product/WithdrawSpot.tsx',
     ).some((v) => v.rule === 'wp05-page-parking-mutation-api'),
   );
   assert.ok(

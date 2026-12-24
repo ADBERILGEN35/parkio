@@ -97,9 +97,10 @@ tasks.named<Test>("test") {
 //  - Locally (default): each suite is `@Testcontainers(disabledWithoutDocker = true)`, so the
 //    tests are discovered and *skipped* (not failed) when no Docker daemon is reachable.
 //  - In CI: pass `-Pparkio.integrationTest.requireDocker=true`. The task then fails fast when
-//    Docker is unavailable instead of silently skipping every suite and reporting a false green,
-//    and it always executes: it neither restores a result from the build cache nor skips as up to
-//    date, because either would bypass that check and report tests that never ran.
+//    Docker is unavailable instead of silently skipping every suite and reporting a false green, a
+//    suite that finds no Docker later in the run fails too, and the task always executes: it neither
+//    restores a result from the build cache nor skips as up to date, because either would bypass
+//    these checks and report tests that never ran.
 tasks.register<Test>("integrationTest") {
     // N-19: one fork under Docker contention so parallel Testcontainers do not OOM/kill peers.
     maxParallelForks = 1
@@ -129,6 +130,13 @@ tasks.register<Test>("integrationTest") {
         requireDocker.get()
     }
     outputs.upToDateWhen { !requireDocker.get() }
+    // The probe below asks once, before the tests. Testcontainers asks again in the test process, keeps a
+    // failed answer until that process ends, and `disabledWithoutDocker` then skips every suite that is left:
+    // the run would end green without them. Without that condition such a suite tries to start its containers
+    // and fails with the reason. Tests that are disabled for anything else stay skipped.
+    if (requireDocker.get()) {
+        systemProperty("junit.jupiter.conditions.deactivate", "org.testcontainers.*")
+    }
     doFirst {
         if (requireDocker.get()) {
             // Probe the daemon with `docker info`, bounded so a hung daemon can't stall the build.

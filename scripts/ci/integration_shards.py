@@ -16,7 +16,10 @@ task, or, for that module, the class alone or the task without the class. `recor
 that module's classes left results. It fails the job when a part it had to run left none, or when a
 part it did not have to run left some. `verify` fails unless both parts ran.
 
-  integration_shards.py plan --event EVENT --ref REF
+The class measures auth-service alone. A pull request that changes only other services or docker/ has
+neither the class nor its shard: the workflow's detect job then gives `--timing false` to `plan` and `verify`.
+
+  integration_shards.py plan --event EVENT --ref REF [--timing true|false]
       Prints `shards=<JSON list>` for $GITHUB_OUTPUT: the matrix of this run.
   integration_shards.py select --shard NAME --dry-run LOG --record DIR
       Writes this shard's Gradle arguments to DIR/tasks.txt, one a line, and its plan to
@@ -24,10 +27,11 @@ part it did not have to run left some. `verify` fails unless both parts ran.
       modules check-integration-test-not-reused.sh checks.
   integration_shards.py record --gradle-log LOG --record DIR [--root .]
       Adds the integrationTest tasks the run executed to DIR/plan.json. Fails unless the run
-      executed exactly this shard's parts.
+      executed exactly this shard's parts, and at least one test of each task.
   integration_shards.py verify --shards JSON --records DIR
       Fails unless every shard of the matrix left its record, the shards together executed every
       part of the full set exactly once, and one shard ran the reuse check and passed it.
+      With `--timing false` the full set is without the timing class, and no shard may have run that.
 """
 from __future__ import annotations
 
@@ -37,6 +41,8 @@ import os
 import re
 import sys
 from pathlib import Path
+
+import junit_summary
 
 TASK = "integrationTest"
 FULL = "all"
@@ -58,6 +64,7 @@ NAMED: dict[str, tuple[str, ...]] = {
     "auth-timing": (TIMING_ALONE,),
 }
 SHARDS = (*NAMED, REST)
+TIMING_SHARD = "auth-timing"
 # check-integration-test-not-reused.sh checks one module of each integrationTest definition, after a
 # real run of it. The shard that ran all three runs the check once (the workflow's reuse-check step).
 REUSE_CHECK_MODULES = (":services:analytics-service", ":platform:parkio-platform", ":tools:dlt-redrive")
@@ -71,11 +78,15 @@ class ShardError(Exception):
     pass
 
 
-def plan(event: str, ref: str) -> list[str]:
-    """The matrix: one full run where the dependency cache may be saved, the shards everywhere else."""
-    if event != "pull_request" and ref == "refs/heads/api":
-        return [FULL]
-    return list(SHARDS)
+def plan(event: str, ref: str, timing: bool = True) -> list[str]:
+    """The matrix: one full run where the dependency cache may be saved, the shards everywhere else.
+
+    Only a pull request may do without the timing class."""
+    if event != "pull_request":
+        timing = True
+        if ref == "refs/heads/api":
+            return [FULL]
+    return [shard for shard in SHARDS if timing or shard != TIMING_SHARD]
 
 
 def scheduled(dry_run_log: str) -> list[str]:
@@ -142,10 +153,20 @@ def ran_problems(selected: list[str], ran: dict[str, str]) -> list[str]:
     return problems
 
 
+def module(root: Path, task: str) -> Path:
+    return root.joinpath(*task.strip(":").split(":")[:-1])
+
+
 def result_classes(root: Path, task: str) -> list[str]:
     """The test classes a task left results of: build/test-results/integrationTest/TEST-<class>.xml."""
-    results = root.joinpath(*task.strip(":").split(":")[:-1], "build", "test-results", TASK)
+    results = module(root, task) / "build" / "test-results" / TASK
     return sorted(path.name[len("TEST-"):-len(".xml")] for path in results.glob("TEST-*.xml"))
+
+
+def untested(root: Path, tasks: list[str]) -> list[str]:
+    """Gradle passes a task whose tag or filter leaves no test, and one whose tests were all skipped."""
+    return [f"{task} executed, but none of its tests ran" for task in tasks
+            if not junit_summary.summarize(module(root, task), TASK)["ran"]]
 
 
 def timing_problems(selected: list[str], classes: list[str]) -> list[str]:
@@ -163,8 +184,9 @@ def timing_problems(selected: list[str], classes: list[str]) -> list[str]:
     return problems
 
 
-def verify(shards: list[str], records: dict[str, dict], markers: set[str]) -> list[str]:
-    """records: shard -> its plan.json; markers: the shards whose reuse check passed."""
+def verify(shards: list[str], records: dict[str, dict], markers: set[str], timing: bool = True) -> list[str]:
+    """records: shard -> its plan.json; markers: the shards whose reuse check passed; timing: whether this
+    run has the timing class."""
     problems = [f"shard {shard} left no record" for shard in shards if shard not in records]
     problems += [f"a record from shard {shard}, which this run's matrix does not have" for shard in sorted(records)
                  if shard not in shards]
@@ -187,7 +209,9 @@ def verify(shards: list[str], records: dict[str, dict], markers: set[str]) -> li
             if task in owner:
                 problems.append(f"{task} ran in shard {owner[task]} and in shard {shard}")
             owner.setdefault(task, shard)
-    problems += [f"{task} ran in no shard" for task in full if task not in owner]
+    left_out = [] if timing else [TIMING_ALONE]
+    problems += [f"{task} ran in no shard" for task in full if task not in owner and task not in left_out]
+    problems += [f"{task} ran in shard {owner[task]}, but this run leaves it out" for task in left_out if task in owner]
     problems += [f"{task} ran, but `./gradlew {TASK}` does not schedule it" for task in sorted(owner) if task not in full]
     checkers = [shard for shard in present if records[shard].get("reuse_check")]
     if len(checkers) != 1:
@@ -209,7 +233,7 @@ def write_json(path: Path, value: dict) -> None:
 
 
 def command_plan(args) -> int:
-    print("shards=" + json.dumps(plan(args.event, args.ref), separators=(",", ":")))
+    print("shards=" + json.dumps(plan(args.event, args.ref, args.timing == "true"), separators=(",", ":")))
     return 0
 
 
@@ -240,6 +264,7 @@ def command_record(args) -> int:
     ran = executed(Path(args.gradle_log).read_text(encoding="utf-8"))
     classes = result_classes(Path(args.root), TIMING_TASK)
     problems = ran_problems(record["selected"], ran) + timing_problems(record["selected"], classes)
+    problems += untested(Path(args.root), sorted({task_of(part) for part in record["selected"]} & set(ran)))
     if problems:
         raise ShardError("; ".join(problems))
     record["ran"] = ran
@@ -290,15 +315,18 @@ def command_verify(args) -> int:
     if not isinstance(shards, list) or not all(isinstance(shard, str) for shard in shards):
         raise ShardError(f"--shards must be a JSON list of names, not {args.shards!r}")
     records, markers, problems = read_records(Path(args.records), shards)
-    problems += verify(shards, records, markers)
+    problems += verify(shards, records, markers, args.timing == "true")
     if problems:
         raise ShardError("the shards did not run every integration test once:\n  " + "\n  ".join(problems))
-    full = records[shards[0]]["all"]
+    left_out = args.timing == "false"
+    full = [part for part in records[shards[0]]["all"] if not (left_out and part == TIMING_ALONE)]
     tasks = {task_of(part) for part in full}
     sizes = ", ".join(f"{shard} {len(records[shard]['selected'])}" for shard in shards)
     checker = next(shard for shard in shards if records[shard].get("reuse_check"))
     print(f"Integration shard coverage: all {len(tasks)} {TASK} tasks ran in {len(full)} part(s), each part in exactly "
           f"one of {len(shards)} shard(s) ({sizes}); the reuse check passed in {checker}.")
+    if left_out:
+        print(f"  Left out, because this pull request changes nothing that it measures: {TIMING_CLASS}")
     return 0
 
 
@@ -308,6 +336,7 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("plan")
     p.add_argument("--event", required=True)
     p.add_argument("--ref", required=True)
+    p.add_argument("--timing", choices=("true", "false"), default="true")
     p.set_defaults(func=command_plan)
     p = sub.add_parser("select")
     p.add_argument("--shard", required=True)
@@ -321,6 +350,7 @@ def main(argv: list[str]) -> int:
     p.set_defaults(func=command_record)
     p = sub.add_parser("verify")
     p.add_argument("--shards", required=True)
+    p.add_argument("--timing", choices=("true", "false"), default="true")
     p.add_argument("--records", required=True)
     p.set_defaults(func=command_verify)
     args = parser.parse_args(argv)

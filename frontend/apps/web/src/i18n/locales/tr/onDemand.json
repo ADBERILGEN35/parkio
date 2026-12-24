@@ -1,0 +1,30 @@
+{
+  "withdraw": {
+    "cta": "Paylaşımı geri çek",
+    "ctaFor": "Paylaşımı geri çek, {{address}}",
+    "title": "Paylaşım geri çekilsin mi?",
+    "live": "Park yeri haritadan kalkar; diğer sürücüler yeri ve fotoğrafını artık göremez. Kazandığınız puanlar sizde kalır.",
+    "unlisted": "Park yeri şu anda haritada gösterilmiyor; geri çektiğinizde paylaşım tamamen sona erer. Kazandığınız puanlar sizde kalır.",
+    "waiting": "Park yeri haritada yayınlanmaz ve bu paylaşım için puan verilmez.",
+    "effect": "Bu işlem geri alınamaz. Aynı yeri yeniden paylaşmak için yeni bir fotoğraf gerekir.",
+    "confirm": "Geri çek",
+    "busy": "Geri çekiliyor…",
+    "success": "Paylaşımınız geri çekildi.",
+    "state": "Geri çekildi",
+    "ownNote": "Bu paylaşımı geri çektiniz; yer haritada gösterilmiyor.",
+    "changed": "Paylaşımınızın durumu bu arada değişti, artık geri çekilemez. Yer zaten haritada gösterilmiyor; başka bir şey yapmanız gerekmiyor.",
+    "expired": "Paylaşımınızın süresi bu arada doldu. Yer zaten haritada gösterilmiyor; başka bir şey yapmanız gerekmiyor.",
+    "gone": "Bu paylaşım artık hesabınızda görünmüyor; güncel paylaşımlarınız “Yerlerim” sayfasında.",
+    "unavailable": "Geri çekme şu anda kullanılamıyor. Biraz sonra yeniden deneyin.",
+    "failed": "Paylaşımınızın geri çekildiği doğrulanamadı. Bağlantınızı kontrol edip yeniden deneyin."
+  },
+  "claimUndo": {
+    "leaveBody": "Park yerinden ayrıldığınızı onaylayın. Şimdi bitirirseniz park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
+    "confirmBodyUndo": "Yanlışlıkla işaretlediyseniz iptal edin: park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.",
+    "confirmBodyStaysTaken": "Park kaydınız iptal edilir; park yeri dolu kalır ve yeniden açılmaz.",
+    "undoUntil": "Yanlışlıkla mı işaretlediniz? Saat {{time}} olmadan iptal ederseniz park yeri yeniden açılır.",
+    "spotReopened": "Park kaydı iptal edildi. Park yeri yeniden açıldı.",
+    "spotStaysTaken": "Park kaydı iptal edildi. Park yeri dolu kaldı.",
+    "ended": "Park oturumu sona erdi."
+  }
+}

@@ -3,6 +3,7 @@ package com.parkio.moderation.presentation;
 import com.parkio.moderation.application.AccountErasureHandler;
 import com.parkio.moderation.application.ModerationApplicationService;
 import com.parkio.moderation.application.ReportIntake;
+import com.parkio.moderation.application.SharerCases;
 import com.parkio.moderation.application.StaffListedReport;
 import com.parkio.moderation.application.command.CreateReportCommand;
 import com.parkio.moderation.application.command.DecideSpotReviewCommand;
@@ -12,6 +13,7 @@ import com.parkio.moderation.domain.Appeal;
 import com.parkio.moderation.domain.AppealStatus;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationStatus;
+import com.parkio.moderation.domain.SharerCaseLink;
 import com.parkio.moderation.domain.UserReport;
 import com.parkio.moderation.domain.exception.ModerationErrorCode;
 import com.parkio.moderation.domain.exception.ModerationException;
@@ -20,9 +22,11 @@ import com.parkio.moderation.presentation.dto.CaseAboutMeResponse;
 import com.parkio.moderation.presentation.dto.CaseResponse;
 import com.parkio.moderation.presentation.dto.CreateAppealRequest;
 import com.parkio.moderation.presentation.dto.CreateReportRequest;
+import com.parkio.moderation.presentation.dto.OpenSharerCaseRequest;
 import com.parkio.moderation.presentation.dto.ReportResponse;
 import com.parkio.moderation.presentation.dto.ResolveAppealRequest;
 import com.parkio.moderation.presentation.dto.ResolveCaseRequest;
+import com.parkio.moderation.presentation.dto.SharerCaseLinkResponse;
 import com.parkio.moderation.presentation.dto.SpotReviewDecisionRequest;
 import com.parkio.moderation.presentation.openapi.StandardApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
@@ -57,9 +61,10 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>Identity comes from the gateway-injected {@code X-User-Id} header; requests
  * without a valid id fail closed. Moderator endpoints require a {@code MODERATOR} or
  * {@code ADMIN} role in the {@code X-User-Roles} header. Account-level actions —
- * resolving a case with a sanction/override ({@link ModerationAction#requiresAdmin()})
- * and resolving appeals — additionally require {@code ADMIN}, enforcing separation of
- * duties (ai-context/07). The application service re-checks these (defense in depth).
+ * resolving a case with a sanction/override ({@link ModerationAction#requiresAdmin()}),
+ * opening a case about the account that shared a spot and resolving appeals — additionally
+ * require {@code ADMIN}, enforcing separation of duties (ai-context/07). The application
+ * service re-checks these (defense in depth).
  */
 @Tag(name = "Moderation", description = "Reports, appeals and moderator case management")
 @StandardApiResponses
@@ -76,10 +81,13 @@ public class ModerationController {
 
     private final ModerationApplicationService moderationService;
     private final ReportIntake reportIntake;
+    private final SharerCases sharerCases;
 
-    public ModerationController(ModerationApplicationService moderationService, ReportIntake reportIntake) {
+    public ModerationController(ModerationApplicationService moderationService, ReportIntake reportIntake,
+                                SharerCases sharerCases) {
         this.moderationService = moderationService;
         this.reportIntake = reportIntake;
+        this.sharerCases = sharerCases;
     }
 
     // --- User-facing endpoints ---
@@ -273,6 +281,57 @@ public class ModerationController {
                 spotId, moderatorId, request.decision().action(), request.note())));
     }
 
+    /**
+     * From a case about a spot, or about its photo, to a case about the account that shared it (PG-18). The answer is
+     * the first one that names the account.
+     */
+    @Operation(summary = "Open a case about the account that shared the case's spot (admin)",
+            description = "From a case about a spot or a photo of it, open or closed; that case does not change. "
+                    + "201 with the new USER case, or 200 with the open case the account already has. Every call that "
+                    + "succeeds is recorded. 409 SPOT_OWNER_UNKNOWN when moderation does not know who shared the "
+                    + "spot or the account was erased, 409 INVALID_CASE_STATE for a case about an account, 403 "
+                    + "OWN_SPOT_DECISION for the caller's own spot.")
+    @SecurityRequirement(name = "bearerAuth")
+    @PostMapping("/cases/{caseId}/sharer-cases")
+    public ResponseEntity<CaseResponse> openSharerCase(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @PathVariable("caseId") UUID caseId,
+            @Valid @RequestBody OpenSharerCaseRequest request) {
+        UUID adminId = requireAdmin(userId, roles);
+        return sharerCase(sharerCases.openFromCase(caseId, adminId, true, request.reason()));
+    }
+
+    /** The same from the review queue: the spot keeps waiting for its decision. */
+    @Operation(summary = "Open a case about the account that shared a spot in review (admin)",
+            description = "As from a case about the spot; the review itself is not decided.")
+    @SecurityRequirement(name = "bearerAuth")
+    @PostMapping("/spot-reviews/{spotId}/sharer-cases")
+    public ResponseEntity<CaseResponse> openSharerCaseFromReview(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @PathVariable("spotId") UUID spotId,
+            @Valid @RequestBody OpenSharerCaseRequest request) {
+        UUID adminId = requireAdmin(userId, roles);
+        return sharerCase(sharerCases.openFromSpotReview(spotId, adminId, true, request.reason()));
+    }
+
+    @Operation(summary = "List what ties a case about a spot to the cases about its sharer (admin)",
+            description = "For a case about an account: the spots that led to it. For a case about a spot or its photo: "
+                    + "the cases opened about its sharer. Newest first, each pair once. Names no account. 403 "
+                    + "OWN_CASE_DECISION when the account is the caller's own (SUPER_ADMIN excepted).")
+    @SecurityRequirement(name = "bearerAuth")
+    @GetMapping("/cases/{caseId}/sharer-cases")
+    public List<SharerCaseLinkResponse> listSharerCases(
+            @RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+            @RequestHeader(value = ROLES_HEADER, required = false) String roles,
+            @PathVariable("caseId") UUID caseId) {
+        UUID viewerId = requireAdmin(userId, roles);
+        List<SharerCaseLink> links = sharerCases.linksOf(caseId, viewerId, true, hasSuperAdminRole(roles));
+        UnaryOperator<UUID> staffShown = staffIdsShown(links.stream().map(SharerCaseLink::openedBy));
+        return links.stream().map(link -> SharerCaseLinkResponse.from(link, staffShown)).toList();
+    }
+
     @Operation(summary = "List appeals (moderator)",
             description = "Without status: OPEN appeals first, then the rest, newest first. With status: only "
                     + "the appeals with that status, newest first. Paged: page from 0, size 1-200 (default 200).")
@@ -308,6 +367,14 @@ public class ModerationController {
         Appeal resolved = moderationService.resolveAppeal(appealId, adminId, request.accepted(), request.note(),
                 true, hasSuperAdminRole(roles));
         return AppealResponse.from(resolved, null, staffIdsShown(Stream.of(resolved.resolverModeratorId())));
+    }
+
+    /** 201 for a case this call opened, 200 for the one the account already had open. */
+    private ResponseEntity<CaseResponse> sharerCase(SharerCases.Opened opened) {
+        CaseResponse body = staffView(opened.accountCase());
+        return opened.isNew()
+                ? ResponseEntity.created(URI.create("/api/v1/moderation/cases/" + body.id())).body(body)
+                : ResponseEntity.ok(body);
     }
 
     /**

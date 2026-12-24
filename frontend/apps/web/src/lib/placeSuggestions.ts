@@ -29,6 +29,37 @@ export function placeAreaLabel(result: GeocodeResult): string {
   return `${secondary}, ${province}`;
 }
 
+/**
+ * The second line of each suggestion in a list. Two that would read the same show their full address,
+ * without the name that already stands on the first line.
+ */
+export function placeLines(results: readonly GeocodeResult[]): string[] {
+  const areas = results.map(placeAreaLabel);
+  const shown = results.map((result, index) => `${fold(result.primary)}|${fold(areas[index])}`);
+  return results.map((result, index) => {
+    if (shown.indexOf(shown[index]) === shown.lastIndexOf(shown[index])) return areas[index];
+    const [name, ...address] = result.displayName.split(',');
+    const rest = address.join(',').trim();
+    return fold(name) === fold(result.primary) && rest ? rest : result.displayName;
+  });
+}
+
+/** Folded text without the marks of its letters, for people who type "cesme" and mean "Çeşme". */
+const plain = (value: string) =>
+  fold(value).normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
+
+/** A whole railway line: its answer is one point of the line, which can be far from the station that was meant. */
+const RAILWAY_LINE = / (hatti|demiryolu)$/;
+
+/**
+ * Whether a submitted search may go to its only answer without a choice: its name was typed, or it is a
+ * place, which a slip of the finger can have meant. A railway line or a car park of another name is offered.
+ */
+export function isPlausibleChoice(query: string, result: GeocodeResult): boolean {
+  const name = plain(result.primary);
+  return name === plain(query) || (result.kind !== 'CAR_PARK' && !RAILWAY_LINE.test(name));
+}
+
 function labelKey(result: GeocodeResult): string {
   return `${fold(result.primary)}|${fold(result.secondary)}`;
 }
