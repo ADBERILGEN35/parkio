@@ -94,6 +94,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Kind of facility `OFF_STREET` | Otopark | Car park | Not "Cadde dışı" / "Off-street". `ON_STREET` is "Cadde üzeri" / "On-street". |
 | No live occupancy (a facility) | Boş yer sayısı bilinmiyor | Free spaces not known | Not "Statik tesis bilgisi" / "Static facility information". |
 | A share (the act, or the shared spot) | Paylaşım | Share | |
+| Take an own share back | Paylaşımı geri çek | Withdraw listing | Only before the spot is taken or ends. Its state is then "Geri çekildi" / "Withdrawn", not "Süresi doldu". |
 | View spot | Park yerini görüntüle | View spot | |
 | Directions (to a spot) | Yol tarifi | Directions | Opens the place in an external map. Only for a live spot of another driver. |
 | Verify a spot | Doğrula | Verify | |

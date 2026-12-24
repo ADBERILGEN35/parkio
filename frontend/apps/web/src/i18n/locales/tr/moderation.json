@@ -165,14 +165,16 @@
     "MODERATION_RETRIES_EXHAUSTED": "otomatik kontrol tamamlanamadı",
     "MODERATION_REVIEW_TIMEOUT": "inceleme süresi doldu",
     "AI_REJECTED": "otomatik kontrol bu yeri reddetti",
-    "OWNER_ERASED": "sahibinin hesabı silindi"
+    "OWNER_ERASED": "sahibinin hesabı silindi",
+    "WITHDRAWN_BY_OWNER": "sahibi geri çekti"
   },
   "spotEndReason": {
     "EXPIRED": "süresi doldu",
     "FILLED": "dolu olarak bildirildi",
     "CLAIMED": "alındı",
     "OWNER_SUSPENDED": "sahibinin hesabı askıya alındı",
-    "OWNER_ERASED": "sahibinin hesabı silindi"
+    "OWNER_ERASED": "sahibinin hesabı silindi",
+    "WITHDRAWN_BY_OWNER": "sahibi geri çekti"
   },
   "severity": {
     "LOW": "Düşük",

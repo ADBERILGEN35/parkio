@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { isFocusLost } from '@/components/routeFocus';
 import { claimUndoTime } from '@/data/parking/claimUndo';
+import '@/i18n/onDemandTexts';
 import { elapsedText } from '@/lib/parkingSessionElapsed';
 import { InlineConfirmPanel } from './InlineConfirmPanel';
 import { useActiveParkingSessionActions } from './useActiveParkingSessionActions';
@@ -47,7 +48,7 @@ export function ActiveParkingSessionDetails({
   const now = useNowTicker(session.status === 'ACTIVE');
   const elapsed = elapsedText(session.startedAt, now, t);
   const sourceKey = sourceLabelKey(session.parkingSource);
-  // Shown and asked by this device's clock; what a cancel does is the server's answer.
+  // Shown and asked by this device's clock; what a cancel or a leave does is the server's answer.
   const undoTime = claimUndoTime(session.claimUndoableUntil, now);
   const actions = useActiveParkingSessionActions({ session, onFocusCar });
   const stalePromptId = useId();
@@ -283,7 +284,7 @@ export function ActiveParkingSessionDetails({
             returnFocusRef={leaveRef}
           >
             <p id={completeBodyId} className="m-0 text-label-sm font-medium text-on-surface">
-              {t('parkingSession.complete.confirmBody')}
+              {t(undoTime ? 'onDemand:claimUndo.leaveBody' : 'parkingSession.complete.confirmBody')}
             </p>
             <div className="flex flex-wrap gap-sm">
               <Button
@@ -344,9 +345,9 @@ export function ActiveParkingSessionDetails({
               />
               {t(
                 undoTime
-                  ? 'parkingSession.cancel.confirmBodyUndo'
+                  ? 'onDemand:claimUndo.confirmBodyUndo'
                   : session.spotId
-                    ? 'parkingSession.cancel.confirmBodyStaysTaken'
+                    ? 'onDemand:claimUndo.confirmBodyStaysTaken'
                     : 'parkingSession.cancel.confirmBody',
               )}
             </p>
@@ -378,7 +379,7 @@ export function ActiveParkingSessionDetails({
           <>
             {undoTime ? (
               <p className="m-0 text-center text-label-sm text-on-surface-variant">
-                {t('parkingSession.cancel.undoUntil', { time: undoTime })}
+                {t('onDemand:claimUndo.undoUntil', { time: undoTime })}
               </p>
             ) : null}
             <Button

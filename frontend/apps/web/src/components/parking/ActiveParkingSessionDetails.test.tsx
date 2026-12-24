@@ -9,6 +9,7 @@ import type { WebAppRuntime } from '@/app/runtime';
 import { parkingKeys } from '@/data/keys';
 import { createClaimSpotMutationOptions } from '@/data/mutation-options/parking';
 import * as toast from '@/lib/toast';
+import * as telemetry from '@/services/spaTelemetry';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import {
   createTestAppRuntime,
@@ -635,6 +636,103 @@ describe('ActiveParkingSessionDetails for a claimed spot (D-H3)', () => {
     await waitFor(() =>
       expect(toast.showSuccess).toHaveBeenCalledWith('Parking record cancelled. The spot is open again.'),
     );
+  });
+
+  describe('and is left (SA-1)', () => {
+    const plainQuestion = 'This marks your parking session as finished. You can start a new one anytime.';
+    const undoQuestion =
+      'Confirm that you have left the parking spot. If you end it now, the spot opens again for other drivers and the points given for this parking are taken back.';
+
+    /** What the server makes of leaving: inside the undo window it cancels the record. */
+    function useLeaveAnswer(answer: Partial<ParkingSessionResponse>) {
+      server.use(
+        http.post(`${API_BASE}/parking/sessions/${claim.id}/complete`, () =>
+          HttpResponse.json({
+            ...claim,
+            endedAt: '2026-07-25T22:00:00.000Z',
+            completionType: 'MANUAL',
+            claimUndoableUntil: null,
+            ...answer,
+          }),
+        ),
+      );
+    }
+    async function leave() {
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId('active-parking-leave'));
+      const question = screen.getByTestId('active-parking-complete-confirm');
+      const asked = question.textContent;
+      await user.click(screen.getByTestId('active-parking-confirm-leave'));
+      return asked;
+    }
+
+    it.each([
+      ['SPOT_REOPENED', 'Parking record cancelled. The spot is open again.'],
+      ['SPOT_STAYS_TAKEN', 'Parking record cancelled. The spot stays taken.'],
+    ] as const)('says first that the undo time still runs, then what it did: %s', async (claimUndoResult, words) => {
+      const track = vi.spyOn(telemetry, 'trackParkingSessionEnded');
+      useLeaveAnswer({ status: 'CANCELLED', claimUndoResult });
+      renderCard(claim);
+
+      expect(await leave()).toContain(undoQuestion);
+
+      await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith(words));
+      expect(track).toHaveBeenCalledExactlyOnceWith('cancelled');
+    });
+
+    it('asks and ends as any other record once the undo time is over', async () => {
+      const track = vi.spyOn(telemetry, 'trackParkingSessionEnded');
+      useLeaveAnswer({ status: 'COMPLETED', claimUndoResult: null });
+      vi.setSystemTime(new Date('2026-07-25T22:03:00.000Z'));
+      renderCard(claim);
+
+      const asked = await leave();
+      expect(asked).toContain(plainQuestion);
+      expect(asked).not.toContain('opens again');
+
+      await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith('Parking session finished.'));
+      expect(track).toHaveBeenCalledExactlyOnceWith('completed');
+    });
+
+    it('goes by the answer, not by its own clock, about what became of the claim', async () => {
+      // This clock is behind the server's, for which the undo time is over.
+      useLeaveAnswer({ status: 'COMPLETED', claimUndoResult: null });
+      renderCard(claim);
+
+      expect(await leave()).toContain(undoQuestion);
+
+      await waitFor(() => expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith('Parking session finished.'));
+    });
+
+    it('says only that it ended when nobody can say what became of the claim', async () => {
+      server.use(
+        http.post(`${API_BASE}/parking/sessions/${claim.id}/complete`, () => HttpResponse.error()),
+        http.get(`${API_BASE}/parking/sessions/active`, () => new HttpResponse(null, { status: 204 })),
+        http.get(`${API_BASE}/parking/sessions/history`, () => HttpResponse.error()),
+      );
+      renderCard(claim);
+      await leave();
+
+      await waitFor(() =>
+        expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith('Your parking session has ended.'),
+      );
+    });
+
+    it('asks in Turkish', async () => {
+      await withLocale('tr');
+      useLeaveAnswer({ status: 'CANCELLED', claimUndoResult: 'SPOT_REOPENED' });
+      renderCard(claim);
+
+      expect(await leave()).toContain(
+        'Park yerinden ayrıldığınızı onaylayın. Şimdi bitirirseniz park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.',
+      );
+
+      await waitFor(() =>
+        expect(toast.showSuccess).toHaveBeenCalledExactlyOnceWith(
+          'Park kaydı iptal edildi. Park yeri yeniden açıldı.',
+        ),
+      );
+    });
   });
 
   it('stops offering the undo when its time is over', async () => {
