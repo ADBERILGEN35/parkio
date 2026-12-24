@@ -22,7 +22,9 @@ jest.mock('expo-router', () => {
   function Tabs() {
     return null;
   }
-  Tabs.Screen = () => null;
+  Tabs.Screen = function TabScreen() {
+    return null;
+  };
   return {
     Tabs,
     usePathname: () => '/map',

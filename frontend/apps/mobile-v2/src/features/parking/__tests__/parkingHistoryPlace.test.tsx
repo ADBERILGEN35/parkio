@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
 import { Platform, Share } from 'react-native';
 import { ToastProvider } from '@/providers/ToastProvider';
+import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import ParkingHistoryScreen from '../../../../app/(main)/profile/parking-history';
 
@@ -42,6 +43,11 @@ describe('where a past parking was', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    useAuthStore.setState({
+      status: 'authenticated',
+      user: { id: 'user-1', email: 'user@example.test', displayName: 'A', roles: ['USER'] } as never,
+      sessionEpoch: 1,
+    });
     openURL.mockResolvedValue(true);
     share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
   });
