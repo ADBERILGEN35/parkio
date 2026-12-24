@@ -80,7 +80,7 @@ class SmartReturnSchedulerTest {
     @Test
     void morningPromptClaimsAndCreatesPromptOnce() {
         UUID user = UUID.randomUUID();
-        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), 100))
+        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), null, 100))
                 .thenReturn(List.of(new SmartReturnUserClient.PromptCandidate(user)));
 
         SmartReturnSchedulerTickSummary summary = scheduler.sendMorningPrompts();
@@ -94,13 +94,14 @@ class SmartReturnSchedulerTest {
 
     @Test
     void morningPromptWithNoClaimedCandidatesSendsNothing() {
-        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), 100)).thenReturn(List.of());
+        when(users.claimDuePrompts(LocalDate.of(2026, 6, 6), null, 100)).thenReturn(List.of());
 
         SmartReturnSchedulerTickSummary summary = scheduler.sendMorningPrompts();
 
         assertThat(summary.enabled()).isTrue();
         assertThat(summary.eligibleUsers()).isZero();
         assertThat(summary.notificationsCreated()).isZero();
+        assertThat(summary.failures()).isZero();
         verify(notifications, never()).createSmartReturnPrompt(any());
     }
 
@@ -119,7 +120,7 @@ class SmartReturnSchedulerTest {
         for (UUID user : eligible) {
             verify(notifications, times(1)).createSmartReturnPrompt(user);
         }
-        verify(users, times(3)).claimDuePrompts(LocalDate.of(2026, 6, 6), 100);
+        verify(users, times(3)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
     }
 
     /** #732: user-service marks each claimed user for the day, so a repeated or retried run prompts no one twice. */
@@ -209,7 +210,7 @@ class SmartReturnSchedulerTest {
 
         // The first batch's two prompts use the 60 s: no second batch is claimed.
         assertThat(first.notificationsCreated()).isEqualTo(2);
-        verify(users, times(1)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(users, times(1)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
         assertThat(registry.counter(CAPPED, "reason", "time").count()).isEqualTo(1.0);
 
         slow.sendMorningPrompts();
@@ -501,7 +502,7 @@ class SmartReturnSchedulerTest {
 
         SmartReturnSchedulerTickSummary summary = scheduler(NOW, 2, 10, registry).sendMorningPrompts();
 
-        verify(this.users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(this.users, times(2)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
         verify(notifications, times(1)).createSmartReturnPrompt(users.get(0));
         verify(notifications, times(1)).createSmartReturnPrompt(users.get(1));
         verify(notifications, never()).createSmartReturnPrompt(users.get(2));
@@ -518,7 +519,7 @@ class SmartReturnSchedulerTest {
         List<UUID> all = List.of(UUID.fromString("00000000-0000-4000-8000-000000000001"),
                 UUID.fromString("00000000-0000-4000-8000-000000000002"),
                 UUID.fromString("00000000-0000-4000-8000-000000000003"));
-        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenReturn(
+        when(users.claimDuePrompts(any(LocalDate.class), any(), anyInt())).thenReturn(
                 List.of(new SmartReturnUserClient.PromptCandidate(all.get(0)), new SmartReturnUserClient.PromptCandidate(all.get(1))),
                 List.of(new SmartReturnUserClient.PromptCandidate(all.get(1)), new SmartReturnUserClient.PromptCandidate(all.get(2))));
 
@@ -527,7 +528,7 @@ class SmartReturnSchedulerTest {
         for (UUID user : all) {
             verify(notifications, times(1)).createSmartReturnPrompt(user);
         }
-        verify(users, times(2)).claimDuePrompts(any(LocalDate.class), anyInt());
+        verify(users, times(2)).claimDuePrompts(any(LocalDate.class), any(), anyInt());
         assertThat(summary.eligibleUsers()).isEqualTo(3);
         assertThat(summary.notificationsCreated()).isEqualTo(3);
         assertThat(summary.failures()).isEqualTo(1);
@@ -600,7 +601,7 @@ class SmartReturnSchedulerTest {
 
         assertThat(morningSummary.enabled()).isFalse();
         assertThat(returnSummary.enabled()).isFalse();
-        verify(users, never()).claimDuePrompts(LocalDate.of(2026, 6, 6), 100);
+        verify(users, never()).claimDuePrompts(LocalDate.of(2026, 6, 6), null, 100);
         verify(users, never()).claimDueReturnChecks(NOW, 100);
     }
 
@@ -849,12 +850,12 @@ class SmartReturnSchedulerTest {
             promptedOn.put(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)), null);
         }
         AtomicInteger calls = new AtomicInteger();
-        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> {
+        when(users.claimDuePrompts(any(LocalDate.class), any(), anyInt())).thenAnswer(invocation -> {
             if (failing.contains(calls.incrementAndGet())) {
                 throw new IllegalStateException("synthetic claim failure");
             }
             LocalDate day = invocation.getArgument(0);
-            int limit = invocation.getArgument(1);
+            int limit = invocation.getArgument(2);
             List<SmartReturnUserClient.PromptCandidate> claimed = new ArrayList<>();
             for (Map.Entry<UUID, LocalDate> user : promptedOn.entrySet()) {
                 if (claimed.size() == limit) {
@@ -876,8 +877,8 @@ class SmartReturnSchedulerTest {
         for (int n = 1; n <= count; n++) {
             all.add(UUID.fromString("00000000-0000-4000-8000-%012d".formatted(n)));
         }
-        when(users.claimDuePrompts(any(LocalDate.class), anyInt())).thenAnswer(invocation -> all.stream()
-                .limit(invocation.<Integer>getArgument(1))
+        when(users.claimDuePrompts(any(LocalDate.class), any(), anyInt())).thenAnswer(invocation -> all.stream()
+                .limit(invocation.<Integer>getArgument(2))
                 .map(SmartReturnUserClient.PromptCandidate::new)
                 .toList());
         return List.copyOf(all);

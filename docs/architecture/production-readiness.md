@@ -960,11 +960,13 @@ equivalent database encryption controls.
 notification-service's `SmartReturnScheduler` sends each Smart Return user one morning prompt a
 day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDULER_ZONE`:
 - **Batches.** Each run claims due users from user-service in batches until a batch comes back
-  short. It claims no more after `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
+  short. A claim names the last user of the batch before (`after`), and user-service goes on behind
+  them instead of passing over everyone it handed out already (DB-14). A run's first claim names no
+  one: a user who became due since the last run can stand anywhere. The run claims no more after
+  `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
   users with the defaults), or once it has run for `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`
-  (60s). The next run goes on with the rest. The bounds exist because a run holds
-  notification-service's default scheduler thread, which the outbox relay, the retention cleanup
-  and the return checks share.
+  (60s). The next run goes on with the rest. The bounds exist because a run holds the one thread of
+  the Smart Return scheduler, which the return checks share.
 - **The batch in progress.** A run always finishes the batch it claimed, so a run can last up to
   the budget plus one batch. A slow user-service stretches a batch: each prompt's locale lookup can
   wait out its 2s read timeout, so a batch of 100 can take about 200s.

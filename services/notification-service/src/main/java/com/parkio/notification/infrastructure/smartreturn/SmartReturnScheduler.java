@@ -28,7 +28,9 @@ import org.springframework.stereotype.Component;
  * notifications are created only when real nearby spots exist.
  *
  * <p>The morning prompt runs every 5 minutes through the morning (#732). Each run claims due users in
- * batches until a batch comes back short. It claims no more after {@code morning-prompt-max-batches}
+ * batches until a batch comes back short. A batch goes on behind the last user of the one before, or the
+ * database would pass over everyone claimed already each time (DB-14); a run begins at the front, where users
+ * who became due since the last run can stand. It claims no more after {@code morning-prompt-max-batches}
  * batches, or once it has run for {@code morning-prompt-run-budget}, because it holds the Smart Return
  * scheduler thread, which the return checks share. The batch in progress is still
  * finished: its users are already claimed. A slow user-service stretches it, since each prompt's locale
@@ -186,6 +188,7 @@ public class SmartReturnScheduler {
         int batches = 0;
         boolean fullBatch = true;
         boolean outOfTime = false;
+        UUID lastClaimed = null;
         Set<UUID> seen = new HashSet<>();
         try {
             while (fullBatch && failed == 0 && batches < maxPromptBatchesPerRun) {
@@ -193,7 +196,8 @@ public class SmartReturnScheduler {
                     outOfTime = true;
                     break;
                 }
-                List<SmartReturnUserClient.PromptCandidate> candidates = userClient.claimDuePrompts(promptDate, batchSize);
+                List<SmartReturnUserClient.PromptCandidate> candidates =
+                        userClient.claimDuePrompts(promptDate, lastClaimed, batchSize);
                 batches++;
                 for (SmartReturnUserClient.PromptCandidate candidate : candidates) {
                     if (!seen.add(candidate.userId())) {
@@ -217,6 +221,9 @@ public class SmartReturnScheduler {
                     }
                 }
                 fullBatch = candidates.size() >= batchSize;
+                if (fullBatch) {
+                    lastClaimed = candidates.getLast().userId();
+                }
             }
         } catch (RuntimeException ex) {
             failed++;
