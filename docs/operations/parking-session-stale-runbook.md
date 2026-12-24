@@ -342,8 +342,8 @@ rollback unless schema compatibility with the live databases is proven first (se
 Notes:
 
 - Rolling back application code does **not** automatically undo Flyway V17/V18.
-  Forward-fix the DB if old code cannot read new columns. A restore from backup
-  is BLOCKED in production (see the [DR runbook](disaster-recovery-runbook.md)).
+  Forward-fix the DB if old code cannot read new columns.
+  A restore from backup is BLOCKED in production (see the [DR runbook](disaster-recovery-runbook.md)).
 - Prefer feature-flag rollback (below) when the schema is compatible.
 
 ### 9. Feature flag rollback

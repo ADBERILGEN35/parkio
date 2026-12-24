@@ -16,9 +16,9 @@ BLOB = "https://github.com/ADBERILGEN35/parkio/blob/api/"
 WRONG_ON_THE_HOST = {
     r"sha256sum -c \S*/": "SHA256SUMS holds relative names, so it runs inside the folder",
     r"-U parkio(?!_)\b": "no database has this role",
-    r"image prune\b.* -a\b|(?i:free|prune) .*volumes|(?i:restart) Docker\b": "takes the way back or data, or stops everything",
+    r"image prune\b.* -a\b|volume prune|(?i:free|prune) .*volumes|(?i:restart) Docker\b": "takes the way back or data, or stops everything",
     r"restore-drill(-minio|-offsite|-failure-modes)?\.sh": "writes test rows into the databases it runs on",
-    r"(?i)restore vs rollback|restore from backup": "production refuses a restore and a rollback",
+    r"(?i)restore vs rollback|restore from backup(?! is (blocked|not))": "production refuses a restore and a rollback",
 }
 # The same for the runbooks. Other guides may also mean a local stack or a new host.
 WRONG_IN_A_RUNBOOK = {
@@ -27,9 +27,10 @@ WRONG_IN_A_RUNBOOK = {
         "stops at the first variable without a default; use docker ps, docker logs or parkio-prod-compose.sh",
     r"smoke-hosted-beta\.sh(?!.* --no-account)": "signs in with an account that production does not have",
 }
-# With one of these words in the line, or in a heading above it, a line is no order for the production host.
-NO_ORDER = re.compile(r"\b(local|CI|staging|invite|your own|never|cannot|refuse[sd]?|blocked|do not|does not|no longer)\b",
-                      re.IGNORECASE)
+# A line is no order for the production host when it, or a heading above it, forbids or names another place.
+NO_ORDER = re.compile(r"\b(never|do not|local|CI|staging|invite|your own)\b", re.IGNORECASE)
+# The mark of a finished phase, right under the title. Nobody works with the commands of such a page any more.
+HISTORY = re.compile(r"^> .*\bhistory\b", re.IGNORECASE | re.MULTILINE)
 
 
 # Pages of finished phases, besides the "Records" of the operations index. A reader who comes from a search has to see it.
@@ -51,6 +52,10 @@ def read(path):
     if b"\0" in raw[:100]:
         return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-16-le", errors="replace")
     return raw.decode("utf-8", errors="replace")
+
+
+def finished(text):
+    return HISTORY.search(text[:900]) is not None
 
 
 def prose_paragraphs(text):
@@ -137,7 +142,7 @@ class OperatorDocumentsTest(unittest.TestCase):
     def test_every_script_of_an_operations_page_is_in_the_list_of_scripts(self):
         named = set()
         for path in [ROOT / "HOSTED-BETA-RUNBOOK.md", *sorted(OPERATIONS.rglob("*.md")), *sorted((ROOT / "docs/beta").glob("*.md"))]:
-            if "kept as history" not in read(path)[:900].lower():
+            if not finished(read(path)):
                 named |= {name for name in re.findall(r"(?<![\w-])scripts/([\w.-]+\.(?:sh|py|mjs))\b", read(path))
                           if (ROOT / "scripts" / name).is_file() and not name.startswith(("test-", "test_"))}
         listed = set(re.findall(r"^\| `([\w./-]+)`", read(ROOT / "scripts/README.md"), re.MULTILINE))
@@ -148,12 +153,12 @@ class OperatorDocumentsTest(unittest.TestCase):
         self.assertGreater(len(records), 30)
         for path in [OPERATIONS / name for name in records] + [path for pattern in FINISHED for path in sorted(ROOT.glob(pattern))]:
             with self.subTest(document=path.relative_to(ROOT).as_posix()):
-                self.assertRegex(read(path)[:900], r"(?im)^> .*\bhistory\b")
+                self.assertRegex(read(path)[:900], HISTORY)
 
     def test_no_front_page_calls_the_running_product_undeployed(self):
         for path in [path for pattern in FRONT_PAGES for path in sorted(ROOT.glob(pattern))]:
             text = read(path)
-            if path.name != "CHANGELOG.md" and "kept as history" not in text[:900].lower():
+            if path.name != "CHANGELOG.md" and not finished(text):
                 with self.subTest(document=path.relative_to(ROOT).as_posix()):
                     self.assertNotRegex(text, r"(?i)not yet deployed|not live yet|preparing for hosted beta|"
                                               r"hosted-beta preparation|certified for hosted-beta")
@@ -269,7 +274,7 @@ class OperatorDocumentsTest(unittest.TestCase):
         for name in documents():
             text = read(ROOT / name)
             if not name.startswith(("docs/operations/", "docs/beta/", "docs/azure/", "docker/", "scripts/", "HOSTED-BETA-")) \
-                    or "kept as history" in text[:900]:
+                    or finished(text):
                 continue
             for line, headings in orders(text):
                 rules = dict(WRONG_ON_THE_HOST)
@@ -294,13 +299,13 @@ class OperatorDocumentsTest(unittest.TestCase):
                 if name.startswith(("docs/operations/", "docs/beta/")) and re.search(r"deploy of[\s>]+corrected pins", text):
                     self.assertIn("HOSTED-BETA-RUNBOOK.md#rollback-checklist", text)
                 # The deployment wrapper reads the signatures of the images with this sign-in at every `up`.
-                self.assertNotRegex("".join(re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL)), "docker logout")
+                self.assertNotRegex("".join(re.findall(r"^ *```\w+\n(.*?)^ *```", text, re.MULTILINE | re.DOTALL)), "docker logout")
 
     def test_a_start_in_production_comes_with_the_sign_in_it_needs(self):
         """The wrapper refuses `up` and `run` without the registry sign-in, and root has none of its own."""
         for name in documents():
             text = re.sub(r"\\\n\s*", "", read(ROOT / name).replace("\r", ""))
-            for section in [] if "kept as history" in text[:900] else re.split(r"^(?=## )", text, flags=re.MULTILINE):
+            for section in [] if finished(text) else re.split(r"^(?=## )", text, flags=re.MULTILINE):
                 if re.search(r"parkio-prod-compose\.sh (--\S+ )*(up -d|run --rm|create )", section):
                     with self.subTest(document=name, section=section.split("\n", 1)[0]):
                         self.assertRegex(section, r"DOCKER_CONFIG|#commands-on-the-production-host")

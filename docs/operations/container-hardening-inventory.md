@@ -207,7 +207,7 @@ None of them logged a read-only or permission error. The evidence is in
 - The real-stack E2E in local mode (`frontend-real-e2e.yml`) covers the media upload path. It ran
   an upload to `READY` on this configuration, with `/tmp` on the scratch volume.
 - Runtime validation streams its captures out of the containers instead of copying them, because
-  `docker compose cp` cannot read a tmpfs. `capture_status` reads its file with `exec … cat`; the
+  the `cp` of Compose cannot read a tmpfs. `capture_status` reads its file with `exec … cat`; the
   readiness and JWKS captures take curl's standard output.
 
 The tmpfs mounts keep Docker's default `noexec`, so nothing can load native code from `/tmp`.

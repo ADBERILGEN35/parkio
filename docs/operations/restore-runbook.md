@@ -125,7 +125,7 @@ A successful data restore is **not** authorization to expose applications.
 publishers, schedulers, Slack, or Fluent Bit. A copy whose erasure tail after the backup is
 unknown must stay unexposed; applying erasures after users are back on it is not accepted.
 
-1. Start stopped services through the deployment profile's scripts, not a hand-written `docker compose -f` list. This is an operator decision, not part of the restore. With the default hosted-beta profile, `deploy-hosted-beta.sh` and `rollback-hosted-beta.sh` render `docker/compose.production.files` (CL-F12). Since U13 that list pins every app service, so `rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point) and cannot start services; use `deploy-hosted-beta.sh`, or on parkio-civo-prod the canonical wrapper `scripts/parkio-prod-compose.sh` with named services.
+1. Start stopped services through the deployment profile's scripts, never with a hand-written `docker compose -f` list. This is an operator decision, not part of the restore. With the default hosted-beta profile, `deploy-hosted-beta.sh` and `rollback-hosted-beta.sh` render `docker/compose.production.files` (CL-F12). Since U13 that list pins every app service, so `rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point) and cannot start services; use `deploy-hosted-beta.sh`, or on parkio-civo-prod the canonical wrapper `scripts/parkio-prod-compose.sh` with named services.
 2. Wait for the health checks (`docker ps -a --filter name=parkio`).
 3. `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account`, then sign in once in the app.
 4. Look at the outbox and dead-letter alerts in Prometheus (Grafana is off in production).
