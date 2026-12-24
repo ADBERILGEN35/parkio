@@ -290,11 +290,10 @@ function getVehicleCompatibility(
 ): { compatible: boolean; label: string } | null {
   if (!userVehicleType) return null;
   const compatible = spotFitsVehicle(spotTypes, userVehicleType);
-  const vehicle = enumLabel(userVehicleType, t);
   return {
     compatible,
     label: compatible
-      ? t('preview.fitsYour', { vehicle })
-      : t('preview.notListedFor', { vehicle }),
+      ? t('preview.fitsYour')
+      : t('preview.notListedFor', { vehicle: enumLabel(userVehicleType, t) }),
   };
 }

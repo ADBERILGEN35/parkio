@@ -145,7 +145,7 @@ describe('product card components', () => {
       </div>,
     );
 
-    expect(screen.getByText('Fits your Sedan')).toBeInTheDocument();
+    expect(screen.getByText('Fits your vehicle')).toBeInTheDocument();
     expect(screen.getByText('Not listed for Sedan')).toBeInTheDocument();
   });
 
@@ -169,9 +169,9 @@ describe('product card components', () => {
       </div>,
     );
 
-    expect(screen.getByText('Fits your Small car')).toBeInTheDocument();
-    expect(screen.getByText('Not listed for Truck')).toBeInTheDocument();
-    expect(screen.getByText('Fits your Truck')).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/^(Fits your vehicle|Not listed for .+)$/).map((badge) => badge.lastChild?.textContent),
+    ).toEqual(['Fits your vehicle', 'Not listed for Truck', 'Fits your vehicle']);
   });
 
   it('ticks the remaining time from the clock it is given (#669)', () => {

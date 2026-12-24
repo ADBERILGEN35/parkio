@@ -65,7 +65,9 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     municipalFreshnessClock,
     center,
     zoom,
+    selectionSummary,
   }: {
+    selectionSummary?: string | null;
     showFloatingControls?: boolean;
     onStyleRecovered?: () => void;
     tileNoticeTarget?: HTMLElement | null;
@@ -166,6 +168,7 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
         Locate
       </button>
       <span data-testid="community-spot-marker-count">{spots.length}</span>
+      <span data-testid="stub-map-selection">{selectionSummary}</span>
       {destinationMarker ? (
         <div data-testid="destination-marker">{destinationMarker.label}</div>
       ) : null}
@@ -304,6 +307,247 @@ describe('PublicExplorePage', () => {
     expect(within(main).getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(within(main).queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();
+  });
+
+  describe('the number of car parks of an answer (AY-5)', () => {
+    const speaking = () => screen.getAllByRole('status').filter((status) => status.textContent);
+
+    it('is told once, by a status that was there before the answer', async () => {
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return HttpResponse.json(discoveryResponse({ facilities: [facility, farFacility], municipalTotalInScope: 2 }));
+        }),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('public-explore-loading');
+      const waiting = screen.getAllByRole('status');
+
+      answer();
+      await screen.findAllByTestId('municipal-facility-marker');
+      expect(speaking().map((status) => status.textContent)).toEqual(['2 parking facilities']);
+      expect(waiting).toContain(speaking()[0]);
+    });
+
+    it('is left to the words that say that there are none', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse({ facilities: [], municipalTotalInScope: 0 })),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const empty = await screen.findByTestId('public-explore-empty');
+      expect(speaking()).toEqual([empty]);
+    });
+
+    it('is not added to the news that a Retry has loaded them', async () => {
+      let available = false;
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          available
+            ? HttpResponse.json(discoveryResponse())
+            : HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      available = true;
+      await userEvent.setup().click(retry);
+      await screen.findByTestId('municipal-facility-marker');
+      await waitFor(() =>
+        expect(speaking().map((status) => status.textContent)).toEqual(['Parking data loaded.']),
+      );
+    });
+
+    it('is told again for the next search after a Retry', async () => {
+      let available = false;
+      getCurrentPosition.mockImplementation((success: PositionCallback) => {
+        success(grantedPosition(38.45, 27.2));
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, ({ request }) => {
+          if (!available) return HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 });
+          const located = new URL(request.url).searchParams.get('lat') === '38.45';
+          return HttpResponse.json(discoveryResponse(located ? { facilities: [facility, farFacility] } : {}));
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      available = true;
+      await user.click(retry);
+      await screen.findByTestId('municipal-facility-marker');
+
+      await user.click(screen.getByTestId('map-floating-locate'));
+
+      await waitFor(() =>
+        expect(speaking().map((status) => status.textContent)).toEqual(['2 parking facilities']),
+      );
+    });
+  });
+
+  describe('a place outside the cities with car parks (PG-7)', () => {
+    const COVERED = 'Car park information covers Izmir and Istanbul for now.';
+
+    /** Car parks around İzmir only; the visitor's position is in Ankara. */
+    async function locateInAnkara() {
+      getCurrentPosition.mockImplementation((success: PositionCallback) => {
+        success(grantedPosition(39.9334, 32.8597));
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, ({ request }) =>
+          HttpResponse.json(
+            new URL(request.url).searchParams.get('lat')?.startsWith('39')
+              ? discoveryResponse({ facilities: [], municipalTotalInScope: 0 })
+              : discoveryResponse(),
+          ),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('municipal-facility-marker');
+      await user.click(screen.getByTestId('map-floating-locate'));
+      return { user, empty: await screen.findByTestId('public-explore-empty') };
+    }
+
+    it('names the cities and leads back to İzmir, with the keyboard too', async () => {
+      const { user, empty } = await locateInAnkara();
+      expect(empty).toHaveTextContent(COVERED);
+      // Neither moving on by some streets nor signing in finds car parks there.
+      expect(empty).not.toHaveTextContent('sign in');
+
+      screen.getByRole('button', { name: 'Show Izmir' }).focus();
+      await user.keyboard('{Enter}');
+
+      expect(await screen.findByTestId('municipal-facility-marker')).toBeInTheDocument();
+      expect(mapRenders.at(-1)).toMatchObject({ center: { lat: 38.4237, lng: 27.1428 }, zoom: 12 });
+      await waitFor(() => expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus());
+      expect(screen.queryByRole('button', { name: 'Show Izmir' })).not.toBeInTheDocument();
+    });
+
+    it('names them under the notice of a map that did not load too', async () => {
+      const { user } = await locateInAnkara();
+      await user.click(screen.getByTestId('fail-map-style'));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(COVERED);
+      expect(screen.getByRole('button', { name: 'Show Izmir' })).toBeInTheDocument();
+    });
+
+    it('keeps the advice for a place near a covered city', async () => {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse({ facilities: [], municipalTotalInScope: 0 })),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+
+      const empty = await screen.findByTestId('public-explore-empty');
+      expect(empty).toHaveTextContent('Try another location or sign in for a wider search.');
+      expect(empty).not.toHaveTextContent(COVERED);
+      expect(screen.queryByRole('button', { name: 'Show Izmir' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('choosing a car park with the keyboard (AY-6)', () => {
+    async function explore() {
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, () =>
+          HttpResponse.json(discoveryResponse({ facilities: [facility, farFacility], municipalTotalInScope: 2 })),
+        ),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      return { user: userEvent.setup(), markers: await screen.findAllByTestId('municipal-facility-marker') };
+    }
+    const card = () => screen.queryByTestId('selected-municipal-facility-preview');
+
+    it('moves to its card, and Escape goes back to the marker', async () => {
+      const { user, markers } = await explore();
+      act(() => markers[1].focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+      expect(card()).toHaveAccessibleName('Selected municipal facility: Alsancak Liman Otoparki');
+
+      await user.keyboard('{Escape}');
+      expect(card()).not.toBeInTheDocument();
+      expect(markers[1]).toHaveFocus();
+    });
+
+    it('goes back to the row of the list, when that stands in for the map, from the close button', async () => {
+      const { user } = await explore();
+      await user.click(screen.getByTestId('fail-map-style'));
+      const [row] = await screen.findAllByTestId('public-explore-list-item');
+      act(() => row.focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+
+      const close = screen.getByRole('button', { name: 'Close preview' });
+      act(() => close.focus());
+      await user.keyboard('{Enter}');
+      expect(card()).not.toBeInTheDocument();
+      expect(row).toHaveFocus();
+    });
+
+    it('goes to the number of car parks when the marker has gone in the meantime', async () => {
+      const { user, markers } = await explore();
+      act(() => markers[0].focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+      // The list takes the place of the markers.
+      act(() => screen.getByTestId('fail-map-style').click());
+      expect(markers[0]).not.toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+      expect(card()).not.toBeInTheDocument();
+      expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus();
+    });
+
+    it('leaves the focus alone after a click, and says which car park was chosen', async () => {
+      const { user, markers } = await explore();
+      await user.click(markers[0]);
+      expect(card()).toBeInTheDocument();
+      expect(markers[0]).toHaveFocus();
+      expect(screen.getByTestId('stub-map-selection')).toHaveTextContent(
+        'Selected municipal facility: Konak Katli Otoparki',
+      );
+    });
+
+    it('keeps the card when Escape is meant for the search field', async () => {
+      const { user, markers } = await explore();
+      await user.click(markers[0]);
+      await user.click(screen.getByRole('combobox'));
+      await user.keyboard('{Escape}');
+      expect(card()).toBeInTheDocument();
+    });
+  });
+
+  it('says that a car park is closed, on its card and in the list without a map (DQ-1)', async () => {
+    const closed = {
+      ...facility,
+      accessClassification: 'PUBLIC',
+      openState: 'CLOSED',
+      availableSpaces: null,
+      availabilityFreshness: 'UNAVAILABLE',
+    };
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () =>
+        HttpResponse.json(discoveryResponse({ facilities: [closed] })),
+      ),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId('municipal-facility-marker'));
+    expect(screen.getByTestId('municipal-closed')).toHaveTextContent('Closed now');
+    expect(screen.queryByText('Public access')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('fail-map-style'));
+    expect(await screen.findByTestId('public-explore-list-item')).toHaveAccessibleName(
+      'Konak Katli Otoparki Closed now',
+    );
   });
 
   it.each([

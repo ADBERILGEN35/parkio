@@ -141,5 +141,13 @@ describe('MunicipalFacilityMarker', () => {
       expect(marker).toHaveAccessibleName(`Car park: Konak Otopark, ${named}`);
       expect(marker.className).not.toMatch(/opacity-/);
     });
+
+    it('shows and says that a car park is closed (DQ-1)', () => {
+      const marker = pin({ openState: 'CLOSED', availableSpaces: null, availabilityFreshness: 'UNAVAILABLE' });
+      expect(marker).toHaveAccessibleName('Car park: Konak Otopark, Closed now');
+      const sign = marker.querySelector<HTMLElement>('[data-pin-tone]')!;
+      expect(sign.dataset.pinTone).toBe('muted');
+      expect(sign).toHaveTextContent('block');
+    });
   });
 });

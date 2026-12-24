@@ -24,8 +24,9 @@ import {
   type BrowserGeolocationFailure,
 } from '@/components/parking/acquireBrowserPosition';
 import { frontendConfig } from '@/config/env';
-import { hasMunicipalSource } from '@/lib/carParkKind';
+import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
+import { outsideCoveredCities } from '@/lib/coveredCities';
 import { focusIsLost } from '@/lib/focusIsLost';
 import { GEOCODING_FETCH_LIMIT, placesFromSearchResponse, type GeocodeResult } from '@/lib/geocoding';
 import {
@@ -39,6 +40,7 @@ import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import { PUBLIC_AUTOCOMPLETE_DEBOUNCE_MS } from '@/lib/usePlaceAutocomplete';
+import { usePreviewFocus } from '@/lib/usePreviewFocus';
 import { AUTH_LIFECYCLE_DESTINATIONS, getRoutePath } from '@/routing/route-manifest';
 
 const NearbySpotsMap = lazy(
@@ -150,11 +152,12 @@ export function PublicExplorePage() {
   /**
    * CL-F20: the outcome of the last Retry the user pressed, with the update time of the data or error
    * it produced. It is announced only while the page still shows that outcome, so a later load never
-   * repeats it (review R2-N3).
+   * repeats it (review R2-N3). `revision` is the search it belongs to.
    */
   const [retryOutcome, setRetryOutcome] = useState<{
     kind: 'succeeded' | 'failed';
     at: number;
+    revision: string;
   } | null>(null);
   /**
    * CL-F20: incremented when a Retry the user pressed succeeds, or the map loads after all; the
@@ -232,6 +235,23 @@ export function PublicExplorePage() {
   // A refresh no longer holds the selected car park: its card is gone, and so is the selection, which
   // keeps the map's buttons away on a phone.
   if (selectedId !== null && selected === null && query.data !== undefined) setSelectedId(null);
+  const clearSelection = useCallback(() => setSelectedId(null), []);
+  const resultsTop = useCallback(() => summaryRef.current ?? emptyStatusRef.current ?? listFallbackRef.current, []);
+  const { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
+    cardKey: selected?.id ?? null,
+    onClose: clearSelection,
+    fallback: resultsTop,
+  });
+  const selectFacility = useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      if (id !== null) moveFocusToPreview();
+      // The card scrolls in a low window: for the next car park it starts at the title again.
+      const card = previewRef.current?.firstElementChild;
+      if (card) card.scrollTop = 0;
+    },
+    [moveFocusToPreview, previewRef],
+  );
   const selectedDistanceMeters =
     selected && userLocation
       ? haversineMeters(userLocation, {
@@ -292,22 +312,34 @@ export function PublicExplorePage() {
   // A failed refresh keeps the answer before it: the list stays, and the alert says it may be old.
   const showListFallback = mapUnavailable && query.data !== undefined;
   const listFallbackEmpty = showListFallback && municipalFacilities.length === 0;
+  const showEmpty =
+    query.data !== undefined && !queryFailed && municipalFacilities.length === 0 && !showListFallback;
+  const outsideCities = outsideCoveredCities(discoveryOrigin);
+  const emptyText = outsideCities
+    ? `${t('map:municipal.emptyTitle')}. ${t('map:municipal.coverage')}`
+    : t('explore:emptyMunicipal');
   const retryStatus =
     retryOutcome?.kind === 'succeeded' && query.isSuccess && query.dataUpdatedAt === retryOutcome.at
       ? t('explore:retrySucceeded')
       : retryOutcome?.kind === 'failed' && queryFailed && query.errorUpdatedAt === retryOutcome.at
         ? t('explore:retryFailed')
         : '';
+  // The number of car parks, once for each answer. Not where a Retry brought it, which says so itself.
+  const answeredByRetry = retryOutcome?.kind === 'succeeded' && retryOutcome.revision === searchRevision;
+  const resultsStatus =
+    municipalFacilities.length > 0 && !answeredByRetry
+      ? t('explore:municipalVisible', { count: municipalFacilities.length })
+      : '';
 
   const retryQuery = () => {
     if (query.isFetching) return;
     setRetryOutcome(null);
     void query.refetch().then((result) => {
       if (result.isSuccess) {
-        setRetryOutcome({ kind: 'succeeded', at: result.dataUpdatedAt });
+        setRetryOutcome({ kind: 'succeeded', at: result.dataUpdatedAt, revision: searchRevision });
         setResultsFocusRequest((count) => count + 1);
       } else if (result.isError) {
-        setRetryOutcome({ kind: 'failed', at: result.errorUpdatedAt });
+        setRetryOutcome({ kind: 'failed', at: result.errorUpdatedAt, revision: searchRevision });
       }
     });
   };
@@ -363,12 +395,7 @@ export function PublicExplorePage() {
     setLocationFeedback(null);
   }, []);
 
-  const searchThisArea = () => {
-    if (!searchableArea) return;
-    const next: LatLng = {
-      lat: Number(searchableArea.lat.toFixed(6)),
-      lng: Number(searchableArea.lng.toFixed(6)),
-    };
+  const searchArea = (next: LatLng) => {
     areaSearchPendingRef.current = true;
     questionRef.current += 1;
     // The results are for the area on the map now, not for the place searched before.
@@ -378,6 +405,21 @@ export function PublicExplorePage() {
     setDiscoveryOrigin(next);
     setSelectedId(null);
     setLocationFeedback(null);
+  };
+
+  const searchThisArea = () => {
+    if (!searchableArea) return;
+    searchArea({
+      lat: Number(searchableArea.lat.toFixed(6)),
+      lng: Number(searchableArea.lng.toFixed(6)),
+    });
+  };
+
+  /** From a place without car park data to a city that has it. */
+  const showCoveredCity = () => {
+    searchArea(DEFAULT_MAP_CENTER);
+    setMapZoom(DEFAULT_MAP_ZOOM);
+    setRecenterRequest((request) => request + 1);
   };
 
   const locate = useCallback(async () => {
@@ -417,6 +459,8 @@ export function PublicExplorePage() {
 
   return (
     <div
+      ref={pageRef}
+      onClickCapture={rememberKeyboardPress}
       className="relative h-dvh overflow-hidden bg-background text-on-background"
       data-testid="public-explore-product"
     >
@@ -546,6 +590,9 @@ export function PublicExplorePage() {
               <p role="status" data-testid="public-explore-retry-status" className="sr-only">
                 {retryStatus}
               </p>
+              <p role="status" data-testid="public-explore-results-status" className="sr-only">
+                {resultsStatus}
+              </p>
 
               <div
                 ref={setMapNoticeTarget}
@@ -645,7 +692,7 @@ export function PublicExplorePage() {
                   {locationFeedback}
                 </p>
               ) : null}
-              {query.data !== undefined && !queryFailed && municipalFacilities.length === 0 && !showListFallback ? (
+              {showEmpty ? (
                 <p
                   ref={emptyStatusRef}
                   tabIndex={-1}
@@ -653,7 +700,7 @@ export function PublicExplorePage() {
                   data-testid="public-explore-empty"
                   className="pointer-events-none m-0 max-w-md rounded-2xl bg-surface-container-lowest/95 px-md py-sm text-label-sm text-on-surface-variant shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
                 >
-                  {t('explore:emptyMunicipal')}
+                  {emptyText}
                 </p>
               ) : null}
               {showListFallback ? (
@@ -669,7 +716,7 @@ export function PublicExplorePage() {
                       {t('explore:mapUnavailableTitle')}
                     </p>
                     <p className="m-0 mt-0.5 text-label-sm text-on-surface-variant">
-                      {listFallbackEmpty ? t('explore:emptyMunicipal') : t('explore:mapUnavailableBody')}
+                      {listFallbackEmpty ? emptyText : t('explore:mapUnavailableBody')}
                     </p>
                   </div>
                   {listFallbackEmpty ? null : (
@@ -684,19 +731,13 @@ export function PublicExplorePage() {
                               type="button"
                               data-testid="public-explore-list-item"
                               aria-pressed={selectedId === facility.id}
-                              onClick={() => setSelectedId(facility.id)}
+                              onClick={() => selectFacility(facility.id)}
                               className="flex min-h-11 w-full items-center gap-xs rounded-xl px-sm py-xs text-left text-label-md text-on-surface transition-colors hover:bg-secondary/10 focus:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30"
                             >
                               <Icon name="garage" className="shrink-0 text-[1.125rem] leading-none text-secondary" />
                               <span className="flex min-w-0 flex-1 flex-col">
                                 <span className="truncate tight:whitespace-normal">
-                                  {facility.displayName?.trim() ||
-                                    facility.addressText?.trim() ||
-                                    t(
-                                      hasMunicipalSource(facility)
-                                        ? 'map:municipal.unnamedFacility'
-                                        : 'map:assistant.titleFallback.offStreet',
-                                    )}
+                                  {carParkName(facility, t)}
                                 </span>{' '}
                                 <span className="text-label-sm text-on-surface-variant">
                                   {municipalOccupancyText(facility, freshnessClock, t).text}
@@ -709,6 +750,16 @@ export function PublicExplorePage() {
                     </>
                   )}
                 </section>
+              ) : null}
+              {outsideCities && (showEmpty || listFallbackEmpty) ? (
+                <button
+                  type="button"
+                  onClick={showCoveredCity}
+                  className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-start rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                  <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
+                  {t('map:municipal.showCoveredCity')}
+                </button>
               ) : null}
               {/* Contribution discoverability — AuthGate only; registration stays CLOSED. */}
               <button
@@ -757,7 +808,8 @@ export function PublicExplorePage() {
                 onPickCenter={() => undefined}
                 selectedId={null}
                 selectedMunicipalId={selectedId}
-                onSelectMunicipalFacility={setSelectedId}
+                selectionSummary={selected && carParkSelectedText(selected, t)}
+                onSelectMunicipalFacility={selectFacility}
                 height="100%"
                 showFloatingControls={isDesktop || selectedId === null}
                 floatingControlsSidebarOpen={false}
@@ -780,13 +832,14 @@ export function PublicExplorePage() {
             </Suspense>
 
             {selected ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 tight:max-h-[70%] tight:overflow-y-auto p-md pb-[max(1rem,env(safe-area-inset-bottom))] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:w-[23.75rem] md:p-0">
+              // No higher than the page: in a low window the card scrolls, so that its title and close button stay in reach.
+              <div ref={previewRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col p-md pb-[max(1rem,env(safe-area-inset-bottom))] tight:max-h-[70%] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:max-h-[calc(100%-32px)] md:w-[23.75rem] md:p-0">
                 <SelectedMunicipalFacilityPreview
+                  className="thin-scrollbar overflow-y-auto overscroll-contain"
                   facility={selected}
                   distanceMeters={selectedDistanceMeters}
-                  parkHereEnabled={false}
                   freshnessClock={freshnessClock}
-                  onClose={() => setSelectedId(null)}
+                  onClose={() => closePreview()}
                   onViewDetails={() => {
                     // Roadside has no facility detail route — gate to authenticated /map.
                     if (isIzelmanRoadsideFacility(selected)) {

@@ -64,6 +64,18 @@ describe('municipalOccupancyText', () => {
     expect(text({ ...live, availabilityFreshness: 'STALE' }, after(0))).toEqual(stale);
   });
 
+  it('calls a car park closed while the reading that says so holds (DQ-1)', () => {
+    const closed = {
+      ...live,
+      openState: 'CLOSED' as const,
+      availableSpaces: null,
+      availabilityFreshness: 'UNAVAILABLE' as const,
+    };
+    expect(text(closed, after(1))).toMatchObject({ closed: true, full: false, text: 'Şu anda kapalı', short: null });
+    expect(text({ ...closed, facilityType: 'ON_STREET' }, after(1)).text).toBe('Şu anda hizmet vermiyor');
+    expect(text(closed, after(16)).text).toBe('Doluluk güncel değil');
+  });
+
   it('says that an unknown occupancy is unknown, whatever number came with it', () => {
     for (const availabilityFreshness of ['UNAVAILABLE', 'INVALID'] as const) {
       expect(text({ ...live, availabilityFreshness }, after(0))).toMatchObject({
