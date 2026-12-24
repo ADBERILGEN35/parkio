@@ -20,8 +20,8 @@
     <div class="kicker" data-i18n="waitlist.page.kicker">Bekleme listesi</div>
     <h1 data-i18n="waitlist.page.confirm.h1">E-posta adresinizi onaylayın</h1>
     <p data-i18n="waitlist.page.confirm.lede">Bekleme listesine eklenmek için düğmeye basın.</p>
-    <form id="waitlist-confirm-form" class="waitlist-panel" novalidate>
-      <noscript><p class="notice">Bu düğme JavaScript kapalıyken çalışmaz; açamıyorsanız <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a> adresine yazın.<br><span lang="en">This button does not work while JavaScript is off; if you cannot turn it on, write to <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>.</span></p></noscript>
+    <form id="waitlist-confirm-form" class="waitlist-panel" autocomplete="off" novalidate>
+      <noscript><p class="notice">Bu düğme JavaScript kapalıyken çalışmaz; JavaScript’i açamıyorsanız <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a> adresine yazın.<br><span lang="en">This button does not work while JavaScript is off; if you cannot turn it on, write to <a class="text-link" href="mailto:info@parkio.dev">info@<wbr>parkio.dev</a>.</span></p></noscript>
       <button class="btn btn-primary" type="submit" data-i18n="waitlist.page.confirm.cta" disabled>Onayla</button>
       <p class="waitlist-feedback" data-waitlist-feedback role="status" aria-live="polite"></p>
       <p class="waitlist-isolated" data-waitlist-isolated-note hidden></p>

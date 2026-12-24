@@ -130,10 +130,15 @@ test('without the script a form has nothing to send, and says so in both languag
     assert.deepEqual(form.flatMap(({ attributes }) => attributes.name ?? []), [], page);
     const button = form.find(({ attributes }) => attributes.type === 'submit');
     assert.ok('disabled' in button.attributes, `${page}: a press before the script listens`);
+    // After a reload Firefox gives a button the state it had, so the one that the script had switched on would be on too early.
+    // It leaves out a form with autocomplete off; on the front page that would also take away the help for name and address.
+    const { autocomplete } = elements.find(({ name }) => name === 'form').attributes;
+    assert.equal(autocomplete, page === 'index.html' ? undefined : 'off', page);
     const told = form.filter((element) => within(element, 'noscript') && element.text.trim());
     const sentences = told.filter(({ name }) => name !== 'a');
     assert.deepEqual(sentences.map(({ attributes }) => attributes.lang ?? 'tr'), ['tr', 'en'], page);
-    for (const { text } of sentences) assert.match(text, /JavaScript/, page);
+    assert.match(sentences[0].text, /JavaScript kapalıyken çalışmaz; JavaScript’i açamıyorsanız/, page);
+    assert.match(sentences[1].text, /while JavaScript is off; if you cannot turn it on/, page);
     const links = told.filter(({ name }) => name === 'a').map(({ attributes, text }) => `${attributes.href} ${text}`);
     assert.deepEqual(links, Array(2).fill('mailto:info@parkio.dev info@parkio.dev'), page);
   }
