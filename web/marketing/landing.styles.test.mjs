@@ -83,6 +83,26 @@ test('letters and breakpoints follow the text size the reader chose in the brows
   assert.deepEqual(css.match(/@media[^{]*\dpx[^{]*/g) ?? [], []);
 });
 
+test('a rule for small screens or less movement is not undone by a later rule for every screen', () => {
+  const rules = [];
+  let media = '';
+  for (const [, block, selectors, declarations] of css.matchAll(/(@media[^{]*)\{|([^{}]+)\{([^{}]*)\}|\}/g)) {
+    if (selectors) {
+      const properties = declarations.split(';').map((one) => one.split(':')[0].trim()).filter(Boolean);
+      rules.push({ media, selectors: selectors.split(',').map((one) => one.trim()), properties });
+    } else {
+      media = block?.trim() ?? '';
+    }
+  }
+  const related = (one, other) => one === other || one.startsWith(`${other}-`) || other.startsWith(`${one}-`);
+  const undone = rules.flatMap((rule, index) => (rule.media ? rules.slice(index + 1) : []).filter((later) => !later.media)
+    .flatMap((later) => rule.selectors.filter((selector) => later.selectors.includes(selector))
+      .flatMap((selector) => rule.properties.filter((one) => later.properties.some((other) => related(one, other)))
+        .map((property) => `${selector} ${property} in ${rule.media}`))));
+  assert.ok(rules.some((rule) => rule.media) && rules.some((rule) => !rule.media));
+  assert.deepEqual(undone, []);
+});
+
 test('the chosen language is marked in Windows contrast themes', () => {
   const block = css.match(/@media \(forced-colors:active\)\{(\.lang-btn\[aria-pressed="true"\]\{[^}]*\})\}/);
   assert.ok(block);
@@ -90,7 +110,7 @@ test('the chosen language is marked in Windows contrast themes', () => {
 });
 
 test('small screens have a menu where the row of links is hidden', () => {
-  const small = css.slice(css.indexOf('@media (max-width:72em)'));
+  const small = css.slice(css.indexOf('@media (max-width:75em)'));
   const hidden = small.slice(0, small.indexOf('\n}'));
   assert.match(hidden, /\.nav-links\{display:none\}/);
   assert.match(hidden, /\.menu-btn:not\(\[hidden\]\)\{display:grid\}/);

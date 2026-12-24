@@ -228,7 +228,7 @@
       'nav.roadmap': 'What’s next',
       'nav.founder': 'Founder',
       'lang.aria': 'Language',
-      'cta.explore': 'Open the map',
+      'cta.explore': 'Open map',
       'cta.waitlist': 'Join the waitlist',
       'cta.context': 'Registration is closed right now. Join the waitlist and we will email you when it opens.',
       'cta.account': 'Already have an account?',
@@ -391,7 +391,7 @@
       'roadmap.h2': 'Useful first, bigger later.',
       'roadmap.intro': 'We give no dates. We take the next step once we see that the last one works.',
       'roadmap.now': 'Now',
-      'roadmap.now.h': 'Open map, closed registration',
+      'roadmap.now.h': 'Map open, registration closed',
       'roadmap.now.p':
         'The map is open to everyone. While registration is closed, we are making shared places more reliable.',
       'roadmap.next': 'Next',

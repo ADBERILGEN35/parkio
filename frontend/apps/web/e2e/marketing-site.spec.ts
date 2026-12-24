@@ -127,8 +127,8 @@ test('waitlist mock submit via explicit meta shows success without claiming live
   await page.locator('#waitlist-email').fill('synthetic-w01a@example.com');
   await page.locator('#waitlist-consent').check();
   await page.locator('#waitlist-form button[type="submit"]').click();
-  await expect(page.locator('[data-waitlist-feedback]')).toBeVisible();
-  await expect(page.locator('[data-waitlist-feedback]')).toContainText(/Teşekkürler|Thanks/i);
+  await expect(page.locator('[data-waitlist-feedback]')).not.toBeEmpty();
+  await expect(page.locator('[data-waitlist-feedback]')).toContainText(/Teşekkürler|Thank you/i);
   await expect(page.locator('[data-waitlist-isolated-note]')).toBeVisible();
 });
 
@@ -159,7 +159,7 @@ async function submitWaitlist(page: Page, baseURL: string | undefined) {
   await page.locator('#waitlist-email').fill('synthetic-clf19@example.com');
   await page.locator('#waitlist-consent').check();
   await page.locator('#waitlist-form button[type="submit"]').click();
-  await expect(page.locator('[data-waitlist-feedback]')).toBeVisible();
+  await expect(page.locator('[data-waitlist-feedback]')).not.toBeEmpty();
 }
 
 test('a 503 without the delivery-failure code is not reported as a saved signup (CL-F19)', async ({
@@ -285,7 +285,7 @@ test('waitlist query mock bypass cannot fake success when meta remains api', asy
   await page.locator('#waitlist-email').fill('synthetic-w01a-bypass@example.com');
   await page.locator('#waitlist-consent').check();
   await page.locator('#waitlist-form button[type="submit"]').click();
-  await expect(page.locator('[data-waitlist-feedback]')).toBeVisible();
+  await expect(page.locator('[data-waitlist-feedback]')).not.toBeEmpty();
   // The failure is reported as the network error, not as any success-like message.
   await expect(page.locator('[data-waitlist-feedback]')).toHaveAttribute('data-feedback-key', 'waitlist.error.network');
   // The form really tried the API (meta stays api; ?waitlistMock=1 must not switch it to the mock)...
@@ -294,7 +294,7 @@ test('waitlist query mock bypass cannot fake success when meta remains api', asy
   expect(external.filter((request) => !request.startsWith('POST https://api.parkio.dev/api/v1/waitlist')
     && !request.startsWith('OPTIONS https://api.parkio.dev/api/v1/waitlist'))).toEqual([]);
   // The API call failed, so the page must not show the mock success.
-  await expect(page.locator('[data-waitlist-feedback]')).not.toContainText(/Teşekkürler|Thanks/i);
+  await expect(page.locator('[data-waitlist-feedback]')).not.toContainText(/Teşekkürler|Thank you/i);
   await expect(page.locator('[data-waitlist-isolated-note]')).toBeHidden();
 });
 
@@ -413,7 +413,7 @@ test('letters at 200 % stay inside the page and are not covered by the header', 
     for (const lang of ['tr', 'en']) {
       await page.goto(`${baseURL}/?lang=${lang}`);
       const layout = await page.evaluate(() => {
-        window.scrollTo(0, 1500);
+        window.scrollTo({ top: 1500, behavior: 'instant' });
         return {
           letters: getComputedStyle(document.querySelector('.hero-lede')!).fontSize,
           documentWidth: document.documentElement.scrollWidth,
@@ -447,7 +447,11 @@ async function assertResponsiveLayout(browser: Browser, url: string, width: numb
     const layout = await page.evaluate(() => {
       const cta = document.querySelector<HTMLElement>('#primary-product-cta');
       const rect = cta?.getBoundingClientRect();
+      const header = [...document.querySelectorAll('.site-header .nav > *')]
+        .filter((item) => item.getClientRects().length > 0)
+        .map((item) => item.getBoundingClientRect());
       return {
+        headerOnOneLine: header.every((item) => item.top < header[0].bottom),
         viewportWidth: window.innerWidth,
         documentWidth: document.documentElement.scrollWidth,
         bodyWidth: document.body.scrollWidth,
@@ -456,6 +460,7 @@ async function assertResponsiveLayout(browser: Browser, url: string, width: numb
       };
     });
 
+    expect(layout.headerOnOneLine, 'the header fits on one line').toBe(true);
     expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.ctaLeft).toBeGreaterThanOrEqual(0);

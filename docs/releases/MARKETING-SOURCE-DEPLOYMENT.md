@@ -37,7 +37,7 @@ guess additional social profiles.
 Public Explore is live. Marketing CTAs must use:
 
 ```text
-CTA: Open the map / Haritayı aç
+CTA: Open map / Haritayı aç
 Target: https://app.parkio.dev/explore
 Context: the map needs no account; registration is closed right now.
 Secondary: Sign in → https://app.parkio.dev/
