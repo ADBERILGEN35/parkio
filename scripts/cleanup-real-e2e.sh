@@ -10,7 +10,9 @@
 # What it removes (per service DB, database-per-service):
 #   parking      : spots owned by the seed accounts OR matching the test address prefix,
 #                  plus their verification / status-history / view-log rows and what the
-#                  outcome, trust, fraud, reward and decision records hold about them
+#                  outcome, trust, fraud, reward and decision records hold about them;
+#                  the claims of those spots and the seed accounts' own claims, which
+#                  count towards the claim limits
 #   media        : media files owned by the seed accounts, plus their validation results
 #                  (NOTE: the photos in MinIO are not deleted here, and without their rows
 #                  nothing leads to them; deleting an account in the app removes its photos)
@@ -152,6 +154,7 @@ DELETE FROM decision_audit              WHERE parking_spot_id IN (SELECT id FROM
 DELETE FROM parking_spot_verifications  WHERE spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_status_history WHERE spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_view_logs      WHERE spot_id IN (SELECT id FROM _t);
+DELETE FROM parking_spot_claims         WHERE spot_id IN (SELECT id FROM _t) OR user_id = ANY(:'ids'::uuid[]);
 WITH d AS (DELETE FROM parking_spots WHERE id IN (SELECT id FROM _t) RETURNING 1)
 SELECT 'spots deleted=' || count(*) FROM d;
 COMMIT;
