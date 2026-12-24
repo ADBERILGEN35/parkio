@@ -67,7 +67,11 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
     /** Longest edge of the small copy stored beside the image, for lists and previews. */
     public static final int SMALL_EDGE = 512;
 
-    private static final float STORED_QUALITY = 0.90f;
+    /** Quality of a stored photo at most: a JPEG that was sent with less keeps its own ({@link JpegQuality}). */
+    private static final float HIGHEST_STORED_QUALITY = 0.90f;
+
+    /** Quality of a stored image that was sent without any loss, a PNG. */
+    private static final float LOSSLESS_STORED_QUALITY = 0.85f;
 
     private static final float SMALL_QUALITY = 0.80f;
 
@@ -103,7 +107,9 @@ public class ImageIoImageNormalizer implements ImageNormalizer {
     @Override
     public NormalizedImage normalize(byte[] content, String detectedContentType) {
         BufferedImage stored = uprightCanvas(content, detectedContentType);
-        byte[] storedJpeg = writeJpeg(stored, STORED_QUALITY);
+        float quality = "image/jpeg".equals(detectedContentType)
+                ? JpegQuality.of(content, HIGHEST_STORED_QUALITY) : LOSSLESS_STORED_QUALITY;
+        byte[] storedJpeg = writeJpeg(stored, quality);
         return new NormalizedImage(storedJpeg, OUTPUT_CONTENT_TYPE, smallCopy(stored));
     }
 

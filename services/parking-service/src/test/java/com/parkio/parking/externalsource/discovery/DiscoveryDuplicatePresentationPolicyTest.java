@@ -1,11 +1,15 @@
 package com.parkio.parking.externalsource.discovery;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.discovery.DiscoveryDuplicatePresentationPolicy.Count;
+import com.parkio.parking.externalsource.discovery.DiscoveryDuplicatePresentationPolicy.Event;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -157,8 +161,120 @@ class DiscoveryDuplicatePresentationPolicyTest {
                 .isEqualTo("live");
     }
 
+    /**
+     * İZELMAN runs the car parks of the municipality, and OpenStreetMap names one or the other as the operator.
+     * Two car parks as both sources described them on 2026-12-24.
+     */
     @Test
-    void osmOsmAndIzelmanPairsAreUnsupported() {
+    void theMunicipalityIsAnotherNameOfItsOperator() {
+        var konak = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000a1"),
+                DiscoveryDuplicatePresentationPolicy.Family.IZUM,
+                "Konak Katlı Otopark", "İZELMAN A.Ş", "", 38.415959, 27.129392, 888,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.LIVE, "konak");
+        var konakOnTheMap = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000a2"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "Konak Katlı Otoparkı", "İzmir Büyükşehir Belediyesi", null, 38.415755, 27.129139, 888,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "konak-map");
+        var bostanli = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000a3"),
+                DiscoveryDuplicatePresentationPolicy.Family.IZUM,
+                "Bostanlı Katlı Otopark", "İZELMAN A.Ş", "", 38.458214, 27.099839, 254,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.LIVE, "bostanli");
+        var bostanliOnTheMap = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000a4"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "İzmir Büyükşehir Belediyesi Otoparkı", "İzmir Büyükşehir Belediyesi", null,
+                38.4582501, 27.1002687, null,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "bostanli-map");
+
+        assertThat(policy.apply(List.of(konak, konakOnTheMap, bostanli, bostanliOnTheMap), 10).kept())
+                .containsExactly("konak", "bostanli");
+    }
+
+    @Test
+    void anotherOperatorIsStillAnotherCarPark() {
+        var city = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000b1"),
+                DiscoveryDuplicatePresentationPolicy.Family.IZELMAN,
+                "BAYRAKLI MERKEZ", "İZELMAN A.Ş.", null, 38.4655, 27.1857, 60,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "city");
+        var district = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000b2"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "Bayraklı Belediyesi Otoparkı", "Bayraklı Belediyesi", null, 38.46552, 27.18573, 60,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "district");
+
+        assertThat(policy.classify(city, district).outcome())
+                .isEqualTo(DiscoveryDuplicatePresentationPolicy.Outcome.HARD_CONFLICT);
+        assertThat(policy.apply(List.of(city, district), 10).kept()).containsExactly("city", "district");
+    }
+
+    /** The list of the city has places and hours, the map has neither: its row stays. */
+    @Test
+    void aCarParkOfTheCityListHidesItsRowOnTheMap() {
+        var listed = punta(DiscoveryDuplicatePresentationPolicy.Family.IZELMAN);
+        var onTheMap = puntaOnTheMap();
+
+        for (var order : List.of(List.of(listed, onTheMap), List.of(onTheMap, listed))) {
+            var applied = policy.apply(order, 10);
+            assertThat(applied.kept()).containsExactly("listed");
+            assertThat(applied.counts()).containsOnly(
+                    entry(new Count("IZELMAN_OSM", Event.STRONG_DUPLICATE), 1),
+                    entry(new Count("IZELMAN_OSM", Event.SUPPRESSED), 1));
+        }
+    }
+
+    /** İZUM and the city's lists are matched by the reviewed list alone: two stretches of a street lie 69 m apart. */
+    @Test
+    void izumAndTheCityListsAreNeverComparedByTheRule() {
+        var listed = punta(DiscoveryDuplicatePresentationPolicy.Family.IZELMAN);
+        var live = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000c3"),
+                DiscoveryDuplicatePresentationPolicy.Family.IZUM,
+                "ALSANCAK PUNTA", "İZELMAN A.Ş.", null, 38.4411148, 27.1457379, 550,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.LIVE, "live");
+
+        assertThat(policy.classify(live, listed).outcome())
+                .isEqualTo(DiscoveryDuplicatePresentationPolicy.Outcome.SKIP_UNSUPPORTED_PAIR);
+    }
+
+    /** The row of the list is left out because İZUM serves its car park; the map's row of it may not take its place. */
+    @Test
+    void aWithheldRowStillHidesItsRowOnTheMap() {
+        var listed = punta(DiscoveryDuplicatePresentationPolicy.Family.IZELMAN);
+        var next = candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000c4"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "Liman Otoparkı", null, null, 38.4500, 27.1500, null,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "next");
+
+        var applied = policy.apply(List.of(listed, puntaOnTheMap(), next), Set.of(listed.id()), 1);
+
+        assertThat(applied.kept()).containsExactly("next");
+        assertThat(applied.counts()).containsEntry(new Count("IZELMAN_IZUM", Event.SUPPRESSED), 1);
+    }
+
+    private static DiscoveryDuplicatePresentationPolicy.Candidate punta(
+            DiscoveryDuplicatePresentationPolicy.Family family) {
+        return candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000c1"), family,
+                "ALSANCAK PUNTA", "İZELMAN A.Ş.", "1475 SK NO:2", 38.4411148, 27.1457379, 550,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "listed");
+    }
+
+    private static DiscoveryDuplicatePresentationPolicy.Candidate puntaOnTheMap() {
+        return candidate(
+                UUID.fromString("00000000-0000-0000-0000-0000000000c2"),
+                DiscoveryDuplicatePresentationPolicy.Family.OSM,
+                "Alsancak Punta Katlı Otoparkı", "İzmir Büyükşehir Belediyesi", null,
+                38.4410977, 27.1454491, 550,
+                MunicipalFacilityType.OFF_STREET, MunicipalOccupancyFreshness.UNAVAILABLE, "map");
+    }
+
+    @Test
+    void osmOsmAndOtherPairsAreUnsupported() {
         var osmA = candidate(
                 UUID.fromString("00000000-0000-0000-0000-000000000071"),
                 DiscoveryDuplicatePresentationPolicy.Family.OSM,

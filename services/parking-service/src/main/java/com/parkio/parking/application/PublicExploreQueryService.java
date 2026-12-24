@@ -7,6 +7,9 @@ import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.IsparkOccupancyPublicationPolicy;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalOpenStatePolicy;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.OccupancyFreshnessPolicy;
 import com.parkio.parking.externalsource.PublicExplorePublicationPolicy.ReviewedPublicFamily;
 import com.parkio.parking.externalsource.provider.ParkingDataSourceDescriptor;
@@ -28,7 +31,8 @@ import java.util.UUID;
 
 /**
  * Bounded anonymous public discovery across reviewed municipal publication sources.
- * Visible municipal rows are capped server-side. Community parking spots are never
+ * Visible municipal rows are capped server-side: the nearest that tell something, then
+ * the nearest of those that only say "car park". Community parking spots are never
  * published as rows or as spatial aggregates on this path (PA-06 / G06): free
  * center/radius plus an exact count enabled differencing of otherwise undisclosed
  * spots. {@code communitySpotCountInScope} is always {@code null} for anonymous
@@ -49,9 +53,10 @@ public class PublicExploreQueryService {
     public static final int DEFAULT_LIMIT = 6;
     public static final int MAX_LIMIT = 6;
 
+    /** Released web versions tell a street by this value, so it stays as it is; clients translate it. */
     public static final String IZELMAN_ROADSIDE_SOURCE_LABEL = "İZELMAN roadside";
-    public static final String IZELMAN_ROADSIDE_ATTRIBUTION =
-            "İzmir Metropolitan Municipality / İZELMAN A.Ş.";
+    public static final String IZELMAN_ROADSIDE_ATTRIBUTION = ParkingProviderCatalog.IZELMAN_ATTRIBUTION;
+    static final String IZELMAN_ROADSIDE_OPERATOR = "İZELMAN A.Ş.";
 
     public record FacilityView(
             UUID id,
@@ -67,7 +72,28 @@ public class PublicExploreQueryService {
             Instant dataUpdatedAt,
             String sourceLabel,
             String attribution,
-            MunicipalAccessClassification accessClassification) {}
+            MunicipalAccessClassification accessClassification,
+            MunicipalSourceFacts facts) {
+        public FacilityView(
+                UUID id,
+                String displayName,
+                String operatorName,
+                MunicipalFacilityType facilityType,
+                String addressText,
+                double latitude,
+                double longitude,
+                Integer capacityTotal,
+                Integer availableSpaces,
+                MunicipalOccupancyFreshness availabilityFreshness,
+                Instant dataUpdatedAt,
+                String sourceLabel,
+                String attribution,
+                MunicipalAccessClassification accessClassification) {
+            this(id, displayName, operatorName, facilityType, addressText, latitude, longitude, capacityTotal,
+                    availableSpaces, availabilityFreshness, dataUpdatedAt, sourceLabel, attribution,
+                    accessClassification, MunicipalSourceFacts.NONE);
+        }
+    }
 
     public record DiscoveryQuery(Double latitude, Double longitude, Integer radiusMeters, Integer limit) {}
 
@@ -80,6 +106,7 @@ public class PublicExploreQueryService {
     private final MunicipalFacilityRepository facilities;
     private final MunicipalOccupancySnapshotRepository snapshots;
     private final RoadsideDiscoveryQueryPort roadside;
+    private final MunicipalTwins twins;
     private final PublicExploreProperties properties;
     private final Clock clock;
 
@@ -87,11 +114,13 @@ public class PublicExploreQueryService {
             MunicipalFacilityRepository facilities,
             MunicipalOccupancySnapshotRepository snapshots,
             RoadsideDiscoveryQueryPort roadside,
+            MunicipalTwins twins,
             PublicExploreProperties properties,
             Clock clock) {
         this.facilities = facilities;
         this.snapshots = snapshots;
         this.roadside = roadside;
+        this.twins = twins;
         this.properties = properties;
         this.clock = clock;
     }
@@ -102,11 +131,14 @@ public class PublicExploreQueryService {
             return new DiscoveryResult(List.of(), 0L, 0L, null);
         }
         ResolvedScope scope = resolveScope(query);
+        MunicipalTwins.Withheld withheld =
+                twins.all(scope.latitude(), scope.longitude(), scope.radiusMeters(), allowedKeys);
         long facilityTotal = facilities.countPublicExploreNearby(
-                scope.latitude(), scope.longitude(), scope.radiusMeters(), allowedKeys);
+                scope.latitude(), scope.longitude(), scope.radiusMeters(), allowedKeys, withheld.facilities());
         boolean includeRoadside = properties.reviewedFamilies().contains(ReviewedPublicFamily.IZELMAN);
         long roadsideTotal = includeRoadside
-                ? roadside.countNearby(scope.latitude(), scope.longitude(), scope.radiusMeters())
+                ? roadside.countNearby(
+                        scope.latitude(), scope.longitude(), scope.radiusMeters(), withheld.streets())
                 : 0L;
         long municipalTotal = facilityTotal + roadsideTotal;
 
@@ -116,22 +148,25 @@ public class PublicExploreQueryService {
                 scope.longitude(),
                 scope.radiusMeters(),
                 scope.limit(),
-                allowedKeys);
+                allowedKeys,
+                withheld.facilities());
         Map<UUID, String> publishingKeys = new LinkedHashMap<>();
         page.forEach(facility -> publishingKeys.put(facility.id(), resolvePublishingSourceKey(facility, allowedKeys)));
         Map<UUID, MunicipalOccupancySnapshotRepository.Snapshot> latest = latestOccupancy(publishingKeys);
-        page.stream()
-                .map(facility -> project(facility, publishingKeys.get(facility.id()), latest))
-                .forEach(view -> scored.add(new Scored(view, distanceMeters(
-                        scope.latitude(), scope.longitude(), view.latitude(), view.longitude()))));
+        page.forEach(facility -> scored.add(new Scored(
+                project(facility, publishingKeys.get(facility.id()), latest),
+                facility.tellsSomething(),
+                distanceMeters(scope.latitude(), scope.longitude(), facility.latitude(), facility.longitude()))));
         if (includeRoadside) {
-            roadside.nearby(scope.latitude(), scope.longitude(), scope.radiusMeters(), scope.limit())
+            roadside.nearby(scope.latitude(), scope.longitude(), scope.radiusMeters(), scope.limit(),
+                            withheld.streets())
                     .stream()
                     .map(PublicExploreQueryService::projectRoadside)
-                    .forEach(view -> scored.add(new Scored(view, distanceMeters(
+                    .forEach(view -> scored.add(new Scored(view, true, distanceMeters(
                             scope.latitude(), scope.longitude(), view.latitude(), view.longitude()))));
         }
-        scored.sort(Comparator.comparingDouble(Scored::distanceMeters));
+        scored.sort(Comparator.comparing(Scored::tellsSomething, Comparator.reverseOrder())
+                .thenComparingDouble(Scored::distanceMeters));
         List<FacilityView> visible = scored.stream()
                 .limit(scope.limit())
                 .map(Scored::view)
@@ -195,16 +230,22 @@ public class PublicExploreQueryService {
         Integer availableSpaces = null;
         Integer capacityTotal = facility.capacityTotal();
         Instant dataUpdatedAt = null;
+        MunicipalOpenState stated =
+                MunicipalOpenStatePolicy.stated(publishingKey, facility.metadataOf(publishingKey));
+        // Without a reading nobody knows how old the city's word is.
+        boolean staleReading = true;
 
         var snapshot = Optional.ofNullable(latest.get(facility.id()));
         if (snapshot.isPresent()) {
             var value = snapshot.get();
-            freshness = new OccupancyFreshnessPolicy(
+            Instant now = clock.instant();
+            var policy = new OccupancyFreshnessPolicy(
                     Duration.ofSeconds(facility.agingAfterSeconds()),
-                    Duration.ofSeconds(facility.staleAfterSeconds()))
-                    .classify(value.sourceAgeSeconds(), value.fetchedAt(), clock.instant(), value.valid(),
-                            // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
-                            value.publishable());
+                    Duration.ofSeconds(facility.staleAfterSeconds()));
+            staleReading = policy.isStale(value.sourceAgeSeconds(), value.fetchedAt(), now);
+            freshness = policy.classify(value.sourceAgeSeconds(), value.fetchedAt(), now, value.valid(),
+                    // A reading stored as UNAVAILABLE, or without a free-space count, is not LIVE.
+                    value.publishable());
             if (freshness == MunicipalOccupancyFreshness.LIVE
                     || freshness == MunicipalOccupancyFreshness.AGING) {
                 availableSpaces = value.availableSpaces();
@@ -214,15 +255,20 @@ public class PublicExploreQueryService {
             }
             dataUpdatedAt = value.fetchedAt();
         }
-        if (IsparkOccupancyPublicationPolicy.suppressOccupancy(
-                publishingKey, facility.isparkSourceMetadataJson())) {
+        boolean withheld = IsparkOccupancyPublicationPolicy.suppressOccupancy(
+                publishingKey, facility.isparkSourceMetadataJson());
+        if (withheld) {
             freshness = MunicipalOccupancyFreshness.UNAVAILABLE;
             availableSpaces = null;
+        }
+        if (snapshot.isPresent() && staleReading && (withheld || stated == MunicipalOpenState.CLOSED)) {
+            // The car park may have opened since: an old reading that says closed is an old reading.
+            freshness = MunicipalOccupancyFreshness.STALE;
         }
 
         return new FacilityView(
                 facility.id(),
-                facility.displayName(),
+                facility.shownName(),
                 facility.operatorName(),
                 facility.facilityType(),
                 facility.addressText(),
@@ -234,16 +280,16 @@ public class PublicExploreQueryService {
                 dataUpdatedAt,
                 presentation.displayName(),
                 presentation.attribution(),
-                facility.accessClassification() == null
-                        ? MunicipalAccessClassification.UNKNOWN
-                        : facility.accessClassification());
+                facility.shownAccess(),
+                new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishingKey),
+                        facility.hoursAndFeesOf(publishingKey)));
     }
 
     static FacilityView projectRoadside(RoadsideDiscoveryQueryPort.RoadsideSegment segment) {
         return new FacilityView(
                 segment.id(),
-                segment.displayName(),
-                "İZELMAN A.Ş.",
+                segment.shownName(),
+                IZELMAN_ROADSIDE_OPERATOR,
                 MunicipalFacilityType.ON_STREET,
                 segment.addressText(),
                 segment.latitude(),
@@ -251,10 +297,11 @@ public class PublicExploreQueryService {
                 segment.capacityTotal(),
                 null,
                 MunicipalOccupancyFreshness.UNAVAILABLE,
-                segment.updatedAt(),
+                null,
                 IZELMAN_ROADSIDE_SOURCE_LABEL,
                 IZELMAN_ROADSIDE_ATTRIBUTION,
-                MunicipalAccessClassification.UNKNOWN);
+                MunicipalAccessClassification.UNKNOWN,
+                segment.facts());
     }
 
     static String resolvePublishingSourceKey(
@@ -286,5 +333,5 @@ public class PublicExploreQueryService {
 
     private record ResolvedScope(double latitude, double longitude, int radiusMeters, int limit) {}
 
-    private record Scored(FacilityView view, double distanceMeters) {}
+    private record Scored(FacilityView view, boolean tellsSomething, double distanceMeters) {}
 }

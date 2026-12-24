@@ -7,11 +7,12 @@ import java.util.UUID;
 /**
  * Local DTO for {@code UserSuspended} on {@code parkio.moderation.action}: consumed from moderation-service,
  * and produced here for a suspension made in the admin panel ({@code origin = ADMIN_PANEL}, a fresh
- * {@code caseId} that moderation-service records as a decided case) and for re-emissions (no case, no
- * moderator, no origin). Contracts are duplicated per consumer — never a shared module (ai-context/01,
- * event-contracts.md). Intentionally a subset; unknown producer fields are ignored by the configured
- * ObjectMapper, and {@code origin} is absent from moderation-service's own events. {@code caseReason} is the
- * reason code of the moderation case, kept in the audit log; auth-service's own events carry none.
+ * {@code caseId} that moderation-service records as a decided case), and for re-emissions and the correction
+ * of a refused restore (no case, no moderator, no origin). Contracts are duplicated per consumer — never a
+ * shared module (ai-context/01, event-contracts.md). Intentionally a subset; unknown producer fields are
+ * ignored by the configured ObjectMapper, and {@code origin} is absent from moderation-service's own events.
+ * {@code caseReason} is the reason code of the moderation case, kept in the audit log; auth-service's own
+ * events carry none.
  */
 public record UserSuspendedEvent(
         UUID eventId,

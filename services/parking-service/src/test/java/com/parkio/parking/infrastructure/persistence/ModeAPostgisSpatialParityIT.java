@@ -33,8 +33,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 /**
  * PP-01B-SPIKE-02 Mode A — deterministic PostGIS spatial parity harness.
  *
- * <p>Runs against the image selected by {@link PostgisTestImages} (baseline {@code 16-3.4}
- * or a pinned newer PostGIS via {@code -Dparkio.postgis.image=...}).
+ * <p>Runs against the image selected by {@link PostgisTestImages} (the one production is pinned to,
+ * or another PostGIS via {@code -Dparkio.postgis.image=...}).
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)

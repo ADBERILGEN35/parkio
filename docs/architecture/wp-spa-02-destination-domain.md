@@ -53,7 +53,7 @@ identity is **null** (coordinates remain the basis). No cross-provider fusion.
 1. Label from `primary`, else `displayName`
 2. Subtitle from non-blank `secondary`
 3. Source `GEOCODING`
-4. Identity from `id` when not a coordinate fallback
+4. Identity from `id` when not a coordinate fallback and not a car park of Parkio (`facilityId`)
 5. Invalid rows skipped (no fail-fast of the whole list)
 
 Does not mutate `GeocodeResult`. Does not change `GET /api/v1/geocoding/search`.

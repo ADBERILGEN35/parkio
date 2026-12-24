@@ -888,10 +888,13 @@ public class ModerationApplicationService {
     }
 
     /**
-     * A published spot ended in parking-service while it lived (expired, reported filled, claimed).
-     * Its case is not closed: a moderator's rejection still counts, and parking-service
+     * A published spot ended in parking-service while it lived (expired, reported filled, claimed, taken
+     * back by its owner). Its case is not closed: a moderator's rejection still counts, and parking-service
      * confirms it without changing the spot. The end is recorded so staff see it on the case. The
      * first end of a spot is kept.
+     *
+     * <p>A spot whose owner took it back before it was published closes the way a refused one does
+     * ({@link #handleParkingSpotRejectionApplied}): parking-service ignores any decision about it.
      */
     public void handleParkingSpotEnded(String eventType, ParkingSpotEndedEvent event) {
         String endReason = switch (eventType) {
@@ -909,6 +912,10 @@ public class ModerationApplicationService {
         }
         String reason = event.reason() != null && !event.reason().isBlank()
                 ? reviewFailureReason(event.reason()) : endReason;
+        if (event.neverPublished()) {
+            closeNeverPublishedSpot(event.parkingSpotId(), reason, event.occurredAt());
+            return;
+        }
         Instant now = clock.instant();
         spotEndings.record(event.parkingSpotId(), reason, event.occurredAt() != null ? event.occurredAt() : now, now);
     }
@@ -1031,14 +1038,7 @@ public class ModerationApplicationService {
             log.warn("ParkingSpotRejectionApplied without a spot id is ignored eventId={}", event.eventId());
             return;
         }
-        spotLock.lock(spotId);
-        Instant now = clock.instant();
-        spotReviewFailures.record(spotId, AI_REJECTED, event.occurredAt() != null ? event.occurredAt() : now, now);
-        expireActiveCase(ModerationTargetType.PARKING_SPOT, spotId, AI_REJECTED, now);
-        // The event names no photo: the links do. A photo linked later closes its case as it is linked.
-        for (UUID mediaId : mediaSpots.findMediaOf(spotId)) {
-            expireActiveCase(ModerationTargetType.MEDIA, mediaId, AI_REJECTED, now);
-        }
+        closeNeverPublishedSpot(spotId, AI_REJECTED, event.occurredAt());
     }
 
     /**
@@ -1131,6 +1131,21 @@ public class ModerationApplicationService {
     }
 
     // --- Internals ---
+
+    /**
+     * Ends the moderation of a spot that will never be published: records the end, which refuses later
+     * decisions and new cases, and closes the open cases of the spot and of its photos.
+     */
+    private void closeNeverPublishedSpot(UUID spotId, String reason, Instant endedAt) {
+        spotLock.lock(spotId);
+        Instant now = clock.instant();
+        spotReviewFailures.record(spotId, reason, endedAt != null ? endedAt : now, now);
+        expireActiveCase(ModerationTargetType.PARKING_SPOT, spotId, reason, now);
+        // The event names no photo: the links do. A photo linked later closes its case as it is linked.
+        for (UUID mediaId : mediaSpots.findMediaOf(spotId)) {
+            expireActiveCase(ModerationTargetType.MEDIA, mediaId, reason, now);
+        }
+    }
 
     /**
      * Whether the moderator submitted the case's spot. A case opened from a community rejection

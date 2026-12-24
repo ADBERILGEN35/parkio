@@ -284,6 +284,8 @@ public class ParkingController {
                                     value = CommunityClaimOpenApiExamples.SPOT_EXPIRED),
                             @ExampleObject(name = "spotNotClaimable",
                                     value = CommunityClaimOpenApiExamples.SPOT_NOT_CLAIMABLE),
+                            @ExampleObject(name = "spotAlreadyGivenBack",
+                                    value = CommunityClaimOpenApiExamples.SPOT_ALREADY_GIVEN_BACK),
                             @ExampleObject(name = "activeSessionExists",
                                     value = CommunityClaimOpenApiExamples.ACTIVE_SESSION_EXISTS),
                             @ExampleObject(name = "idempotencyConflict",
@@ -293,12 +295,21 @@ public class ParkingController {
                             @ExampleObject(name = "genericConflict",
                                     value = CommunityClaimOpenApiExamples.GENERIC_CONFLICT)
                     })),
-            @ApiResponse(responseCode = "429", description = "Gateway rate limit exceeded",
-                    headers = @Header(name = "Cache-Control",
-                            schema = @Schema(type = "string", example = "no-store")),
-                    content = @Content(schema = @Schema(implementation = ApiError.class),
-                            examples = @ExampleObject(name = "rateLimited",
-                                    value = CommunityClaimOpenApiExamples.RATE_LIMITED))),
+            @ApiResponse(responseCode = "429",
+                    description = "The account's claim limit is reached, or the gateway's rate limit is exceeded",
+                    headers = {
+                            @Header(name = "Cache-Control",
+                                    schema = @Schema(type = "string", example = "no-store")),
+                            @Header(name = "Retry-After",
+                                    description = "Whole seconds until the next claim can succeed",
+                                    schema = @Schema(type = "integer", example = "1260"))
+                    },
+                    content = @Content(schema = @Schema(implementation = ApiError.class), examples = {
+                            @ExampleObject(name = "claimLimitReached",
+                                    value = CommunityClaimOpenApiExamples.CLAIM_LIMIT_REACHED),
+                            @ExampleObject(name = "rateLimited",
+                                    value = CommunityClaimOpenApiExamples.RATE_LIMITED)
+                    })),
             @ApiResponse(responseCode = "500", description = "Unexpected server failure",
                     headers = @Header(name = "Cache-Control",
                             schema = @Schema(type = "string", example = "no-store")),
@@ -363,6 +374,23 @@ public class ParkingController {
                                   @PathVariable("spotId") UUID spotId) {
         UUID ownerUserId = requireUserId(userId);
         return SpotResponse.from(parkingService.publicView(parkingService.getMySpot(ownerUserId, spotId)));
+    }
+
+    @Operation(
+            operationId = "withdrawSpot",
+            summary = "Withdraw one of the current user's parking spots",
+            description = "Ends the spot while it waits for its review or is listed and nobody has taken it: its "
+                    + "status becomes EXPIRED with endReason WITHDRAWN_BY_OWNER, and other users no longer see it "
+                    + "or its photo. Points already given stay. No request body and no Idempotency-Key: a repeat "
+                    + "gets the same answer. 404 SPOT_NOT_FOUND for an unknown spot or somebody else's; 409 "
+                    + "SPOT_NOT_WITHDRAWABLE once it was taken, rejected or failed its review; 409 SPOT_EXPIRED "
+                    + "when its time has run out.")
+    @SecurityRequirement(name = "bearerAuth")
+    @StandardApiResponses
+    @PostMapping("/spots/{spotId}/withdraw")
+    public SpotResponse withdrawSpot(@RequestHeader(value = USER_ID_HEADER, required = false) String userId,
+                                     @PathVariable("spotId") UUID spotId) {
+        return SpotResponse.from(parkingService.withdrawSpot(spotId, requireUserId(userId)));
     }
 
     /** Resolves the authenticated user id from the header; fails closed if absent/invalid. */

@@ -66,6 +66,10 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
             + " WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL";
     private static final String DELETE_VALIDATIONS =
             "DELETE FROM media_validation_results WHERE media_id = ? AND EXISTS (" + WITHDRAWN_ROW + ")";
+    // The row is all that ties the record to the photo, and the record holds the owner's id.
+    private static final String FORGET_SMALL_COPY_WRITE = "DELETE FROM media_object_writes"
+            + " WHERE (owner_user_id, object_key) IN (SELECT owner_user_id, small_object_key FROM media_files"
+            + " WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL)";
     private static final String DELETE_ROW = "DELETE FROM media_files"
             + " WHERE id = ? AND status = 'DELETED' AND unattached_expired_at IS NOT NULL";
 
@@ -144,6 +148,7 @@ public class UnattachedMediaStoreAdapter implements UnattachedMediaStore {
     @Override
     public boolean removeRow(UUID mediaId) {
         jdbc.update(DELETE_VALIDATIONS, mediaId, mediaId);
+        jdbc.update(FORGET_SMALL_COPY_WRITE, mediaId);
         return jdbc.update(DELETE_ROW, mediaId) == 1;
     }
 

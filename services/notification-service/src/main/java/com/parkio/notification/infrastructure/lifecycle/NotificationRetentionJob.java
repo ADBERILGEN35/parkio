@@ -16,9 +16,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * D-P1 (NOTIF-07): removes notifications older than {@code parkio.notification.notification-retention.retention}
- * (default 90 days after they were created), with their delivery attempts, on the retention schedule. A notice that
+ * (default 90 days after what they tell), with their delivery attempts, on the retention schedule. A notice that
  * names a moderation case ({@code caseId}, the clients' way to that decision and its appeal) is kept, whatever the
- * retention, while its appeal may still be open: until {@code appeal-window} after it was created
+ * retention, while its appeal may still be open: until {@code appeal-window} after the decision it tells
  * ({@code PARKIO_NOTIFICATION_APPEAL_WINDOW}, which the production Compose file sets from moderation-service's
  * {@code PARKIO_MODERATION_APPEAL_WINDOW}, so one switch moves both). A user's newest account-status notice is kept
  * whatever its age (D-B8, review of #987). Dry run by default
@@ -37,11 +37,12 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
      * old. A notice younger than that must stay, or the replay would notify again. Below this floor a run removes
      * nothing and reports as in dry run, as analytics-service's purge of its raw events does.
      *
-     * <p>The floor counts from the notice's creation, the topics' 37 days from each event's append: it assumes that
-     * the events of one decision are appended within about a day of the first, as gamification-service appends the
-     * points and trust a decision moves when it handles the decision. A later event, or a dead-letter re-drive (14
-     * days and a 7-day roll after the record was dead-lettered), can come back later than 38 days after the notice;
-     * the default retention (90 days) leaves 52 days for that. Only a retention set near the floor is exposed.
+     * <p>The floor counts from the notice's time, that of its first event, the topics' 37 days from each event's
+     * append: it assumes that the events of one decision are appended within about a day of the first, as
+     * gamification-service appends the points and trust a decision moves when it handles the decision. A producer
+     * whose relay stood still for longer, a later event, or a dead-letter re-drive (14 days and a 7-day roll after
+     * the record was dead-lettered), can bring one back later than 38 days after the notice's time; the default
+     * retention (90 days) leaves 52 days for that. Only a retention set near the floor is exposed.
      */
     static final Duration REDELIVERY_FLOOR = Duration.ofDays(38);
 
@@ -52,7 +53,7 @@ public class NotificationRetentionJob extends BatchedRetentionJob {
      * <p>Not the user's newest account-status notice, whatever its age: the account's status is told once per change
      * against that notice (D-B8), so with it gone an older status notice, or none, would decide whether the next
      * change is told. A restore notice going before the older suspension notice that names its case would leave the
-     * suspension as the newest. Status notices are read as {@code NotificationJpaRepository.findAccountStatusNotices}
+     * suspension as the newest. Status notices are read as {@code NotificationJpaRepository.TELLS_ACCOUNT_STATUS}
      * reads them, newest by creation time, then id; the user's index on {@code (user_id, created_at)} finds a newer
      * one.
      */

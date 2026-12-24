@@ -54,6 +54,11 @@ public record ParkingSpotRejectionAppliedEvent(
         return Boolean.TRUE.equals(appliedAfterEnd);
     }
 
+    /** Other users could see the spot before it was rejected; absent in older events, which then do not say. */
+    public boolean isOfPublishedSpot() {
+        return Boolean.TRUE.equals(wasPublished);
+    }
+
     /** A code added on the producer's side after this copy is shown as {@code OTHER}, which every client knows. */
     public String knownReasonCode() {
         return reasonCode != null && REASON_CODES.contains(reasonCode) ? reasonCode : REASON_OTHER;

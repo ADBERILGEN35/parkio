@@ -7,14 +7,22 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.data.domain.Persistable;
 
 /** JPA mapping for {@code point_transactions} (the immutable point ledger). */
 @Entity
 @Table(name = "point_transactions")
-public class PointTransactionEntity {
+public class PointTransactionEntity implements Persistable<UUID> {
+
+    /** Rows get their id from the code: new until persisted or loaded. */
+    @Transient
+    private boolean newRow = true;
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -73,8 +81,20 @@ public class PointTransactionEntity {
         this.createdAt = createdAt;
     }
 
+    @Override
     public UUID getId() {
         return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return newRow;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markPersisted() {
+        newRow = false;
     }
 
     public UUID getUserId() {

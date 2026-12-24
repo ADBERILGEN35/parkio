@@ -109,7 +109,8 @@ class WaitlistResendConcurrencyPostgresIT {
         WaitlistOpsNotifier opsNotifier = mock(WaitlistOpsNotifier.class);
         TransactionTemplate tx = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
         service = new WaitlistApplicationService(
-                repository, hasher, rateLimiter, emailSender, properties, opsNotifier, tx, clock);
+                repository, hasher, rateLimiter, emailSender, () -> Optional.of(() -> { }), properties, opsNotifier,
+                tx, clock);
     }
 
     @Test

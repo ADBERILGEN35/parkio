@@ -372,7 +372,7 @@ public class MunicipalSourceProperties implements Validator {
         private double duplicateRadiusMeters = 100.0;
         private int overfetchFactor = 2;
         private int overfetchAbsoluteMax = 200;
-        private java.util.List<String> supportedPairs = java.util.List.of("IZUM_OSM");
+        private java.util.List<String> supportedPairs = java.util.List.of("IZUM_OSM", "IZELMAN_OSM");
 
         public boolean isDuplicatePresentationEnabled() { return duplicatePresentationEnabled; }
         public void setDuplicatePresentationEnabled(boolean duplicatePresentationEnabled) {

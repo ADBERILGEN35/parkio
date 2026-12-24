@@ -1391,6 +1391,8 @@ test('backend-scope guard is skipped only for change sets started solely by rele
     'docker/.env.invite-production.example',
     'docker/web-hosted-beta.release-bake.env',
     'docs/operations/mobile-release-policy.md',
+    'docker/caddy/Caddyfile',
+    '.github/workflows/release.yml',
   ]) {
     assert.equal(isFrontendCiReleaseInputPath(releaseInput), true);
     assert.equal(isBackendScopeGuardTriggerPath(releaseInput), false);

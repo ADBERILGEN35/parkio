@@ -49,13 +49,15 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
     /**
      * Re-claims one candidate of {@link #findExpiredCandidates} inside the per-spot transaction of
      * the expiry job. Empty once the spot has left the published states or is no longer past its
-     * expiry, or while another transaction holds the row.
+     * expiry, while another transaction holds the row, or for a row without a photo, which cannot
+     * be loaded as a spot.
      */
     @Query(value = """
             SELECT * FROM parking_spots
             WHERE id = :id
               AND status IN ('ACTIVE', 'VERIFIED', 'SUSPICIOUS')
               AND expires_at < :now
+              AND media_id IS NOT NULL
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     Optional<ParkingSpotEntity> lockExpiredCandidate(@Param("id") UUID id, @Param("now") Instant now);
@@ -110,8 +112,9 @@ public interface ParkingSpotJpaRepository extends JpaRepository<ParkingSpotEntit
 
     /**
      * Invariant counter for {@code parkio.parking.expired_before_approved.count}: spots that
-     * reached a terminal expiry without ever having been published. Correct behaviour keeps
-     * this at zero — a non-zero reading means a spot's lifetime was consumed by moderation.
+     * reached a terminal expiry without ever having been published. Apart from spots their owner
+     * withdrew, correct behaviour keeps this at zero — more means a spot's lifetime was consumed by
+     * moderation.
      */
     long countByStatusAndActivatedAtIsNull(ParkingSpotStatus status);
 

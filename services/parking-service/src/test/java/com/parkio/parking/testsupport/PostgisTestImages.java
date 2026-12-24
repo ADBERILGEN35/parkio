@@ -5,13 +5,15 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * Shared PostGIS Testcontainers image selection for parking-service ITs.
  *
- * <p>Default remains the repository baseline {@code postgis/postgis:16-3.4}. Override with
+ * <p>The default is the image that production is pinned to
+ * ({@code docker/docker-compose.infra-release-pins.yml}, PostgreSQL 16.16 with PostGIS 3.7). Override with
  * {@code -Dparkio.postgis.image=<image>} (optionally with digest) for Mode A parity runs
  * against a newer pinned PostGIS build. Do not use floating {@code latest}.
  */
 public final class PostgisTestImages {
 
-    public static final String DEFAULT_IMAGE = "postgis/postgis:16-3.4";
+    public static final String DEFAULT_IMAGE =
+            "postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf";
     public static final String SYSTEM_PROPERTY = "parkio.postgis.image";
 
     private PostgisTestImages() {}
