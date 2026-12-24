@@ -19,7 +19,14 @@ const base: ParkingSessionResponse = {
 
 function renderRow(session: ParkingSessionResponse) {
   return renderWithProviders(
-    <ParkingSessionHistoryRow session={session} deleteDisabled={false} deleting={false} onDeletePress={jest.fn()} />,
+    <ParkingSessionHistoryRow
+      session={session}
+      deleteDisabled={false}
+      deleting={false}
+      onDeletePress={jest.fn()}
+      onOpenPlace={jest.fn()}
+      onSharePlace={jest.fn()}
+    />,
   );
 }
 

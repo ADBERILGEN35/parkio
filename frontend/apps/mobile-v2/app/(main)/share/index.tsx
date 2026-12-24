@@ -28,12 +28,18 @@ import {
 import { prepareFailureMessage } from '@/features/share/photoTooSmall';
 import { deleteAppOwnedDraftPhoto, draftPhotoExists, prepareImage } from '@/features/share/prepareImage';
 import { publishErrorMessage } from '@/features/share/publishErrorMessage';
-import { SHARE_STEPS, useShareDraftStore, type ShareStep } from '@/features/share/state/shareDraftStore';
+import {
+  SHARE_STEPS,
+  isDraftPhotoTooOld,
+  useShareDraftStore,
+  type ShareStep,
+} from '@/features/share/state/shareDraftStore';
 import { canContinueFromPhoto } from '@/features/share/shareWizardNavigation';
 import { useShareWizardBack } from '@/features/share/useShareWizardBack';
 import { useCreateSpot } from '@/features/share/useCreateSpot';
 import { useDraftUpload } from '@/features/share/useDraftUpload';
 import { useT } from '@/i18n/LocaleProvider';
+import { debugLog } from '@/lib/debugLog';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -77,7 +83,7 @@ export default function ShareWizardScreen() {
   const pickFromGallery = async (
     pick: () => Promise<MediaPickResult> = pickImageFromGallery,
   ) => {
-    console.info('[ShareSheet] share wizard gallery bootstrap');
+    debugLog('[ShareSheet] share wizard gallery bootstrap');
     const generation = useShareDraftStore.getState().generation;
     const selection = beginMediaSelection();
     const result = await pick();
@@ -176,6 +182,16 @@ export default function ShareWizardScreen() {
     }
   })();
 
+  // The button alone does not say what it waits for. A risky place has its own words in the step.
+  const missingChoice =
+    step !== 'details' || canContinue || legalStatus === 'ILLEGAL_OR_RISKY'
+      ? null
+      : legalStatus !== null
+        ? 'share.details.missing.vehicle'
+        : vehicleTypes.length > 0
+          ? 'share.details.missing.legal'
+          : 'share.details.missing.both';
+
   const goNext = async () => {
     if (step === 'review') {
       try {
@@ -186,13 +202,19 @@ export default function ShareWizardScreen() {
       }
       return;
     }
+    if (isDraftPhotoTooOld(photo)) {
+      useShareDraftStore.getState().dropOldPhoto();
+      toast.show(t('share.draft.photoTooOld'), 'error');
+      return;
+    }
     setStep(SHARE_STEPS[stepIndex + 1] as ShareStep);
   };
 
   if (published) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-        <View style={styles.successWrap}>
+        {/* Its two buttons are the only way on: with a large text they stood below the window (MB-19). */}
+        <ScrollView contentContainerStyle={styles.successWrap} testID="share-success-scroll">
           <SuccessStep
             spot={published}
             onGoMySpots={() => {
@@ -206,7 +228,7 @@ export default function ShareWizardScreen() {
               router.replace('/(main)/(tabs)/map');
             }}
           />
-        </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -262,6 +284,16 @@ export default function ShareWizardScreen() {
         </ScrollView>
 
         <View style={styles.footer}>
+          {missingChoice ? (
+            <AppText
+              variant="bodySm"
+              align="center"
+              color={colors.onSurfaceVariant}
+              accessibilityLiveRegion="polite"
+            >
+              {t(missingChoice)}
+            </AppText>
+          ) : null}
           <Button
             label={step === 'review' ? publishLabel : t('common.continue')}
             onPress={() => void goNext()}
@@ -298,6 +330,6 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, textAlign: 'center' },
   progress: { paddingHorizontal: 20, paddingBottom: 10 },
   scroll: { padding: 20, paddingTop: 6, paddingBottom: 24 },
-  footer: { paddingHorizontal: 20, paddingBottom: 12, paddingTop: 6 },
-  successWrap: { flex: 1, padding: 20 },
+  footer: { paddingHorizontal: 20, paddingBottom: 12, paddingTop: 6, gap: 8 },
+  successWrap: { flexGrow: 1, padding: 20 },
 });

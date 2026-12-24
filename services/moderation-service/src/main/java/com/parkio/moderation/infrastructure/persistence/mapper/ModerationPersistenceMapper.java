@@ -3,11 +3,13 @@ package com.parkio.moderation.infrastructure.persistence.mapper;
 import com.parkio.moderation.domain.Appeal;
 import com.parkio.moderation.domain.ModerationCase;
 import com.parkio.moderation.domain.ModerationDecision;
+import com.parkio.moderation.domain.SharerCaseLink;
 import com.parkio.moderation.domain.UserReport;
 import com.parkio.moderation.domain.UserViolation;
 import com.parkio.moderation.infrastructure.persistence.entity.AppealEntity;
 import com.parkio.moderation.infrastructure.persistence.entity.ModerationCaseEntity;
 import com.parkio.moderation.infrastructure.persistence.entity.ModerationDecisionEntity;
+import com.parkio.moderation.infrastructure.persistence.entity.SharerCaseLinkEntity;
 import com.parkio.moderation.infrastructure.persistence.entity.UserReportEntity;
 import com.parkio.moderation.infrastructure.persistence.entity.UserViolationEntity;
 
@@ -67,6 +69,18 @@ public final class ModerationPersistenceMapper {
     public static UserViolation toDomain(UserViolationEntity e) {
         return new UserViolation(
                 e.getId(), e.getUserId(), e.getCaseId(), e.getReason(), e.getSeverity(), e.getAction(), e.getCreatedAt());
+    }
+
+    public static SharerCaseLinkEntity toEntity(SharerCaseLink l) {
+        return new SharerCaseLinkEntity(
+                l.id(), l.caseId(), l.originCaseId(), l.parkingSpotId(), l.reason(), l.openedBy(), l.openedCase(),
+                l.createdAt());
+    }
+
+    public static SharerCaseLink toDomain(SharerCaseLinkEntity e) {
+        return new SharerCaseLink(
+                e.getId(), e.getCaseId(), e.getOriginCaseId(), e.getParkingSpotId(), e.getReason(), e.getOpenedBy(),
+                e.isOpenedCase(), e.getCreatedAt());
     }
 
     public static ModerationDecisionEntity toEntity(ModerationDecision d) {

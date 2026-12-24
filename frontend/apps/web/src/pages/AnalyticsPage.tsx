@@ -405,7 +405,7 @@ function UserLookupCard() {
         {t('userLookup.info')}
       </p>
       <form onSubmit={onSubmit}>
-        <fieldset disabled={query.isFetching} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+        <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <Input
             label={t('userLookup.userIdLabel')}
             placeholder={t('userLookup.userIdPlaceholder')}
@@ -417,7 +417,7 @@ function UserLookupCard() {
             {...register('userId')}
           />
           <div className="flex flex-wrap gap-sm">
-            <Button type="submit" disabled={query.isFetching}>
+            <Button type="submit" busy={query.isFetching}>
               {query.isFetching ? t('userLookup.loading') : t('userLookup.fetch')}
             </Button>
             {ownUserId ? (

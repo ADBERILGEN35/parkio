@@ -13,4 +13,21 @@ module.exports = defineConfig([
       'src/features/map/vendor/**',
     ],
   },
+  {
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@tanstack/react-query',
+              importNames: ['useMutation'],
+              message:
+                "Use useSessionMutation from '@/data/useSessionMutation': an answer that comes after the session has ended must not reach the person who signs in next.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);

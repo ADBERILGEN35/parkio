@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, type ParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import {
   MODERATION_REASONS,
   VERIFICATION_RESULTS,
@@ -26,8 +26,9 @@ import {
   type ReportSpotFormValues,
   type VerifySpotFormValues,
 } from '@parkio/validation';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -36,8 +37,10 @@ import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
-import { LateRejectionNote } from '@/components/product/LateRejectionNote';
+import { RejectionFollowUp } from '@/components/product/RejectionFollowUp';
+import { SpotDirectionsButton } from '@/components/product/SpotDirectionsButton';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
+import { WithdrawSpot } from '@/components/product/WithdrawSpot';
 import {
   useOwnSpotQuery,
   useSpotDetailQuery,
@@ -51,15 +54,18 @@ import {
 import { useActiveParkingSessionQuery } from '@/data/hooks/useParkingSessionQueries';
 import { claimUndoTime } from '@/data/parking/claimUndo';
 import { mapParkingActionError, mapParkingReportError } from '@/data/parking/errors';
+import { isGivenBackRefusal, rememberGivenBack, useGivenBack } from '@/data/parking/givenBackSpot';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
+import { isWithdrawn } from '@/data/parking/spotWithdrawal';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
+import '@/i18n/onDemandTexts';
 import { isListedSpot, showsFreshness } from '@/lib/communityWarning';
 import { enumLabel, formatInstant, formatRelativeAgo, formatRemaining } from '@/lib/format';
 import { freshnessLabel, spotDisplayStatusLabel } from '@/lib/localized-status';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { formatDistance } from '@/lib/spotDiscovery';
-import { showError, showInfo, showSuccess } from '@/lib/toast';
+import { showSuccess } from '@/lib/toast';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -190,6 +196,13 @@ function lifetimeText(spot: PublicSpot, now: number, t: (key: string) => string)
   return formatRemaining(spot.expiresAt, undefined, new Date(now));
 }
 
+/** The status in words. A spot that its owner took back is `EXPIRED` too, but did not run out of time. */
+function stateLabel(spot: PublicSpot, t: TFunction): string {
+  return isWithdrawn(spot)
+    ? t('onDemand:withdraw.state')
+    : spotDisplayStatusLabel(spot.status, spot.rejection, t);
+}
+
 const LEGAL_STATUS_TONES: Record<LegalStatus, BadgeTone> = {
   LEGAL: 'success',
   UNCERTAIN: 'warning',
@@ -200,29 +213,20 @@ const LEGAL_STATUS_TONES: Record<LegalStatus, BadgeTone> = {
 function PremiumSection({
   title,
   icon,
-  description,
   children,
   className,
 }: {
   title: string;
   icon?: string;
-  description?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <Surface level="raised" className={cn('rounded-3xl p-lg', className)}>
-      <div className="mb-md flex flex-wrap items-start justify-between gap-sm">
-        <div className="min-w-0">
-          <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
-            {icon ? <Icon name={icon} className="text-primary tight:hidden" /> : null}
-            <span className="min-w-0">{title}</span>
-          </h2>
-          {description ? (
-            <p className="m-0 mt-xs text-body-md text-on-surface-variant">{description}</p>
-          ) : null}
-        </div>
-      </div>
+      <h2 className="m-0 mb-md flex items-center gap-sm text-title-lg text-on-surface">
+        {icon ? <Icon name={icon} className="text-primary tight:hidden" /> : null}
+        <span className="min-w-0">{title}</span>
+      </h2>
       {children}
     </Surface>
   );
@@ -239,6 +243,7 @@ function TrustStatusPanel({
   distanceMeters: number | null;
 }) {
   const { t } = useTranslation('parking');
+  const isOwnSpot = useViewerOwnsSpot(spot);
   const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
   // A pending spot has not started its visibility window, so `expiresAt` is null —
   // showing it as a countdown would be a lie. A spot whose review failed never will.
@@ -255,7 +260,7 @@ function TrustStatusPanel({
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <div className="flex flex-wrap items-center gap-sm">
-        <StatusBadge status={spot.status} label={spotDisplayStatusLabel(spot.status, spot.rejection, t)} />
+        <StatusBadge status={spot.status} label={stateLabel(spot, t)} />
         {freshness ? (
           <span
             className={cn(
@@ -293,6 +298,7 @@ function TrustStatusPanel({
       </p>
 
       <CommunityWarningNote spot={spot} className="mt-sm" />
+      {isOwnSpot === false ? <SpotDirectionsButton spot={spot} className="mt-md w-full" /> : null}
 
       {reviewFailed ? (
         // Not phrased as a rejection: the review did not finish in time, which is the
@@ -372,11 +378,6 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
   // The answer may carry the same address (links are signed for a window): forget that it failed, so
   // the photo is asked for again.
   const retry = () => void mediaQuery.refetch().then(() => setFailedUrl(null));
-  // The photo on screen stays as it is, so a press that failed says so.
-  const refreshLink = () =>
-    void mediaQuery.refetch().then(({ isError }) => {
-      if (isError) showError(t('spotDetail.photoRefreshFailed'));
-    });
   // The first failure is usually an expired link: ask for a fresh one once, then show the retry.
   const autoRefreshedRef = useRef(false);
   const onImageError = (url: string) => {
@@ -403,7 +404,7 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
               <Button
                 variant="secondary"
                 onClick={retry}
-                disabled={mediaQuery.isFetching}
+                busy={mediaQuery.isFetching}
               >
                 {mediaQuery.isFetching ? t('spotDetail.retrying') : t('spotDetail.retry')}
               </Button>
@@ -411,26 +412,12 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
           />
         </div>
       ) : (
-        <>
-          <img
-            src={mediaQuery.data.accessUrl}
-            onError={() => onImageError(mediaQuery.data.accessUrl)}
-            alt={t("spotDetail.photoAlt")}
-            className="aspect-[4/3] w-full bg-surface-container object-cover md:aspect-[16/9]"
-          />
-          <div className="glass-panel flex flex-wrap items-center justify-between gap-sm border-t border-outline-variant/10 px-lg py-md">
-            <p className="m-0 text-label-sm text-on-surface-variant">
-              {t('spotDetail.photoExpires', { time: formatInstant(mediaQuery.data.expiresAt) })}
-            </p>
-            <Button
-              variant="secondary"
-              onClick={refreshLink}
-              disabled={mediaQuery.isFetching}
-            >
-              {mediaQuery.isFetching ? t('spotDetail.refreshing') : t('spotDetail.refreshPhoto')}
-            </Button>
-          </div>
-        </>
+        <img
+          src={mediaQuery.data.accessUrl}
+          onError={() => onImageError(mediaQuery.data.accessUrl)}
+          alt={t("spotDetail.photoAlt")}
+          className="aspect-[4/3] w-full bg-surface-container object-cover md:aspect-[16/9]"
+        />
       )}
     </section>
   );
@@ -452,9 +439,6 @@ function SpotOverviewSection({ spot }: { spot: PublicSpot }) {
       <div className="flex flex-col gap-sm">
         <DetailRow label={t("spotDetail.address")}>{spot.addressText ?? '—'}</DetailRow>
         <DetailRow label={t("spotDetail.description")}>{spot.description ?? '—'}</DetailRow>
-        <DetailRow label={t("spotDetail.coordinates")}>
-          {spot.latitude}, {spot.longitude}
-        </DetailRow>
       </div>
     </PremiumSection>
   );
@@ -482,6 +466,7 @@ function SpotAttributesSection({ spot }: { spot: PublicSpot }) {
           </SoftBadge>
         ))}
       </div>
+      <p className="m-0 mt-sm text-label-sm text-on-surface-variant">{t('spotDetail.legalAdvisory')}</p>
 
       <h3 className="m-0 mb-sm mt-lg text-body-md font-semibold text-on-surface">
         {t('spotDetail.vehicleSuitability')}
@@ -513,11 +498,7 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation('parking');
 
   return (
-    <PremiumSection
-      title={t("spotDetail.communitySignal")}
-      icon="groups"
-      description={t("spotDetail.communitySignalDesc")}
-    >
+    <PremiumSection title={t("spotDetail.communitySignal")} icon="groups">
       <div className="flex flex-col gap-sm">
         <SignalRow icon="update" label={t("spotDetail.lastUpdated")} value={formatInstant(spot.updatedAt)} />
         <SignalRow icon="add_circle" label={t("spotDetail.created")} value={formatInstant(spot.createdAt)} />
@@ -531,9 +512,6 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
           }
         />
       </div>
-      <p className="m-0 mt-md text-label-sm text-on-surface-variant">
-        {t('spotDetail.freshnessNote')}
-      </p>
     </PremiumSection>
   );
 }
@@ -555,11 +533,7 @@ function SignalRow({ icon, label, value }: { icon: string; label: string; value:
 function SpotMapSection({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation('parking');
   return (
-    <PremiumSection
-      title={t("spotDetail.location")}
-      icon="location_on"
-      description={t("spotDetail.locationDesc")}
-    >
+    <PremiumSection title={t("spotDetail.location")} icon="location_on">
       <div className="overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
         <SpotMap
           latitude={spot.latitude}
@@ -575,8 +549,8 @@ function SpotMapSection({ spot }: { spot: PublicSpot }) {
 
 /** Shared select/textarea field styling (matches the Input primitive). */
 const FIELD_CLASSES =
-  'w-full rounded-lg border-0 bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
-  'ring-1 ring-outline-variant/40 transition-shadow focus:outline-none focus:ring-2 focus:ring-primary';
+  'w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm ' +
+  'transition-shadow focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 
 /**
  * moderation-service stores at most 1000 characters of a report description; a longer one is
@@ -630,10 +604,7 @@ function useSpotReport(spotId: string) {
         form.reset();
         showSuccess(t('spotDetail.reportSubmitted'));
       },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingReportError(error as ParkioApiError) ?? t('spotDetail.reportError'));
-      },
+      onError: refreshAfterRefusal,
     });
   });
   return { form, mutation, onSubmit };
@@ -644,7 +615,7 @@ type SpotReport = ReturnType<typeof useSpotReport>;
 const LINK_BUTTON_CLASSES =
   'inline-flex items-center justify-center gap-xs rounded-full bg-primary px-lg py-sm text-label-md font-semibold ' +
   'text-on-primary no-underline shadow-sm transition-colors hover:bg-primary-container focus:outline-none ' +
-  'focus-visible:ring-4 focus-visible:ring-primary/30';
+  'focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
 /**
  * What the driver who took this spot sees instead of the forms: their parking record, while it runs
@@ -671,7 +642,7 @@ function ClaimedByViewer({ spot }: { spot: PublicSpot }) {
           <p className="m-0 text-body-md text-on-surface-variant">{t('spotDetail.claimedBody')}</p>
           {undoTime ? (
             <p className="m-0 text-body-md text-on-surface-variant">
-              {t('map:parkingSession.cancel.undoUntil', { time: undoTime })}
+              {t('onDemand:claimUndo.undoUntil', { time: undoTime })}
             </p>
           ) : null}
           <Link to="/map" className={LINK_BUTTON_CLASSES}>
@@ -735,11 +706,15 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
 
   const verifyMutation = useVerifySpotMutation(spot.id);
   const claimMutation = useClaimSpotMutation(spot.id);
+  const givenBack = useGivenBack(spot.id);
 
   const pending =
     verifyMutation.isPending || claimMutation.isPending || report.mutation.isPending;
   const terminal = TERMINAL_STATUSES.includes(spot.status);
-  const disabled = pending || terminal;
+  // The spot ended under a press: the pressed button is disabled for good, and the keyboard stays on this card.
+  useLayoutEffect(() => {
+    if (terminal && document.activeElement?.matches(':disabled')) headingRef.current?.focus();
+  }, [terminal]);
 
   const onVerify = handleVerifySubmit((values) => {
     verifyMutation.mutate(values, {
@@ -747,10 +722,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         resetVerify();
         showSuccess(t('spotDetail.verifySubmitted'));
       },
-      onError: (error) => {
-        refreshAfterRefusal(error);
-        showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.verifyError'));
-      },
+      onError: refreshAfterRefusal,
     });
   });
 
@@ -768,14 +740,18 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
       },
       onError: (error) => {
         setConfirmingClaim(false);
+        if (isGivenBackRefusal(error)) {
+          // For good, so the page says it in the place of the claim, once.
+          rememberGivenBack(queryClient, spot.id);
+          claimMutation.reset();
+          return;
+        }
         if (isActiveParkingSessionConflict(error)) {
           void refetchActiveParkingSession(queryClient, sdk)
             .catch(() => undefined);
-          showInfo(t('spotDetail.claimAlreadyActive'));
           return;
         }
         refreshAfterRefusal(error);
-        showError(mapParkingActionError(error as ParkioApiError) ?? t('spotDetail.claimError'));
       },
     });
   };
@@ -797,7 +773,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
       {terminal && !claimedByViewer ? (
         <p className="m-0 mt-md rounded-2xl bg-surface-container-low px-md py-sm text-body-md text-on-surface-variant">
           {t('spotDetail.terminalStatus', {
-            status: spotDisplayStatusLabel(spot.status, spot.rejection, t),
+            status: stateLabel(spot, t),
           })}
         </p>
       ) : null}
@@ -817,16 +793,16 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               {t('spotDetail.ownSpotTitle')}
             </p>
             <p className="m-0 mt-xs text-body-md text-on-surface-variant">
-              {t('spotDetail.ownSpotBody')}
+              {t(isWithdrawn(spot) ? 'onDemand:withdraw.ownNote' : (PENDING_NOTES[spot.status] ?? 'spotDetail.ownSpotBody'))}
             </p>
-            <LateRejectionNote spot={spot} />
+            <RejectionFollowUp spot={spot} />
           </div>
         </div>
       ) : (
         <>
           {/* Verify availability */}
           <form onSubmit={onVerify} className="mt-lg">
-            <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+            <fieldset disabled={terminal} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
               <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.verify')}</h3>
               <label className="flex flex-col gap-xs text-label-sm font-medium text-on-surface-variant">
                 {t('spotDetail.verifyObserve')}
@@ -853,14 +829,18 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               <p id="verify-effect" className="m-0 text-label-sm text-on-surface-variant">
                 {t(spot.status === 'SUSPICIOUS' ? 'spotDetail.reportEffectWarned' : 'spotDetail.reportEffect')}
               </p>
-              <Button type="submit" disabled={disabled} className="w-full">
+              <Button type="submit" disabled={terminal} busy={pending} className="w-full">
     {verifyMutation.isPending ? t('spotDetail.submitting') : t('spotDetail.submitVerification')}
               </Button>
             </fieldset>
           </form>
           {verifyMutation.isError ? (
             <div className="mt-sm">
-              <FriendlyApiErrorMessage error={verifyMutation.error} mapper={mapParkingActionError} />
+              <FriendlyApiErrorMessage
+                error={verifyMutation.error}
+                mapper={mapParkingActionError}
+                fallback={t('spotDetail.verifyError')}
+              />
             </div>
           ) : null}
           {verifyMutation.isSuccess ? (
@@ -873,10 +853,22 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
           {/* Claim as filled */}
           <div className="mt-lg flex flex-col gap-sm border-t border-outline-variant/30 pt-lg">
             <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.claim')}</h3>
-            <p className="m-0 text-label-sm text-on-surface-variant">
-              {t('spotDetail.claimHint')}
-            </p>
-            {claimed ? (
+            {givenBack ? (
+              <p
+                ref={(said) => {
+                  afterQuestionRef.current = said;
+                }}
+                tabIndex={-1}
+                className="m-0 text-body-md text-on-surface-variant focus:outline-none"
+              >
+                {t('errors:code.SPOT_ALREADY_GIVEN_BACK')}
+              </p>
+            ) : (
+              <p className="m-0 text-label-sm text-on-surface-variant">
+                {t('spotDetail.claimHint')}
+              </p>
+            )}
+            {givenBack ? null : claimed ? (
               <p className="m-0 flex items-center gap-xs text-body-md font-medium text-secondary">
                 <Icon name="check_circle" className="text-[1rem] leading-none" />
                 {t('spotDetail.claimConfirmed')}
@@ -902,7 +894,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                   <Button
                     variant="secondary"
                     onClick={onClaim}
-                    disabled={disabled}
+                    disabled={terminal}
+                    busy={pending}
                     className="flex-1"
                   >
     {claimMutation.isPending ? t('spotDetail.claiming') : t('spotDetail.claimConfirmYes')}
@@ -926,14 +919,19 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
                 }}
                 variant="secondary"
                 onClick={() => setConfirmingClaim(true)}
-                disabled={disabled}
+                disabled={terminal}
+                busy={pending}
                 className="w-full"
               >
                 {t('spotDetail.claimThisSpot')}
               </Button>
             )}
             {claimMutation.isError ? (
-              <FriendlyApiErrorMessage error={claimMutation.error} mapper={mapParkingActionError} />
+              <FriendlyApiErrorMessage
+                error={claimMutation.error}
+                mapper={mapParkingActionError}
+                fallback={t('spotDetail.claimError')}
+              />
             ) : null}
             {isActiveParkingSessionConflict(claimMutation.error) ? (
               <Link to="/map" className="py-1.5 text-label-md font-semibold text-primary">
@@ -944,11 +942,19 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
         </>
       )}
 
+      {isOwnSpot ? <WithdrawSpot spot={spot} className="mt-md" focusAfter={() => headingRef.current} /> : null}
+
       {/* Report issue — not on the user's own spot */}
       {isOwnSpot === false ? <ReportForm report={report} ended={terminal} /> : null}
     </Surface>
   );
 }
+
+/** What the owner of a spot that is not live yet reads: what happens now, as on My spots (PG-9). */
+const PENDING_NOTES: Partial<Record<PublicSpot['status'], string>> = {
+  PENDING_VALIDATION: 'mySpots.pendingValidationNote',
+  PENDING_REVIEW: 'mySpots.pendingReviewNote',
+};
 
 /** The report form of a spot that ended while the page was open; not for its owner. */
 function EndedSpotReport({ spot, report }: { spot: PublicSpot; report: SpotReport }) {
@@ -972,7 +978,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
   return (
     <>
       <form onSubmit={onSubmit} className="mt-lg border-t border-outline-variant/30 pt-lg">
-        <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
+        <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
           <h3 className="m-0 text-body-md font-semibold text-on-surface">{t('spotDetail.report')}</h3>
           <p className="m-0 text-label-sm text-on-surface-variant">
             {t(ended ? 'spotDetail.reportEndedHint' : 'spotDetail.reportHint')}
@@ -1009,6 +1015,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
               maxLength={REPORT_DESCRIPTION_MAX}
               aria-describedby="report-description-count"
               className={cn(FIELD_CLASSES, 'font-sans')}
+              readOnly={mutation.isPending}
               {...register('description')}
             />
           </label>
@@ -1030,7 +1037,7 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
           <Button
             type="submit"
             variant="destructive-soft"
-            disabled={mutation.isPending}
+            busy={mutation.isPending}
             className="w-full"
           >
             {mutation.isPending ? t('spotDetail.reporting') : t('spotDetail.reportThisSpot')}
@@ -1039,7 +1046,11 @@ function ReportForm({ report, ended }: { report: SpotReport; ended: boolean }) {
       </form>
       {mutation.isError ? (
         <div className="mt-sm">
-          <FriendlyApiErrorMessage error={mutation.error} mapper={mapParkingReportError} />
+          <FriendlyApiErrorMessage
+            error={mutation.error}
+            mapper={mapParkingReportError}
+            fallback={t('spotDetail.reportError')}
+          />
         </div>
       ) : null}
       {mutation.isSuccess ? (

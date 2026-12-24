@@ -85,5 +85,12 @@
     "jest-expo": "~56.0.6",
     "react-test-renderer": "19.2.3",
     "typescript": "~6.0.3"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-camera"]
+      }
+    }
   }
 }

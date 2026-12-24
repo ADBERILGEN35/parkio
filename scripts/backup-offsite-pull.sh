@@ -4,7 +4,7 @@
 # Does not restore databases. Does not print secrets.
 #
 # Usage:
-#   PARKIO_ENV_FILE=docker/.env ./scripts/backup-offsite-pull.sh --stamp <stamp> --dest /tmp/parkio-restore
+#   PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/backup-offsite-pull.sh --stamp <stamp> --dest /tmp/parkio-restore
 #
 set -euo pipefail
 
@@ -35,6 +35,10 @@ if [ -z "${STAMP}" ] || [ -z "${DEST}" ]; then
   exit 2
 fi
 
+if [ -n "${ENV_FILE}" ] && [ ! -f "${ENV_FILE}" ]; then
+  echo "ERROR: env file not found: ${ENV_FILE}" >&2
+  exit 2
+fi
 parkio_backup_load_env "${ENV_FILE}"
 
 if [ -e "${DEST}" ]; then
@@ -42,6 +46,8 @@ if [ -e "${DEST}" ]; then
   exit 2
 fi
 mkdir -p "${DEST}"
+# A pull that brought nothing takes its empty folder away again, or the next try would stop at it.
+trap 'rmdir "${DEST}" 2>/dev/null || true' EXIT
 
 echo "Pulling offsite stamp ${STAMP} -> ${DEST}"
 parkio_backup_offsite_pull "${DEST}" "${STAMP}"

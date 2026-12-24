@@ -7,6 +7,7 @@ import { useAuthStore } from '@/auth/store';
 import { accountMutationKey, useAccountMutation } from '@/data/hooks/useAccountMutation';
 import { meKeys } from '@/data/keys';
 import { showError, showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 
 /** A preference; each is saved by a control of its own. */
 type PreferenceField = keyof UpdatePreferenceRequest;
@@ -30,6 +31,8 @@ export function useSavePreferences(
   options: {
     /** Says "saved"; a control that shows it by itself does not need to. */
     announce?: boolean;
+    /** Shows a failure by itself: the toast is only for a user who has left the control. */
+    showsFailure?: boolean;
     /** Sends one save after the other, so the last choice is the one stored. */
     inTurn?: boolean;
     /** With `inTurn`: leaves a choice out that a later one replaced while it waited. */
@@ -41,6 +44,7 @@ export function useSavePreferences(
   const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
   const pendingSaves = usePendingSaves(field);
+  const onPage = useOnPage();
   return useAccountMutation(preferenceKey(field), {
     mutationFn: async (request: UpdatePreferenceRequest) =>
       options.lastOnly && pendingSaves().at(-1)?.state.variables !== request
@@ -55,7 +59,7 @@ export function useSavePreferences(
       if (options.announce) showSuccess(t('preferences.savedToast'));
     },
     onError: () => {
-      showError(t('preferences.saveError'));
+      if (!options.showsFailure || !onPage.current) showError(t('preferences.saveError'));
       options.onFailed?.();
     },
   });

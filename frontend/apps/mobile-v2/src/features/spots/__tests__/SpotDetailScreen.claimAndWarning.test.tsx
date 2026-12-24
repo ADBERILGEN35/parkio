@@ -150,6 +150,16 @@ describe('SpotDetailScreen with a community warning', () => {
     expect(queryByText('mock-claim')).toBeNull();
     expect(queryByText(/kaldı$/)).toBeNull();
   });
+
+  // An installed app outlives the server's next status: what it cannot name, it does not offer.
+  it('shows a spot of a status this build does not know as closed, without actions', () => {
+    mockSpot.mockReturnValue(spot({ status: 'ADDED_LATER' as PublicSpot['status'] }));
+    const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    getByText(tr['status.UNKNOWN']);
+    expect(queryByText(/ADDED_LATER/)).toBeNull();
+    expect(queryByText('mock-claim')).toBeNull();
+    expect(queryByText(/kaldı$/)).toBeNull();
+  });
 });
 
 /** C28 item 2: the answer's owner flag replaces the reads of the caller's own spots. */

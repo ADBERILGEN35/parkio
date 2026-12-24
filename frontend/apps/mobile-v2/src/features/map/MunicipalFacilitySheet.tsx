@@ -4,6 +4,7 @@ import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { municipalObservationAgeMs, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -178,6 +179,7 @@ export function MunicipalFacilitySheet({
 
   return (
     <BottomSheet
+      style={styles.sheet}
       ref={sheetRef}
       snapPoints={snapPoints}
       enablePanDownToClose
@@ -368,6 +370,7 @@ function FactRow({
 }
 
 const styles = StyleSheet.create({
+  sheet: { maxWidth: PAGE_MAX_WIDTH },
   content: { paddingHorizontal: 16, paddingBottom: 28, gap: 12 },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   glyphWrap: {

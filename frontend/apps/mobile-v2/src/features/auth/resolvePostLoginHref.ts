@@ -4,7 +4,7 @@ import type { AuthGateResumeMeta } from '@/features/auth/authGateIntents';
 /**
  * Post-login destination from a pending AuthGate intent.
  * Contribute → share wizard; facility-detail → authenticated detail (public id);
- * other intents → map.
+ * a spot link → that spot; other intents → map.
  *
  * Facility detail uses pathname+params so Expo Router populates `useLocalSearchParams().id`.
  */
@@ -21,6 +21,9 @@ export function resolvePostLoginHref(pending: AuthGateResumeMeta | null): Href {
         params: { id: facilityId },
       };
     }
+  }
+  if (pending?.intent === 'spot-link' && pending.spotId) {
+    return { pathname: '/(main)/spots/[id]', params: { id: pending.spotId } };
   }
   return '/(main)/(tabs)/map';
 }

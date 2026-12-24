@@ -329,11 +329,11 @@ service-local cleanup job:
   never deleted by retention cleanup.
 - Processed inbox rows older than 30 days are deleted.
 - Rows are deleted in batches of the configured size, each in a transaction of its own, and
-  the job repeats on a fixed delay. auth-, media-, moderation-, notification-,
+  the job repeats on a fixed delay. auth-, user-, media-, moderation-, notification-,
   ai-validation-, gamification- and analytics-service go on until nothing old is left, at
   most `parkio.lifecycle.retention.max-run-per-table` (`PT2M`) per table and run, on a
   thread of their own. parking-service deletes up to `max-batches-per-run` (`20`) batches
-  per table and run, user-service one.
+  per table and run.
 - All lifecycle jobs are disabled in test configuration unless a test
   explicitly enables or invokes them.
 
@@ -347,7 +347,7 @@ afterwards:
 | `parkio.lifecycle.retention.inbox-enabled` | `PARKIO_INBOX_RETENTION_ENABLED` | `true` |
 | `parkio.lifecycle.retention.outbox-retention` | `PARKIO_OUTBOX_RETENTION` | `P7D` |
 | `parkio.lifecycle.retention.inbox-retention` | `PARKIO_INBOX_RETENTION` | `P30D` |
-| `parkio.lifecycle.retention.max-run-per-table` | `PARKIO_RETENTION_MAX_RUN_PER_TABLE` | `PT2M` (not in parking-, user-service) |
+| `parkio.lifecycle.retention.max-run-per-table` | `PARKIO_RETENTION_MAX_RUN_PER_TABLE` | `PT2M` (not in parking-service) |
 | `parkio.lifecycle.retention.fixed-delay-ms` | `PARKIO_RETENTION_FIXED_DELAY_MS` | `3600000` |
 | `parkio.lifecycle.retention.batch-size` | `PARKIO_RETENTION_BATCH_SIZE` | `1000` (parking-service: `5000`) |
 
@@ -428,13 +428,14 @@ are tagged `integration`, so they are opt-in:
   `./gradlew :services:parking-service:integrationTest`,
   `./gradlew :services:media-service:integrationTest`, etc.
 - Images currently match local Compose: Kafka `confluentinc/cp-kafka:7.7.1`,
-  PostGIS `postgis/postgis:16-3.4`, PostgreSQL `postgres:16-alpine`, and MinIO
+  PostGIS `postgis/postgis:16-3.7`, PostgreSQL `postgres:16-alpine`, and MinIO
   `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b`.
 - **Docker handling:** without Docker, container suites are discovered and
   **skipped** (not failed) — convenient locally. CI passes
   `-Pparkio.integrationTest.requireDocker=true`, which makes the `integrationTest`
-  task **fail fast** if the daemon is unreachable, so a misconfigured runner can
-  never report a false-green by silently skipping every suite.
+  task **fail fast** if the daemon is unreachable, and fails a suite that finds no
+  Docker later in the run instead of skipping it, so neither a misconfigured runner
+  nor a daemon that goes away can report a false-green.
 - **CI:** these suites run in their own workflow
   (`.github/workflows/backend-integration.yml`) — on PRs that touch
   backend/build/docker paths, nightly, and on demand — not in the fast
@@ -444,7 +445,8 @@ are tagged `integration`, so they are opt-in:
   by itself, and *Backend integration summary* fails unless the shards together
   ran every integration test exactly once. One shard runs a single
   class, auth-service's long `AccountExistenceTimingPostgresIT`, and another runs
-  that module without it. The nightly run on `api` runs them all in one job.
+  that module without it. A pull request that changes only other services or `docker/`
+  leaves that class to the nightly run on `api`, which runs them all in one job.
 
 ### Remaining integration-test backlog
 - Consumer-side ITs for the other live flows: parking→{notification, analytics, ai-validation},

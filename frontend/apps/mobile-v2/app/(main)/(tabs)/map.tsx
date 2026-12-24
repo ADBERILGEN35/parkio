@@ -20,6 +20,7 @@ import type {
   ParkingCandidate,
   PublicSpot,
 } from '@parkio/types';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { spotCommunityWarning } from '@/components/spots/statusVisuals';
 import { appConfig } from '@/config/env';
@@ -61,6 +62,7 @@ import {
 } from '@/features/map/hooks';
 import { toMapSpotMarkers } from '@/features/map/spotMarkers';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
+import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import {
   MunicipalFilterEntry,
   MunicipalFilterSheet,
@@ -82,6 +84,8 @@ import { hasFacilityDetailPage, withRoadside } from '@/features/municipal/roadsi
 import { useNearbyRoadsideFacilities } from '@/features/municipal/useNearbyRoadsideFacilities';
 import { MorningPromptModal } from '@/features/smart-return/MorningPromptModal';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
+import { SHOW_PARKED_CAR_PARAM } from '@/features/parking/ParkedCarBar';
+import { isValidParkingDestination } from '@/features/parking/parkingLocationLinks';
 import { ParkHereStartControl } from '@/features/parking/ParkHereStartControl';
 import { useActiveParkingSession } from '@/features/parking/useActiveParkingSession';
 import { SmartReturnBanner, SmartReturnOutcomeBanner } from '@/features/smart-return/SmartReturnBanner';
@@ -197,7 +201,17 @@ export default function MapScreen() {
     [setMunicipalLayerEnabled],
   );
 
-  const location = useLocation({ refreshOnResume: true, fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS });
+  const location = useLocation({
+    refreshOnResume: true,
+    fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS,
+    lastKnownFirst: true,
+  });
+  const {
+    failed: locateFailed,
+    searching: locating,
+    clear: endLocate,
+    locate: findMe,
+  } = useGoToMyLocation(location);
   const policy = useAccessPolicy();
   // The map tab stays mounted behind other tabs and pushed screens: no polling and no marker
   // pushes then, and the position is read again on return.
@@ -251,7 +265,6 @@ export default function MapScreen() {
   const [municipalFilterSheetOpen, setMunicipalFilterSheetOpen] = useState(false);
   // Location failures are explained (#683): the notice stays until dismissed or a fix arrives.
   const [locationNoticeDismissed, setLocationNoticeDismissed] = useState(false);
-  const [locateFailed, setLocateFailed] = useState(false);
   const [approximateNoticeDismissed, setApproximateNoticeDismissed] = useState(false);
   // The map could not render (no WebGL2, load failure): results are listed instead (#683).
   const [mapFailed, setMapFailed] = useState(false);
@@ -297,23 +310,6 @@ export default function MapScreen() {
     [municipalDiscovery, municipalFilters.layerEnabled, router],
   );
 
-  const onQuickParkedCar = useCallback(() => {
-    const session = activeParkingSession.data;
-    if (!session || session.status !== 'ACTIVE') return;
-    if (
-      !Number.isFinite(session.latitude) ||
-      !Number.isFinite(session.longitude)
-    ) {
-      return;
-    }
-    trackReturnToCarStarted();
-    moveCamera({
-      lat: session.latitude,
-      lng: session.longitude,
-      zoom: LOCATED_ZOOM,
-    });
-  }, [activeParkingSession.data, moveCamera]);
-
   // Municipal results have their own limit (#683).
   const municipalResultLimit = MUNICIPAL_NEARBY_RESULT_LIMIT;
   const municipalRadiusMeters = municipalFilters.radiusMeters;
@@ -328,7 +324,7 @@ export default function MapScreen() {
   // Opened from the return notification (#780): the return outcome, parking around the saved home, comes
   // first. The morning prompt waits until the visitor dismisses it or leaves the map; a later open asks.
   const navigation = useNavigation();
-  const searchParams = useLocalSearchParams<{ smartReturn?: string }>();
+  const searchParams = useLocalSearchParams<{ smartReturn?: string; parkedCar?: string }>();
   const returnOutcome = searchParams[SMART_RETURN_OUTCOME_PARAM] === '1';
   const homeLatitude = smartReturn.data?.homeLatitude ?? null;
   const homeLongitude = smartReturn.data?.homeLongitude ?? null;
@@ -449,17 +445,40 @@ export default function MapScreen() {
   const smartReturnMutations = useSmartReturnMutations();
 
   const located = useRef(false);
-  // A locate that found no position: the fix that arrives later still moves the map, unless the
-  // user has moved it or picked a place since.
+  // Only the last known position so far, or a locate that found none: the fix that arrives later
+  // still moves the map, unless the user has moved it, picked a place or opened a pin since.
   const pendingLocate = useRef(false);
+  const stayHere = useCallback(() => {
+    located.current = true;
+    pendingLocate.current = false;
+    endLocate();
+  }, [endLocate]);
+  useEffect(() => {
+    if (!locateFailed) return;
+    located.current = false;
+    pendingLocate.current = true;
+  }, [locateFailed]);
   useEffect(() => {
     if (location.position && !located.current && !assistant.destination && !showReturnOutcome) {
-      located.current = true;
+      if (location.provisional) {
+        pendingLocate.current = true;
+      } else {
+        stayHere();
+      }
       moveCamera({ ...location.position, zoom: LOCATED_ZOOM });
       setSearchCenter(location.position);
       setViewCenter(location.position);
     }
-  }, [assistant.destination, location.position, showReturnOutcome, moveCamera]);
+    // `fixedAt`: a late fix close to the earlier position counts as well.
+  }, [
+    assistant.destination,
+    location.position,
+    location.provisional,
+    fixedAt,
+    showReturnOutcome,
+    moveCamera,
+    stayHere,
+  ]);
 
   const centredReturnHome = useRef<string | null>(null);
   useEffect(() => {
@@ -476,6 +495,37 @@ export default function MapScreen() {
     setSearchCenter(home);
     setViewCenter(home);
   }, [showReturnOutcome, returnOutcome, homeLatitude, homeLongitude, moveCamera]);
+
+  // The way back to the car: the quick action here, or the bar on another tab.
+  const showParkedCar = useCallback(() => {
+    const session = activeParkingSession.data;
+    if (
+      session?.status !== 'ACTIVE' ||
+      !isValidParkingDestination(session.latitude, session.longitude)
+    ) {
+      return;
+    }
+    trackReturnToCarStarted();
+    const car = { lat: session.latitude, lng: session.longitude };
+    stayHere();
+    moveCamera({ ...car, zoom: LOCATED_ZOOM });
+    setViewCenter(car);
+    // A map that has not found the driver yet looks for places around the car.
+    setSearchCenter((current) => current ?? car);
+  }, [activeParkingSession.data, moveCamera, stayHere]);
+  const parkedCarAsked = searchParams[SHOW_PARKED_CAR_PARAM] === '1';
+  // One press moves the map once, also when the record is read again before the route has changed.
+  const parkedCarShown = useRef(false);
+  useEffect(() => {
+    if (!parkedCarAsked) {
+      parkedCarShown.current = false;
+      return;
+    }
+    if (parkedCarShown.current) return;
+    parkedCarShown.current = true;
+    navigationRef.current.setParams({ [SHOW_PARKED_CAR_PARAM]: undefined } as never);
+    showParkedCar();
+  }, [parkedCarAsked, showParkedCar]);
 
   const approximateLocation = Boolean(location.approximate);
   useEffect(() => {
@@ -683,60 +733,50 @@ export default function MapScreen() {
   }, []);
 
   const searchHere = useCallback(() => {
+    stayHere();
+    setSelectedSpotId(null);
+    setSelectedMunicipalId(null);
+    setSearchCenter(viewCenter);
+  }, [stayHere, viewCenter]);
+
+  const locate = useCallback(async () => {
+    // A second press waits for the same answer.
+    if (locating) return;
+    setLocationNoticeDismissed(false);
+    const position = await findMe({ pressed: false });
+    // None: the location notice says why (#683). None as well when the user has moved on.
+    if (!position) return;
     located.current = true;
     pendingLocate.current = false;
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
-    setSearchCenter(viewCenter);
-  }, [viewCenter]);
-
-  const locate = useCallback(async () => {
-    const position =
-      location.status === 'granted' ? await location.refresh() : await location.request();
-    pendingLocate.current = false;
-    if (position) {
-      setLocateFailed(false);
-      setSelectedSpotId(null);
-      setSelectedMunicipalId(null);
-      moveCamera({ ...position, zoom: LOCATED_ZOOM });
-      setSearchCenter(position);
-      setViewCenter(position);
-    } else {
-      // The locate control used to do nothing here; the location notice now says why (#683).
-      // The fix that arrives later still moves the map once, also after a picked place.
-      located.current = false;
-      pendingLocate.current = true;
-      setLocateFailed(true);
-      setLocationNoticeDismissed(false);
-    }
-  }, [location, moveCamera]);
+    moveCamera({ ...position, zoom: LOCATED_ZOOM });
+    setSearchCenter(position);
+    setViewCenter(position);
+  }, [findMe, locating, moveCamera]);
 
   const pickPlace = useCallback((place: GeocodeResult) => {
     const target = { lat: place.lat, lng: place.lng };
-    // A first position that arrives later must not take the map away from the chosen place.
-    located.current = true;
-    pendingLocate.current = false;
+    stayHere();
     setPickedPlace(place);
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     moveCamera({ ...target, zoom: LOCATED_ZOOM });
     setSearchCenter(target);
     setViewCenter(target);
-  }, [moveCamera]);
+  }, [moveCamera, stayHere]);
 
   const searchWider = () => {
     if (!effectiveSearchCenter) return;
     // The driver stays with this place: a position that arrives later does not take the map away.
-    located.current = true;
-    pendingLocate.current = false;
+    stayHere();
     setWidenedArea(areaKey);
     moveCamera({ ...effectiveSearchCenter, zoom: WIDER_SEARCH_ZOOM });
   };
 
   const showCoveredCity = () => {
     // A first position that arrives later must not take the map away again.
-    located.current = true;
-    pendingLocate.current = false;
+    stayHere();
     setPickedPlace(null);
     moveCamera({ ...DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM });
     setSearchCenter(DEFAULT_MAP_CENTER);
@@ -757,6 +797,7 @@ export default function MapScreen() {
 
   const selectSpot = useCallback(
     (id: string) => {
+      stayHere();
       setSelectedMunicipalId(null);
       setSelectedSpotId(id);
       setSheetOpening((opening) => opening + 1);
@@ -767,11 +808,12 @@ export default function MapScreen() {
         if (match) assistant.selectCandidate(match);
       }
     },
-    [assistant, spaEnabled],
+    [assistant, spaEnabled, stayHere],
   );
 
   const selectMunicipal = useCallback(
     (id: string) => {
+      stayHere();
       setSelectedSpotId(null);
       setSelectedMunicipalId(id);
       setSheetOpening((opening) => opening + 1);
@@ -783,7 +825,7 @@ export default function MapScreen() {
         if (match) assistant.selectCandidate(match);
       }
     },
-    [assistant, spaEnabled],
+    [assistant, spaEnabled, stayHere],
   );
 
   const clearSelection = useCallback(() => {
@@ -900,16 +942,16 @@ export default function MapScreen() {
   // the visible area is then offered without moving the map first.
   const locationUnusable =
     location.position === null &&
-    (location.error != null || location.status === 'denied' || permissionDismissed);
+    (location.error != null || locateFailed || location.status === 'denied' || permissionDismissed);
   const needsAreaSearch =
     !assistant.destination && searchCenter === null && locationUnusable && !showPermissionCard;
   const locationNoticeReason =
-    location.error != null &&
+    !locating &&
     !locationNoticeDismissed &&
     !showPermissionCard &&
     !assistant.destination &&
     (searchCenter === null || locateFailed)
-      ? location.error
+      ? (location.error ?? (locateFailed ? 'unavailable' : null))
       : null;
   // A rough position (approximate permission) is not a reliable search centre: say so and keep
   // the area search at hand.
@@ -924,6 +966,8 @@ export default function MapScreen() {
     !viewLimited &&
     effectiveSearchCenter !== null &&
     nearby.isSuccess &&
+    // Still the answer of the place left behind; a wider search says so in the card.
+    (!nearby.isPlaceholderData || widened) &&
     spots.length === 0 &&
     !selectedSpot &&
     !selectedMunicipal &&
@@ -986,10 +1030,7 @@ export default function MapScreen() {
           setViewCenter({ lat: event.lat, lng: event.lng });
           setViewZoom(event.zoom);
           // Only a move the user made ends the wait for a late fix; the app's own moves do not.
-          if (pendingLocate.current && event.byGesture) {
-            pendingLocate.current = false;
-            located.current = true;
-          }
+          if (pendingLocate.current && event.byGesture) stayHere();
         }}
         style={styles.map}
       />
@@ -1064,7 +1105,7 @@ export default function MapScreen() {
             enabled={spaEnabled}
             visible
             onSelectDestination={onQuickSelectDestination}
-            onParkedCar={onQuickParkedCar}
+            onParkedCar={showParkedCar}
             onSelectFavouriteParking={onQuickFavouriteParking}
           />
         ) : null}
@@ -1100,7 +1141,11 @@ export default function MapScreen() {
           />
         ) : null}
         <ActiveParkingSessionBanner />
-        <ParkHereStartControl key={parkHereUserId} location={location} />
+        <ParkHereStartControl
+          key={parkHereUserId}
+          location={location}
+          mapView={{ ...viewCenter, zoom: viewZoom }}
+        />
         {showPermissionCard ? (
           <LocationPermissionCard
             canAskAgain={location.canAskAgain}
@@ -1174,6 +1219,11 @@ export default function MapScreen() {
             size={48}
             variant="surface"
             elevated
+            // Also while the first position is on its way.
+            busy={
+              locating ||
+              (location.status === 'granted' && location.position === null && location.error == null)
+            }
             accessibilityLabel={t('share.location.useMyLocation')}
             onPress={() => void locate()}
           />
@@ -1305,7 +1355,7 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  topOverlay: { position: 'absolute', left: 12, right: 12, gap: 8 },
+  topOverlay: { position: 'absolute', left: 12, right: 12, maxWidth: PAGE_MAX_WIDTH, gap: 8 },
   municipalChrome: { gap: 8 },
   fabColumn: { position: 'absolute', right: 14, bottom: 24 },
 });

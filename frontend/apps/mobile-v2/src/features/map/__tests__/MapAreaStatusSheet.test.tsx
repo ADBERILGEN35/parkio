@@ -78,6 +78,18 @@ describe('MapAreaStatusSheet', () => {
     expect(StyleSheet.flatten(scroll.props.style)).toMatchObject({ flexShrink: 1 });
   });
 
+  // MB-19: at 200 % text size the button needs more than the 110 the collapsed sheet allowed.
+  it('grows with its text while it is collapsed', () => {
+    const view = renderWithProviders(
+      <MapAreaStatusSheet visible radiusLabel="1 km" lastRefreshedAt={null} onShare={() => undefined} />,
+    );
+    let box = view.getByRole('button', { name: 'Park yeri paylaş' }).parent;
+    for (; box && box.props.testID !== 'map-area-status-sheet'; box = box.parent) {
+      expect(StyleSheet.flatten(box.props.style)?.maxHeight).toBeUndefined();
+    }
+    expect(box).not.toBeNull();
+  });
+
   it('promises only what the map can show', () => {
     expect(tr['map.empty.body']).not.toMatch(/segment/i);
     expect(en['map.empty.body']).not.toMatch(/segment/i);

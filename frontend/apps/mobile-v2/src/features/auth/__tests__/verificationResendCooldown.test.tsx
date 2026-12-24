@@ -130,7 +130,8 @@ describe('verification resend cooldown', () => {
     listen.mockRestore();
   });
 
-  it('sends no second request from sign-in inside the cooldown', async () => {
+  /** Sign-in refused because the address is not verified yet; returns the resend button. */
+  async function signInUnverified() {
     mockLogin.mockRejectedValue(
       new AccountNotVerifiedError({
         code: 'ACCOUNT_NOT_VERIFIED',
@@ -139,14 +140,45 @@ describe('verification resend cooldown', () => {
         timestamp: '2026-12-09T00:00:00Z',
       }),
     );
-    renderWithProviders(<LoginScreen />);
+    const view = renderWithProviders(<LoginScreen />);
     fireEvent.changeText(screen.getByLabelText(tr['auth.email']), EMAIL);
     fireEvent.changeText(screen.getByLabelText(tr['auth.password']), 'test-password-value');
     await act(async () => {
       fireEvent.press(screen.getByRole('button', { name: tr['auth.login.cta'] }));
     });
+    return { view, cta: screen.getByRole('button', { name: tr['auth.login.notVerifiedCta'] }) };
+  }
 
-    const cta = screen.getByRole('button', { name: tr['auth.login.notVerifiedCta'] });
+  // MB-27
+  it('takes two presses on sign-in as one, and opens one page', async () => {
+    let answer: () => void = () => undefined;
+    mockResend.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+    const { cta } = await signInUnverified();
+
+    fireEvent.press(cta);
+    fireEvent.press(cta);
+    expect(cta).toBeBusy();
+    await act(async () => answer());
+
+    expect(mockResend).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(cta).not.toBeBusy();
+  });
+
+  it('opens nothing once the person has left the sign-in page', async () => {
+    let answer: () => void = () => undefined;
+    mockResend.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+    const { view, cta } = await signInUnverified();
+    fireEvent.press(cta);
+    view.unmount();
+
+    await act(async () => answer());
+
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('sends no second request from sign-in inside the cooldown', async () => {
+    const { cta } = await signInUnverified();
     await act(async () => {
       fireEvent.press(cta);
     });

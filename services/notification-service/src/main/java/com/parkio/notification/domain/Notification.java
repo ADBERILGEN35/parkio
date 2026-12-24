@@ -1,5 +1,6 @@
 package com.parkio.notification.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -15,6 +16,9 @@ import java.util.UUID;
  * <p>Initial status is derived from the channel: {@code IN_APP} is immediately
  * {@link NotificationStatus#SENT}; external channels start {@link NotificationStatus#PENDING}
  * until a delivery relay sends them (not implemented yet).
+ *
+ * <p>{@code createdAt} is the time of what the notification tells, its event's, not of the moment its
+ * row was written: the two are seconds apart unless the event was handled late.
  */
 public final class Notification {
 
@@ -80,6 +84,11 @@ public final class Notification {
 
     public boolean isOwnedBy(UUID candidateUserId) {
         return userId.equals(candidateUserId);
+    }
+
+    /** Whether what the notification tells happened more than {@code age} before {@code now}. */
+    public boolean isOlderThan(Duration age, Instant now) {
+        return createdAt.plus(age).isBefore(now);
     }
 
     public UUID id() {

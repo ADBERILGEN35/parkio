@@ -44,7 +44,7 @@ export default function AboutScreen() {
         <View style={styles.hero}>
           <Image source={require('../../../assets/images/icon.png')} style={styles.logo} />
           <AppText variant="headlineMd">Parkio</AppText>
-          <Chip label={t('profile.about.stage')} size="sm" />
+          {appConfig.appEnv !== 'production' ? <Chip label={t('profile.about.stage')} size="sm" /> : null}
         </View>
 
         <Card style={styles.card}>
@@ -53,7 +53,7 @@ export default function AboutScreen() {
             label={t('profile.about.version')}
             trailing={
               <AppText variant="bodyMd" tabular color={colors.onSurfaceVariant}>
-                {version} · {appConfig.appEnv}
+                {appConfig.appEnv !== 'production' ? `${version} · ${appConfig.appEnv}` : version}
               </AppText>
             }
             showChevron={false}

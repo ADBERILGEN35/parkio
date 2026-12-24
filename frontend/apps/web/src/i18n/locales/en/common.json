@@ -14,6 +14,7 @@
   "lazyMap": {
     "failed": "The map could not load. The rest of the page still works.",
     "pickerFailed": "The map could not load. Search for the place above, or enter its coordinates under “Advanced coordinates”.",
+    "pinAtCentre": "Put the pin in the middle of the map",
     "pickerReloadNote": "Reloading the page may bring it back, but loses the photo and details entered here."
   },
   "relative": {
@@ -51,14 +52,18 @@
     "goToMap": "Go to map",
     "goToLogin": "Go to login"
   },
+  "help": {
+    "title": "Help and contact",
+    "contact": "For questions, problems and requests to delete your account, write to us:"
+  },
   "errorBoundary": {
     "reloading": "Reloading app…",
     "title": "Something went wrong",
-    "description": "We could not keep the app running safely. Reload the app, or return to a stable starting point and try again.",
+    "description": "An unexpected error occurred. Reload the page and try again.",
     "reload": "Reload app",
     "goToMap": "Go to map",
     "goToLogin": "Go to login",
-    "shareTrace": "Share this diagnostic id if you contact support."
+    "shareTrace": "If you write to us ({{email}}), add this code."
   },
   "enums": {
     "ACTIVE": "Active",
@@ -80,7 +85,7 @@
     "HIGH_TRUST": "High trust",
     "MEDIUM_TRUST": "Medium trust",
     "LOW_TRUST": "Low trust",
-    "UNTRUSTED": "Untrusted",
+    "UNTRUSTED": "Very low trust",
     "HATCHBACK": "Hatchback",
     "ANY": "All vehicles"
   },
@@ -135,7 +140,7 @@
   },
   "accessDenied": {
     "title": "Access denied",
-    "forbidden": "Forbidden",
+    "forbidden": "Your account cannot open this page",
     "adminRequired": "This area requires an admin role.",
     "privilegedRequired": "This area requires a moderator or admin role.",
     "goToMap": "Go to map"
@@ -149,7 +154,7 @@
     "FILLED": "Filled",
     "EXPIRED": "Expired",
     "REJECTED": "Rejected",
-    "REVIEW_FAILED": "Review failed",
+    "REVIEW_FAILED": "Not reviewed in time",
     "UNKNOWN": "Unknown"
   },
   "freshness": {
@@ -186,7 +191,7 @@
   "verificationResult": {
     "AVAILABLE": "Available",
     "FILLED": "Filled",
-    "INVALID": "Invalid",
+    "INVALID": "No parking spot here",
     "ILLEGAL_OR_RISKY": "Illegal or risky",
     "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit"
   },
@@ -219,7 +224,7 @@
     "PARKING_FILLED_BY_USER": "Spot marked filled",
     "PENALTY_FAKE": "Penalty: fake content",
     "PENALTY_SPAM": "Penalty: spam",
-    "PENALTY_ILLEGAL_RISK": "Penalty: risky share"
+    "PENALTY_ILLEGAL_RISK": "Penalty: rejected share"
   },
   "unknownEnum": "Unknown",
   "communityWarning": {

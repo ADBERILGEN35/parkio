@@ -5,8 +5,8 @@
 # Scope: typecheck + lint + unit tests + focused Mobile-v2 suite + expo-doctor.
 # Release APK/AAB builds remain on EAS (see mobile-v2 / legacy eas.json).
 #
-# Path-filtered to mobile apps, shared packages and the shared install inputs (lockfile,
-# workspace overrides, patches) so unrelated PRs stay fast.
+# Path-filtered to mobile apps, shared packages, the shared install inputs (lockfile,
+# workspace overrides, patches) and the web files that phone tests read, so unrelated PRs stay fast.
 # Retries remain disabled (jest / expo-doctor defaults; no retry: flags).
 
 name: Mobile CI
@@ -22,6 +22,10 @@ on:
       - "frontend/pnpm-lock.yaml"
       - "frontend/pnpm-workspace.yaml"
       - "frontend/patches/**"
+      # Phone tests compare their texts and links with these (scripts/ci/test_workflow_path_filters.py).
+      - "frontend/apps/web/src/i18n/locales/*/parking.json"
+      - "frontend/apps/web/src/pages/RegisterPage.tsx"
+      - "web/marketing/**"
       - ".github/workflows/mobile-ci.yml"
   push:
     branches: [api, master]
@@ -34,6 +38,10 @@ on:
       - "frontend/pnpm-lock.yaml"
       - "frontend/pnpm-workspace.yaml"
       - "frontend/patches/**"
+      # Phone tests compare their texts and links with these (scripts/ci/test_workflow_path_filters.py).
+      - "frontend/apps/web/src/i18n/locales/*/parking.json"
+      - "frontend/apps/web/src/pages/RegisterPage.tsx"
+      - "web/marketing/**"
       - ".github/workflows/mobile-ci.yml"
   workflow_dispatch:
 

@@ -1,10 +1,14 @@
 import { Stack } from 'expo-router';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { useTheme } from '@/theme/ThemeProvider';
+
+const pageLayout = pageColumn(['camera']);
 
 export default function ShareLayout() {
   const theme = useTheme();
   return (
     <Stack
+      screenLayout={pageLayout}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },

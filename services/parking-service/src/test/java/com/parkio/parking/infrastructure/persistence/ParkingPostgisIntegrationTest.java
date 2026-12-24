@@ -97,7 +97,7 @@ class ParkingPostgisIntegrationTest {
                 """
                 SELECT indexdef FROM pg_indexes
                 WHERE tablename = 'parking_spots'
-                  AND indexname = 'idx_parking_spots_location'
+                  AND indexname = 'idx_parking_spots_location_live'
                 """,
                 String.class))
                 .containsIgnoringCase("USING gist");

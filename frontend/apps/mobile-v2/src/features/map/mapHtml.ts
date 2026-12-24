@@ -73,6 +73,17 @@ export interface MapHtmlOptions {
    * already replaced (theme change, retry).
    */
   documentId?: string;
+  /** Language of the page, so that a screen reader reads it with the right voice. */
+  language?: string;
+  /** What a screen reader calls the map and what is on it; without them it hears MapLibre's English. */
+  labels?: MapHtmlLabels;
+}
+
+export interface MapHtmlLabels {
+  map: string;
+  toggleAttribution: string;
+  userLocation: string;
+  approximateUserLocation: string;
 }
 
 export interface MapSpotMarker {
@@ -129,6 +140,12 @@ export function buildMapHtml(options: MapHtmlOptions): string {
   const styleJson = safeJsonForHtmlScript(style);
   const colorsJson = safeJsonForHtmlScript(colors);
   const interactive = options.interactiveSpots !== false;
+  const { labels } = options;
+  const mapLocaleJson = safeJsonForHtmlScript(
+    labels
+      ? { 'Map.Title': labels.map, 'AttributionControl.ToggleAttribution': labels.toggleAttribution }
+      : {},
+  );
 
   const canvasFilter =
     mode === 'dark'
@@ -140,11 +157,11 @@ export function buildMapHtml(options: MapHtmlOptions): string {
   const maplibreJs = MAPLIBRE_RUNTIME_JS;
 
   return `<!DOCTYPE html>
-<html>
+<html${options.language ? ` lang="${options.language}"` : ''}>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: https://a.tile.openstreetmap.org https://b.tile.openstreetmap.org https://c.tile.openstreetmap.org; connect-src https://a.tile.openstreetmap.org https://b.tile.openstreetmap.org https://c.tile.openstreetmap.org; worker-src blob:; child-src blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; navigate-to 'none';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: https://tile.openstreetmap.org; connect-src https://tile.openstreetmap.org; worker-src blob:; child-src blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; navigate-to 'none';" />
   <style>${maplibreCss}</style>
   <script>${maplibreJs}</script>
   <style>
@@ -167,6 +184,8 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       border: 2.5px solid #ffffff;
       box-shadow: 0 4px 14px rgba(0,0,0,0.16);
     }
+    /* The pins are 34px: a clear edge takes presses on 44px, the least a finger needs. */
+    .pk-spot-pin::before, .pk-muni-pin::before { content: ''; position: absolute; inset: -5px; }
     .pk-spot-p {
       font: 700 15px/1 -apple-system, 'Inter', system-ui, sans-serif;
       letter-spacing: -0.02em;
@@ -260,6 +279,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       --muni-accent: ${colors.municipal};
     }
     .pk-muni-pin {
+      position: relative;
       width: 34px; height: 34px; border-radius: 10px;
       display: flex; align-items: center; justify-content: center;
       background: var(--muni-accent); color: var(--muni-glyph);
@@ -312,6 +332,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
       var COLORS = ${colorsJson};
       var INTERACTIVE = ${interactive ? 'true' : 'false'};
       var DOCUMENT_ID = ${safeJsonForHtmlScript(options.documentId ?? '')};
+      var LABELS = ${safeJsonForHtmlScript(labels ?? null)};
       function withDocument(message) {
         if (DOCUMENT_ID) message.doc = DOCUMENT_ID;
         return message;
@@ -359,6 +380,7 @@ export function buildMapHtml(options: MapHtmlOptions): string {
           zoom: ${camera.zoom},
           interactive: ${options.interactive !== false},
           attributionControl: { compact: true },
+          locale: ${mapLocaleJson},
           dragRotate: false,
           pitchWithRotate: false,
           touchPitch: false,
@@ -713,7 +735,12 @@ export function buildMapHtml(options: MapHtmlOptions): string {
         } else {
           userMarker.setLngLat([loc.lng, loc.lat]);
         }
-        userMarker.getElement().classList.toggle('pk-user-approx', Boolean(approximate));
+        var dot = userMarker.getElement();
+        dot.classList.toggle('pk-user-approx', Boolean(approximate));
+        if (LABELS) {
+          dot.setAttribute('role', 'img');
+          dot.setAttribute('aria-label', approximate ? LABELS.approximateUserLocation : LABELS.userLocation);
+        }
       }
 
       map.on('click', function () { post({ type: 'mapTap' }); });

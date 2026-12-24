@@ -20,9 +20,11 @@ const mockMap = {
   setDestinationMarker: jest.fn(),
   flyTo: jest.fn(),
   fitBounds: jest.fn(),
+  retry: jest.fn(),
 };
 let mockMapProps: {
   onReady?: () => void;
+  onError?: (code: string) => void;
   initialCenter?: { lat: number; lng: number };
   initialZoom?: number;
   onMunicipalTap?: (id: string) => void;
@@ -283,6 +285,24 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(lastQueryOrigin()).toContain(String(DEFAULT_MAP_CENTER.lat));
   });
 
+  it('stays with the covered city when a position that was asked for before arrives', async () => {
+    let deliver: (position: LatLng) => void = () => undefined;
+    const refresh = jest.fn(() => new Promise<LatLng>((resolve) => { deliver = resolve; }));
+    mockUseQuery.mockReturnValue(answer([]));
+    mockLocation = location({ refresh });
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+    fireEvent.press(screen.getByRole('button', { name: 'Konumuma git' }));
+    fireEvent.press(screen.getByRole('button', { name: "İzmir'i göster" }));
+    mockMap.flyTo.mockClear();
+
+    await act(async () => deliver(HOME));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(mockMap.flyTo).not.toHaveBeenCalled();
+    expect(lastQueryOrigin()).toContain(String(DEFAULT_MAP_CENTER.lat));
+  });
+
   it('centres a picked place and the user below the cards, as the fitted frame does', async () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -385,6 +405,33 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(screen.getByRole('button', { name: tr['common.retry'] })).toBeOnTheScreen();
   });
 
+  // MB-27: the signed-in map lists its results when it cannot be drawn; here nothing was left.
+  it('lists the car parks when the map cannot start, until it is back', () => {
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onError?.('webgl-unsupported'));
+
+    expect(screen.getByText('Yakındaki park yerleri')).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: /^Sentetik Otopark, / }));
+    expect(screen.getByText(tr['publicExplore.preview.viewDetails'])).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByRole('button', { name: tr['map.list.retryMap'] }));
+    expect(mockMap.retry).toHaveBeenCalledTimes(1);
+    act(() => mockMapProps.onReady?.());
+    expect(screen.queryByText('Yakındaki park yerleri')).toBeNull();
+  });
+
+  it('asks again from the list when the search has failed as well', () => {
+    const refetch = jest.fn();
+    mockUseQuery.mockReturnValue(
+      answer([], { data: undefined, error: new Error('down'), isError: true, isSuccess: false, refetch }),
+    );
+    renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onError?.('timeout'));
+
+    fireEvent.press(screen.getByTestId('map-list-retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for the answer of the new place before deciding it is empty', () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());
@@ -423,6 +470,26 @@ describe('PublicExploreScreen map behaviour', () => {
       expect.objectContaining({ lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng }),
     );
     expect(screen.getByText('Konumunuz alınamadı. Bir yer arayarak devam edebilirsiniz.')).toBeTruthy();
+  });
+
+  // MB-21
+  it('shows that it is looking, and says after ten seconds that no position came', async () => {
+    jest.useFakeTimers();
+    try {
+      const never = jest.fn(() => new Promise(() => undefined));
+      mockLocation = location({ request: never, refresh: never });
+      renderWithProviders(<PublicExploreScreen />);
+      const button = () => screen.getByRole('button', { name: 'Konumuma git' });
+      fireEvent.press(button());
+      expect(button()).toBeBusy();
+      expect(screen.queryByText(tr['publicExplore.location.unavailable'])).toBeNull();
+
+      await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
+      expect(screen.getByText(tr['publicExplore.location.unavailable'])).toBeOnTheScreen();
+      expect(button()).not.toBeBusy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('stops saying "near you" once the only fix is old', () => {

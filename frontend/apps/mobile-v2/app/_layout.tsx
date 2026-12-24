@@ -12,12 +12,14 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View, type AppStateStatus } from 'react-native';
 import { FloatingOfflinePill } from '@/components/feedback/FloatingOfflinePill';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
 import { installGlobalErrorHandlers } from '@/services/appErrors';
 import { sendUnsentLocale } from '@/services/accountLocale';
 import { bootstrapSession } from '@/services/auth';
+import { UpdateRequiredScreen } from '@/features/app-update/UpdateRequiredScreen';
 import { useSessionRestoreRetry } from '@/features/auth/useSessionRestoreRetry';
 import { watchAccountLeaves } from '@/features/auth/perUserState';
 import {
@@ -36,6 +38,7 @@ import {
   resumePushTokenRelease,
 } from '@/services/pushNotifications';
 import { useAuthStore } from '@/state/authStore';
+import { useClientUpdateStore } from '@/state/clientUpdateStore';
 import { useOnboardingStore } from '@/state/onboardingStore';
 import { useAppIconUnreadBadge } from '@/features/notifications/unreadNotifications';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
@@ -56,6 +59,8 @@ export { RootErrorBoundary as ErrorBoundary } from '@/providers/AppErrorBoundary
 
 // Keep the native splash up until fonts + session restore settle.
 void SplashScreen.preventAutoHideAsync();
+
+const pageLayout = pageColumn(['(onboarding)', '(auth)', '(public)', '(main)']);
 
 export default function RootLayout() {
   return (
@@ -78,6 +83,7 @@ function RootNavigator() {
   });
   const authStatus = useAuthStore((s) => s.status);
   const onboardingHydrated = useOnboardingStore((s) => s.hydrated);
+  const updateRequired = useClientUpdateStore((s) => s.required);
   const [handledTapsLoaded, setHandledTapsLoaded] = useState(false);
   useSessionRestoreRetry();
 
@@ -144,7 +150,8 @@ function RootNavigator() {
   // Notification taps (including the cold-start one) deep-link into an
   // allow-listed route for the current role set. Each tap is routed once (#686):
   // - One listener for the app's lifetime. It subscribes once the Stack is mounted (a route pushed
-  //   before the navigator exists throws) and the taps routed before a restart are loaded.
+  //   before the navigator exists throws) and the taps routed before a restart are loaded. The page
+  //   that asks for an update takes the Stack's place, so a tap waits while it shows.
   // - A tap opens only for a signed-in session, with the roles read as it opens. A session refresh
   //   replaces `user` (about every 15 minutes) and subscribes nothing again.
   // - A tap made while signed out or suspended is dropped, so it never opens for whoever signs in
@@ -152,7 +159,7 @@ function RootNavigator() {
   const pendingTap = useRef<string | null>(null);
   const openPendingTap = useCallback(() => {
     const route = pendingTap.current;
-    if (route === null) return;
+    if (route === null || useClientUpdateStore.getState().required) return;
     const { status, user } = useAuthStore.getState();
     if (status === 'authenticated' && user) {
       pendingTap.current = null;
@@ -164,7 +171,7 @@ function RootNavigator() {
       pendingTap.current = null;
     }
   }, [router]);
-  const tapsReady = ready && handledTapsLoaded;
+  const tapsReady = ready && handledTapsLoaded && !updateRequired;
   useEffect(() => {
     if (!tapsReady) return undefined;
     return addNotificationTapListener((route) => {
@@ -174,7 +181,7 @@ function RootNavigator() {
   }, [tapsReady, openPendingTap]);
   useEffect(() => {
     openPendingTap();
-  }, [authStatus, openPendingTap]);
+  }, [authStatus, updateRequired, openPendingTap]);
 
   // The unread count on the app icon, where the platform shows one (#686).
   useAppIconUnreadBadge(authStatus);
@@ -183,12 +190,22 @@ function RootNavigator() {
     return null;
   }
 
+  if (updateRequired) {
+    return (
+      <View style={styles.root}>
+        <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
+        <UpdateRequiredScreen />
+      </View>
+    );
+  }
+
   // Every touch keeps the current screen's active time running (it stops a minute after the last
   // interaction). The touch bubbles here from any screen, map included; nothing is captured.
   return (
     <View style={styles.root} onTouchStart={noteAnalyticsInteraction}>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
       <Stack
+        screenLayout={pageLayout}
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.colors.background },

@@ -69,6 +69,7 @@ function createLocation(overrides: Partial<LocationState> = {}): LocationState {
     position: { lat: 41.0082, lng: 28.9784 },
     accuracy: 12,
     getAccuracy: () => 12,
+    requestPermission: jest.fn(async () => true),
     request: jest.fn(async () => ({ lat: 41.0082, lng: 28.9784 })),
     refresh: jest.fn(async () => ({ lat: 41.0082, lng: 28.9784 })),
   };
@@ -273,6 +274,7 @@ describe('useStartParkingSession S1-P0-03', () => {
       status: 'denied',
       canAskAgain: false,
       getCanAskAgain: () => false,
+      requestPermission: jest.fn(async () => false),
       request: jest.fn(async () => null),
       position: null,
     });

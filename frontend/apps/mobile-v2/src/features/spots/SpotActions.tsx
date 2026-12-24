@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { onlineManager, useMutation, useQueryClient } from '@tanstack/react-query';
+import { onlineManager, skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
 import type {
   ParkingSessionResponse,
@@ -15,9 +15,10 @@ import { IconButton } from '@/components/ui/IconButton';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { parkingKeys } from '@/data/keys';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useT } from '@/i18n/LocaleProvider';
-import { describeApiError } from '@/lib/apiErrors';
+import { apiErrorCode, describeApiError } from '@/lib/apiErrors';
 import { parkingApi } from '@/services/api';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -115,6 +116,12 @@ export function SpotActions({
   const queryClient = useQueryClient();
   const { ownership } = useOwnSpot(spotId, viewerOwnsSpot);
   const isOwnSpot = ownership === 'own';
+  // Never read from the server, only kept: until sign-out, also when the sheet closes meanwhile.
+  const givenBack = useQuery<boolean>({
+    queryKey: parkingKeys.spotGivenBack(spotId),
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
   const ownReport = useSpotReport(spotId);
@@ -130,7 +137,7 @@ export function SpotActions({
     void queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession() });
   };
 
-  const verifyMutation = useMutation({
+  const verifyMutation = useSessionMutation({
     mutationFn: (result: VerificationResult) =>
       parkingApi.verifySpot(spotId, { result }, createIdempotencyKey()),
     onSettled: () => {
@@ -150,7 +157,7 @@ export function SpotActions({
     },
   });
 
-  const claimMutation = useMutation({
+  const claimMutation = useSessionMutation({
     mutationKey: parkingKeys.claimSpot(),
     mutationFn: async (): Promise<PublicSpot | undefined> => {
       const beforeClaim = await sessionBeforeClaim();
@@ -172,6 +179,9 @@ export function SpotActions({
       onActionDone?.();
     },
     onError: (error) => {
+      if (apiErrorCode(error) === 'SPOT_ALREADY_GIVEN_BACK') {
+        queryClient.setQueryData(parkingKeys.spotGivenBack(spotId), true);
+      }
       setClaimOpen(false);
       toast.show(describeApiError(error, t).message, 'error');
       invalidate();
@@ -230,13 +240,19 @@ export function SpotActions({
   const actionButtons = (
     <>
       <Button label={t('spot.verify')} size="md" onPress={() => setVerifyOpen(true)} style={styles.verify} />
-      <Button
-        label={t('spot.claim')}
-        size="md"
-        variant="tonal"
-        onPress={() => setClaimOpen(true)}
-        style={styles.claim}
-      />
+      {givenBack.data ? (
+        <AppText variant="bodySm" color={theme.colors.onSurfaceVariant} style={styles.refusal}>
+          {t('apiError.SPOT_ALREADY_GIVEN_BACK')}
+        </AppText>
+      ) : (
+        <Button
+          label={t('spot.claim')}
+          size="md"
+          variant="tonal"
+          onPress={() => setClaimOpen(true)}
+          style={styles.claim}
+        />
+      )}
     </>
   );
 
@@ -319,6 +335,8 @@ const styles = StyleSheet.create({
   // label is cut off on a 360 pt screen while "Doğrula" has room to spare.
   verify: { flexGrow: 1, paddingHorizontal: 10 },
   claim: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 10 },
+  // Beside the verify button, on two lines; below it where a large text size leaves no room.
+  refusal: { flexGrow: 1, flexShrink: 1, flexBasis: 160, alignSelf: 'center' },
   flex: { flex: 1 },
   flexGrow: { flexGrow: 1, flexBasis: 0 },
 });

@@ -61,25 +61,38 @@ public interface ParkingSessionRepository {
 
     /**
      * ACTIVE sessions whose confirmation heartbeat and start are both at or before the
-     * given thresholds, oldest confirmation first. Used by the stale auto-complete job.
+     * given thresholds, oldest confirmation first. Used by the stale auto-complete job
+     * while reminders are off.
      */
     List<ParkingSession> findStaleActiveCandidates(
             Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit);
 
     /**
-     * ACTIVE sessions eligible for a specific reminder stage (exact current stage match),
-     * oldest confirmation first.
-     *
-     * @param currentReminderStage wire value of the stage already reached (0 before FIRST,
-     *                             1 before SECOND)
-     * @param confirmedAtOrBefore confirmation anchor must be at or before this instant
-     * @param startedAtOrBefore optional start ceiling; null skips the startedAt predicate
+     * The same while reminders are on: only sessions whose second reminder went out at or before
+     * {@code secondReminderAtOrBefore}. The others must stay out of the page, because a page without a
+     * success ends the run.
      */
-    List<ParkingSession> findReminderCandidates(
-            int currentReminderStage,
+    List<ParkingSession> findRemindedStaleCandidates(
+            Instant secondReminderAtOrBefore,
             Instant confirmedAtOrBefore,
             Instant startedAtOrBefore,
             int limit);
+
+    /**
+     * ACTIVE sessions without a reminder since their last confirmation, which is at or before
+     * {@code confirmedAtOrBefore}, oldest confirmation first. A session confirmed at or before
+     * {@code secondDueAtOrBefore} is left out: its second reminder is due, and it gets only that one.
+     */
+    List<ParkingSession> findFirstReminderCandidates(
+            Instant confirmedAtOrBefore, Instant secondDueAtOrBefore, int limit);
+
+    /**
+     * ACTIVE sessions without a second reminder, whether or not the first one went out, whose
+     * confirmation heartbeat and start are both at or before the given thresholds, oldest
+     * confirmation first.
+     */
+    List<ParkingSession> findSecondReminderCandidates(
+            Instant confirmedAtOrBefore, Instant startedAtOrBefore, int limit);
 
     /** Approximate ACTIVE session count for gauges. */
     long countByStatus(ParkingSessionStatus status);

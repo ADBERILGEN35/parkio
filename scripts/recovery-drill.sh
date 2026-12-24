@@ -12,7 +12,9 @@
 #                   survives the host loss); primary stack: auth with durable recording into it,
 #                   eight participants with live erasure (docker/docker-compose.recovery-drill.yml)
 #   P1  seed        users A, B, C, D registered through auth's API; one synthetic row per
-#                   participant and a media object each; A erased through DELETE /api/v1/account
+#                   participant and a photo with its small copy each (B's under B's id, as earlier
+#                   versions stored it); one object that no media row names; A erased through
+#                   DELETE /api/v1/account
 #   P2  backup      scripts/backup-hosted-beta.sh (databases + MinIO, disposable passphrase)
 #   P3  erasures    B erased; one checkpoint with the real ErasureCheckpointProducer (Gradle task
 #                   recoveryDrillTool, test classpath only); C erased (pending above the
@@ -21,7 +23,8 @@
 #   P5  fresh env   scripts/restore-isolated-fixture.sh up --with-minio (internal network, ticket)
 #   P6  negatives   missing, corrupt, gap and frontier-less evidence: restore-hosted-beta.sh exits
 #                   3, nothing decrypted or applied, no trusted set and no gate
-#   P7  apply       restore-hosted-beta.sh with the bundle: verified before decrypt, then applied
+#   P7  apply       restore-hosted-beta.sh with the bundle: verified before decrypt, then applied;
+#                   the object that no media row names is left out
 #   P8  replay      scripts/recovery-replay.sh up, run: attempt X with all participants (COMPLETE)
 #   P9  checks      A, B, C erased in auth and absent from every participant, their media objects
 #                   gone; D present everywhere; one SUCCESS restore ACK per user and participant
@@ -35,7 +38,7 @@
 # RPO(erasures) = durably recorded erasures the replay did not apply (expected 0). Not covered:
 # Slack replay and the NR budget (#101/#103/#104 HOLD); no time-based coverage is claimed.
 #
-# --build builds the nine service images from this checkout, one at a time, tagged
+# --build builds the jars of this checkout in one Gradle run and then the nine service images, tagged
 # parkio/<service>:TAG (default drill-<commit>); without it the images must exist. Nothing is
 # pushed. MINIO_IMAGE / MINIO_MC_IMAGE override the pinned MinIO images (local runs only).
 # Exit 0 only when every check passed.
@@ -46,7 +49,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HELPER="${ROOT}/scripts/lib/recovery-drill.py"
 
 usage() {
-  sed -n '2,41p' "$0"
+  sed -n '2,44p' "$0"
   exit 2
 }
 
@@ -113,7 +116,7 @@ PG_SERVICES=(postgres-auth postgres-gateway postgres-user postgres-parking postg
   postgres-notification postgres-moderation postgres-analytics postgres-ai-validation)
 PARTICIPANTS=(user parking media gamification notification moderation ai-validation analytics)
 USERS=(a b c d)
-declare -A UID_OF EMAIL_OF MEDIA_KEY_OF
+declare -A UID_OF EMAIL_OF MEDIA_KEYS_OF
 
 fact() { printf '%s\t%s\n' "$1" "$2" >> "${EVIDENCE}/facts.tsv"; }
 check() {
@@ -154,6 +157,11 @@ psql_restored() {  # psql_restored DB  (SQL on stdin)
 }
 db_of() {
   case "$1" in ai-validation) echo parkio_aivalidation ;; *) echo "parkio_$1" ;; esac
+}
+put_media_object() {  # put_media_object KEY CONTENT  (into the primary's media bucket)
+  MC_HOST_src="http://$(env_get MINIO_ROOT_USER):$(env_get MINIO_ROOT_PASSWORD)@minio:9000" \
+    docker run --rm -i --network "${PRIMARY}-backend" -e MC_HOST_src -e "TARGET=src/${MEDIA_BUCKET}/$1" \
+    --entrypoint /bin/sh "${MC_IMAGE}" -c 'mc pipe "${TARGET}"' <<< "$2" > /dev/null
 }
 
 cleanup() {
@@ -221,10 +229,9 @@ fact host "$(uname -sr) cpus=$(nproc) memGiB=$(awk '/MemTotal/ {printf "%.1f", $
 
 # ---------------------------------------------------------------------------------------------
 phase "P0-setup"
-# One PostgreSQL client for dump and restore: the isolated restore runs psql inside the target,
-# which must carry PostGIS for parking (POSTGIS_IMAGE, PostgreSQL 16.4). The other databases run
-# the same 16.4 release, so their pg_dump writes nothing that client cannot read (16.10 and later
-# emit \restrict).
+# The isolated restore runs psql inside the target, which must carry PostGIS for parking (POSTGIS_IMAGE).
+# That client must know what every pg_dump writes (16.10 and later emit \restrict), so no database here
+# may run a newer release than the target.
 POSTGIS_IMAGE="$(sed -n 's/^POSTGIS_IMAGE=//p' "${ROOT}/docker/.env.example")"
 POSTGRES_IMAGE="postgres:16.4-alpine"
 python3 "${HELPER}" env-file --example "${ROOT}/docker/.env.example" --out "${ENV_FILE}" --jwt-key \
@@ -248,9 +255,16 @@ if [ "${BUILD}" -eq 1 ]; then
   export DRILL_OFFHOST_NETWORK=unused DRILL_TRUST_FILE="${TRUST}" DRILL_OFFHOST_MINIO=unused \
     DRILL_EVIDENCE_BUCKET=unused DRILL_OFFHOST_ACCESS_KEY=unused DRILL_OFFHOST_SECRET_KEY=unused \
     DRILL_PRODUCER_KEY_ID=unused
+  echo "  building the service jars"
+  (cd "${ROOT}" && bash gradle/image-build.sh bootJar --no-daemon) > "${LOGS}/build-jars.log" 2>&1
+  # Each image takes its jar from that run; its own Gradle stage would need two minutes more. The model holds
+  # the disposable secrets, so it stays in the work directory.
+  compose_primary config --format json > "${WORK}/compose-model.json"
+  python3 "${ROOT}/scripts/ci/gradle_ro_dep_cache.py" compose-jars "${WORK}/compose-model.json" \
+    "${WORK}/service-jars" --out "${WORK}/service-jars.json" >> "${LOGS}/build-jars.log" 2>&1
   for service in "${APPS[@]}"; do
     echo "  building ${service}"
-    compose_primary build "${service}" > "${LOGS}/build-${service}.log" 2>&1
+    compose_primary -f "${WORK}/service-jars.json" build "${service}" > "${LOGS}/build-${service}.log" 2>&1
   done
 fi
 for service in "${APPS[@]}"; do
@@ -268,8 +282,9 @@ docker network create --label "${LABEL}" "${OFFHOST}" >/dev/null
 MINIO_ROOT_USER="${DRILL_OFFHOST_ACCESS_KEY}" MINIO_ROOT_PASSWORD="${DRILL_OFFHOST_SECRET_KEY}" \
   docker run -d --name "${OFFHOST}" --network "${OFFHOST}" --network-alias "${OFFHOST}" --label "${LABEL}" \
   -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD -p 127.0.0.1::9000 "${MINIO_IMAGE}" server /data >/dev/null
+# Not /ready: that answers 200 from the first moment, before a bucket can be made.
 for _ in $(seq 1 60); do
-  docker exec "${OFFHOST}" curl -fsS http://localhost:9000/minio/health/ready >/dev/null 2>&1 && break
+  docker exec "${OFFHOST}" curl -fsS http://localhost:9000/minio/health/cluster >/dev/null 2>&1 && break
   sleep 1
 done
 MC_HOST_off="http://${DRILL_OFFHOST_ACCESS_KEY}:${DRILL_OFFHOST_SECRET_KEY}@${OFFHOST}:9000" \
@@ -341,20 +356,31 @@ INSERT INTO ai_validation_results (id, media_id, requested_by_user_id, status, e
   legal_risk_score, image_quality_score, ai_confidence)
 VALUES (gen_random_uuid(), gen_random_uuid(), '${uid}', 'COMPLETED', 50, 10, 80, 70);
 SQL
-  key="media/${uid}/$(python3 -c 'import uuid; print(uuid.uuid4())').png"
-  MEDIA_KEY_OF[${user}]="${key}"
+  # As media-service stores a photo: a random folder with the photo and its small copy, whose write stays on
+  # record. Earlier versions used the owner's id as the folder and kept no such record.
+  folder="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+  [ "${user}" != "b" ] || folder="${uid}"
+  key="media/${folder}/$(python3 -c 'import uuid; print(uuid.uuid4())')"
+  MEDIA_KEYS_OF[${user}]="${key}.png ${key}-small.png"
   content="drill-${RUN}-${user}"
-  MC_HOST_src="http://$(env_get MINIO_ROOT_USER):$(env_get MINIO_ROOT_PASSWORD)@minio:9000" \
-    docker run --rm -i --network "${PRIMARY}-backend" -e MC_HOST_src -e "TARGET=src/${MEDIA_BUCKET}/${key}" \
-    --entrypoint /bin/sh "${MC_IMAGE}" -c 'mc pipe "${TARGET}"' <<< "${content}" > /dev/null
+  put_media_object "${key}.png" "${content}"
+  put_media_object "${key}-small.png" "${content}"
   size="$(printf '%s\n' "${content}" | wc -c | tr -d ' ')"
   sha="$(printf '%s\n' "${content}" | sha256sum | cut -d' ' -f1)"
   psql_primary media parkio_media <<SQL
-INSERT INTO media_files (id, owner_user_id, bucket_name, object_key, content_type, file_size, checksum, status)
-VALUES (gen_random_uuid(), '${uid}', '${MEDIA_BUCKET}', '${key}', 'image/png', ${size}, '${sha}', 'READY');
+INSERT INTO media_files (id, owner_user_id, bucket_name, object_key, small_object_key, content_type, file_size,
+  checksum, status)
+VALUES (gen_random_uuid(), '${uid}', '${MEDIA_BUCKET}', '${key}.png', '${key}-small.png', 'image/png', ${size},
+  '${sha}', 'READY');
+INSERT INTO media_object_writes (id, owner_user_id, bucket_name, object_key, state, created_at, updated_at)
+SELECT gen_random_uuid(), '${uid}', '${MEDIA_BUCKET}', '${key}-small.png', 'APPLIED', now(), now()
+WHERE '${user}' <> 'b';
 SQL
 done
-check "seed: one synthetic row per participant and one media object per user" PASS "users=4"
+# An upload that ends between the dump of the media database and the copy of the bucket is in the copy only.
+UNNAMED_MEDIA_KEY="media/$(python3 -c 'import uuid; print(uuid.uuid4().hex)')/$(python3 -c 'import uuid; print(uuid.uuid4())').png"
+put_media_object "${UNNAMED_MEDIA_KEY}" "drill-${RUN}-unnamed"
+check "seed: one synthetic row per participant and one photo with its small copy per user" PASS "users=4"
 
 erase() {  # erase USER: DELETE /api/v1/account, then wait until COMPLETE and DURABLY_RECORDED
   local user="$1" uid="${UID_OF[$1]}" state=""
@@ -386,6 +412,8 @@ STAMP="$(basename "${STAMP_DIR}")"
 fact backupStamp "${STAMP}"
 fact backupManifestTimestamp "$(jq -r '.timestamp' "${STAMP_DIR}/backup-manifest.json")"
 cp "${STAMP_DIR}/backup-manifest.json" "${EVIDENCE}/backup-manifest.json"
+expect "backup: the copy of the bucket holds the photos of B, C and D and the object no row names" \
+  "$(jq -r '.minio.objectCount' "${STAMP_DIR}/backup-manifest.json")" "7"
 expect "backup: the erasure ledger holds A's tombstone" \
   "$(jq -r --arg id "${UID_OF[a]}" '[.[] | select(.authUserId == $id)] | length' "${STAMP_DIR}/erasure-tombstones.json")" "1"
 
@@ -438,6 +466,13 @@ iso_mc() {  # mc against the ticket's MinIO, from a container on its internal ne
     --resolve-minio)"
   MC_HOST_iso="$(python3 -c 'import json, sys; m = json.load(sys.stdin); print("http://%s:%s@%s:9000" % (m["user"], m["password"], m["aliasHost"]))' <<< "${resolved}")" \
     docker run --rm --network "${ISO_NETWORK}" -e MC_HOST_iso --entrypoint mc "${MC_IMAGE}" "$@"
+}
+media_versions() {  # media_versions KEY...: versions of these objects in the restored bucket
+  local key count=0
+  for key in "$@"; do
+    count=$(( count + $( { iso_mc ls --versions "iso/${ISO_BUCKET}/${key}" 2>/dev/null || true; } | grep -c . || true) ))
+  done
+  echo "${count}"
 }
 untouched() {  # what the isolated targets hold: tables of auth and parking, and MinIO buckets
   local tables
@@ -495,6 +530,11 @@ expect "apply: the expose gate is CLOSED after the restore" "$(jq -r '.state' "$
 expect "apply: the trusted set holds A, B and C" \
   "$(jq -r '[.erasureSet.entries[].authUserId] | sort | join(",")' "${RECOVERY_X}/trusted-erasure-set.json")" \
   "$(printf '%s\n' "${UID_OF[a]}" "${UID_OF[b]}" "${UID_OF[c]}" | sort | paste -sd, -)"
+# Unquoted on purpose: a user's keys are one word each.
+# shellcheck disable=SC2086
+expect "apply: the restored bucket holds the photos of B, C and D and not the object no row names" \
+  "$(media_versions ${MEDIA_KEYS_OF[b]} ${MEDIA_KEYS_OF[c]} ${MEDIA_KEYS_OF[d]}) $(media_versions "${UNNAMED_MEDIA_KEY}")" \
+  "6 0"
 expect "apply: B and C are back in the restored copy before the replay" \
   "$(echo "SELECT count(*) FROM auth_users WHERE status = 'ACTIVE' AND id IN ('${UID_OF[b]}', '${UID_OF[c]}');" \
     | psql_restored parkio_auth)" "2"
@@ -523,7 +563,7 @@ expect "replay X: COMPLETE (exit 0)" "rc=${rc} $(jq -r '.status' "${VERDICT_X}")
 phase "P9-checks"
 for user in a b c d; do
   uid="${UID_OF[${user}]}"
-  if [ "${user}" = "d" ]; then want_auth="ACTIVE/t"; want_rows=1; want_object=1; else want_auth="ERASED/f"; want_rows=0; want_object=0; fi
+  if [ "${user}" = "d" ]; then want_auth="ACTIVE/t"; want_rows=1; want_objects=2; else want_auth="ERASED/f"; want_rows=0; want_objects=0; fi
   expect "auth: ${user^^}" "$(echo "SELECT status || '/' || (email = '${EMAIL_OF[${user}]}')::text::char FROM auth_users WHERE id = '${uid}';" \
     | psql_restored parkio_auth)" "${want_auth}"
   rows=""
@@ -547,9 +587,9 @@ for user in a b c d; do
   want=""
   for participant in "${PARTICIPANTS[@]}"; do want="${want}${participant}=${want_rows} "; done
   expect "participants: ${user^^}" "${rows% }" "${want% }"
-  objects="$( { iso_mc ls --versions "iso/${ISO_BUCKET}/${MEDIA_KEY_OF[${user}]}" 2>/dev/null || true; } \
-    | grep -c . || true)"
-  expect "media object versions in the restored bucket: ${user^^}" "${objects}" "${want_object}"
+  # shellcheck disable=SC2086
+  expect "media object versions in the restored bucket: ${user^^}" "$(media_versions ${MEDIA_KEYS_OF[${user}]})" \
+    "${want_objects}"
 done
 acks="$(echo "SELECT service_name || '=' || count(*) FROM erasure_restore_acks
   WHERE recovery_attempt_id = '${ATTEMPT_X}' AND status = 'SUCCESS' GROUP BY service_name ORDER BY service_name;" \

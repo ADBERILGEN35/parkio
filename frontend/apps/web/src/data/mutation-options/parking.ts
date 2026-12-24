@@ -5,15 +5,19 @@ import type { ParkioSdk } from '@/app/sdk';
 import { parkingKeys, reportsKeys } from '@/data/keys';
 import {
   applyParkingSpotUpdate,
+  applyWithdrawnSpot,
   syncAfterSpotCreate,
   syncAfterSpotLifecycleMutation,
 } from '@/data/parking/spotCache';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
+import { isWithdrawn } from '@/data/parking/spotWithdrawal';
 
 /** Answers that leave open whether the command ran: a retry must be recognised as the same one. */
 const UNSETTLED_KINDS = new Set(['network', 'timeout', 'server', 'rate-limit', 'cancellation']);
 /** The first request with this key is still running: the retry must ask for its outcome. */
 const IN_PROGRESS_CODES = new Set(['IDEMPOTENCY_REQUEST_IN_PROGRESS']);
+/** Failures behind which the server may have run the command all the same. */
+const LOST_ANSWER_KINDS = new Set(['network', 'timeout', 'server']);
 const intentKeys = new Map<string, string>();
 
 /**
@@ -86,6 +90,28 @@ export function createClaimSpotMutationOptions(
         queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession(), refetchType: 'none' }),
       );
     },
+  };
+}
+
+export function createWithdrawSpotMutationOptions(
+  sdk: ParkioSdk,
+  queryClient: QueryClient,
+  spotId: string,
+  isStillSignedIn: () => boolean,
+) {
+  return {
+    mutationFn: async (): Promise<Spot> => {
+      try {
+        return await sdk.parkingApi.withdrawSpot(spotId);
+      } catch (error) {
+        if (!isParkioSdkError(error) || !LOST_ANSWER_KINDS.has(error.kind) || !isStillSignedIn()) throw error;
+        // The spot itself says whether the command arrived.
+        const own = await sdk.parkingApi.getMySpot(spotId).catch(() => null);
+        if (own && isWithdrawn(own)) return own;
+        throw error;
+      }
+    },
+    onSuccess: (withdrawn: Spot) => applyWithdrawnSpot(queryClient, withdrawn),
   };
 }
 

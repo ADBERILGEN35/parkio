@@ -7,6 +7,7 @@ import com.parkio.parking.domain.place.DestinationSource;
 import com.parkio.parking.domain.place.PlaceIdentity;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class GeocodeDestinationBinderTest {
@@ -34,6 +35,18 @@ class GeocodeDestinationBinderTest {
                 .contains(PlaceIdentity.osmNominatim("314159"));
         assertThat(destination.placeIdentityOptional().orElseThrow().canonicalKey())
                 .isEqualTo("osm-nominatim:314159");
+    }
+
+    /** Its id is one of ours and says nothing to OpenStreetMap. */
+    @Test
+    void aCarParkHasNoIdentityAtTheProvider() {
+        UUID carPark = UUID.fromString("00000000-0000-0000-0000-00000000ca12");
+
+        Destination destination = binder.bind(new GeocodeResult("car-park:" + carPark, "Pelikan, İzmir", "Pelikan",
+                "İzmir", 38.4499, 27.1129, "İzmir", carPark)).orElseThrow();
+
+        assertThat(destination.label()).isEqualTo("Pelikan");
+        assertThat(destination.placeIdentityOptional()).isEmpty();
     }
 
     @Test

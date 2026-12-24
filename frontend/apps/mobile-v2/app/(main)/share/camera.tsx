@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Image, StyleSheet, View } from 'react-native';
+import { AppState, Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, PermissionStatus, useCameraPermissions } from 'expo-camera';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
@@ -131,10 +131,12 @@ export default function ShareCameraScreen() {
 
   // A photo picked from the gallery is shown for use also without the camera permission.
   if (!permission.granted && !captured) {
-    const settingsOnly = !permission.canAskAgain;
+    // Before the system's first question the page has only the button that leads to it (App Store).
+    const firstQuestion = permission.status === PermissionStatus.UNDETERMINED;
+    const settingsOnly = !firstQuestion && !permission.canAskAgain;
     return (
       <SafeAreaView style={styles.root}>
-        <View style={styles.permissionWrap}>
+        <ScrollView contentContainerStyle={styles.permissionWrap}>
           <AppText variant="titleLg" color="#E7ECF7" align="center">
             {t('share.camera.permissionTitle')}
           </AppText>
@@ -142,15 +144,19 @@ export default function ShareCameraScreen() {
             {t('share.camera.permissionBody')}
           </AppText>
           <Button
-            label={settingsOnly ? t('map.permission.openSettings') : t('common.allow')}
+            label={settingsOnly ? t('map.permission.openSettings') : t('common.next')}
             onPress={() => {
               // The system shows no dialog once the permission is refused for good.
               void (settingsOnly ? openAppSettings() : requestPermission());
             }}
           />
-          <Button label={t('share.source.gallery')} variant="ghost" onPress={pickFromGallery} />
-          <Button label={t('common.back')} variant="ghost" onPress={() => router.back()} />
-        </View>
+          {firstQuestion ? null : (
+            <>
+              <Button label={t('share.source.gallery')} variant="ghost" onPress={pickFromGallery} />
+              <Button label={t('common.back')} variant="ghost" onPress={() => router.back()} />
+            </>
+          )}
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -299,5 +305,5 @@ const styles = StyleSheet.create({
   },
   shutterInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#FFFFFF' },
   previewActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  permissionWrap: { flex: 1, justifyContent: 'center', padding: 28, gap: 12 },
+  permissionWrap: { flexGrow: 1, justifyContent: 'center', padding: 28, gap: 12 },
 });

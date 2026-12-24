@@ -219,7 +219,7 @@ Per participant subtask:
 - **media (V14–V16): owner write fence, object write ledger, two-phase erase,
   metadata deleted.** PRIV-001's policy matrix says "User-owned media: delete
   metadata + object storage". The old handler only soft-deleted the rows, which
-  kept `owner_user_id`, the object key (it embeds the user id), the checksum and
+  kept `owner_user_id`, the object key (it embedded the user id), the checksum and
   the perceptual hash.
 
   **Storage write-completion contract.** The guarantee below rests on these
@@ -332,8 +332,12 @@ Per participant subtask:
        For the PUT the SDK turns recovery off, so an upload to a host whose
        first address refuses fails with nothing sent.
      - **Confirmed.** When the store confirms the PUT, the write becomes
-       `APPLIED`, and the committed media row takes over from it. It is deleted
-       with that row.
+       `APPLIED`, and the committed media row takes over from it. The photo's
+       write is deleted in that row's transaction. The write of its small copy
+       stays `APPLIED` until the row goes: the row names the copy too, but the
+       erasure of the version before random keys (below) looks only at the
+       photo a row names, the owner namespace and this ledger, and one step
+       back must not leave the copy behind.
      - **Rolled back.** If the upload rolls back, its cleanup deletes the
        object and then forgets the write.
      - **Rejected.** A write the store certainly did not apply is forgotten at
@@ -359,8 +363,9 @@ Per participant subtask:
        ledger entry can appear for the user.
   4. **Phase 2.** `MediaObjectErasureWorker` claims the job (a `claim_token`
      plus a lease end in `next_attempt_at`) and works outside any transaction.
-     - **Media rows.** For each media row it lists the versions and delete
-       markers of exactly that key. Each lookup fetches one page: one
+     - **Media rows.** For each media row, soft-deleted ones included, it lists
+       the versions and delete markers of exactly the keys the row names: the
+       photo and its small copy. Each lookup fetches one page: one
        ListObjectVersions call with the key as prefix (see "Bounded attempts"
        for what one call means on the wire). Keys are listed in order, and a key
        sorts before every longer key it prefixes, so the key's own entries come
@@ -368,9 +373,14 @@ Per participant subtask:
        worker removes each entry by version id until a fresh listing is empty;
        for a key, an empty listing is backed by a HEAD. Then a short
        transaction deletes the row and its validation results.
-     - **Owner namespace.** It then empties `media/<userId>/` the same way, one
+     - **Owner namespace.** Earlier versions stored every object of a user under
+       `media/<userId>/`. It then empties that namespace the same way, one
        listing call per page. An orphan's absence there rests on the prefix
        listing alone, with no HEAD, because no key is known for it.
+       - A newer key is random and tells nobody whose object it is: the key is
+         part of the address that everyone who sees the photo gets. Such an
+         object has no namespace to find it by. From before its PUT until it is
+         confirmed gone, a ledger entry or a media row names it.
        - An object version found there proves that every recorded write of its
          key was applied. A delete marker proves nothing: a delete made it.
        - Before the version is removed, the worker commits that observation for

@@ -81,6 +81,52 @@ describe('useLocation reports why there is no position', () => {
   });
 });
 
+/** MB-15: the parking start takes its own fix, so it needs only the answer about the permission. */
+describe('useLocation asks for the permission alone', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mocked.getForegroundPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true } as never);
+  });
+
+  it('answers at once when it is granted, and reads the position in the background', async () => {
+    mocked.requestForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true } as never);
+    let arrive!: (value: never) => void;
+    mocked.getCurrentPositionAsync.mockReturnValue(new Promise((resolve) => (arrive = resolve)) as never);
+    const { result } = renderHook(() => useLocation());
+    await waitFor(() => expect(mocked.getForegroundPermissionsAsync).toHaveBeenCalled());
+
+    let granted: unknown = 'no answer';
+    await act(async () => {
+      granted = await result.current.requestPermission();
+    });
+    expect(granted).toBe(true);
+    expect(result.current.status).toBe('granted');
+    expect(result.current.position).toBeNull();
+    // The start's own read may ask to switch location on; this one must not ask a second time.
+    expect(mocked.getCurrentPositionAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mayShowUserSettingsDialog: false }),
+    );
+
+    await act(async () => arrive({ coords: { latitude: 38.42, longitude: 27.14, accuracy: 10 } } as never));
+    expect(result.current.position).toEqual({ lat: 38.42, lng: 27.14 });
+  });
+
+  it('says no when it is refused', async () => {
+    mocked.requestForegroundPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: false } as never);
+    const { result } = renderHook(() => useLocation());
+    await waitFor(() => expect(mocked.getForegroundPermissionsAsync).toHaveBeenCalled());
+
+    let granted: unknown = 'no answer';
+    await act(async () => {
+      granted = await result.current.requestPermission();
+    });
+    expect(granted).toBe(false);
+    expect(result.current.status).toBe('denied');
+    expect(result.current.getCanAskAgain()).toBe(false);
+    expect(mocked.getCurrentPositionAsync).not.toHaveBeenCalled();
+  });
+});
+
 function fix(latitude: number, longitude: number, accuracy = 10) {
   return { coords: { latitude, longitude, accuracy } } as never;
 }

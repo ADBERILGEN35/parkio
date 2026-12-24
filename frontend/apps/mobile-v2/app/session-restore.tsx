@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { LastKnownParkedCar } from '@/features/parking/LastKnownParkedCar';
+import { useParkedCarCopy } from '@/features/parking/parkedCarCopy';
 import { useT } from '@/i18n/LocaleProvider';
 import { retrySessionRestore, signOut } from '@/services/auth';
 import { releasePushTokenOnDevice } from '@/services/pushNotifications';
@@ -16,11 +19,14 @@ import { useTheme } from '@/theme/ThemeProvider';
  * the app waits for it instead of looking signed out. The root layout retries on reconnect and
  * on return to the foreground; the button retries now. Signing out is the way out when the
  * failure lasts (e.g. an auth-service outage): it ends the stored session on the user's choice.
+ *
+ * A driver who opens the app in a garage gets no further than this, so it says where the car is.
  */
 export default function SessionRestoreScreen() {
   const theme = useTheme();
   const t = useT();
   const status = useAuthStore((s) => s.status);
+  const parkedCar = useParkedCarCopy();
   const [retrying, setRetrying] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const { colors } = theme;
@@ -31,7 +37,7 @@ export default function SessionRestoreScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <View style={styles.center}>
+      <ScrollView contentContainerStyle={styles.center}>
         <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer1 }]}>
           <MaterialCommunityIcons name="cloud-sync-outline" size={34} color={colors.primaryInk} />
         </View>
@@ -41,7 +47,12 @@ export default function SessionRestoreScreen() {
         <AppText variant="bodyMd" align="center" color={colors.onSurfaceVariant}>
           {t('auth.restorePending.body')}
         </AppText>
-      </View>
+        {parkedCar ? (
+          <Card tone={1} padding={0} style={styles.parkedCar}>
+            <LastKnownParkedCar car={parkedCar} />
+          </Card>
+        ) : null}
+      </ScrollView>
       <View style={styles.actions}>
         <Button
           label={t('common.retry')}
@@ -61,7 +72,6 @@ export default function SessionRestoreScreen() {
           label={t('auth.restorePending.signOut')}
           variant="ghost"
           loading={signingOut}
-          disabled={retrying}
           onPress={async () => {
             setSigningOut(true);
             try {
@@ -80,7 +90,8 @@ export default function SessionRestoreScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, padding: 24, justifyContent: 'space-between' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  parkedCar: { alignSelf: 'stretch', marginTop: 8 },
   actions: { gap: 4 },
   iconBubble: {
     width: 72,

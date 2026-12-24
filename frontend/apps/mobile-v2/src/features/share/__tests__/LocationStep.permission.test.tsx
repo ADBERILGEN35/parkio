@@ -40,13 +40,13 @@ describe('LocationStep after a permanent location denial', () => {
     expect(mockRequest).toHaveBeenCalledTimes(requestsBefore);
   });
 
-  it('says it will ask while the system can still show its dialog', () => {
+  it('says that it asks while the system can still show its dialog', () => {
     mockCanAskAgain.current = true;
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
     renderWithProviders(<LocationStep />);
     expect(screen.queryByText('Ayarları aç')).not.toBeOnTheScreen();
     const requestsBefore = mockRequest.mock.calls.length;
-    fireEvent.press(screen.getByText('İzin ver'));
+    fireEvent.press(screen.getByRole('button', { name: 'Konum izni iste' }));
     expect(mockRequest).toHaveBeenCalledTimes(requestsBefore + 1);
     expect(openSettings).not.toHaveBeenCalled();
   });

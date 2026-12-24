@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { NetworkError, UnauthorizedError, ValidationError } from '@parkio/api-client';
+import { NetworkError, TimeoutError, UnauthorizedError, ValidationError } from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -228,6 +228,101 @@ describe('change password and the sign-out window', () => {
   });
 });
 
+/** The change can take up to 30 seconds. Until its answer comes, somebody else can have signed in. */
+describe('change password and another account', () => {
+  const person = (id: string) => ({ id, email: `${id}@example.test`, roles: ['USER'] }) as never;
+
+  function anotherSignsIn() {
+    act(() => {
+      useAuthStore.getState().clearSession();
+      useAuthStore.getState().setSession(person('user-b'));
+    });
+  }
+
+  /** Holds a step until the test lets it go. */
+  function held(step: jest.Mock) {
+    let settle: { resolve: () => void; reject: (error: Error) => void };
+    step.mockImplementation(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = { resolve, reject };
+        }),
+    );
+    return {
+      ends: () => act(async () => settle.resolve()),
+      fails: (error: Error) => act(async () => settle.reject(error)),
+    };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCalls.length = 0;
+    mockHasPushRegistration.mockReturnValue(true);
+    mockUnregisterPushToken.mockImplementation(async () => undefined);
+    mockSignOut.mockImplementation(async () => {
+      mockCalls.push('signOut');
+    });
+    act(() => useAuthStore.getState().setSession(person('user-a')));
+  });
+
+  afterEach(() => act(() => useAuthStore.getState().clearSession()));
+
+  it('leaves them signed in when the password of the first was changed', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    anotherSignsIn();
+    await change.ends();
+
+    expect(mockCalls).toEqual([]);
+    expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
+  });
+
+  it('asks for no push registration of theirs when the change of the first failed', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    anotherSignsIn();
+    await change.fails(new NetworkError());
+
+    expect(mockCalls).toEqual([]);
+  });
+
+  it('never sends the passwords of the first under their session', async () => {
+    const release = held(mockUnregisterPushToken);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockUnregisterPushToken).toHaveBeenCalledTimes(1));
+
+    anotherSignsIn();
+    await release.ends();
+
+    expect(mockChangePassword).not.toHaveBeenCalled();
+    expect(mockCalls).toEqual([]);
+  });
+
+  // The change closes every session: another request can be refused before the answer is here.
+  it('still says that the password has changed when only the session has ended', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    act(() => useAuthStore.getState().clearSession('expired'));
+    await change.ends();
+
+    expect(mockCalls).toEqual([
+      'signOut',
+      `toast ${tr['profile.password.changed']}`,
+      'replace /(auth)/login',
+    ]);
+  });
+});
+
 describe('change password errors next to the field they are about', () => {
   const refusal = (code: string) =>
     new ValidationError(400, {
@@ -274,14 +369,41 @@ describe('change password errors next to the field they are about', () => {
     expect(hint(tr['profile.password.new'])).toBeUndefined();
   });
 
-  it('shows a lost connection for the whole form, under neither field', async () => {
-    mockChangePassword.mockRejectedValue(new NetworkError());
+  // CT-3: the server may have changed the password and closed every session before the answer was lost.
+  it.each([
+    ['the connection dropped', () => new NetworkError()],
+    ['no answer came in time', () => new TimeoutError('timeout of 30000ms exceeded')],
+  ])('says that the password may have changed when %s, under neither field', async (_label, lost) => {
+    mockChangePassword.mockRejectedValue(lost());
     renderWithProviders(<ChangePasswordScreen />);
 
     submit();
 
-    expect(await screen.findByText(tr['common.error.network'])).toBeTruthy();
+    expect(await screen.findByText(/şifreniz değişmiş olabilir/)).toBeTruthy();
+    expect(screen.queryByText(tr['common.error.network'])).toBeNull();
+    expect(screen.queryByText(tr['common.error.timeout'])).toBeNull();
     expect(hint(tr['profile.password.current'])).toBeUndefined();
     expect(hint(tr['profile.password.new'])).toBeUndefined();
+  });
+
+  it('leaves that word for the sign-in page, which the next refused request opens', async () => {
+    useAuthStore.setState({ status: 'authenticated', sessionEndReason: null });
+    mockChangePassword.mockRejectedValue(new TimeoutError('timeout of 30000ms exceeded'));
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+    await screen.findByText(/şifreniz değişmiş olabilir/);
+    act(() => useAuthStore.getState().clearSession('expired'));
+
+    expect(useAuthStore.getState().sessionEndReason).toBe('passwordOutcomeUnknown');
+  });
+
+  it('names the new password first in both languages, as the web does', () => {
+    expect(tr['profile.password.outcomeUnknown']).toBe(
+      'Yanıt alınamadı; şifreniz değişmiş olabilir. Yeni şifrenizle giriş yapın; kabul edilmezse mevcut şifreniz hâlâ geçerlidir.',
+    );
+    expect(en['profile.password.outcomeUnknown']).toBe(
+      'We did not hear back, so your password may already have changed. Sign in with the new password; if it is not accepted, your current password still works.',
+    );
   });
 });

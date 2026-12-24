@@ -9,9 +9,12 @@ import { AppText } from '@/components/ui/AppText';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { useNowTick } from '@/components/spots/FreshnessRing';
 import { SpotCard } from '@/components/spots/SpotCard';
+import { spotAt } from '@/components/spots/statusVisuals';
 import { RejectionFollowUp } from '@/features/moderation/appeal/RejectionFollowUp';
 import { useShareSessionStore } from '@/features/share/shareSessionStore';
+import { WithdrawSpotButton, canWithdraw } from '@/features/spots/WithdrawSpotButton';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { mySpotsQueryOptions } from '@/data/query-options/parking';
 import { casesAboutMeQueryOptions } from '@/data/query-options/reports';
@@ -20,6 +23,7 @@ import { useT, type Translator } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { confidencePercent } from '@/lib/confidencePercent';
 import { isKnownRejectionCode } from '@/lib/getRejectionPresentation';
+import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 
 type Filter = 'all' | 'live' | 'pending' | 'closed';
@@ -190,6 +194,7 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
     refetchOnWindowFocus: false,
     variant: 'small',
   });
+  const now = serverTimeAt(useNowTick(10_000, !paused));
   const verifications = countLabel(t, 'spot.verifications', spot.verificationCount);
   const refusal = refusalLine(spot, t);
   const confidence = t('mySpots.confidence', { percent: confidencePercent(spot.confidenceScore) });
@@ -226,6 +231,7 @@ function MySpotRow({ spot, onScreen, paused }: { spot: Spot; onScreen: boolean; 
       />
       {/* Outside the card: the card is one button, and a screen reader could not reach a link in it. */}
       <RejectionFollowUp spot={spot} />
+      {canWithdraw(spotAt(spot, now)) ? <WithdrawSpotButton spot={spot} inList /> : null}
     </View>
   );
 }

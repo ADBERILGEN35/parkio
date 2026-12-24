@@ -1,6 +1,7 @@
 import { DeviceEventEmitter, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { DEFAULT_MAP_CENTER, type LatLng } from '@parkio/geo';
+import { NetworkError } from '@parkio/api-client';
 import type { SmartReturnSettings } from '@parkio/types';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -32,7 +33,11 @@ interface MockMapProps {
   initialCenter: LatLng;
   onMoveEnd: (event: LatLng & { byGesture: boolean }) => void;
 }
-const mockMap: { shown: LatLng | null; move: (center: LatLng, byGesture?: boolean) => void } = { shown: null, move: () => undefined };
+const mockMap: {
+  shown: LatLng | null;
+  move: (center: LatLng, byGesture?: boolean) => void;
+  restart: () => void;
+} = { shown: null, move: () => undefined, restart: () => undefined };
 jest.mock('@/features/map/MapSurface', () => {
   const ReactLocal = jest.requireActual<typeof import('react')>('react');
   const ReactNative = jest.requireActual<typeof import('react-native')>('react-native');
@@ -46,6 +51,12 @@ jest.mock('@/features/map/MapSurface', () => {
         };
         // The real map reads its first centre once.
       }, []);
+      ReactLocal.useEffect(() => {
+        // ... and again when it had to restart: dark mode, a renderer that the system ended.
+        mockMap.restart = () => {
+          mockMap.shown = initialCenter;
+        };
+      });
       return <ReactNative.View testID="map-surface" />;
     }),
   };
@@ -64,7 +75,8 @@ jest.mock('@/features/map/hooks', () => ({
   }),
 }));
 
-jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: jest.fn() }) }));
+const mockToast = jest.fn();
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: mockToast }) }));
 
 const usersApi = api.usersApi as unknown as Record<string, jest.Mock>;
 
@@ -90,10 +102,11 @@ async function openPicker(home: LatLng | null) {
 }
 
 /** The picker's own save button; the return time has one too. */
-const save = (view: Awaited<ReturnType<typeof openPicker>>) => {
+const saveButton = (view: Awaited<ReturnType<typeof openPicker>>) => {
   const buttons = view.getAllByRole('button', { name: 'Kaydet' });
-  fireEvent.press(buttons[buttons.length - 1]);
+  return buttons[buttons.length - 1];
 };
+const save = (view: Awaited<ReturnType<typeof openPicker>>) => fireEvent.press(saveButton(view));
 
 const HOME = { lat: 38.4237, lng: 27.1428 };
 const ELSEWHERE = { lat: 38.46, lng: 27.22 };
@@ -128,12 +141,95 @@ describe('Smart Return home picker (S-D8)', () => {
     mockPosition = ELSEWHERE;
     // Any render brings the position in, like the hook's own update.
     fireEvent.changeText(view.getByPlaceholderText('Etiket (örn. Ev)'), 'Ev');
+    act(() => mockMap.move(HOME));
     save(view);
     await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalled());
     expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).toMatchObject({
       homeLatitude: mockMap.shown!.lat,
       homeLongitude: mockMap.shown!.lng,
     });
+  });
+
+  // MB-16: the map opens over the middle of the city when nothing is known of the driver.
+  it('does not take the middle of an untouched map for a home', async () => {
+    const view = await openPicker(null);
+    expect(view.getByText('Haritayı kaydırarak pini evinizin üzerine getirin.')).toBeOnTheScreen();
+    expect(saveButton(view)).toBeDisabled();
+    // A map that only changed its size has not been moved by the driver.
+    act(() => mockMap.move(DEFAULT_MAP_CENTER, false));
+    save(view);
+    expect(usersApi.updateSmartReturnSettings).not.toHaveBeenCalled();
+
+    act(() => mockMap.move(ELSEWHERE));
+    save(view);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalledTimes(1));
+    expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).toMatchObject({
+      homeLatitude: ELSEWHERE.lat,
+      homeLongitude: ELSEWHERE.lng,
+    });
+  });
+
+  it('still shows the chosen place after the map had to restart, as in dark mode at dusk', async () => {
+    await openPicker(HOME);
+    act(() => mockMap.move(ELSEWHERE));
+    mockMap.restart();
+    expect(mockMap.shown).toEqual(ELSEWHERE);
+  });
+
+  it('lets the driver save the place where they are', async () => {
+    mockPosition = ELSEWHERE;
+    const view = await openPicker(null);
+    save(view);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalledTimes(1));
+    expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).toMatchObject({ homeLatitude: ELSEWHERE.lat });
+  });
+
+  it('turns the feature on only when its switch asked for the home', async () => {
+    const view = await openPicker(null);
+    act(() => mockMap.move(HOME));
+    save(view);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalledTimes(1));
+    expect(usersApi.updateSmartReturnSettings.mock.calls[0][0]).not.toHaveProperty('enabled');
+    view.unmount();
+
+    usersApi.getSmartReturn.mockResolvedValue(settings(null));
+    const again = renderWithProviders(<SmartReturnScreen />);
+    fireEvent.press(await again.findByLabelText(tr['smartReturn.master']));
+    act(() => mockMap.move(HOME));
+    save(again);
+    await waitFor(() => expect(usersApi.updateSmartReturnSettings).toHaveBeenCalledTimes(2));
+    expect(usersApi.updateSmartReturnSettings.mock.calls[1][0]).toMatchObject({ enabled: true });
+  });
+
+  it('keeps the chosen place on screen until it is saved, and sends it once for two presses', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    usersApi.updateSmartReturnSettings.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const view = await openPicker(null);
+    act(() => mockMap.move(ELSEWHERE));
+    save(view);
+    save(view);
+    await act(async () => fail(new NetworkError()));
+    expect(usersApi.updateSmartReturnSettings).toHaveBeenCalledTimes(1);
+    expect(view.getByText(tr['common.error.network'])).toBeOnTheScreen();
+    expect(view.getByTestId('map-surface')).toBeOnTheScreen();
+
+    save(view);
+    await waitFor(() => expect(view.queryByTestId('map-surface')).not.toBeOnTheScreen());
+    expect(usersApi.updateSmartReturnSettings.mock.calls[1]).toEqual(usersApi.updateSmartReturnSettings.mock.calls[0]);
+  });
+
+  it('still says that the save failed when the driver has closed the picker', async () => {
+    let fail: (reason: Error) => void = () => undefined;
+    usersApi.updateSmartReturnSettings.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const view = await openPicker(HOME);
+    save(view);
+    const back = view.getAllByLabelText('Geri');
+    fireEvent.press(back[back.length - 1]);
+    expect(view.queryByTestId('map-surface')).toBeNull();
+
+    await act(async () => fail(new NetworkError()));
+
+    expect(mockToast.mock.calls).toEqual([[tr['common.error.network'], 'error']]);
   });
 
   // MM-18

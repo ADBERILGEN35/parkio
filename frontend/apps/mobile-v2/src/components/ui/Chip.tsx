@@ -21,6 +21,16 @@ export interface ChipProps {
 }
 
 /**
+ * Room around a chip that can be chosen: it is drawn 28 or 32 dp high and takes presses on 44. Rows
+ * of chips are 8 dp apart, so more would take the presses of the row above.
+ */
+const PRESSABLE_HEIGHT = { sm: 28, md: 32 };
+const TOUCH_ROOM = {
+  sm: { top: 8, bottom: 8, left: 4, right: 4 },
+  md: { top: 6, bottom: 6, left: 4, right: 4 },
+};
+
+/**
  * Attribute / filter chip: pill on surface-container-1; selected =
  * primary-fixed fill + primary ink (FILL-1 feel per the pen kit).
  */
@@ -51,6 +61,7 @@ export function Chip({
         {
           paddingHorizontal: size === 'sm' ? 10 : 12,
           paddingVertical: size === 'sm' ? 5 : 7,
+          minHeight: onPress ? PRESSABLE_HEIGHT[size] : undefined,
           backgroundColor: bg,
           borderRadius: radius.pill,
           opacity: disabled ? 0.45 : 1,
@@ -83,6 +94,7 @@ export function Chip({
     <PressableScale
       onPress={onPress}
       disabled={disabled}
+      hitSlop={TOUCH_ROOM[size]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected: Boolean(selected), disabled: Boolean(disabled) }}

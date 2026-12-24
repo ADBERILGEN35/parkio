@@ -48,7 +48,25 @@ test('every labelled enum constant has a tr and an en web label and is in its Ty
   assert.deepEqual(result.problems, []);
   assert.equal(result.enumCount, LABELLED_ENUMS.length);
   // The six ParkingSession metrics and the two erasure statuses (#809) are read from the Java enums.
-  assert.ok(result.constantCount >= 19, `read only ${result.constantCount} constants`);
+  assert.ok(result.constantCount >= 31, `read only ${result.constantCount} constants`);
+  // CT-1: the audit page showed a new action as its raw constant.
+  assert.ok(LABELLED_ENUMS.some(({ name }) => name === 'AdminAuditAction'));
+});
+
+test('reads labels that lie deeper in a locale file', async () => {
+  const nested = { ...DEMO, labels: { ...DEMO.labels, key: 'log.metric' } };
+  await withRepo(
+    {
+      ...demoRepo({ javaConstants: ['SPOT_CREATED'], mirror: ['SPOT_CREATED'], tr: {}, en: {} }),
+      [localeFile('tr', 'demo')]: { log: { metric: { SPOT_CREATED: 'Park yeri oluşturuldu' } } },
+      [localeFile('en', 'demo')]: { log: {} },
+    },
+    async (repoRoot) => {
+      const { problems } = await checkEnumLabels({ repoRoot, enums: [nested] });
+
+      assert.deepEqual(problems, ['DemoMetric: the en locale has no label object']);
+    },
+  );
 });
 
 test('fails when a backend enum gains a constant that has no tr or en label', async () => {

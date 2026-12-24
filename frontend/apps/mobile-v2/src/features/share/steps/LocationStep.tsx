@@ -8,7 +8,9 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { TextField } from '@/components/ui/TextField';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
+import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useLocation, usePlaceSearch } from '@/features/map/hooks';
 import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import { useT } from '@/i18n/LocaleProvider';
@@ -58,6 +60,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   const manualEdited = useShareDraftStore((s) => s.manualLocationEdited);
   const storedPinSource = useShareDraftStore((s) => s.pinSource);
   const addressText = useShareDraftStore((s) => s.addressText);
+  const addressPlace = useShareDraftStore((s) => s.addressPlace);
   const gpsAccuracy = useShareDraftStore((s) => s.gpsAccuracy);
   const setLocation = useShareDraftStore((s) => s.setLocation);
   const setAddressText = useShareDraftStore((s) => s.setAddressText);
@@ -75,6 +78,8 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
   // What placed the pin, for the card. The server's manual flag stays set once the pin was moved
   // by hand. A draft saved before the source was stored falls back to that flag.
   const pinSource = storedPinSource ?? (manualEdited ? 'manual' : 'gps');
+  // The driver has put the pin in its place since the address was last typed.
+  const [placedByHand, setPlacedByHand] = useState(pinSource === 'manual');
   const [addressFocused, setAddressFocused] = useState(false);
   const addressYRef = useRef(0);
 
@@ -184,6 +189,21 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       : [];
   const showSuggestions = suggestions.length > 0;
 
+  // Only a picked suggestion moves the pin; other drivers go to the pin, not to the words (AY-17).
+  const pinNotice =
+    addressText.trim() && !addressPlace && !placedByHand ? t('share.location.pinNotMoved') : null;
+  const searchNotice = (() => {
+    const state = discoveryLoadState(places);
+    if (searchQuery.trim().length < 3 || showSuggestions || state === 'loading') {
+      return null;
+    }
+    return state === 'ready'
+      ? t('share.location.addressNotFound')
+      : `${t(discoveryFailureCopyKey(state, 'map.search.error'))} ${t('share.gps.byHand')}`;
+  })();
+  useAnnounceOnIos(pinNotice);
+  useAnnounceOnIos(searchNotice);
+
   // The keyboard covers the lower half of the screen: keep the field and its suggestions above it.
   useEffect(() => {
     if (!addressFocused || !onRevealAddress) {
@@ -236,6 +256,7 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
             if (event.byGesture) {
               seededRef.current = true;
               clearLocateFailed();
+              setPlacedByHand(true);
               setLocation({ latitude: event.lat, longitude: event.lng }, { manual: true });
             }
           }}
@@ -272,9 +293,10 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
         <TextField
           label={t('share.location.address')}
           placeholder={t('share.location.addressPlaceholder')}
-          helper={t('share.location.addressHelper')}
+          helper={pinNotice ? undefined : t('share.location.addressHelper')}
           value={addressText}
           onChangeText={(value) => {
+            setPlacedByHand(false);
             setAddressText(value);
             setSearchQuery(value);
           }}
@@ -283,6 +305,16 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
           leadingIcon="map-search-outline"
           maxLength={512}
         />
+        {pinNotice ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+            {pinNotice}
+          </AppText>
+        ) : null}
+        {searchNotice ? (
+          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+            {searchNotice}
+          </AppText>
+        ) : null}
         {showSuggestions ? (
           <Card tone={1} padding={6}>
             {suggestions.map((place) => (
@@ -314,7 +346,8 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
       {device.status === 'denied' && !location ? (
         <Button
           // Named by what a press does: the system dialog while it can still be shown, else Settings.
-          label={device.canAskAgain ? t('common.allow') : t('map.permission.openSettings')}
+          // Not "Devam": the page's own button under it says that.
+          label={device.canAskAgain ? t('share.location.askPermission') : t('map.permission.openSettings')}
           variant="tonal"
           size="md"
           // A permanent denial answers the request at once, with no dialog: only Settings can grant it.

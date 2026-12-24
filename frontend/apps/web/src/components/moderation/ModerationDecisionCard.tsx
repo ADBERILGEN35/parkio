@@ -118,7 +118,7 @@ export function ModerationDecisionCard({
       aria-label={presentation.title}
     >
       <header className="flex flex-wrap items-start justify-between gap-sm">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-auto">
           <p className="m-0 flex items-center gap-xs text-title-md text-on-surface">
             <Icon
               name={VARIANT_ICON[presentation.variant]}

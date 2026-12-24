@@ -54,7 +54,18 @@ export function statusVisual(status: ParkingStatus, theme: Theme): StatusVisual 
     case 'REVIEW_FAILED':
       // Distinct from REJECTED: the platform failed to review, the owner did nothing wrong.
       return { icon: 'alert-circle-outline', fg: c.error, bg: dark ? '#3A0E0C' : '#BA1A1A1A' };
+    default:
+      return unknownStatusVisual(status, theme);
   }
+}
+
+/** A status the server learned after this app was built. `never`: each known one has its case above. */
+function unknownStatusVisual(_status: never, theme: Theme): StatusVisual {
+  return {
+    icon: 'help-circle-outline',
+    fg: theme.colors.onSurfaceVariant,
+    bg: theme.mode === 'dark' ? '#FFFFFF14' : '#E5EEFF',
+  };
 }
 
 /** Marker/ring tone for map + cards; live statuses track freshness separately. */

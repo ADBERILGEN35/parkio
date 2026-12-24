@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Registry pull recovery (U14, CL-N03).
 #
-# After a host loss, a new host must pull the private images that the production file set pins
-# before it can run the stack. This script is the inventory of those images and the pull check a
-# fresh host or runner performs with nothing but the recovery credential it was given.
+# After a host loss, a new host must pull Parkio's own images that the production file set pins
+# before it can run the stack: the private ones of the services and the web app, and the public
+# MinIO pair. This script is the inventory of those images and the pull check a fresh host or
+# runner performs with nothing but the recovery credential it was given.
 #
 #   registry-recovery-images.sh list [--root DIR]
 #       One digest reference per line: every ghcr.io/adberilgen35/parkio image that an `image:`
@@ -12,7 +13,7 @@
 #       Refuses with exit 3 when a pin file (*release-pin*.yml, *release-pins*.yml) has an
 #       `image:` line without a digest, so a mutable tag cannot slip into the recovery inventory.
 #       Third-party digest pins (e.g. postgres@sha256:… in docker/docker-compose.infra-release-pins.yml,
-#       N-17) are accepted as digest-locked but are not listed: recovery only pulls private GHCR images.
+#       N-17) are accepted as digest-locked but are not listed: they need no check of this credential.
 #   registry-recovery-images.sh pull [--root DIR] [--expect-denied]
 #       `docker pull` every listed reference with the current docker login, then verify that the
 #       pulled image carries exactly that digest and is linux/amd64. With --expect-denied every
@@ -26,7 +27,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '2,20p' "$0" >&2
+  sed -n '2,/^[^#]/{/^#/p}' "$0" >&2
   exit 2
 }
 
@@ -125,12 +126,12 @@ summary_row() {
 pull_images() {
   local refs
   refs="$(list_images)"
-  local total=0 ok=0 failed=0 public=0
+  local total=0 public=0 ok=0 pulled=0 failed=0
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     if [ "$EXPECT_DENIED" -eq 1 ]; then
       printf '## Registry pull recovery: pulls without read access\n\n| Image | Result | Detail |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
     else
-      printf '## Registry pull recovery: pinned private images\n\n| Image | Result | Platform |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '## Registry pull recovery: pinned images\n\n| Image | Result | Platform |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
     fi
   fi
   local ref
@@ -140,10 +141,11 @@ pull_images() {
     local pull_err
     if [ "$EXPECT_DENIED" -eq 1 ]; then
       if printf '%s\n' "$ref" | grep -qE "$PUBLIC_RE"; then
+        public=$((public + 1))
         if pull_err="$(docker pull --quiet "$ref" </dev/null 2>&1 >/dev/null)"; then
           echo "OK public: $ref"
           summary_row "$ref" "pulled" "public on purpose"
-          public=$((public + 1))
+          pulled=$((pulled + 1))
         else
           echo "FAIL: could not pull $ref, which is public on purpose: $(printf '%s' "$pull_err" | tail -n 1)" >&2
           summary_row "$ref" "pull FAILED" "$(printf '%s' "$pull_err" | tail -n 1 | cut -c1-120)"
@@ -199,7 +201,7 @@ pull_images() {
     exit 1
   fi
   if [ "$EXPECT_DENIED" -eq 1 ]; then
-    echo "registry pull recovery: ${ok}/$((total - public)) pulls denied as required, ${public} public on purpose, ${failed} not as expected"
+    echo "registry pull recovery: ${ok}/$((total - public)) pulls denied as required, ${pulled} public on purpose, ${failed} not as expected"
   else
     echo "registry pull recovery: ${ok}/${total} images pulled with the pinned digest on linux/amd64, ${failed} failed"
   fi

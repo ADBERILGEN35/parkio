@@ -261,13 +261,11 @@ const SpotMarker = memo(function SpotMarker({
     : t('marker.parkingSpot', { status: statusText });
   // E2E-WB-16 (C4 / D-B1): a spot one driver reported stays on the map, with the warning on its marker.
   const warning = spotCommunityWarning(spot);
-  const label = warning
-    ? t('marker.warned', { label: baseLabel, warning: communityWarningText(warning, t) })
-    : baseLabel;
   const freshnessText =
     freshness === 'fresh'
       ? t('marker.recentlyUpdated')
       : t('marker.freshness', { freshness: freshnessLabel(freshness, t) });
+  const label = [baseLabel, warning && communityWarningText(warning, t), freshnessText].filter(Boolean).join('. ');
 
   return (
     <button
@@ -283,7 +281,7 @@ const SpotMarker = memo(function SpotMarker({
         onSelect(spot.id);
       }}
       className={cn(
-        'group relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:hover:-translate-y-0.5',
+        'group relative flex h-10 w-10 items-center justify-center rounded-full border-2 border-white bg-surface-container-lowest shadow-lg transition-all duration-std focus:outline-none focus-visible:ring-4 focus-visible:ring-primary motion-safe:hover:-translate-y-0.5',
         selected && 'scale-110 shadow-xl ring-4 ring-primary/20',
         recommended && !selected && 'ring-2 ring-tertiary/50',
         dimmed && !selected && 'opacity-75',
@@ -316,7 +314,6 @@ const SpotMarker = memo(function SpotMarker({
           !
         </span>
       ) : null}
-      <span className="sr-only">{freshnessText}</span>
     </button>
   );
 });
