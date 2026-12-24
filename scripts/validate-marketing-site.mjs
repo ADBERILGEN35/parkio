@@ -189,6 +189,13 @@ for (const htmlPath of htmlFiles) {
     const resolvedTarget = clean.endsWith('/') ? join(target, 'index.html') : target;
     check(existsSync(resolvedTarget) && statSync(resolvedTarget).isFile(), `Broken local reference ${value} in ${htmlPath.slice(root.length + 1)}`);
   }
+
+  // A visitor pays for every picture on the page: the mark is drawn at 32 px, its 880 px original has 337 kB.
+  for (const [image] of html.matchAll(/<img\b[^>]*>/gi)) {
+    const picture = join(root, image.match(/\ssrc="\/([^"?#]+)/i)?.[1] ?? '');
+    check(existsSync(picture) && statSync(picture).isFile() && statSync(picture).size <= 40_000, `Picture missing or larger than 40 kB: ${image}`);
+    check(/\swidth="\d+"/i.test(image) && /\sheight="\d+"/i.test(image), `Picture without width and height: ${image}`);
+  }
 }
 
 const social = readFileSync(join(root, 'assets', 'social-preview.png'));
