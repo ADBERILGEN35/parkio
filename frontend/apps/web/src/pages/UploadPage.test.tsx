@@ -1815,6 +1815,14 @@ describe('UploadPage', () => {
     expect(router.state.location.pathname).toBe('/map');
   });
 
+  it('asks at the photo step to keep faces and plates out of the photo (PG-15)', () => {
+    renderUpload();
+
+    expect(screen.getByText('Keep faces and readable licence plates out of the photo.')).toBeInTheDocument();
+    // The server writes the image anew, without its EXIF block (ImageIoImageNormalizer).
+    expect(screen.getByText(/ The location stored in the photo file is removed\.$/)).toBeInTheDocument();
+  });
+
   it.each([
     ['PENDING_VALIDATION', true],
     ['ACTIVE', false],

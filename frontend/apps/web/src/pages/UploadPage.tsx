@@ -881,6 +881,7 @@ export function UploadPage() {
                 className="sr-only"
                 onChange={onFileChange}
               />
+              <p className="m-0 text-body-md text-on-surface">{t('upload.photoContent')}</p>
               {file ? (
                 <div className="flex flex-col gap-sm rounded-2xl bg-surface-container-low p-md sm:flex-row sm:items-center">
                   <div className="h-28 w-full shrink-0 overflow-hidden rounded-xl bg-surface-container-high sm:w-40">
