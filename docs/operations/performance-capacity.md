@@ -1,5 +1,8 @@
 # Performance, Scalability and Capacity Guide
 
+> Written on 2026-06-27, before the first measurement. That came the same day: [P2.2.1](../../benchmarks/reports/p221/REPORT.md), on a workstation. The production host was never measured under load; its
+> limits are in [runtime-sizing.md](runtime-sizing.md#production-profile).
+
 This guide is the P2.2 performance baseline for Parkio. It is intentionally
 measurement-first: no optimization is accepted unless a benchmark, trace,
 profile or query plan proves the bottleneck and verifies the improvement.
