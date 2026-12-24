@@ -24,6 +24,13 @@ const newcomer: User = {
   roles: ['USER'],
 };
 
+const otherDriver: User = {
+  id: '0b8f6c3a-0000-4000-8000-0000000000e2',
+  email: 'second-driver@parkio.dev',
+  status: 'ACTIVE',
+  roles: ['USER'],
+};
+
 const authResponse = {
   accessToken: null,
   tokenType: 'Bearer',
@@ -32,7 +39,7 @@ const authResponse = {
   user: newcomer,
 };
 
-function renderRegister() {
+function renderRegister(runtime?: WebAppRuntime) {
   return renderWithProviders(
     <Routes>
       <Route path="/register" element={<RegisterPage />} />
@@ -41,7 +48,7 @@ function renderRegister() {
       <Route path="/preparing" element={<AccountPreparingPage />} />
       <Route path="/map" element={<div>Map page stub</div>} />
     </Routes>,
-    { initialEntries: ['/register'] },
+    { initialEntries: ['/register'], runtime },
   );
 }
 
@@ -53,8 +60,8 @@ interface FormOverrides {
   acceptTerms?: boolean;
 }
 
-async function fillAndSubmit(overrides: FormOverrides = {}) {
-  const result = renderRegister();
+async function fillAndSubmit(overrides: FormOverrides = {}, runtime?: WebAppRuntime) {
+  const result = renderRegister(runtime);
   const user = userEvent.setup();
   const values = {
     displayName: 'New Driver',
@@ -400,6 +407,49 @@ describe('RegisterPage', () => {
     } finally {
       success.mockRestore();
     }
+  });
+
+  it.each([
+    ['tells the person who sent it', false, ['Check your email to finish registering.']],
+    ['tells nothing to somebody who has signed in since', true, []],
+  ])('moves nobody once the form was left, and %s', async (_case, signedInSince, told) => {
+    const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/auth/register`, async () => {
+        await held;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+    const { runtime } = await fillAndSubmit();
+
+    await act(async () => {
+      if (signedInSince) runtime.authStore.getState().setSession('other-access-token', otherDriver);
+      await runtime.router.navigate('/map');
+    });
+    answer();
+
+    // The new account's name is kept whoever is there; a move would have begun by then.
+    await waitFor(() => expect(getPendingProfile()?.ownerUserId).toBe(newcomer.id));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(runtime.router.state.location.pathname).toBe('/map');
+    expect(screen.getByText('Map page stub')).toBeInTheDocument();
+    expect(success.mock.calls.map(([message]) => message)).toEqual(told);
+  });
+
+  // The store keeps the account of a visitor who was suspended, though this page counts them as signed out.
+  it('goes on to "check your e-mail" in a tab whose own account was suspended', async () => {
+    const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+    const runtime = createTestAppRuntime();
+    runtime.authStore.getState().setSession('other-access-token', otherDriver);
+    runtime.authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+
+    await fillAndSubmit({}, runtime);
+
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(success).toHaveBeenCalledExactlyOnceWith('Check your email to finish registering.');
   });
 
   // #674: the shared catalogue's message for the code, never the backend's English text. An

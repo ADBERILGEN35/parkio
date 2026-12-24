@@ -170,6 +170,24 @@ describe('AppealForm', () => {
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledWith(appeal));
   });
 
+  it('still tells a failure when the app session has ended, which also takes the form off the page', async () => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const runtime = createTestAppRuntime();
+    signInAs(runtime, ['USER']);
+    let lose!: () => void;
+    const submit = vi.fn(() => new Promise<never>((_, reject) => (lose = () => reject(new Error('offline')))));
+    const { unmount } = renderForm({ submit, initialNote: 'Please look again' }, runtime);
+    await user.click(screen.getByRole('button', { name: 'Submit appeal' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+
+    act(() => runtime.authStore.getState().clearSession());
+    unmount();
+    await act(async () => lose());
+
+    expect(showError).toHaveBeenCalledExactlyOnceWith('Could not submit appeal.');
+  });
+
   it('leaves a failure of its session to the owner of the form', async () => {
     const user = userEvent.setup();
     const revoked = new UnauthorizedError(apiErrorBody('TOKEN_REVOKED', 'Revoked.'));

@@ -7,6 +7,7 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
 import { notificationsKeys } from '@/data/keys';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
 import { createWebQueryClient } from '@/providers/query-client';
@@ -335,6 +336,32 @@ describe('NotificationsPage', () => {
     expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
     // Following the row counts as reading it.
     await waitFor(() => expect(rows[0]?.status).toBe('READ'));
+  });
+
+  it('says nothing about a failed mark-as-read on the page that a row leads to', async () => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    useNotificationHandlers([
+      {
+        ...makeNotifications()[0]!,
+        type: 'SYSTEM',
+        metadata: { messageKey: 'spotRejected', source: 'MODERATOR', deeplink: '/my-spots' },
+      },
+    ]);
+    server.use(
+      http.patch(`${API_BASE}/notifications/:id/read`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Backend text.'), { status: 500 }),
+      ),
+    );
+    const { queryClient } = renderNotifications();
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Open My spots' }));
+    expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
+
+    // Set after the failure's own handler has run.
+    await waitFor(() =>
+      expect(queryClient.getMutationCache().getAll().map((mutation) => mutation.state.status)).toEqual(['error']),
+    );
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('says that a share is live with what it earned, and opens the spot from it', async () => {
