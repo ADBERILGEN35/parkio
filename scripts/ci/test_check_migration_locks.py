@@ -279,10 +279,26 @@ class APullRequest(unittest.TestCase):
     def test_only_the_migrations_that_the_branch_adds_are_read(self):
         self.write(path("V1__old.sql"), INDEX + INDEX)
         self.write("services/parking-service/src/test/resources/db/migration/V2__fixture.sql", INDEX)
+        self.write(".gitignore", "V3__ignored.sql\n")
+        self.write(path("V3__ignored.sql"), INDEX)
         self.commit()
         code, out = self.run_check()
         self.assertEqual(code, 0, out)
         self.assertIn("0 new migration(s)", out)
+
+    def test_flyway_reads_the_folders_below_as_well(self):
+        self.write(path("2027/V2__new.sql"), INDEX)
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(path("2027/V2__new.sql") + ":1: CREATE INDEX on spots", out)
+
+    def test_an_old_migration_under_a_new_name_is_new(self):
+        self.git("mv", path("V1__old.sql"), path("V5__old.sql"))
+        self.commit()
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(path("V5__old.sql") + ":1: CREATE INDEX on spots", out)
 
     def test_a_new_one_is_refused_with_file_and_line_committed_or_not(self):
         self.write(path("V2__new.sql"), "SELECT 1;\n" + INDEX)
@@ -336,7 +352,7 @@ class APullRequest(unittest.TestCase):
     def test_the_pattern_finds_the_migrations_of_this_repository(self):
         listed = subprocess.run(["git", "-C", str(check.ROOT), "ls-files", "--", check.MIGRATIONS], check=True,
                                 capture_output=True, text=True).stdout.splitlines()
-        on_disk = [p for p in check.ROOT.glob("services/*/src/main/resources/db/migration/*.sql")]
+        on_disk = [p for p in check.ROOT.glob("services/*/src/main/resources/db/migration/**/*.sql")]
         self.assertGreater(len(listed), 200)
         self.assertGreaterEqual(len(on_disk), len(listed))
         self.assertEqual({p.split("/")[1] for p in listed}, {p.relative_to(check.ROOT).parts[1] for p in on_disk})

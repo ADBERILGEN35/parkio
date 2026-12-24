@@ -35,7 +35,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATIONS = ":(glob)services/*/src/main/resources/db/migration/*.sql"
+MIGRATIONS = ":(glob)services/*/src/main/resources/db/migration/**/*.sql"
 HELP = """\
 Each of them reads or rewrites a whole table and keeps other transactions waiting meanwhile. Set a limit before it:
     SELECT set_config('lock_timeout', '5s', true);
