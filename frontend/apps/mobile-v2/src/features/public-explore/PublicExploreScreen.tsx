@@ -652,7 +652,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   headerText: { flex: 1, gap: 2 },
-  headerActions: { alignItems: 'flex-end', gap: 12 },
+  headerActions: { alignSelf: 'flex-start', alignItems: 'flex-end', gap: 12 },
   locationHint: { alignSelf: 'stretch' },
   locationHintText: { flex: 1 },
   locationHintContent: {

@@ -98,7 +98,8 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   with a retry, and a paused query also reloads by itself when the connection returns.
   A failure stays on the screen while the app asks again by itself (`useSteadyFailure`), so a
   screen reader says it once; that the content has come after all is said too (`useLoadedNews`).
-  What the server has called gone (404) stays gone until an answer comes (`useGone`).
+  What the server has called gone (404) stays gone until an answer comes (`useGone`); the page of
+  a spot first waits up to 3 s for whose spot it is (`useOwnerWait`).
   A cold start waits at most 5 s for the session refresh (`START_REFRESH_WAIT_MS`), then shows
   `session-restore`; the answer still counts when it comes, and no second refresh runs beside it.
 - **Screen readers:** news that appears without a change of page is shown with `SpokenText`, or

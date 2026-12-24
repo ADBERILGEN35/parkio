@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { onlineManager } from '@tanstack/react-query';
 import { NotFoundError, ServerError } from '@parkio/api-client';
-import type { MunicipalFacility } from '@parkio/types';
+import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { DEFAULT_MUNICIPAL_MAP_FILTERS } from '@/features/municipal/municipalFilterModel';
 import { useMunicipalFilterStore } from '@/features/municipal/municipalFilterStore';
 import { useAssistantDestinationStore } from '@/features/smart-parking-assistant/assistantStore';
@@ -17,6 +17,7 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockFlyTo = jest.fn();
 const mockSheets = { opened: 0 };
+const mockSpots: { current: PublicSpot[] } = { current: [] };
 const mockParams: { current: Record<string, string> } = { current: {} };
 const mockMapProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
 const mockSearch: { current: { onSearchArea?: () => void } } = { current: {} };
@@ -83,13 +84,19 @@ jest.mock('@/features/map/MapSearchOverlay', () => ({
     return null;
   },
 }));
-jest.mock('@/features/map/SpotSheet', () => ({ SpotSheet: () => null }));
+jest.mock('@/features/map/SpotSheet', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const ReactNative = require('react-native');
+  return {
+    SpotSheet: ({ spot }: { spot: PublicSpot | null }) => (spot ? <ReactNative.View testID="spot-card" /> : null),
+  };
+});
 jest.mock('@/features/map/hooks', () => ({
   ...jest.requireActual('@/features/map/hooks'),
   useLocation: () => mockLocation(),
   useAccessPolicy: () => ({ data: null }),
   useNearbySpots: () => ({
-    data: [],
+    data: mockSpots.current,
     isSuccess: true,
     isError: false,
     isFetching: false,
@@ -159,6 +166,23 @@ const saved: MunicipalFacility = {
 /** İZUM's own record of the same car park: the list shows it in the place of the saved one. */
 const twin = { ...saved, id: '1f0c2f5e-5b0a-4a55-9d50-0a4e8b1f7a11', displayName: 'Örnek Otopark (İZUM)' };
 
+const spot = {
+  id: '0b8f6c3a-0000-4000-8000-000000000001',
+  mediaId: 'media-1',
+  latitude: 38.4245,
+  longitude: 27.1435,
+  addressText: 'Örnek sokak',
+  suitableVehicleTypes: ['SEDAN'],
+  parkingContext: 'STREET_PARKING',
+  legalStatus: 'LEGAL',
+  violationReasons: [],
+  status: 'ACTIVE',
+  viewerOwnsSpot: false,
+  createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+  expiresAt: new Date(Date.now() + 40 * 60_000).toISOString(),
+  updatedAt: new Date(Date.now() - 60_000).toISOString(),
+} as unknown as PublicSpot;
+
 const list = (...facilities: MunicipalFacility[]) => ({ facilities, roadsidePublished: false });
 const never = () => new Promise<never>(() => undefined);
 const refused = (code: string) => ({ code, message: 'x', traceId: 't', timestamp: '2026-12-24T09:00:00Z' });
@@ -217,6 +241,7 @@ async function chooseSaved() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockSheets.opened = 0;
+  mockSpots.current = [];
   mockParams.current = {};
   mockLocation.mockReturnValue(position());
   mockList.mockResolvedValue(list());
@@ -289,6 +314,18 @@ describe('a saved car park chosen in the quick actions of the map', () => {
     await chooseSaved();
     expect(mockSheets.opened).toBe(2);
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('opens its card in the place of the card of a spot', async () => {
+    mockSpots.current = [spot];
+    mockList.mockResolvedValue(list(saved));
+    renderWithProviders(<App />);
+    await answered();
+    act(() => mockMapProps.current.onSpotTap?.(spot.id));
+    expect(screen.queryByTestId('spot-card')).toBeOnTheScreen();
+    await chooseSaved();
+    expect(card()).toBeOnTheScreen();
+    expect(screen.queryByTestId('spot-card')).toBeNull();
   });
 
   it('stays at its card when the first exact position arrives', async () => {

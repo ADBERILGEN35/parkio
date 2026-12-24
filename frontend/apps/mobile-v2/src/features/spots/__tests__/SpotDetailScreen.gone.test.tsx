@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import type { QueryClient } from '@tanstack/react-query';
 import { ConflictError, NotFoundError, ServerError } from '@parkio/api-client';
 import type { PublicSpot, Spot } from '@parkio/types';
+import { PageInFront } from '@/components/ui/announce';
 import { parkingKeys } from '@/data/keys';
 import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
@@ -68,12 +69,15 @@ const answered = () =>
     for (let timer = 0; timer < 4; timer += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
-async function open() {
-  const { queryClient } = renderWithProviders(
-    <ToastProvider>
+const page = (inFront = true) => (
+  <ToastProvider>
+    <PageInFront.Provider value={inFront}>
       <SpotDetailScreen />
-    </ToastProvider>,
-  );
+    </PageInFront.Provider>
+  </ToastProvider>
+);
+async function open() {
+  const { queryClient } = renderWithProviders(page());
   await answered();
   return queryClient;
 }
@@ -115,7 +119,10 @@ describe('the page of a spot that is gone', () => {
     getMySpots.mockReset().mockResolvedValue([]);
     said = listenOnIos();
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
   it('says so once when it goes while it is open', async () => {
     const client = await open();
@@ -189,6 +196,19 @@ describe('the page of a spot that is gone', () => {
     expect(said()).toEqual([GONE, GONE]);
   });
 
+  it('waits with it while another page covers this one', async () => {
+    const { queryClient, rerender } = renderWithProviders(page());
+    await answered();
+    rerender(page(false));
+    getSpot.mockImplementation(async () => Promise.reject(gone()));
+    await askAgain(queryClient);
+    expect(goneTitle()).toBeOnTheScreen();
+    expect(said()).toEqual([]);
+
+    rerender(page());
+    expect(said()).toEqual([GONE]);
+  });
+
   it('waits with it while a report covers the page', async () => {
     const client = await open();
     writeReport();
@@ -204,13 +224,60 @@ describe('the page of a spot that is gone', () => {
     let answer: (spots: Spot[]) => void = () => undefined;
     getMySpots.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     getSpot.mockImplementation(async () => Promise.reject(gone()));
-    await open();
+    const client = await open();
     expect(goneTitle()).toBeNull();
 
     await act(async () => answer([spot({ status: 'PENDING_REVIEW' }) as Spot]));
     await answered();
     expect(screen.getAllByText('Örnek sokak')[0]).toBeOnTheScreen();
     expect(said()).toEqual([]);
+
+    // Published now: the public answer comes to a page that has shown the spot all the time.
+    getSpot.mockResolvedValue(spot({ viewerOwnsSpot: true }));
+    await askAgain(client);
+    expect(said()).toEqual([]);
+  });
+
+  it('waits only a moment for whose it is, and gives way to one’s own spot when that comes later', async () => {
+    jest.useFakeTimers();
+    const pass = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    let answer: (spots: Spot[]) => void = () => undefined;
+    getMySpots.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    getSpot.mockImplementation(async () => Promise.reject(gone()));
+    renderWithProviders(page());
+    await pass(2_900);
+    expect(goneTitle()).toBeNull();
+    await pass(200);
+    expect(goneTitle()).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: tr['common.back'] })).toBeEnabled();
+    expect(said()).toEqual([GONE]);
+
+    answer([spot({ status: 'PENDING_REVIEW' }) as Spot]);
+    await pass(100);
+    expect(goneTitle()).toBeNull();
+    expect(screen.getAllByText('Örnek sokak')[0]).toBeOnTheScreen();
+    expect(said()).toEqual([GONE, tr['common.loaded']]);
+  });
+
+  it('stays, said once, while whose it is does not load and is asked again', async () => {
+    const down = () => new ServerError(503, refused('SERVICE_UNAVAILABLE'));
+    getMySpots.mockImplementation(async () => Promise.reject(down()));
+    getSpot.mockImplementation(async () => Promise.reject(gone()));
+    const client = await open();
+    expect(goneTitle()).toBeOnTheScreen();
+
+    let refuse: (error: unknown) => void = () => undefined;
+    getMySpots.mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)));
+    act(() => void client.refetchQueries().catch(() => undefined));
+    await answered();
+    expect(getMySpots).toHaveBeenCalledTimes(2);
+    expect(goneTitle()).toBeOnTheScreen();
+    await act(async () => refuse(down()));
+    await answered();
+    expect(said()).toEqual([GONE]);
   });
 });
 
@@ -246,7 +313,8 @@ describe('the page of a spot that does not load', () => {
     expect(said()).toEqual([FAILED, tr['common.loaded']]);
   });
 
-  it('says it again after "Tekrar deneyin"', async () => {
+  it('says it again after "Tekrar deneyin", and does not wait for whose it is', async () => {
+    getMySpots.mockReturnValue(new Promise(() => undefined));
     await open();
     let answer: (value: unknown) => void = () => undefined;
     getSpot.mockReturnValue(new Promise((_resolve, reject) => (answer = reject)));

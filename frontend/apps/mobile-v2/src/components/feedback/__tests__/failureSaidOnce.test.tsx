@@ -149,11 +149,11 @@ const reads = {
 } as unknown as Record<string, jest.Mock>;
 
 const LOADED = tr['common.loaded'];
-const down = () =>
+const down = (traceId = 't') =>
   new ServerError(503, {
     code: 'SERVICE_UNAVAILABLE',
     message: 'x',
-    traceId: 't',
+    traceId,
     timestamp: '2026-12-24T09:00:00Z',
   });
 const fails = (read: string) => reads[read]!.mockImplementation(async () => Promise.reject(down()));
@@ -202,6 +202,7 @@ const PLACES: Place[] = [
   ['the notices', NotificationsScreen, ['getMyNotifications'], 'notifications.loadError'],
   ['the level', ImpactScreen, ['getMyLevel', 'getMyAccessPolicy'], 'impact.error'],
   ['the points', ImpactScreen, ['getMyPoints'], 'impact.recent.error'],
+  ['the level and the points', ImpactScreen, ['getMyLevel', 'getMyAccessPolicy', 'getMyPoints'], 'impact.error'],
   ['the reports sent', ReportsScreen, ['getMyReports'], 'reports.sent.loadError'],
   ['the decisions', ReportsScreen, ['getCasesAboutMe'], 'reports.decisions.error', 'reports.tab.penalties'],
   ['the account', EditProfileScreen, ['getMyProfile'], 'profile.account.loadError'],
@@ -262,6 +263,19 @@ describe('content that does not load', () => {
     expect(said()).toEqual([tr['notifications.loadError'], tr['notifications.loadError']]);
   });
 
+  it('shows the words of the newest failure, also while it asks again', async () => {
+    fails('getMyNotifications');
+    const { queryClient } = renderWithProviders(<NotificationsScreen />);
+    await answered();
+    reads.getMyNotifications!.mockRejectedValue(down('second'));
+    await askAgain(queryClient);
+    expect(screen.getByText(/Hata kodu: second/)).toBeOnTheScreen();
+    reads.getMyNotifications!.mockReturnValue(new Promise(() => undefined));
+    await askAgain(queryClient);
+    expect(screen.getByText(/Hata kodu: second/)).toBeOnTheScreen();
+    expect(said()).toEqual([tr['notifications.loadError']]);
+  });
+
   it('adds to the pill without a connection what the pill does not say', async () => {
     act(() => onlineManager.setOnline(false));
     renderWithProviders(<NotificationsScreen />);
@@ -314,6 +328,21 @@ describe('content that comes', () => {
     fireEvent.press(screen.getByLabelText(tr['reports.tab.penalties']));
     expect(screen.getByText(tr['reports.penalties.empty'])).toBeOnTheScreen();
     expect(said()).toEqual([]);
+  });
+
+  it.each<[string, ComponentType, string, TranslationKey, TranslationKey]>([
+    ['reports sent', ReportsScreen, 'getMyReports', 'reports.sent.loadError', 'reports.tab.penalties'],
+    ['cases', ModerationQueueScreen, 'getModerationCases', 'mod.loadError', 'mod.appeals.title'],
+  ])('is no news of the %s once another tab has taken their place', async (_what, View, read, title, tab) => {
+    fails(read);
+    const { queryClient } = renderWithProviders(<View />);
+    await answered();
+    fireEvent.press(screen.getByLabelText(tr[tab]));
+    await answered();
+    reads[read]!.mockClear().mockResolvedValue([]);
+    await askAgain(queryClient);
+    expect(reads[read]).toHaveBeenCalledTimes(1);
+    expect(said()).toEqual([tr[title]]);
   });
 
   it('is no news after a press on another filter, which takes the failure of the first away', async () => {

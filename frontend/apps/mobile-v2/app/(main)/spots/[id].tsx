@@ -39,6 +39,7 @@ import {
   useSpotReport,
   type SpotReport,
 } from '@/features/spots/SpotReport';
+import { useOwnerWait } from '@/features/spots/useOwnerWait';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useSavedVehicleType } from '@/features/spots/useSavedVehicleType';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
@@ -160,9 +161,9 @@ function SpotDetail({
   // An empty id never queries (the query is disabled); other ids the client refuses arrive as
   // INVALID_PATH_ID. Only a 404 means the spot is gone (#683).
   const load = useSteadyLoad(spotQuery, spotId);
+  const waitsForOwner = useOwnerWait(gone, ownership);
   const answer = spotId.length === 0 ? 'invalid_link' : gone ? 'not_found' : load.state;
-  // The public answer hides an owner's spot that waits for its review: "gone" only once it is known whose it is.
-  const loadState = answer === 'not_found' && ownership === 'unknown' ? 'loading' : answer;
+  const loadState = waitsForOwner ? 'loading' : answer;
   useLoadedNews(spot || claimedByMe ? 'ready' : loadState, spotId);
 
   if (claimedByMe) {

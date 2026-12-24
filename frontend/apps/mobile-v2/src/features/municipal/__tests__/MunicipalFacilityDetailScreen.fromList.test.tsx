@@ -185,6 +185,7 @@ describe('a car park opened from the list or the map', () => {
     ownAnswer.mockResolvedValue(carPark(7, Date.now()));
     await again();
     expect(free(7)).toBeOnTheScreen();
+    expect(said()).toEqual(['Tesis bulunamadı', 'İçerik yüklendi.']);
     ownAnswer.mockRejectedValue(down);
     await again();
     expect(free(7)).toBeOnTheScreen();
