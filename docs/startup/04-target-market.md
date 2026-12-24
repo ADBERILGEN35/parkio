@@ -35,7 +35,7 @@ Ideal beta testers:
 - Can test both sharing and discovery flows.
 - Are willing to upload real spot photos where appropriate.
 - Can report trace IDs, screenshots, device/browser details, and expected vs actual behavior.
-- Understand that Parkio is in hosted-beta preparation, not public production.
+- Understand that there has been no public launch yet.
 
 ## Expansion Path
 

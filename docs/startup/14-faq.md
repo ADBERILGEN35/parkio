@@ -6,11 +6,11 @@ Parkio is a community-powered parking intelligence platform that helps drivers f
 
 ## Is Parkio live?
 
-Not yet. The repository documents `v1.0.0-rc1` as a hosted-beta release candidate, but the RC2 deployment report says the live hosted-beta deployment has not been executed.
+Yes, at https://app.parkio.dev. Everybody can use the map of car parks. Registration is closed; the waiting list is on https://parkio.dev.
 
 ## Is Parkio public-production ready?
 
-No. Public production is documented as NO GO until managed HA data services, secrets manager, CD rollback/approval, on-call/alerting process, production-scale load/security testing, and related hardening are complete.
+It runs in production on one machine, with a backup every night. A public launch still needs managed HA data services, a secrets manager, an on-call process, and production-scale load/security testing.
 
 ## Does Parkio guarantee a parking spot?
 
@@ -34,19 +34,19 @@ During beta, monetization is TBD. No current revenue is documented. The business
 
 ## What cities are supported?
 
-Supported cities: TBD. The recommended beta approach is to start with one constrained geography before expanding.
+The map covers some cities for now, with free spaces where the city shares them. Open the map and type where you are going.
 
 ## Is Parkio safe?
 
-Parkio has strong hosted-beta application security foundations: gateway-only ingress, RS256/JWKS auth, rotated refresh tokens, HttpOnly web refresh cookies, mobile SecureStore, media scanning, signed media URLs, CORS allow-list, rate limiting, and CI security scanning. Public production security still requires additional operational validation and hardening.
+Parkio has strong application security foundations: gateway-only ingress, RS256/JWKS auth, rotated refresh tokens, HttpOnly web refresh cookies, mobile SecureStore, media scanning, signed media URLs, CORS allow-list, rate limiting, and CI security scanning. A public launch still requires additional operational validation and hardening.
 
 ## How does moderation work?
 
-Users can report problematic spots. Moderators handle content outcomes, while admins handle account-level actions such as sanctions, appeals, trust/point overrides, and platform analytics. AI validation is advisory, not an automatic final decision.
+Users can report problematic spots. Moderators handle content outcomes, while admins handle account-level actions such as sanctions, appeals, trust/point overrides, and platform analytics. An automatic check publishes a photo that shows a parking place and refuses one that clearly does not; a moderator decides the rest. It does not say whether parking there is legal or safe.
 
 ## How can I join beta?
 
-Beta access is TBD. A waitlist or invite flow should be added only when there is a real intake path.
+Join the waiting list on https://parkio.dev. We send an e-mail when registration opens.
 
 ## What data is stored?
 
@@ -54,4 +54,4 @@ Parkio stores account/session data, user profile/preferences, spot submissions, 
 
 ## Can I delete my data?
 
-Only once the server switch `PARKIO_ACCOUNT_ERASURE_ENABLED` is on. It is off by default and has to be on before public launch; until then every deletion is refused. After that, by writing to `privacy@parkio.dev`: an operator checks who is asking and deletes the account ([runbook](../operations/account-deletion-by-email.md)). The server part of deleting it in the app exists too; it works for users once a released app offers it.
+In the app or at https://app.parkio.dev/delete-account; by e-mail to info@parkio.dev if you cannot sign in: an operator checks who is asking and deletes the account ([runbook](../operations/account-deletion-by-email.md)). The server refuses every deletion while `PARKIO_ACCOUNT_ERASURE_ENABLED` is off, which is its default.

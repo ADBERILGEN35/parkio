@@ -1,5 +1,7 @@
 # Landing Page Copy for parkio.dev
 
+> Kept as history: a draft of July 2026. The landing page and its texts are in [`web/marketing`](../../web/marketing/).
+
 Use this as source copy for the future `parkio.dev` landing page. Do not imply the site or beta is live until deployment evidence exists.
 
 ## Hero

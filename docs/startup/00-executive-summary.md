@@ -1,6 +1,6 @@
 # Parkio Executive Summary
 
-Parkio is a community-powered parking intelligence platform that helps drivers find, share, verify, and manage real-world parking availability. Drivers contribute parking spots with photos and structured context; the platform supports discovery, verification, claiming, reports, moderation, trust signals, notifications, and Smart Return assistance. Parkio is currently a `v1.0.0-rc1` release candidate: the application layer is certified for hosted-beta use, but the live hosted beta is not yet deployed on `parkio.dev`, and public production remains not ready.
+Parkio is a community-powered parking intelligence platform that helps drivers find, share, verify, and manage real-world parking availability. Drivers contribute parking spots with photos and structured context; the platform supports discovery, verification, claiming, reports, moderation, trust signals, notifications, and Smart Return assistance. Parkio runs at https://app.parkio.dev, on one machine. The map of car parks is open to everybody. Registration is closed; the waiting list is on https://parkio.dev. The phone app is not in the app stores yet, and there has been no public launch.
 
 ## Problem
 
@@ -8,7 +8,7 @@ Drivers can navigate to a destination, but they still do not reliably know wheth
 
 ## Solution
 
-Parkio turns real driver observations into structured parking intelligence. A user can upload a spot photo, add location and parking context, discover nearby spots, verify availability, claim a spot after parking, report inaccurate or unsafe data, and build trust through contribution history. Moderation and advisory AI validation support data quality without pretending every community signal is final.
+Parkio turns real driver observations into structured parking intelligence. A user can upload a spot photo, add location and parking context, discover nearby spots, verify availability, claim a spot after parking, report inaccurate or unsafe data, and build trust through contribution history. Moderation and an automatic photo check support data quality without pretending every community signal is final.
 
 ## Target Users
 
@@ -20,26 +20,25 @@ Parkio turns real driver observations into structured parking intelligence. A us
 
 | Area | Status |
 | --- | --- |
-| Release | `v1.0.0-rc1` |
-| Application readiness | Hosted-beta release candidate |
-| Live hosted beta | Not yet deployed; RC2 deployment prerequisites remain open |
-| Public production | Not ready / NO GO |
-| Primary domain | `parkio.dev` |
+| Web app | Live at `app.parkio.dev`; the map is open to everybody, registration is closed |
+| Waiting list | Open on `parkio.dev` |
+| Phone app | Not in the app stores yet |
+| Public launch | Not yet |
 | Users, revenue, retention | Not yet measured |
 
-The correct readiness statement is: Parkio's application layer is certified for hosted-beta use, while the live hosted-beta environment still requires VPS, DNS, real secrets, deployment, HTTPS smoke, observability, backup/restore, and mobile device validation.
+It runs on one machine with a backup every night. What a public launch still needs stands under "Honest Limitations".
 
 ## Product Readiness
 
-The repository contains real backend domain logic, REST APIs, Kafka/outbox/inbox flows, Flyway schemas, media scanning, moderation, gamification, notifications, analytics, observability, React web, Expo mobile, CI, security scanning, and real-stack E2E wiring. Certification reports score backend 87/100, frontend 86/100, and overall hosted-beta RC readiness 84/100. Those scores support a controlled hosted beta after operator deployment, not a public-production launch.
+The repository contains real backend domain logic, REST APIs, Kafka/outbox/inbox flows, Flyway schemas, media scanning, moderation, gamification, notifications, analytics, observability, React web, Expo mobile, CI, security scanning, and real-stack E2E wiring. Releases and what ran since when are recorded in `docs/releases/`.
 
 ## Technical Credibility
 
-Parkio is built as a service-owned microservice platform using Java 21, Spring Boot 3.5.x, Spring Cloud Gateway, PostgreSQL/PostGIS, Kafka, Redis, MinIO/S3-compatible storage, ClamAV, Prometheus, Grafana, Loki, Alertmanager, React/Vite, and Expo React Native. The value of this architecture is not complexity for its own sake: it gives the beta a credible path for geospatial search, media safety, event-driven trust/moderation workflows, observability, and future managed-cloud migration.
+Parkio is built as a service-owned microservice platform using Java 21, Spring Boot 4.1.x, Spring Cloud Gateway, PostgreSQL/PostGIS, Kafka, Redis, MinIO/S3-compatible storage, ClamAV, Prometheus, Grafana, Loki, Alertmanager, React/Vite, and Expo React Native. The value of this architecture is not complexity for its own sake: it gives the beta a credible path for geospatial search, media safety, event-driven trust/moderation workflows, observability, and future managed-cloud migration.
 
 ## What Cloud Credits or Startup Support Unlock
 
-- A real hosted-beta environment with staging discipline.
+- A staging environment beside production.
 - Managed PostgreSQL/PostGIS, object storage, and a safer event-streaming path.
 - Secrets management, alerting, logs, backup/restore validation, and runtime monitoring.
 - Email and push-provider validation.
@@ -48,9 +47,9 @@ Parkio is built as a service-owned microservice platform using Java 21, Spring B
 
 ## Honest Limitations
 
-- No live public deployment is documented.
-- Hosted beta deployment is not complete.
-- Public production blockers remain: managed HA data plane, secrets manager, CD rollback/approval, on-call process, and production-scale load/security testing.
-- Mobile device runtime smoke was not recorded in final frontend certification.
-- Smart Return, media consistency, legal pages, and some profile flows need operator/runtime validation before widening beta.
+- Registration is closed, so there are no user numbers yet.
+- Everything runs on one machine, without a standby.
+- A public launch still needs: managed HA data plane, secrets manager, on-call process, and production-scale load/security testing.
+- The phone app is not in the app stores yet.
+- The legal pages wait for a legal review.
 - Market size, traction, revenue, retention, conversion, and willingness to pay are not yet measured.

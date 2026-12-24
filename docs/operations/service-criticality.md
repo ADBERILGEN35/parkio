@@ -24,7 +24,7 @@ Bounded tier model derived from dependency analysis in
 | `user-service` | 8082 | TIER_1 | Profile and account status consumed by gateway |
 | `media-service` | 8084 | TIER_1 | Upload and read gate for the photo of a spot |
 | `moderation-service` | 8087 | TIER_2 | Human review pipeline; async Kafka path |
-| `ai-validation-service` | 8088 | TIER_2 | Advisory validation; parking degrades via moderation timeout job |
+| `ai-validation-service` | 8088 | TIER_2 | Automatic photo check; without its answer a new spot is not published and ends after 30 minutes |
 | `gamification-service` | 8085 | TIER_2 | Points/reputation; async from parking events |
 | `notification-service` | 8086 | TIER_3 | Push/inbox; parking session reminders best-effort |
 | `analytics-service` | 8089 | TIER_4 | Admin analytics only |

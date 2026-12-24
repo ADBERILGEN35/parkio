@@ -1,5 +1,8 @@
 # SEO Plan
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 This plan defines the initial search and social metadata strategy for `parkio.dev`.
 
 ## Primary SEO Goal

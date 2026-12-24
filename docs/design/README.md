@@ -1,5 +1,9 @@
 # Parkio Design Documentation
 
+> Kept as history: drafts of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/). Still in use here: `parkio-app-design.pen`, the design file of the phone app
+> ([how it was made](../../PARKIO-DESIGN-BRIEF.md)).
+
 This directory translates the canonical startup package and brand system into implementation-ready page and flow guidance for `parkio.dev`.
 
 These documents are design specifications only. They do not define React components, CSS, backend behavior, APIs, deployment, or analytics implementation.

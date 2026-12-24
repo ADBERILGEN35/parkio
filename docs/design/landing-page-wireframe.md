@@ -1,5 +1,8 @@
 # Landing Page Wireframe
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 This wireframe defines the first public-facing `parkio.dev` page. It is designed for implementation in Sprint S2 without making additional product strategy decisions.
 
 ## Page Objective

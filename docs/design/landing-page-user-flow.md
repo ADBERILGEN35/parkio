@@ -1,5 +1,8 @@
 # Landing Page User Flow
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 This document defines how different visitors should move through the `parkio.dev` landing page.
 
 ## Universal Flow

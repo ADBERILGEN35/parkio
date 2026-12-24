@@ -1,5 +1,8 @@
 # FAQ Structure
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 The landing page FAQ should answer the highest-friction questions near the end of the page. It should not replace the full startup FAQ.
 
 ## Recommended Order

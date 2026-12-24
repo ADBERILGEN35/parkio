@@ -34,7 +34,7 @@ Parkio is not a navigation app, taxi brand, parking payment tool, or generic map
 - Trust and contribution signals.
 - Mobile-first contribution.
 - Privacy-conscious architecture.
-- Technically mature release-candidate application layer.
+- A web app that runs, not a mock-up.
 
 ## Stage Discipline
 
@@ -42,10 +42,9 @@ Parkio should sound ambitious but not launched beyond evidence.
 
 Allowed:
 
-- "Release candidate."
-- "Hosted-beta preparation."
-- "Application layer certified for hosted-beta use."
-- "Public production not ready."
+- "The map is open, registration is closed."
+- "Join the waiting list."
+- "The phone app is not in the stores yet."
 
 Avoid:
 

@@ -1,5 +1,8 @@
 # Landing Page Sections
 
+> Kept as history: a draft of July 2026 for the first landing page. The page and its texts are in
+> [`web/marketing`](../../web/marketing/).
+
 This document defines section-level content for the first `parkio.dev` landing page.
 
 ## 1. Hero

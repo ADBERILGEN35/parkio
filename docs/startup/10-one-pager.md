@@ -22,15 +22,14 @@ Drivers already use mobile maps and community information, but real-time parking
 
 ## Current Stage
 
-- Release: `v1.0.0-rc1`.
-- Application layer: certified for hosted-beta use.
-- Live hosted beta: not yet deployed.
-- Public production: not ready.
-- Domain: `parkio.dev`.
+- Web app: live at `app.parkio.dev`; the map is open to everybody, registration is closed.
+- Waiting list: open on `parkio.dev`.
+- Phone app: not in the app stores yet.
+- Public launch: not yet.
 
 ## Technical Credibility
 
-The repository contains real Java 21/Spring Boot microservices, PostgreSQL/PostGIS, Kafka, Redis, media scanning, moderation, gamification, notifications, analytics, observability, React web, Expo mobile, CI, security scanning, release docs, operator runbooks, and certification reports.
+The repository contains real Java 21/Spring Boot microservices, PostgreSQL/PostGIS, Kafka, Redis, media scanning, moderation, gamification, notifications, analytics, observability, React web, Expo mobile, CI, security scanning, release records, and operator runbooks.
 
 ## Current Metrics
 
@@ -42,12 +41,12 @@ The repository contains real Java 21/Spring Boot microservices, PostgreSQL/PostG
 
 ## Ask
 
-Startup-program support and cloud credits to complete hosted-beta deployment, run a small measured beta cohort, validate real usage, and move critical infrastructure toward managed services before public production.
+Startup-program support and cloud credits to open registration to a small measured group, validate real usage, and move critical infrastructure toward managed services before public production.
 
 ## Links
 
 - Domain: `parkio.dev`.
-- Landing page: TBD.
-- Demo URL: TBD.
-- GitHub repo: TBD.
-- Certification docs: `docs/certification/`.
+- Landing page: https://parkio.dev
+- Web app: https://app.parkio.dev/explore
+- GitHub repo: https://github.com/ADBERILGEN35/parkio
+- Releases: `docs/releases/`.

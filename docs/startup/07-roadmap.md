@@ -1,37 +1,16 @@
 # Roadmap
 
-## Stage 0: Current RC1 State
+## Stage 0: Release Candidate (done, July 2026)
 
-Status:
+`v1.0.0-rc1`: the application with its release documentation and runbooks.
 
-- `v1.0.0-rc1` application release candidate.
-- Backend certification complete for hosted-beta application layer.
-- Frontend certification complete for hosted-beta scope with mobile caveat.
-- Release documentation and operator runbooks present.
-- Live hosted-beta deployment not yet executed.
-- Public production not ready.
+## Stage 1: Running in Production (done)
 
-## Stage 1: Hosted-Beta Deployment
+- One machine, the domains `parkio.dev`, `app.parkio.dev` and `api.parkio.dev`.
+- Releases by pinned images, a backup every night, alerts.
+- The map of car parks is open to everybody; registration is closed, the waiting list is open.
 
-Goal: turn the certified application release candidate into a live, operator-run beta environment.
-
-Required before claiming a live beta:
-
-- Provision VPS.
-- Configure DNS for `parkio.dev` hosted-beta subdomains.
-- Prepare real hosted-beta `.env`.
-- Run preflight successfully.
-- Deploy `v1.0.0-rc1`.
-- Run HTTPS smoke tests.
-- Run backup and restore drill.
-- Verify observability and alerting.
-- Run mobile device smoke before widening mobile beta.
-
-Success criteria:
-
-- Live HTTPS endpoints verified.
-- Login, upload, spot create, verify/claim, notifications, Smart Return, and RBAC smoke-tested where enabled.
-- Backup/restore and alerting evidence recorded.
+Still open from this stage: the phone app in the app stores.
 
 ## Stage 2: Beta Cohort 1
 

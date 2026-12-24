@@ -6,9 +6,9 @@ Parkio should not launch broadly first. Parking intelligence needs local density
 
 ## Launch Sequence
 
-1. Complete hosted-beta infrastructure and DNS for `parkio.dev`.
-2. Run operator preflight, deploy, HTTPS smoke, backup/restore, observability, and mobile device checks.
-3. Open a private beta waitlist or direct invite path.
+1. Done: the infrastructure, with backups and alerts.
+2. Done: the map of car parks, open to everybody.
+3. Done: the waiting list on `parkio.dev`.
 4. Recruit a small cohort in one constrained geography.
 5. Validate contribution, discovery, verification, claim, report, notification, and moderation loops.
 6. Expand only after quality, retention, and operational signals justify it.

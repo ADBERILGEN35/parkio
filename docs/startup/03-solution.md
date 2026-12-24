@@ -36,7 +36,7 @@ Parkio tracks points, level, Trust Score, and Contribution Score. The intent is 
 
 ## Smart Return
 
-Smart Return is opt-in return-trip parking assistance. It supports saved settings, prompts, expected return time, scheduler logic, and notification hooks. It is feature-flagged and should be enabled for beta cohorts only after operator/runtime smoke.
+Smart Return is opt-in return-trip parking assistance. It supports saved settings, prompts, expected return time, scheduler logic, and notification hooks. It has a switch on the server.
 
 ## Notifications
 
@@ -44,13 +44,13 @@ Parkio includes inbox APIs, push delivery paths, Expo push integration, and deep
 
 ## Moderation and AI Validation
 
-Moderators handle content outcomes. Admins handle account-level actions such as sanctions, appeals, trust/point overrides, and platform analytics. AI validation is advisory moderation support, not an automatic legal/safety decision-maker.
+Moderators handle content outcomes. Admins handle account-level actions such as sanctions, appeals, trust/point overrides, and platform analytics. An automatic check publishes a photo that shows a parking place and refuses one that clearly does not; a moderator decides the rest. It does not say whether parking there is legal or safe.
 
 ## Product Surfaces
 
 - Web: React/Vite SPA with map, upload, spot detail, reports, notifications, gamification/impact, moderation, analytics, auth, and route guards.
 - Mobile: Expo React Native app sharing API client, DTOs, validation, session logic, map/upload/Smart Return modules, notifications, profile, and secure token storage.
 
-## Hosted Beta Scope
+## Stage
 
-Hosted beta should be a closed/operator-run beta after VPS, DNS, hosted-beta environment, deployment, HTTPS smoke, observability, backup/restore, and mobile device smoke are complete. It is not public production.
+The web app is live on one machine, and the map of car parks is open to everybody. Registration is closed; it opens to small groups from the waiting list first. That is not a public launch.
