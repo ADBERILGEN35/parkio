@@ -427,6 +427,24 @@ describe('SelectedMunicipalFacilityPreview', () => {
       expect(status).toHaveTextContent(text);
     });
 
+    it('does not say that the city stopped where it never sent a number: the time is that of the import', () => {
+      const receivedAtMs = observedMs + 43 * 24 * 60 * 60_000;
+      renderWithProviders(
+        <SelectedMunicipalFacilityPreview
+          facility={{
+            ...liveIzum,
+            availableSpaces: null,
+            freshness: 'UNAVAILABLE',
+            availabilityFreshness: 'UNAVAILABLE',
+            availabilityObservationTimestamp: null,
+          }}
+          freshnessClock={{ nowMs: receivedAtMs, receivedAtMs }}
+          onClose={() => undefined}
+        />,
+      );
+      expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(/Static facility information$/);
+    });
+
     it('keeps a reading the server just called live, live on a device clock 20 min ahead', () => {
       const receivedAtMs = observedMs + 21 * 60_000;
       renderWithProviders(
