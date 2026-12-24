@@ -34,6 +34,7 @@ import {
   meetsMinimumPhotoSize,
   type CreateSpotFormValues,
 } from '@parkio/validation';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   useEffect,
   useId,
@@ -49,7 +50,7 @@ import {
 import { useForm, type DefaultValues, type UseFormRegisterReturn } from 'react-hook-form';
 import i18n from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStoreApi } from '@/auth/store';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -69,7 +70,9 @@ import { createCreateSpotFormSchema, createMediaUploadSchema } from '@/lib/valid
 import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { useCreateSpotMutation } from '@/data/hooks/useParkingMutations';
 import { createDraftIdempotencyKey } from '@/data/parking/draftIdempotencyKey';
-import { readShareDraft, type ShareDraft } from './UploadPageDraft';
+import { forgetPlaceJustLeft, leftLongAgo, placeForShare } from '@/data/parking/placeJustLeft';
+import '@/i18n/onDemandTexts';
+import { readShareDraft, shareFrom, type ShareDraft } from './UploadPageDraft';
 import { prepareSpotPhoto, type PreparedSpotPhoto } from './UploadPagePhoto';
 import { PIN_MAX_ACCURACY_M, readBrowserPosition, type BrowserPosition } from './UploadPagePosition';
 
@@ -288,11 +291,19 @@ export function UploadPage() {
   // One create key per draft: a retry of the same request reuses it, an edit replaces it (#676).
   const [createKey] = useState(createDraftIdempotencyKey);
   const navigate = useNavigate();
+  const fromOffer = (useLocation().state as { justLeft?: boolean } | null)?.justLeft === true;
+  const queryClient = useQueryClient();
   const authStore = useAuthStoreApi();
   const { isStillSignedIn, isAnotherSignedIn } = useSignedInAccount();
   // What this account had entered when its session ended here (D-P19). It lives in the page again:
   // the browser keeps no copy.
   const [restored] = useState(() => readShareDraft(authStore.getState().user?.id));
+  // The map's offer starts the share at the place just left. The address and the history of the page only
+  // say that it was the offer: opened from there again later, or reloaded, this is a share like any other.
+  const [start] = useState(() => {
+    const place = fromOffer ? placeForShare(queryClient) : null;
+    return place ? shareFrom(place, t('onDemand:justLeft.pin'), restored) : restored;
+  });
   const [showRestored, setShowRestored] = useState(false);
   useEffect(() => {
     dropShareDraft();
@@ -341,7 +352,9 @@ export function UploadPage() {
   }, [submitError, submitTry, uploadedMedia]);
   const [createdSpot, setCreatedSpot] = useState<Spot | null>(null);
   // Human-readable label for the current pin source (place name or map point).
-  const [locationLabel, setLocationLabel] = useState(restored?.locationLabel ?? null);
+  const [locationLabel, setLocationLabel] = useState(start?.locationLabel ?? null);
+  // Set while the pin stands where the offer put it: when the driver left that place.
+  const [leftAt, setLeftAt] = useState(start?.leftAt);
 
   const leftRef = useRef(false);
   // Cancel an in-flight media upload if the wizard unmounts mid-transfer.
@@ -366,12 +379,16 @@ export function UploadPage() {
     formState: { errors },
   } = useForm<CreateSpotFormValues>({
     resolver: zodResolver(createSpotSchema),
-    defaultValues: { ...FORM_DEFAULTS, ...restored?.values } as typeof FORM_DEFAULTS,
+    defaultValues: { ...FORM_DEFAULTS, ...start?.values } as typeof FORM_DEFAULTS,
   });
 
   const values = watch();
+  // The driver has not entered the offer's pin: leaving the page asks nothing about it.
+  const untouched = leftAt
+    ? { ...FORM_DEFAULTS, latitude: values.latitude, longitude: values.longitude }
+    : FORM_DEFAULTS;
   // Not formState.isDirty: it turns true on an untouched wizard in StrictMode (see hasFormChanges).
-  const formIsDirty = hasFormChanges(values, FORM_DEFAULTS);
+  const formIsDirty = hasFormChanges(values, untouched);
   const legalStatus = values.legalStatus;
 
   // Reasons belong to the "illegal or risky" answer only; hidden ticks must not travel with another one.
@@ -386,7 +403,7 @@ export function UploadPage() {
     hasSelectedFile: file !== null,
     hasUploadedMedia: uploadedMedia !== null,
     formIsDirty,
-    hasLocationLabel: locationLabel !== null,
+    hasLocationLabel: locationLabel !== null && !leftAt,
   });
   const blocker = useUnsavedChangesGuard({ when: wizardDirty });
 
@@ -440,16 +457,17 @@ export function UploadPage() {
 
   // The address the wizard filled from a place search; replaced or cleared when the pin moves,
   // so a spot is never published with the street of a place it is not at.
-  const autoAddressRef = useRef(restored?.autoAddress ?? null);
+  const autoAddressRef = useRef(start?.autoAddress ?? null);
   const addressIsAutoFilled = () => {
     const current = getValues('addressText') ?? '';
     return current.trim() === '' || current === autoAddressRef.current;
   };
 
-  // The coordinates of the place picked from the search, until the pin leaves it.
-  const placeRef = useRef(restored?.place ?? null);
+  // The coordinates of the place picked from the search or given by the offer, until the pin leaves it.
+  const placeRef = useRef(start?.place ?? null);
   const leavePlace = (label: string | null = t('upload.selectedMapPoint')) => {
     placeRef.current = null;
+    setLeftAt(undefined);
     if (autoAddressRef.current !== null && addressIsAutoFilled()) {
       setValue('addressText', '', { shouldValidate: true, shouldDirty: true });
       autoAddressRef.current = null;
@@ -562,6 +580,7 @@ export function UploadPage() {
       autoAddressRef.current = address;
     }
     setLocationLabel(result.secondary || result.primary);
+    setLeftAt(undefined);
     placeRef.current = [Number(result.lat.toFixed(6)), Number(result.lng.toFixed(6))];
   };
 
@@ -579,9 +598,10 @@ export function UploadPage() {
           locationLabel,
           autoAddress: autoAddressRef.current,
           place: placeRef.current,
+          leftAt,
         } satisfies ShareDraft);
       }),
-    [authStore, createdSpot, getValues, locationLabel],
+    [authStore, createdSpot, getValues, leftAt, locationLabel],
   );
 
   // Object-URL preview for the chosen file (guarded — jsdom lacks createObjectURL).
@@ -615,6 +635,16 @@ export function UploadPage() {
     return () => clearTimeout(timer);
   }, [createdSpot, navigate]);
 
+  /** The share has its photo: the offer has done its work, and a pin much older than the photo goes. */
+  const photoReady = () => {
+    if (!leftAt) return;
+    forgetPlaceJustLeft(queryClient);
+    if (!leftLongAgo(leftAt)) return;
+    // Emptied as by hand: without a value the fields would take the one they started with.
+    for (const name of ['latitude', 'longitude'] as const) setValue(name, '' as never);
+    leavePlace(null);
+  };
+
   const acceptFile = (selected: File | null) => {
     const token = ++photoTokenRef.current;
     setFile(selected);
@@ -645,7 +675,10 @@ export function UploadPage() {
         // The server's own rule and its sentence, before the photo is sent (D-H7).
         else if (!meetsMinimumPhotoSize(prepared.width, prepared.height))
           setFileError(t('errors:code.IMAGE_TOO_SMALL'));
-        else setPreparedPhoto(prepared);
+        else {
+          setPreparedPhoto(prepared);
+          photoReady();
+        }
       })
       .catch(() => {
         if (token === photoTokenRef.current) setFileError(t('upload.photoUnreadable'));

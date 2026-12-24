@@ -1,5 +1,6 @@
 import { LEGAL_STATUSES, PARKING_CONTEXTS, SPOT_VEHICLE_TYPES, VIOLATION_REASONS } from '@parkio/types';
 import { z } from 'zod';
+import type { PlaceJustLeft } from '@/data/parking/placeJustLeft';
 import { keptShareDraft } from '@/lib/shareDraft';
 
 /** A coordinate field holds what was typed, or the number the map or a search gave it. */
@@ -26,6 +27,8 @@ const shareDraftSchema = z.object({
   locationLabel: z.string().nullable().catch(null),
   autoAddress: z.string().nullable().catch(null),
   place: z.tuple([z.number(), z.number()]).nullable().catch(null),
+  /** With a pin at the place just left: when that was. */
+  leftAt: z.number().optional().catch(undefined),
 });
 
 export type ShareDraft = z.infer<typeof shareDraftSchema>;
@@ -33,4 +36,30 @@ export type ShareDraft = z.infer<typeof shareDraftSchema>;
 /** The details this account left behind when its session ended, or null. */
 export function readShareDraft(userId: string | undefined): ShareDraft | null {
   return shareDraftSchema.safeParse(keptShareDraft(userId)).data ?? null;
+}
+
+/**
+ * A share with its pin at the place just left, `label` in words. What the driver had entered before stays;
+ * the pin of then goes, with the address that a search had filled in for it.
+ */
+export function shareFrom(
+  { latitude, longitude, leftAt }: PlaceJustLeft,
+  label: string,
+  before: ShareDraft | null,
+): ShareDraft {
+  const { values, autoAddress } = before ?? shareDraftSchema.parse({ values: {} });
+  const place: [number, number] = [Number(latitude.toFixed(6)), Number(longitude.toFixed(6))];
+  return {
+    values: {
+      ...values,
+      latitude: place[0],
+      longitude: place[1],
+      manualLocationEdited: false,
+      addressText: values.addressText === autoAddress ? '' : values.addressText,
+    },
+    locationLabel: label,
+    autoAddress: null,
+    place,
+    leftAt,
+  };
 }

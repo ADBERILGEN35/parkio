@@ -24,6 +24,7 @@ function Details({ session }: { session: ParkingSessionResponse }) {
 // As in Chromium: an import that failed fails for good, and only a new address is asked for.
 vi.mock('./parkingOnDemand', () => ({
   ParkHerePinDialog: () => null,
+  PlaceJustLeft: () => null,
   get ActiveParkingSessionDetails() {
     file.remembered ||= file.fails;
     if (file.remembered) throw chunkError();

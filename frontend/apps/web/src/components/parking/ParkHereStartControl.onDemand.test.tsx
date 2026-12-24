@@ -17,6 +17,7 @@ vi.mock('./parkingOnDemand', async (importOriginal) => {
   const { ParkHerePinDialog } = await importOriginal<typeof import('./parkingOnDemand')>();
   return {
     ActiveParkingSessionDetails: () => null,
+    PlaceJustLeft: () => null,
     get ParkHerePinDialog() {
       file.asked += 1;
       if (file.fails) throw new TypeError('Failed to fetch dynamically imported module: /assets/Pin.js');

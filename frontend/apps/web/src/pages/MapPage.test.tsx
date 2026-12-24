@@ -2798,6 +2798,47 @@ describe('MapPage Parking Session (terminal actions)', () => {
     expect(screen.queryByTestId('active-parking-session-card')).not.toBeInTheDocument();
     expect(toast.showSuccess).toHaveBeenCalledWith('Parking session cancelled.');
   });
+
+  it('offers to share the place just left, and hides the offer while the card of a place is open', async () => {
+    server.use(
+      http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([spot])),
+      http.post(`${API_BASE}/parking/sessions/${activeParkingSession.id}/complete`, () =>
+        HttpResponse.json({ ...activeParkingSession, status: 'COMPLETED', endedAt: '2026-07-25T11:00:00.000Z' }),
+      ),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('active-parking-leave'));
+    await user.click(screen.getByTestId('active-parking-confirm-leave'));
+
+    const offer = await screen.findByRole('group', { name: 'Share the spot you just left' });
+    expect(offer).not.toHaveClass('hidden');
+    await user.click(await screen.findByRole('button', { name: 'stub-pick-center' }));
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    const card = await screen.findByTestId('selected-spot-preview');
+    expect(offer).toHaveClass('hidden');
+
+    await user.click(within(card).getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(offer).not.toHaveClass('hidden'));
+  });
+
+  it('shows the card that comes after a record from its head, not from where the card of the record was scrolled to', async () => {
+    server.use(
+      http.post(`${API_BASE}/parking/sessions/${activeParkingSession.id}/complete`, () =>
+        HttpResponse.json({ ...activeParkingSession, status: 'COMPLETED', endedAt: '2026-07-25T11:00:00.000Z' }),
+      ),
+    );
+    renderWithProviders(<MapPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('active-parking-leave'));
+    // With large letters the question at the foot of the card is only in view when the cards are scrolled.
+    const scroller = screen.getByTestId('map-phone-card-stack').firstElementChild as HTMLElement;
+    scroller.scrollTop = 300;
+    await user.click(screen.getByTestId('active-parking-confirm-leave'));
+
+    expect(scroller).toContainElement(await screen.findByRole('group', { name: 'Share the spot you just left' }));
+    expect(scroller.scrollTop).toBe(0);
+  });
 });
 
 describe('MapPage municipal discovery (WEB-MUNI-01)', () => {

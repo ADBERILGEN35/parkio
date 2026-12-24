@@ -163,7 +163,7 @@ Shared `@parkio/api-client` exposes start/active/complete/cancel/history — **n
 | History UI (mobile-v2/Web) | **No** | Sprint audit |
 | Crash reporter session payloads | **Not evidenced** for ParkingSession | treat as future control |
 | Read-only copy of the running record on the phone (position, start, name of the place, ids of the record and the account) | Yes, since 2026-12-24 | mobile-v2 `parkedCarCopy.ts`, SecureStore of that phone only; addition to PARKIO-ADR-PARKING-SESSION-OFFLINE-001 |
-| Place just left on the phone (position of the record that has just ended, time of "Ayrıldım") | Yes, since 2026-12-24 | mobile-v2 `placeJustLeftStore.ts`, in memory; in the share draft from the start of a share with it until that share is published or cancelled; second addition to PARKIO-ADR-PARKING-SESSION-OFFLINE-001 |
+| Place just left on the phone and in the web app (position of the record that has just ended, time of "Ayrıldım") | Yes, since 2026-12-24 | mobile-v2 `placeJustLeftStore.ts`, in memory; in the share draft from the start of a share with it until that share is published or cancelled. Web `placeJustLeft.ts`, in the memory of the tab; in the share draft (`sessionStorage` of the tab) when the session ends over the open form. Second addition to PARKIO-ADR-PARKING-SESSION-OFFLINE-001 |
 
 ---
 
@@ -274,7 +274,7 @@ Rejected alternative: leave ACTIVE stranded after auth user is gone.
 | `parking_spot_claims` | User | **No** on session delete; yes on account erasure | — | 2 days after the claim | Claim limits per hour and day, and no second claim of a spot given back | `RetentionCleanupJob`, `AccountErasureHandler` |
 | Session API cache (mobile RQ) | User device | Clear on delete success / logout | — | — | Prevent stale coords | Client task with history UI |
 | Read-only copy of the running record (mobile-v2, SecureStore) | User device | When the record ends, at sign-out, with the account | — | While the record runs | Finding the car without a network | Shipped with mobile-v2 |
-| Place just left (mobile-v2, memory; pin of a share draft) | User device | After five minutes, with the next record, at sign-out, with the account; in a draft with the share, or at the first start of the app more than 24 hours after its last change | — | While it is on offer or in the draft | Sharing the place without searching for it on the map | Shipped with mobile-v2 |
+| Place just left (mobile-v2 and web, memory; pin of a share draft) | User device | After five minutes, with the next record, at sign-out, with the account; in a draft with the share, or at the first start of the app more than 24 hours after its last change; on the web both when the tab closes, and in a draft when the share form opens again | — | While it is on offer or in the draft | Sharing the place without searching for it on the map | Shipped with mobile-v2 and the web app |
 | `idempotency_records` with session body | User | Delete expired + purge on erase when practical | — | ≤ TTL (24h default) | Replay safety | Sweeper + erase hook |
 | `parking_spots` (claimed) | Spot owner (reporter) | **No** on claimant session delete | — | Product map truth | Shared observation | None for session delete |
 | `parking_spot_status_history` CLAIMED | Spot lifecycle | **No** | Optional detach of actor id on **account** erasure only (D-HIST-01) | Operational history | Shared | S1-P1-04 if approved |
