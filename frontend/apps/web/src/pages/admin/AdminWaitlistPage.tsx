@@ -11,6 +11,7 @@ import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
 import { RetryableErrorAlert } from '@/components/RetryableErrorAlert';
 import { RefreshFailed } from './RefreshFailed';
+import { WaitlistRemovalCard } from './WaitlistRemovalCard';
 import { isReadRefused } from './adminPageHelpers';
 
 const STATUSES: Array<WaitlistSubscriptionStatus | ''> = [
@@ -158,6 +159,8 @@ export function AdminWaitlistPage() {
           </div>
         )}
       </Card>
+
+      <WaitlistRemovalCard />
 
       <Card title={t('waitlist.filters')}>
         <div className="flex flex-col gap-sm md:flex-row md:flex-wrap md:items-end">

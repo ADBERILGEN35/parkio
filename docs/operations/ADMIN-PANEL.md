@@ -7,7 +7,7 @@
 | Concern | Owner |
 |---------|--------|
 | Admin user/search/sessions/roles/audit/bootstrap | **auth-service** (`/api/v1/admin/**`) |
-| Waitlist subscription visibility + confirmed CSV | **gateway-service** (`/api/v1/waitlist/admin/**`, `/api/v1/waitlist/export`) |
+| Waitlist: visibility, confirmed CSV, taking a person off | **gateway-service** (`/api/v1/waitlist/admin/**`, `/api/v1/waitlist/export`) |
 | Platform KPIs | **analytics-service** (`/api/v1/analytics/**`) |
 | Moderation queue | **moderation-service** (`/api/v1/moderation/**`) |
 | Edge RBAC | **gateway** (`RouteAuthorizationRules`) |
@@ -67,6 +67,20 @@ One verification mail per address per cooldown. Within it the resend answers `42
 - **`details`** holds what the action changed: `role`, `revokedCount`, `sessionId`, `errorCode`, `origin`, `caseId`, `caseReason`, each only where it applies. Nothing else of the stored `metadata_json` is returned; the address in the bootstrap row stays in the database, until the clean-up of a deleted account's rows takes it out.
 - **`actorEmail` / `targetEmail`** are the accounts' current addresses, read when the page is served and never stored with the row. They are null for an account that is deleted, being deleted or unknown.
 
+### Taking a person off the waitlist
+
+For someone who asks by mail or has lost the link in their message: on `/admin/waitlist`, "Take someone off the list", enter the full address, look at the entry that is found and confirm.
+
+- **What it does.** The same as the person's own link: the address, the name and an open confirmation are deleted from the entry, which stays in the counts as withdrawn. It cannot be undone; the person can sign up again. No mail goes out.
+- **"Nobody on the list has the address".** The address may be spelled otherwise, or the person has left already: an entry that was withdrawn no longer holds it.
+- **What it does not reach.** CSV files exported before, and backups for as long as they are kept. Delete the address from the files that are still in use.
+- **Where the address goes.** In the body of the search only. The removal names the entry by its id, so the address is in no URL, no log line and no audit row. A search leaves the log line `Waitlist lookup by address; actorUserId=…, rows=…` in gateway-service.
+- **Audit row.** In the gateway's own database, so not on `/admin/audit`: one row of `waitlist_admin_actions` for each entry taken off, written in the same transaction as the removal. To read them on the host (`./scripts/parkio-prod-compose.sh exec postgres-gateway sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`):
+
+  ```sql
+  SELECT occurred_at, action, interest_id, actor_user_id, correlation_id FROM waitlist_admin_actions ORDER BY occurred_at DESC LIMIT 20;
+  ```
+
 ## First SUPER_ADMIN bootstrap (Azure / VPS)
 
 Never ship default passwords. Promote an **existing ACTIVE + verified** account:
@@ -91,7 +105,7 @@ The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway
 |------|------|
 | `/admin` | ADMIN+ dashboard |
 | `/admin/users`, `/admin/users/:id` | user management |
-| `/admin/waitlist` | notification waitlist visibility (not application accounts) |
+| `/admin/waitlist` | notification waitlist: counts, table, CSV, taking a person off (not application accounts) |
 | `/admin/security` | security summary |
 | `/admin/audit` | audit trail |
 | `/admin/system` | env / observability guidance |
@@ -168,7 +182,7 @@ To stop it, set the switch back to `true`. An older auth-service image ignores t
 ## Security notes
 
 - Authorization is server-side on every admin endpoint.
-- Waitlist export/list/summary are served by the gateway's local `@RestController` and are enforced by `WaitlistAdminSecurityWebFilter` (WebFlux), not only by Spring Cloud Gateway GlobalFilters.
+- Waitlist export, list, summary, search and removal are served by the gateway's local `@RestController`s and are enforced by `WaitlistAdminSecurityWebFilter` (WebFlux), not only by Spring Cloud Gateway GlobalFilters.
 - Gateway strips client `X-User-*` and re-injects from JWT.
 - Internal bootstrap never routed publicly.
 - Audit APIs do not allow edit/delete.

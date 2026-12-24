@@ -140,7 +140,7 @@ API on the app's own origin, so the 202 must have stopped clearing the cookie be
 | Notification tokens/prefs | Hard delete |
 | Analytics rows with `user_id` | Delete |
 | Ranking evaluations | No user id — retain aggregates |
-| Gateway waitlist | Email-only, not `authUserId` — out of this workflow |
+| Gateway waitlist | Email-only, not `authUserId` — out of this workflow. A person leaves it with the link in their mail, or an administrator takes them off ([ADMIN-PANEL.md](../operations/ADMIN-PANEL.md)) |
 | SPA telemetry | Designed without user id / coords / facility ids |
 | Backups | Not mutated. Local copies are kept 14 days, offsite copies up to about 42 days (deleted at 35 days, recoverable for 7 more; see backup-runbook.md). Ledger `erasure-tombstones.json` in stamp |
 | Erasure transport copies (published outbox rows, erasure command and ACK records, dead-lettered records) | Not erased; bounded by transport retention (see "Transport copies" below) |
@@ -205,6 +205,8 @@ them.
 Left unchanged (no account user id): ranking evaluation tables, analytics daily/parking snapshots, AI findings without requester id.
 
 Also left unchanged: the reviewer columns of the municipal registry in parking-service (`municipal_link_review_audit.reviewer`, `municipal_link_candidates.reviewed_by`, `municipal_facility_aliases.created_by`, `municipal_link_candidate_generation_runs.operator_user_id`). They hold the account id of the administrator who reviewed a car park record; the reasons beside them are about car parks, not about people. The review and generation endpoints are off by default.
+
+`waitlist_admin_actions.actor_user_id` in gateway-service stays too: the account id of the administrator who took an entry off the waiting list, kept as the actor of an `admin_audit_events` row is. The row holds the entry's id, no address and no name.
 
 ## Audit rows of deleted accounts
 
