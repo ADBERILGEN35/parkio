@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 /**
  * N-11: sustained map style / tile failures show a visible accessible alert on /map and /explore.
@@ -274,7 +274,7 @@ test.describe('map unavailable alerts (N-11)', () => {
   }
 });
 
-/** LK-8. These two need public Explore, which is on in this server only. */
+/** LK-8. These need public Explore, which is on in this server only. */
 test.describe('public Explore in little room', () => {
   test('/explore scrolls to the share button below the list in a short window', async ({ page }) => {
     // A phone on its side, or a 1280x720 window with text at 200 %.
@@ -302,6 +302,87 @@ test.describe('public Explore in little room', () => {
     await page.mouse.wheel(0, 600);
     await expect(share).toBeInViewport({ ratio: 1 });
   });
+
+  // A phone, one on its side below and from the `md` width on, and enlarged text, which leaves the map its part.
+  for (const [width, height, textSize] of [[360, 520, 16], [740, 360, 16], [802, 293, 16], [360, 640, 32]] as const) {
+    test(`the card of a car park stays in reach with its credits shut and open at ${width}x${height}, text ${textSize} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: textSize, fixed: textSize } });
+      await blockExternal(page);
+      await mockApi(page, { signedIn: false });
+      const [facility] = EXPLORE_FACILITIES.facilities;
+      await page.route('**/api/v1/public/explore/facilities**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            facilities: ['East', 'West'].map((word, index) => ({
+              ...facility,
+              id: `fac-n11-${word}`,
+              displayName: `${word} Garage`,
+              longitude: facility.longitude - index * 0.02,
+              facilityType: 'OFF_STREET',
+              operatorName: 'Test Operator',
+              // A source that the card names, and credits.
+              sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
+              capacityTotal: 400,
+              availableSpaces: 142,
+              availabilityFreshness: 'LIVE',
+              dataUpdatedAt: new Date().toISOString(),
+              accessClassification: 'PUBLIC',
+            })),
+            municipalTotalInScope: 2,
+            municipalHiddenCount: 0,
+            communitySpotCountInScope: null,
+          }),
+        }),
+      );
+      await fulfillStyle(page, STYLE_NO_TILES, 200);
+      await page.goto('/explore');
+
+      const card = page.getByTestId('selected-municipal-facility-preview');
+      const choose = async (name: RegExp) => {
+        const marker = page.getByRole('button', { name });
+        await marker.focus();
+        await marker.press('Enter');
+      };
+      // The wheel, not scrollIntoView: a script can also scroll what a reader cannot.
+      const wheelTo = async (part: Locator, step: number) => {
+        await card.hover();
+        await expect(async () => {
+          await page.mouse.wheel(0, step);
+          await expect(part).toBeInViewport({ ratio: 1, timeout: 100 });
+        }).toPass({ intervals: [50], timeout: 8_000 });
+      };
+
+      await choose(/East Garage/);
+      const close = card.getByRole('button', { name: 'Close preview' });
+      await expect(close).toBeInViewport({ ratio: 1 });
+      const credits = card.locator('details');
+      const summary = credits.locator('summary');
+      await wheelTo(summary, 40);
+      await summary.click();
+      const links = credits.getByRole('link');
+      await expect(links).toHaveCount(3);
+      for (const target of [summary, ...(await links.all())]) {
+        const { height: targetHeight } = (await target.boundingBox())!;
+        expect.soft(targetHeight, `height of "${await target.textContent()}"`).toBeGreaterThanOrEqual(24);
+      }
+
+      await wheelTo(links.last(), 40);
+      await wheelTo(card.getByText('East Garage', { exact: true }), -40);
+      await wheelTo(close, -40);
+
+      // Scrolled to its end, the card starts at the title again for the next car park.
+      await wheelTo(card.getByTestId('municipal-facility-view-details'), 40);
+      await choose(/West Garage/);
+      await expect(card.getByText('West Garage', { exact: true })).toBeInViewport({ ratio: 1 });
+
+      await close.click();
+      await expect(card).toHaveCount(0);
+    });
+  }
 
   for (const [width, height] of [[320, 640], [640, 360]] as const) {
     test(`the suggestions of the search can be read and pressed with text at 200 % at ${width}x${height}`, async ({ page }) => {

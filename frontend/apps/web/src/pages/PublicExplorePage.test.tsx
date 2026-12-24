@@ -362,6 +362,32 @@ describe('PublicExplorePage', () => {
         expect(speaking().map((status) => status.textContent)).toEqual(['Parking data loaded.']),
       );
     });
+
+    it('is told again for the next search after a Retry', async () => {
+      let available = false;
+      getCurrentPosition.mockImplementation((success: PositionCallback) => {
+        success(grantedPosition(38.45, 27.2));
+      });
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, ({ request }) => {
+          if (!available) return HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 });
+          const located = new URL(request.url).searchParams.get('lat') === '38.45';
+          return HttpResponse.json(discoveryResponse(located ? { facilities: [facility, farFacility] } : {}));
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 4000 });
+      available = true;
+      await user.click(retry);
+      await screen.findByTestId('municipal-facility-marker');
+
+      await user.click(screen.getByTestId('map-floating-locate'));
+
+      await waitFor(() =>
+        expect(speaking().map((status) => status.textContent)).toEqual(['2 parking facilities']),
+      );
+    });
   });
 
   describe('a place outside the cities with car parks (PG-7)', () => {
