@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -13,6 +14,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.MunicipalFacilityQueryService;
@@ -43,13 +45,18 @@ import com.parkio.parking.domain.place.Destination;
 import com.parkio.parking.domain.place.DestinationSource;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.MunicipalSourceFacts;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -60,8 +67,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -653,6 +663,133 @@ class RecommendationApplicationServiceTest {
     }
 
     @Test
+    void aCarParkThatIsClosedNowIsNotRecommended() {
+        municipalAnswers(
+                carPark("Closed, places counted", 38.4501, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED),
+                carPark("Closed", 38.4502, MunicipalOccupancyFreshness.UNAVAILABLE, null, MunicipalOpenState.CLOSED),
+                carPark("Open", 38.4503, MunicipalOccupancyFreshness.LIVE, 10, MunicipalOpenState.OPEN),
+                carPark("Closed at an old reading", 38.4504, MunicipalOccupancyFreshness.STALE, null, null),
+                carPark("City says nothing", 38.4505, MunicipalOccupancyFreshness.UNAVAILABLE, null, null));
+
+        RecommendationResult result = service.recommend(query(true, true, 10));
+
+        assertEquals(List.of("Open", "Closed at an old reading", "City says nothing"), titles(result));
+        assertEquals(InventoryChannelStatus.AVAILABLE, result.municipalStatus());
+        assertFalse(result.partial());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void closedCarParksDoNotTakeThePlaceOfAnOpenOneInAShortList(boolean ranked) {
+        rankingProperties.setEnabled(ranked);
+        rankingProperties.validate();
+        municipalAnswers(
+                carPark("Closed 1", 38.4501, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED),
+                carPark("Closed 2", 38.4502, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED),
+                carPark("Closed 3", 38.4503, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED),
+                carPark("Open", 38.4504, MunicipalOccupancyFreshness.LIVE, 10, MunicipalOpenState.OPEN));
+
+        RecommendationResult result = service.recommend(query(true, true, 1));
+
+        assertEquals(List.of("Open"), titles(result));
+        verify(municipal).nearby(anyDouble(), anyDouble(), eq(1500), eq(2));
+        verify(municipal).nearby(anyDouble(), anyDouble(), eq(1500), eq(100));
+        verifyNoMoreInteractions(municipal);
+    }
+
+    /** The second look fills the places of closed car parks; it gives the ranking no wider choice. */
+    @Test
+    void theRankingStillChoosesAmongTheNearestUsableCarParks() {
+        rankingProperties.setEnabled(true);
+        rankingProperties.validate();
+        municipalAnswers(
+                carPark("Closed", 38.4501, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED),
+                carPark("Nearest", 38.4502, MunicipalOccupancyFreshness.UNAVAILABLE, null, null),
+                carPark("Second", 38.4503, MunicipalOccupancyFreshness.UNAVAILABLE, null, null),
+                carPark("Third, many free places", 38.4504, MunicipalOccupancyFreshness.LIVE, 95, MunicipalOpenState.OPEN));
+
+        assertEquals(List.of("Nearest"), titles(service.recommend(query(true, true, 1))));
+    }
+
+    @Test
+    void aSecondLookIsTakenOnlyWhereItCanFindMore() {
+        FacilityView closed =
+                carPark("Closed", 38.4501, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED);
+        FacilityView open = carPark("Open", 38.4502, MunicipalOccupancyFreshness.LIVE, 10, MunicipalOpenState.OPEN);
+
+        // A full page without a closed one.
+        municipalAnswers(open, open);
+        service.recommend(query(true, true, 1));
+        verify(municipal).nearby(anyDouble(), anyDouble(), eq(1500), eq(2));
+
+        // Every car park in reach is on the first page.
+        municipalAnswers(closed, open);
+        service.recommend(query(true, true, 10));
+        verify(municipal).nearby(anyDouble(), anyDouble(), eq(1500), eq(20));
+
+        // The first page is the largest one already.
+        municipalAnswers(Collections.nCopies(100, closed).toArray(FacilityView[]::new));
+        service.recommend(query(true, true, 50));
+        verify(municipal).nearby(anyDouble(), anyDouble(), eq(1500), eq(100));
+
+        verifyNoMoreInteractions(municipal);
+    }
+
+    @Test
+    void whereEveryCarParkIsClosedOnlyTheSpotsOfDriversAreLeft() {
+        when(community.searchNearby(any())).thenReturn(List.of(
+                spot("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 38.4501, 27.2001, "Spot")));
+        municipalAnswers(
+                carPark("Closed 1", 38.4501, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED),
+                carPark("Closed 2", 38.4502, MunicipalOccupancyFreshness.UNAVAILABLE, null, MunicipalOpenState.CLOSED));
+
+        RecommendationResult both = service.recommend(query(true, true, 10));
+        RecommendationResult carParksOnly = service.recommend(query(false, true, 10));
+
+        assertEquals(List.of("Spot"), titles(both));
+        assertEquals(InventoryChannelStatus.EMPTY, both.municipalStatus());
+        assertFalse(both.partial());
+        assertTrue(both.warnings().isEmpty());
+        assertEquals(List.of(), titles(carParksOnly));
+        assertEquals(InventoryChannelStatus.EMPTY, carParksOnly.municipalStatus());
+        assertFalse(carParksOnly.partial());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aClosedCarParkReachesNeitherTheShadowRankingNorTheEvaluation() {
+        rankingProperties.setEnabled(true);
+        rankingProperties.validate();
+        ShadowRankingOrchestrator shadow = mock(ShadowRankingOrchestrator.class);
+        RankingEvaluationService evaluations = mock(RankingEvaluationService.class);
+        RecommendationApplicationService observed = new RecommendationApplicationService(
+                community,
+                municipal,
+                favourites,
+                new DeterministicParkingCandidateRanker(clock),
+                rankingProperties,
+                new RankingMetrics(new SimpleMeterRegistry()),
+                shadow,
+                evaluations,
+                clock,
+                new RecommendationMetrics(new SimpleMeterRegistry()),
+                Runnable::run);
+        FacilityView open = carPark("Open", 38.4502, MunicipalOccupancyFreshness.LIVE, 10, MunicipalOpenState.OPEN);
+        municipalAnswers(
+                carPark("Closed", 38.4501, MunicipalOccupancyFreshness.LIVE, 80, MunicipalOpenState.CLOSED), open);
+
+        observed.recommend(query(true, true, 10));
+
+        ArgumentCaptor<List<ParkingCandidate>> evaluated = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<ParkingCandidate>> shadowed = ArgumentCaptor.forClass(List.class);
+        verify(evaluations).maybeCreateEvaluation(evaluated.capture(), any(), any(), anyBoolean(), anyInt(), anyInt(), any());
+        verify(shadow).maybeEvaluateAsync(any(), any(), shadowed.capture(), anyBoolean(), anyInt(), anyInt(), any(), any());
+        assertEquals(List.of("Open"), evaluated.getValue().stream().map(ParkingCandidate::title).toList());
+        assertEquals(List.of("Open"), shadowed.getValue().stream().map(ParkingCandidate::title).toList());
+        verify(favourites).favouritedMunicipalFacilityIds(USER, Set.of(open.id()));
+    }
+
+    @Test
     void channelFetchLimitScalesAndCaps() {
         assertEquals(20, RecommendationApplicationService.channelFetchLimit(10, 50));
         assertEquals(50, RecommendationApplicationService.channelFetchLimit(40, 50));
@@ -661,6 +798,30 @@ class RecommendationApplicationServiceTest {
 
     private RecommendationQuery query(boolean community, boolean municipal, int limit) {
         return new RecommendationQuery(USER, DEST, 1500, limit, community, municipal);
+    }
+
+    /** Like the real lookup: the nearest first, and no more than asked for. */
+    private void municipalAnswers(FacilityView... nearestFirst) {
+        when(municipal.nearby(anyDouble(), anyDouble(), anyInt(), anyInt())).thenAnswer(invocation ->
+                Stream.of(nearestFirst).limit(invocation.<Integer>getArgument(3)).toList());
+    }
+
+    private static List<String> titles(RecommendationResult result) {
+        return result.candidates().stream().map(ParkingCandidate::title).toList();
+    }
+
+    private static FacilityView carPark(
+            String name, double lat, MunicipalOccupancyFreshness freshness, Integer available,
+            MunicipalOpenState openState) {
+        FacilityView view = facility(
+                UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString(),
+                name, lat, 27.2, freshness, available, 100);
+        return new FacilityView(
+                view.id(), view.displayName(), view.operatorName(), view.facilityType(), view.addressText(),
+                view.latitude(), view.longitude(), view.capacityTotal(), view.availableSpaces(),
+                view.occupiedSpaces(), view.freshness(), view.attribution(), view.sourceLabel(),
+                view.lastUpdatedAt(), view.availabilitySource(), view.accessClassification(),
+                new MunicipalSourceFacts(openState, null, MunicipalHoursAndFees.NONE));
     }
 
     private static ParkingSpot spot(String id, double lat, double lng, String address) {

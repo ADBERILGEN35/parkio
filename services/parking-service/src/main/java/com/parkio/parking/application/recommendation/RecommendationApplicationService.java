@@ -18,6 +18,7 @@ import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.domain.place.Destination;
+import com.parkio.parking.externalsource.MunicipalOpenState;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -559,20 +560,38 @@ public class RecommendationApplicationService {
     }
 
     private ChannelFetch fetchMunicipalAsync(RecommendationQuery query) {
-        return startCapped(municipalPermits, municipalRefusals, () -> {
-                    int fetchLimit = channelFetchLimit(query.limit(), MAX_MUNICIPAL_FETCH);
-                    List<FacilityView> facilities = municipalFacilities.nearby(
-                            query.destination().latitude(),
-                            query.destination().longitude(),
-                            query.radiusMeters(),
-                            fetchLimit);
-                    return facilities.stream()
-                            .map(facility -> ParkingCandidateMapper.fromMunicipal(
-                                    facility,
-                                    query.destination().latitude(),
-                                    query.destination().longitude()))
-                            .toList();
-                });
+        return startCapped(municipalPermits, municipalRefusals, () -> nearestUsableCarParks(query).stream()
+                .map(facility -> ParkingCandidateMapper.fromMunicipal(
+                        facility,
+                        query.destination().latitude(),
+                        query.destination().longitude()))
+                .toList());
+    }
+
+    /**
+     * Unusable car parks on a full page may hide usable ones a little farther away, so the lookup then runs once
+     * more with the largest page.
+     */
+    private List<FacilityView> nearestUsableCarParks(RecommendationQuery query) {
+        int wanted = channelFetchLimit(query.limit(), MAX_MUNICIPAL_FETCH);
+        List<FacilityView> nearest = nearestCarParks(query, wanted);
+        List<FacilityView> usable = usable(nearest);
+        if (nearest.size() == wanted && usable.size() < wanted && wanted < MAX_MUNICIPAL_FETCH) {
+            usable = usable(nearestCarParks(query, MAX_MUNICIPAL_FETCH));
+        }
+        return usable.stream().limit(wanted).toList();
+    }
+
+    private List<FacilityView> nearestCarParks(RecommendationQuery query, int limit) {
+        return municipalFacilities.nearby(
+                query.destination().latitude(), query.destination().longitude(), query.radiusMeters(), limit);
+    }
+
+    /** Without the car parks that the city calls closed now; an old reading does not say so any more. */
+    private static List<FacilityView> usable(List<FacilityView> carParks) {
+        return carParks.stream()
+                .filter(carPark -> carPark.facts().openState() != MunicipalOpenState.CLOSED)
+                .toList();
     }
 
     private ChannelFetch startCapped(
