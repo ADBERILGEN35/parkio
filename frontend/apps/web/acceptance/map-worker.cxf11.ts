@@ -51,10 +51,10 @@ function probeTile(): Buffer {
 }
 
 /** Serves the probe style and answers its tiles with `status`; counts the tile requests answered. */
-async function serveProbeMap(page: Page, status: 200 | 403) {
+async function serveProbeMap(page: Page, status: 200 | 403, style: object = PROBE_STYLE) {
   const tiles = { answered: 0 };
   await page.route(/^https:\/\/api\.maptiler\.com\/maps\/[^/]+\/style\.json/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PROBE_STYLE) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(style) }),
   );
   await page.route(PROBE_TILE_URL, async (route) => {
     await route.fulfill(
@@ -157,11 +157,11 @@ test("the worker's tile failures reach the page as the tile notice", async ({ pa
 const PROBE_FILL = [0xc8, 0xd6, 0xe5] as const;
 
 /**
- * The share of the map canvas that shows the probe's fill, from a screenshot of the canvas: what the
- * page shows, controls and panels over the map included. The screenshot is read in the page, which
- * every browser can decode.
+ * The share of the map canvas that shows a colour, by default the probe's fill, from a screenshot of
+ * the canvas: what the page shows, controls and panels over the map included. The screenshot is read
+ * in the page, which every browser can decode.
  */
-async function probeFillShare(page: Page): Promise<number> {
+async function colourShare(page: Page, colour: readonly number[] = PROBE_FILL): Promise<number> {
   const png = await page.locator('canvas.maplibregl-canvas').first().screenshot();
   return page.evaluate(
     async ({ base64, fill }) => {
@@ -181,7 +181,7 @@ async function probeFillShare(page: Page): Promise<number> {
       }
       return filled / (data.length / 4);
     },
-    { base64: png.toString('base64'), fill: [...PROBE_FILL] },
+    { base64: png.toString('base64'), fill: [...colour] },
   );
 }
 
@@ -198,10 +198,58 @@ test('the map draws the vector tiles that its worker prepared', async ({ page, b
 
   await expect.poll(() => tiles.answered, { timeout: 90_000 }).toBeGreaterThanOrEqual(3);
   // Every probe tile is one square of the fill: drawn tiles cover the map with it.
-  await expect.poll(() => probeFillShare(page), { timeout: 30_000 }).toBeGreaterThan(0.3);
-  testInfo.annotations.push({ type: 'probe fill share', description: (await probeFillShare(page)).toFixed(3) });
+  await expect.poll(() => colourShare(page), { timeout: 30_000 }).toBeGreaterThan(0.3);
+  testInfo.annotations.push({ type: 'probe fill share', description: (await colourShare(page)).toFixed(3) });
   // One file per engine: the engine run writes all three into the same folder.
   await snap(page, testInfo, `drawn-${testInfo.project.name}`);
+});
+
+/** The colour of the probe's labels, `#b00020`. */
+const LABEL_COLOUR = [0xb0, 0x00, 0x20] as const;
+
+/** The probe style as the provider writes one: it names label fonts, and a label stands in the middle of every tile. */
+const LABELLED_STYLE = {
+  ...PROBE_STYLE,
+  glyphs: 'https://api.maptiler.com/fonts/{fontstack}/{range}.pbf',
+  layers: [
+    ...PROBE_STYLE.layers,
+    {
+      id: 'probe-label',
+      type: 'symbol',
+      source: 'probe',
+      'source-layer': 'probe',
+      layout: {
+        'text-field': 'Iğdır, Üçyol, Şöförler, İÜŞÇÖĞ',
+        'text-font': ['Roboto Medium', 'Noto Sans Regular'],
+        'text-size': 28,
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: { 'text-color': '#b00020' },
+    },
+  ],
+};
+
+/**
+ * PF-1: the provider sends its label fonts without a cache header, so every map downloaded them again,
+ * and drew no street until they were there. The app takes them out of the style, and the letters are
+ * drawn with the device's fonts. The picture shows the Turkish ones.
+ */
+test("the map draws its labels with the device's fonts and asks for none", async ({ page }, testInfo) => {
+  await installMockApi(page, 'en');
+  const fonts: string[] = [];
+  page.on('request', (request) => {
+    if (/^https:\/\/api\.maptiler\.com\/fonts\//.test(request.url())) fonts.push(new URL(request.url()).pathname);
+  });
+  const tiles = await serveProbeMap(page, 200, LABELLED_STYLE);
+  await page.goto('/explore');
+  await waitForApp(page);
+  if (!(await mapExpected(page, testInfo, tiles))) return;
+
+  await expect.poll(() => colourShare(page, LABEL_COLOUR), { timeout: 90_000 }).toBeGreaterThan(0.001);
+  testInfo.annotations.push({ type: 'label share', description: (await colourShare(page, LABEL_COLOUR)).toFixed(4) });
+  await snap(page, testInfo, `labels-${testInfo.project.name}`);
+  expect(fonts).toEqual([]);
 });
 
 /**

@@ -83,6 +83,10 @@ pnpm lint        # ESLint across packages that define it
 pnpm test        # Vitest across packages that define it
 ```
 
+`vite build` writes a Brotli copy (`*.br`, highest level) beside each script, stylesheet and SVG in
+`dist/assets/` (`apps/web/vite-plugins/brotliAssets.ts`). The web image's nginx has no Brotli module,
+so `apps/web/nginx.conf` sends the copy to a browser that accepts Brotli and the file itself to any other.
+
 ## Supported browsers
 
 The web app supports **Chromium 93, Safari 15.4 and Firefox 114** and newer (Chrome, Edge,
@@ -560,6 +564,9 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   copy; the frontend does not expose lock state details. Login for an unverified
   account shows the friendly `Please verify your email before signing in.` copy
   and still does not store any token.
+- When the visitor will land on the map, its files are fetched ahead once the sign-in form is there
+  and the browser is idle (`pages/auth/useMapFilesAhead.ts`), unless the browser reports data saving.
+  Files only: no code of the map runs and nothing asks for a list before the sign-in.
 
 ### Account recovery and password changes
 
@@ -739,6 +746,9 @@ sends. To improve onboarding, the register form additionally collects a **Displa
 - API errors should render through `ApiErrorAlert`/`FriendlyApiErrorMessage` so
   network/401/403/404/409/422/429/5xx states get consistent wording, code, and
   `traceId` display.
+- Until the first script has drawn a page, `index.html` itself shows a small turning mark in the
+  empty `#root` (style only, still with reduced motion). The start-up notice takes its place when the
+  app has not started after ten seconds.
 - Unknown routes render a real 404 page. Anonymous users get a login CTA;
   authenticated users get a map CTA. A direct load restores the session first
   (`public-restore`, #811); while that runs the page shows neither CTA. Do not
@@ -1039,6 +1049,15 @@ product surface:
 - **Bundle** — MapLibre/react-map-gl are loaded through lazy map components and Vite
   manual chunks (`maplibre`, `react-vendor`, `app-vendor`) so large map/vendor code stays
   split from the entry bundle where possible.
+- **Explore's first list** — the build writes a preload for it into `explore/index.html`
+  (`vite-plugins/exploreList.ts`), so its request leaves with the page and not after the scripts.
+  Its address has to be the one the page asks for: the numbers are in `lib/publicExploreScope.ts`.
+- **Labels** — drawn with the device's own fonts: `components/map/maplibreSetup.ts` takes the
+  provider's fonts out of its style, because they come without a cache header and each new map
+  would download them again, and sets the letters as close as the provider's, so that no street
+  loses its name. A browser that hides what is drawn on a canvas keeps the provider's.
+- **Icons** — on a sharp screen the provider's icon sheet of double size; the single one, a third
+  of the bytes, when the browser reports data saving or a connection slower than 4G.
 - **Performance policy:** markers remain plain React markers while visible result
   counts are beta-sized. Add clustering once typical visible result sets exceed
   roughly 75 markers or map interaction shows measurable frame drops; do not add

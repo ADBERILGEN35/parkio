@@ -18,6 +18,7 @@ import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
 import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
+import { useMapFilesAhead } from '@/pages/auth/useMapFilesAhead';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
 import { authPageReturnTarget } from '@/auth/redirect';
 import { useAuthStore } from '@/auth/store';
@@ -97,6 +98,7 @@ export function LoginPage() {
   } = useForm<LoginFormValues>({ resolver: zodResolver(schema) });
 
   const returnTarget = authPageReturnTarget(searchParams, location.state);
+  useMapFilesAhead(publicAuth === 'signed-out' && /^\/map(?:\?|$)/.test(returnTarget));
   // The sign-in page leaves history once the visitor is in: Back does not return to the form (D-D6).
   const navigateToReturnTarget = () => {
     navigate(returnTarget, { replace: true });
