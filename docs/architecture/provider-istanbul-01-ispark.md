@@ -90,6 +90,8 @@ without a re-sync. İZUM, OSM, source flags, and registration are unchanged.
 and `firstFreeMinutes`, İZUM's `openingHours`, `nonstop` and `isPaid` as the first two and `paid`.
 `MunicipalHoursAndFeesPolicy` reads them from the stored metadata, also without a re-sync. A text that is not
 clearly one time to open and one to close is left out, and İZUM's hours are sent only when all seven days agree.
+`24 Saat` and `nonstop` are left out while the last stored status is closed, at any age of the reading: at 05:00 on
+2026-12-24 İSPARK listed 63 car parks as `24 Saat` and closed.
 
 `openState` (`OPEN`, `CLOSED`, null) carries the stated status to the clients, for İSPARK from `isOpen` and for
 İZUM from `status`. It is sent only while the reading is younger than the source's `stale_after_seconds` (900 s):

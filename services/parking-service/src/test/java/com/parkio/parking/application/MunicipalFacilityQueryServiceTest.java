@@ -436,6 +436,16 @@ class MunicipalFacilityQueryServiceTest {
     }
 
     @Test
+    void aCarParkThatTheCityLastCalledClosedIsNotOpenAroundTheClock() {
+        assertThat(hoursAndFeesOf(Set.of(MunicipalSourceIdentity.ISPARK), MunicipalSourceIdentity.ISPARK,
+                "{\"isOpen\":0,\"workHours\":\"24 Saat\",\"freeTimeMinutes\":15}", new IzelmanProperties()))
+                .isEqualTo(new MunicipalHoursAndFees(null, null, null, 15));
+        assertThat(hoursAndFeesOf(Set.of(MunicipalSourceIdentity.IZUM), MunicipalSourceIdentity.IZUM,
+                "{\"status\":\"Closed\",\"nonstop\":true,\"isPaid\":false}", new IzelmanProperties()))
+                .isEqualTo(new MunicipalHoursAndFees(null, null, false, null));
+    }
+
+    @Test
     void anUnpublishedCityListLeavesNoHours() {
         assertThat(hoursAndFeesOf(Set.of(IzelmanSourceKeys.CLOSED, MunicipalSourceIdentity.OSM),
                 IzelmanSourceKeys.CLOSED, CITY_LIST_HOURS, new IzelmanProperties()))

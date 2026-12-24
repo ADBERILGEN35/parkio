@@ -80,6 +80,40 @@ class MunicipalHoursAndFeesPolicyTest {
                 .isEqualTo(new MunicipalHoursAndFees(null, false, null, null));
     }
 
+    /**
+     * In one night İSPARK listed 63 car parks as "24 Saat" and closed. Our server cannot read it from 01:00 to 09:00,
+     * so after 15 minutes the answer no longer says "closed", and "24 hours" would stand there alone.
+     */
+    @ParameterizedTest
+    @CsvSource({"0, ", "1, true", "7, true", "null, true"})
+    void aCarParkThatIsparkLastCalledClosedIsNotOpenAroundTheClock(String isOpen, Boolean aroundTheClock) {
+        assertThat(ispark("\"isOpen\":" + isOpen + ",\"workHours\":\"24 Saat\",\"freeTimeMinutes\":15"))
+                .isEqualTo(new MunicipalHoursAndFees(null, aroundTheClock, null, 15));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "Closed  | true  | –             |",
+        "Closed  | false | 00:00 – 24:00 |",
+        "Opened  | true  | –             | true",
+        "Tadilat | true  | –             | true",
+    })
+    void aCarParkThatIzumLastCalledClosedIsNotOpenAroundTheClock(
+            String status, String nonstop, String everyDay, Boolean aroundTheClock) {
+        assertThat(izum("\"status\":\"" + status + "\",\"isPaid\":true,\"nonstop\":" + nonstop
+                + ",\"openingHours\":" + week(everyDay, everyDay)))
+                .isEqualTo(new MunicipalHoursAndFees(null, aroundTheClock, true, null));
+    }
+
+    /** They say when it opens again. */
+    @Test
+    void aClosedCarParkKeepsItsTwoTimes() {
+        assertThat(ispark("\"isOpen\":0,\"workHours\":\"08:00-23:00\""))
+                .isEqualTo(new MunicipalHoursAndFees(hours("08:00-23:00"), false, null, null));
+        assertThat(izum("\"status\":\"Closed\",\"openingHours\":" + week("07:00 – 22:00", "07:00 – 22:00")))
+                .isEqualTo(new MunicipalHoursAndFees(hours("07:00-22:00"), false, null, null));
+    }
+
     @ParameterizedTest
     @CsvSource({"true, true", "false, false", "null, ", "'\"yes\"', ", "1, "})
     void izumSaysWhetherItCosts(String stored, Boolean paid) {
