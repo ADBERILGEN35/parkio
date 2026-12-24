@@ -454,6 +454,7 @@ function SpotAttributesSection({ spot }: { spot: PublicSpot }) {
           </SoftBadge>
         ))}
       </div>
+      <p className="m-0 mt-sm text-label-sm text-on-surface-variant">{t('spotDetail.legalAdvisory')}</p>
 
       <h3 className="m-0 mb-sm mt-lg text-body-md font-semibold text-on-surface">
         {t('spotDetail.vehicleSuitability')}

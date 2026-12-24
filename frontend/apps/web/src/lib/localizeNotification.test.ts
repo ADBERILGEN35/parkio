@@ -79,9 +79,10 @@ describe('localizeNotification', () => {
       readAt: null,
     };
 
-    const copy = localizeNotification(n);
-    expect(copy.body).not.toBe(n.body);
-    expect(copy.title.length).toBeGreaterThan(0);
+    expect(localizeNotification(n)).toEqual({
+      title: 'Hesabınız askıya alındı',
+      body: 'Kararı Raporlarım sayfasında görebilirsiniz.',
+    });
   });
 
   // Rows are stored in the language of the moment they were created; these follow the app's language.
@@ -225,7 +226,7 @@ describe('localizeNotification', () => {
     expect(
       localizeNotification(stored('SYSTEM', { ...afterEnd, reasonCode: 'LEGALITY_CONCERN' })).body,
     ).toBe(
-      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. Reason: The submission was rejected due to a legality or access concern.',
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. Reason: The spot was not published because parking there looks prohibited or risky.',
     );
 
     await initI18n('tr');
@@ -253,7 +254,7 @@ describe('localizeNotification', () => {
         stored('WARNING', { ...base, appliedAfterEnd: 'true', reasonCode: 'LEGALITY_CONCERN' }),
       ).body,
     ).toBe(
-      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Reason: The submission was rejected due to a legality or access concern. You can see the reason in My reports and appeal the decision there.',
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Reason: The spot was not published because parking there looks prohibited or risky. You can see the reason in My reports and appeal the decision there.',
     );
 
     await initI18n('tr');
@@ -275,14 +276,46 @@ describe('localizeNotification', () => {
     };
     expect(localizeNotification(stored('WARNING', penalty))).toEqual({
       title: 'Moderation decision',
-      body: 'A moderation case about your account was resolved. 15 points were deducted. Your trust score decreased from 60 to 50.',
+      body: '15 points were deducted. Your trust score decreased from 60 to 50. You can see the decision in My reports.',
     });
 
     await initI18n('tr');
     expect(localizeNotification(stored('WARNING', penalty))).toEqual({
       title: 'Moderasyon kararı',
-      body: 'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü.',
+      body: '15 puan düşüldü. Güven puanınız 60 değerinden 50 değerine düştü. Kararı Raporlarım sayfasında görebilirsiniz.',
     });
+  });
+
+  it('says in the title what happened, as the list and a push show it first', async () => {
+    const titles = () =>
+      (
+        [
+          ['SYSTEM', { messageKey: 'moderationCaseResolved' }],
+          ['WARNING', { messageKey: 'accountSuspended' }],
+          ['SYSTEM', { messageKey: 'accountRestored' }],
+          ['WARNING', { messageKey: 'pointsDeducted', points: '5' }],
+          ['WARNING', { messageKey: 'trustChanged', previousScore: '80', newScore: '72', direction: 'decreased' }],
+          ['WARNING', { messageKey: 'trustChanged', previousScore: '72', newScore: '80', direction: 'increased' }],
+        ] as const
+      ).map(([type, metadata]) => localizeNotification(stored(type, metadata)).title);
+    expect(titles()).toEqual([
+      'The review of your account is over',
+      'Your account was suspended',
+      'Your account is open again',
+      'You lost points',
+      'Trust score down',
+      'Trust score up',
+    ]);
+
+    await initI18n('tr');
+    expect(titles()).toEqual([
+      'Hesabınızla ilgili inceleme bitti',
+      'Hesabınız askıya alındı',
+      'Hesabınız yeniden açık',
+      'Puanınız düştü',
+      'Güven puanınız düştü',
+      'Güven puanınız yükseldi',
+    ]);
   });
 
   it('names what an accepted appeal gave back', async () => {
@@ -372,7 +405,7 @@ describe('localizeNotification', () => {
   it('says "1 point" when a decision took or gave one point', async () => {
     const one = { points: '1' };
     expect(localizeNotification(stored('WARNING', { messageKey: 'moderationPenalty', ...one })).body).toBe(
-      'A moderation case about your account was resolved. 1 point was deducted.',
+      '1 point was deducted. You can see the decision in My reports.',
     );
     expect(
       localizeNotification(
@@ -395,7 +428,7 @@ describe('localizeNotification', () => {
 
     await initI18n('tr');
     expect(localizeNotification(stored('WARNING', { messageKey: 'moderationPenalty', ...one })).body).toBe(
-      'Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı. 1 puan düşüldü.',
+      '1 puan düşüldü. Kararı Raporlarım sayfasında görebilirsiniz.',
     );
   });
 
@@ -430,7 +463,7 @@ describe('localizeNotification', () => {
       'Points earned: +1234. Total: n/a.',
     );
     expect(localizeNotification(stored('WARNING', { messageKey: 'pointsDeducted', points: '-1234' })).body).toBe(
-      'Points lost: -1234 (penalty).',
+      'Points deducted: -1234. Your point history shows why.',
     );
   });
 

@@ -205,7 +205,7 @@ describe('MySpotsPage', () => {
     renderWithProviders(<MySpotsPage />, { authRoles: ['USER'], initialEntries: ['/my-spots'] });
 
     expect(await screen.findByRole('link', { name: 'See the reason' })).toHaveAttribute('href', `/spots/${spot.id}`);
-    expect(screen.getByText(/not reviewed in time/i)).toBeInTheDocument();
+    expect(screen.getByText(/was not reviewed in time, so it was not published/i)).toBeInTheDocument();
   });
 
   it('says that an expired spot was published, and does not show it like a refused one', async () => {

@@ -59,11 +59,11 @@
   "errorBoundary": {
     "reloading": "Reloading app…",
     "title": "Something went wrong",
-    "description": "We could not keep the app running safely. Reload the app, or return to a stable starting point and try again.",
+    "description": "An unexpected error occurred. Reload the page and try again.",
     "reload": "Reload app",
     "goToMap": "Go to map",
     "goToLogin": "Go to login",
-    "shareTrace": "Share this diagnostic id if you contact support."
+    "shareTrace": "If you write to us ({{email}}), add this code."
   },
   "enums": {
     "ACTIVE": "Active",
@@ -154,7 +154,7 @@
     "FILLED": "Filled",
     "EXPIRED": "Expired",
     "REJECTED": "Rejected",
-    "REVIEW_FAILED": "Review failed",
+    "REVIEW_FAILED": "Not reviewed in time",
     "UNKNOWN": "Unknown"
   },
   "freshness": {
@@ -191,7 +191,7 @@
   "verificationResult": {
     "AVAILABLE": "Available",
     "FILLED": "Filled",
-    "INVALID": "Invalid",
+    "INVALID": "No parking spot here",
     "ILLEGAL_OR_RISKY": "Illegal or risky",
     "WRONG_VEHICLE_SIZE": "Vehicle size doesn't fit"
   },

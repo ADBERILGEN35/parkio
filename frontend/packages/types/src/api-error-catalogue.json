@@ -320,8 +320,8 @@
     "en": "Notification not found."
   },
   "NOT_FOUND": {
-    "tr": "İstenen kaynak bulunamadı.",
-    "en": "We could not find that resource."
+    "tr": "Aradığınız şey bulunamadı. Silinmiş ya da taşınmış olabilir.",
+    "en": "We could not find this. It may have been deleted or moved."
   },
   "OWNER_CANNOT_CLAIM": {
     "tr": "Kendi paylaştığınız yeri alamazsınız.",

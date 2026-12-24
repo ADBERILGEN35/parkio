@@ -200,7 +200,7 @@ export function ResetPasswordPage() {
       <p className="m-0 mt-md text-center text-body-md text-on-surface-variant">
         {t('auth:resetPassword.needFreshLink')}{' '}
         <Link to="/forgot-password" className="font-semibold text-primary hover:underline">
-          {t('auth:resetPassword.requestLink')}
+          {t('auth:resetPassword.requestNewLink')}
         </Link>
       </p>
     </AuthSplitLayout>

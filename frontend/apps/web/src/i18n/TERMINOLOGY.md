@@ -91,6 +91,8 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|---|
 | Parking spot | Park yeri | Spot, parking spot | "Topluluk park yeri" when it must be told apart from a municipal facility. Not "park noktası". |
 | Municipal facility | Belediye otoparkı, belediye tesisi | Municipal facility | |
+| Kind of facility `OFF_STREET` | Otopark | Car park | Not "Cadde dışı" / "Off-street". `ON_STREET` is "Cadde üzeri" / "On-street". |
+| No live occupancy (a facility) | Boş yer sayısı bilinmiyor | Free spaces not known | Not "Statik tesis bilgisi" / "Static facility information". |
 | A share (the act, or the shared spot) | Paylaşım | Share | |
 | View spot | Park yerini görüntüle | View spot | |
 | Directions (to a spot) | Yol tarifi | Directions | Opens the place in an external map. Only for a live spot of another driver. |
@@ -102,7 +104,8 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Driving (Smart Return question) | Araç kullanmak, araçla | Driving; the answer "Not by car" | Not "arabayla": the vehicle can be a motorcycle. Mobile asks "Bugün araçla mı çıktınız?" / "Did you leave by car today?". The control "Arabamı bul" keeps its name. |
 | Report a problem | Verb: bildirmek ("Sorun bildir", "Bu yeri bildir"). Noun: rapor ("Raporunuz alındı", "Raporlarım"). | Report | A community signal about a spot stays "bildirim": "topluluk bildirimi", "doluluk bildirimi". |
 | Appeal | İtiraz | Appeal | |
-| Moderation case | Vaka | Case | |
+| Moderation case | Vaka | Case | A notice to the person whose account it is about says "inceleme" / "review". |
+| Automatic check (who rejected a share) | Otomatik kontrol | Automatic check | Not "AI kararı" / "AI decision". |
 | Points | Puan | Points | |
 | Level | Seviye | Level | |
 | Trust score | Güven puanı | Trust score | |
@@ -118,7 +121,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|
 | `PENDING_VALIDATION` | Doğrulanıyor | Validating |
 | `PENDING_REVIEW` | İncelemede | Under review |
-| `REVIEW_FAILED` | İnceleme başarısız | Review failed |
+| `REVIEW_FAILED` | Zamanında incelenemedi | Not reviewed in time |
 | `ACTIVE` | Aktif | Active |
 | `VERIFIED` | Doğrulandı | Verified |
 | `SUSPICIOUS` | Şüpheli | Suspicious |
@@ -137,6 +140,8 @@ A spot's legal status is advisory, never a guarantee, so the `LEGAL` label hedge
 | `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
 
 ### Parking context
+
+The apps call this "Park yerinin türü" / "Kind of place", never "Park bağlamı" / "Parking context".
 
 | Value | Turkish | English |
 |---|---|---|
@@ -191,7 +196,7 @@ The forms add a second line or a hint so each option can be matched to the other
 |---|---|---|
 | `AVAILABLE` | Müsait | Available |
 | `FILLED` | Dolu | Filled |
-| `INVALID` | Geçersiz | Invalid |
+| `INVALID` | Burada park yeri yok | No parking spot here |
 | `ILLEGAL_OR_RISKY` | Yasadışı veya riskli | Illegal or risky |
 | `WRONG_VEHICLE_SIZE` | Araç boyutu uymuyor | Vehicle size doesn't fit |
 

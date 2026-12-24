@@ -1,7 +1,7 @@
 {
   "upload": {
     "title": "Share a spot",
-    "subtitle": "Add a photo and details so neighbors can find this parking.",
+    "subtitle": "Add a photo and a few details so other drivers can find this spot.",
     "detailsRestored": "The details you entered before your session ended are still here. Only the photo needs to be chosen again.",
     "uploading": "Uploading…",
     "spotCreated": "Spot created.",
@@ -58,7 +58,7 @@
       "addressMax": "Address must be at most 512 characters",
       "descriptionMax": "Description must be at most 1000 characters",
       "vehicleTypesMin": "Select at least one vehicle type",
-      "parkingContextRequired": "Parking context is required",
+      "parkingContextRequired": "Choose the kind of place",
       "legalStatusRequired": "Legal status is required",
       "illegalNotAllowed": "Spots marked illegal/risky cannot be created"
     },
@@ -80,7 +80,7 @@
     "descriptionPlaceholder": "Anything that helps drivers find or judge this spot…",
     "vehicleTypes": "Suitable vehicle types",
     "vehicleTypesHint": "Select all that fit. “All vehicles” is chosen on its own.",
-    "parkingContext": "Parking context",
+    "parkingContext": "Kind of place",
     "legalStatus": "Legal status",
     "legalStatusHint": "Spots marked illegal or risky cannot be shared.",
     "legalAllowed": "Parking here is allowed.",

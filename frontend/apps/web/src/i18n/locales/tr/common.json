@@ -59,11 +59,11 @@
   "errorBoundary": {
     "reloading": "Uygulama yenileniyor…",
     "title": "Bir şeyler ters gitti",
-    "description": "Uygulamayı güvenli şekilde çalıştıramadık. Uygulamayı yenileyin veya kararlı bir başlangıç noktasına dönüp tekrar deneyin.",
+    "description": "Beklenmeyen bir hata oluştu. Sayfayı yenileyip yeniden deneyin.",
     "reload": "Yenile",
     "goToMap": "Haritaya git",
     "goToLogin": "Giriş yap",
-    "shareTrace": "Destek ile iletişime geçerken bu tanılama kimliğini paylaşın."
+    "shareTrace": "Bize yazarsanız ({{email}}) bu kodu da ekleyin."
   },
   "enums": {
     "ACTIVE": "Aktif",
@@ -154,7 +154,7 @@
     "FILLED": "Dolu",
     "EXPIRED": "Süresi doldu",
     "REJECTED": "Reddedildi",
-    "REVIEW_FAILED": "İnceleme başarısız",
+    "REVIEW_FAILED": "Zamanında incelenemedi",
     "UNKNOWN": "Bilinmiyor"
   },
   "freshness": {
@@ -191,7 +191,7 @@
   "verificationResult": {
     "AVAILABLE": "Müsait",
     "FILLED": "Dolu",
-    "INVALID": "Geçersiz",
+    "INVALID": "Burada park yeri yok",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
     "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor"
   },

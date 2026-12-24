@@ -154,9 +154,9 @@ test('a keyboard user is led to each refused field, hears why, and shares at the
   await expect(page.getByText('En az bir araç türü seçin')).toHaveCount(0);
 
   await pressNext(page);
-  const parkingContext = page.getByRole('combobox', { name: 'Park bağlamı' });
+  const parkingContext = page.getByRole('combobox', { name: 'Park yerinin türü' });
   await expectFocusInView(parkingContext);
-  await expect(parkingContext).toHaveAccessibleDescription('Park bağlamını seçin');
+  await expect(parkingContext).toHaveAccessibleDescription('Park yerinin türünü seçin');
   await parkingContext.selectOption('STREET_PARKING');
   await pressNext(page);
   const legal = page.getByRole('radiogroup', { name: 'Yasal durum' });
@@ -166,8 +166,8 @@ test('a keyboard user is led to each refused field, hears why, and shares at the
   await pressNext(page);
 
   await expect(heading(page)).toHaveAccessibleDescription('Adım 4 / 4');
-  await page.getByRole('button', { name: 'Yükle ve oluştur' }).click();
-  await expect(page.getByRole('heading', { name: 'Park yeri oluşturuldu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Paylaş', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Park yeri paylaşıldı' })).toBeVisible();
   expect(backend.created).toHaveLength(1);
   expect(backend.created[0]).toMatchObject({
     latitude: 38.4192,
@@ -352,11 +352,11 @@ test.describe('a session that ends while sharing', () => {
     await pressNext(page);
     await page.getByLabel('Açıklama (isteğe bağlı)').fill('Durağın yanında');
     await page.getByText('Sedan').click();
-    await page.getByLabel('Park bağlamı').selectOption('STREET_PARKING');
+    await page.getByLabel('Park yerinin türü').selectOption('STREET_PARKING');
     await page.getByRole('radio').first().press('Space');
     await pressNext(page);
     backend.signedIn = null;
-    await page.getByRole('button', { name: 'Yükle ve oluştur' }).click();
+    await page.getByRole('button', { name: 'Paylaş', exact: true }).click();
 
     await expect(page).toHaveURL(/\/login\?/);
     await expect(page.getByText(/Oturumunuz sona erdi/)).toBeVisible();
@@ -390,8 +390,8 @@ test.describe('a session that ends while sharing', () => {
     await pressNext(page);
     await expect(page.getByLabel('Açıklama (isteğe bağlı)')).toHaveValue('Durağın yanında');
     await pressNext(page);
-    await page.getByRole('button', { name: 'Yükle ve oluştur' }).click();
-    await expect(page.getByRole('heading', { name: 'Park yeri oluşturuldu' })).toBeVisible();
+    await page.getByRole('button', { name: 'Paylaş', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Park yeri paylaşıldı' })).toBeVisible();
     expect(backend.created).toHaveLength(1);
     expect(backend.created[0]).toMatchObject({ addressText: '4 numaralı kapı', description: 'Durağın yanında' });
   });
