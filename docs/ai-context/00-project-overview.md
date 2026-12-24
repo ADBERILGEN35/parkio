@@ -1,7 +1,8 @@
 # 00 — Project Overview
 
-Parkio is a **microservice-first parking spot sharing platform** currently aimed
-at a hosted-beta / closed-beta release.
+Parkio is a **microservice-first parking spot sharing platform**. It runs at
+https://app.parkio.dev, on one machine: the map of car parks is open to everybody,
+registration is closed.
 
 ## Core concept
 
@@ -11,19 +12,18 @@ Users upload photos of empty parking spots. Each submission carries:
 - **Description** (free text).
 - **Vehicle fit** (which vehicle sizes the spot accommodates).
 - **Parking context** (street, lot, private, etc.).
-- **Legal status** (legal / restricted / unknown) and any violation-risk reasons.
+- **Legal status** (legal / uncertain / illegal or risky) and any violation-risk reasons.
 
 Users **earn points**:
 
-- A **small** amount for the upload itself.
+- A **small** amount when the spot is published.
 - A **larger** amount after the spot is **verified** or **successfully claimed** by
   another user.
 
 Progression and reliability are tracked by:
 
-- **Level** — increases access and benefits over time.
+- **Level** — follows from the points.
 - **Trust Score** — long-term reliability of a contributor.
-- **Contribution Score** — recent community value (decays over time).
 
 See [`02-domain-rules.md`](02-domain-rules.md) for exact rules.
 
@@ -36,10 +36,10 @@ See [`02-domain-rules.md`](02-domain-rules.md) for exact rules.
 | `user-service`          | 8082 | User profiles and accounts.                         |
 | `parking-service`       | 8083 | Parking spots, availability, claims (core domain).  |
 | `media-service`         | 8084 | Photo upload & serving (MinIO/S3).                  |
-| `gamification-service`  | 8085 | Points, level, trust/contribution scores, ranking.  |
+| `gamification-service`  | 8085 | Points, level, trust score, ranking.                |
 | `notification-service`  | 8086 | Push, email, in-app notifications.                  |
 | `moderation-service`    | 8087 | Content moderation, reporting, penalties.           |
-| `ai-validation-service` | 8088 | AI-assisted **advisory** validation of submissions. |
+| `ai-validation-service` | 8088 | Automatic check of each shared photo.               |
 | `analytics-service`     | 8089 | Event ingestion and analytics aggregation.          |
 
 ## Shared infrastructure module
@@ -58,13 +58,13 @@ authorization decisions.
 
 ## Tech stack
 
-- **Backend:** Java 21, Spring Boot 3.5.x, Spring Cloud, Gradle Kotlin DSL.
-- **Data:** PostgreSQL + PostGIS (geospatial), Redis (cache/locks/idempotency).
+- **Backend:** Java 21, Spring Boot 4.1.x, Spring Cloud, Gradle Kotlin DSL.
+- **Data:** PostgreSQL + PostGIS (geospatial), Redis (rate limits, cooldowns, cache).
 - **Messaging:** Kafka (asynchronous events).
 - **Object storage:** MinIO / S3 (media).
-- **Delivery:** Docker / Compose for local and hosted-beta environments.
-- **Clients:** React web app with responsive/mobile UX. Native mobile is not the
-  current implemented client surface.
+- **Delivery:** Docker / Compose, on the local stack and in production.
+- **Clients:** React web app (`frontend/apps/web`) and a native app with Expo
+  (`frontend/apps/mobile-v2`, not in the app stores yet). `frontend/apps/mobile` is retired.
 
 ## Current state
 
@@ -74,10 +74,11 @@ media upload and malware scanning, moderation, gamification, notification,
 analytics, observability, frontend UX, CI, security scanning, and real-stack E2E
 wiring.
 
-Treat the current target as **hosted-beta / closed-beta candidate**, not full
-production-ready. Production still needs operational hardening such as managed
-or highly available data services, release automation, full production
-observability validation, incident/runbook maturity, and live readiness drills.
+It runs in production with real accounts, so treat a change of data, of an event or of
+security as one that reaches people. Everything is on one machine, without a second copy of
+a database that could take over; what else is missing is in
+[backup-restore-readiness.md](../operations/backup-restore-readiness.md) and
+[KNOWN-ISSUES.md](../releases/KNOWN-ISSUES.md).
 
 When modifying code, do **not** assume a service is empty or safe to overwrite.
 Read the relevant service README, `docs/architecture/*`, and the service's

@@ -22,7 +22,7 @@ Source under `src/main/java/com/parkio/<service>` is split into:
 |------------------|--------------------------------|--------------------------------------------------|
 | `domain`         | nothing (pure Java)            | Entities, value objects, domain services, ports. |
 | `application`    | `domain`                       | Use cases orchestrating the domain.              |
-| `infrastructure` | `application`, `domain`        | Adapters: JPA, Kafka, Redis, S3, Feign clients.  |
+| `infrastructure` | `application`, `domain`        | Adapters: JPA, Kafka, Redis, S3, REST clients.   |
 | `presentation`   | `application`, `domain`        | Inbound adapters: REST controllers, DTOs.        |
 | `shared`         | —                              | Cross-cutting helpers scoped to this service.    |
 
@@ -36,7 +36,7 @@ Source under `src/main/java/com/parkio/<service>` is split into:
 
 ## Communication
 
-- **Synchronous:** REST over HTTP, called via **OpenFeign** clients. Use only for
+- **Synchronous:** REST over HTTP, called via Spring's **`RestClient`**. Use only for
   queries/commands that genuinely need an immediate response. Avoid synchronous
   call chains across more than one hop.
 - **Asynchronous:** **Kafka events** for side effects (points, notifications,

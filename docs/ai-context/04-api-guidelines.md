@@ -4,8 +4,8 @@ Applies to synchronous REST APIs exposed by services (behind `gateway-service`).
 
 ## Style
 
-- **REST/JSON.** Resource-oriented, plural nouns: `/api/v1/spots`,
-  `/api/v1/users/{id}`.
+- **REST/JSON.** Resource-oriented, plural nouns, below the name of the service's area:
+  `/api/v1/parking/spots/{spotId}`, `/api/v1/parking/sessions`.
 - **Versioned** path prefix: `/api/v1/...`. Breaking changes → new version.
 - Use proper HTTP methods/status codes:
   - `GET` (safe), `POST` (create), `PUT`/`PATCH` (update), `DELETE` (remove).
@@ -13,16 +13,17 @@ Applies to synchronous REST APIs exposed by services (behind `gateway-service`).
     `409` conflict, `422` business-rule rejection, `429` rate limit, `5xx` server.
 - Pagination for collections: `?page=&size=` (or cursor for large/geo sets);
   return `page`, `size`, `totalElements` style metadata.
-- Geo queries (parking search) use explicit params: `lat`, `lng`, `radiusMeters`,
-  optional filters (`vehicleType`, `parkingContext`, `legalStatus`).
+- Geo queries use explicit params: `lat`, `lng`, a radius in metres and `limit`
+  (`GET /api/v1/parking/spots/nearby?lat=&lng=&radius=&limit=`).
 
 ## Contracts
 
 - DTOs live in `presentation`; **never expose domain entities directly**.
 - Validate inputs with `spring-boot-starter-validation` (`@Valid`, constraints) in
   `presentation`; map to domain commands in `application`.
-- Document every public endpoint with **OpenAPI**; keep specs under
-  `docs/services/<service>/`.
+- Document every public endpoint with **OpenAPI** annotations; each service serves its own
+  spec ([openapi.md](../architecture/openapi.md)). `PARKIO-API-REFERENCE.md` is the page for
+  people who write a client.
 
 ## Errors
 
@@ -42,16 +43,19 @@ Applies to synchronous REST APIs exposed by services (behind `gateway-service`).
 
 ## Idempotency & concurrency
 
-- **Write endpoints** accept an `Idempotency-Key` header; replays return the
-  original result (see `06`). Required for create/claim operations.
+- **Write endpoints** that create something accept an `Idempotency-Key` header; replays
+  return the original result from the table `idempotency_records` (media-service and
+  parking-service). Required for create/claim operations.
 - Use optimistic locking (version field) for spot status transitions; conflicts →
   `409`.
 
 ## Inter-service calls
 
-- Use **OpenFeign** clients, defined in `infrastructure`.
-- Set timeouts and a fallback/circuit breaker (Spring Cloud / Resilience4j).
-- Propagate auth (token) and `traceId` headers. Pass IDs, not embedded objects.
+- Use Spring's `RestClient` in `infrastructure`, against the other service's `/internal/**`
+  endpoints, which the gateway never routes. Each call carries the shared `X-Gateway-Auth`
+  secret.
+- Set timeouts and a fallback/circuit breaker (Resilience4j).
+- Propagate `X-Correlation-Id`. Pass IDs, not embedded objects.
 - Do not chain synchronous calls deeply; prefer events for side effects.
 
 ## Auth

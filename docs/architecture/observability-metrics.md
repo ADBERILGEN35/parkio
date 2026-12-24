@@ -707,7 +707,7 @@ Spring services ──OTLP/HTTP(4318)──▶ Tempo ──remote_write──▶
                                           Grafana reads all three datasources
 ```
 
-- **Instrumentation:** the smallest correct path on Spring Boot 3.4 — Spring already records
+- **Instrumentation:** the smallest correct path on Spring Boot — Spring already records
   Micrometer **Observations** for incoming HTTP, `WebClient`/`RestClient`, etc. We add
   `micrometer-tracing-bridge-otel` (turns those Observations into OpenTelemetry spans) and
   `opentelemetry-exporter-otlp` (ships them). No custom spans, no second tracing stack. Both

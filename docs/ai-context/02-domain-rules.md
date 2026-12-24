@@ -1,49 +1,44 @@
 # 02 — Domain Rules
 
-Canonical business rules for Parkio. These are the source of truth for enums,
-state machines and scoring. Values marked _(tunable)_ are defaults that may be
-configured per environment — keep them in config, not hardcoded in `domain` logic.
+The business rules of Parkio as the services implement them today. Where this page and
+the code differ, the code is what people get: correct the wrong one, and ask first when
+that is a decision about the product. Values marked _(tunable)_ are settings or rows of a
+rules table — keep them there, not hardcoded in `domain` logic.
 
 ## Parking spot statuses
 
-State machine for a spot submission:
+The states of a spot (`ParkingSpotStatus` in parking-service). How it moves through them, with
+every time limit, is in the
+[spot moderation lifecycle runbook](../operations/spot-moderation-lifecycle-runbook.md#states).
 
 | Status          | Meaning                                                        |
 |-----------------|----------------------------------------------------------------|
-| `DRAFT`         | Created locally, not yet submitted.                            |
-| `SUBMITTED`     | Uploaded; awaiting AI advisory + moderation.                   |
-| `AI_REVIEWED`   | AI advisory attached (still not final).                        |
-| `PENDING_VALIDATION` | Submitted; waiting for the AI publication gate. Not visible, no lifetime yet. |
-| `PENDING_REVIEW` | The AI was uncertain; waiting for a human moderator. Not visible, no lifetime yet. |
-| `VERIFIED`      | Accepted as a valid, available spot.                           |
-| `CLAIMED`       | A user announced intent to take the spot.                      |
-| `CLAIM_CONFIRMED` | Claim succeeded (basis for the larger reward).               |
+| `PENDING_VALIDATION` | Submitted; waiting for the automatic photo check. Not visible, no lifetime yet. |
+| `PENDING_REVIEW` | The check could not decide; waiting for a human moderator. Not visible, no lifetime yet. |
+| `ACTIVE`        | Published.                                                     |
+| `VERIFIED`      | Published, and another driver has confirmed that it is free.   |
+| `SUSPICIOUS`    | Published, and doubted. One report keeps it listed, reports of two drivers hide it (see below). |
+| `FILLED`        | Taken: a driver claimed it, or two drivers reported it as taken. |
 | `EXPIRED`       | Validity window elapsed without claim, or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
-| `REJECTED`      | Failed moderation / invalid.                                   |
+| `REJECTED`      | Refused by the automatic photo check or by a moderator.        |
 | `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, the AI-gate retries ran out, or the owner's account was erased while the spot waited on moderation (history reason `OWNER_ERASED`). Never published; not a penalty. |
-| `WITHDRAWN`     | Removed by the contributor.                                    |
 
-Allowed transitions (high level):
-`DRAFT → SUBMITTED → AI_REVIEWED → VERIFIED → CLAIMED → CLAIM_CONFIRMED`,
-with `SUBMITTED/AI_REVIEWED → REJECTED`, `VERIFIED/CLAIMED → EXPIRED`,
-and `* → WITHDRAWN` by owner before claim.
-
-parking-service names the two waiting steps `PENDING_VALIDATION` (AI gate) and
-`PENDING_REVIEW` (human review). Either one ends in `ACTIVE` (published), `REJECTED`, or
-the terminal `REVIEW_FAILED` when no verdict arrives before `max-publishable-age` or the
-AI-gate retries run out (see [Spot review deadline](#spot-review-deadline)). The
-implemented states and transitions are in the
-[spot moderation lifecycle runbook](../operations/spot-moderation-lifecycle-runbook.md#states).
+The first two are waiting steps, the next three are published, and the last four are final. One
+exception: a driver who takes back a claim within 5 minutes _(tunable)_ opens the spot again
+while its lifetime has not ended. The server has no draft: until it is sent, the form stays in
+the browser or on the phone. When an account is suspended, its open spots end: a published one
+as `EXPIRED`, a waiting one as `REVIEW_FAILED`.
 
 ## Parking validity duration
 
 A spot is only useful while likely still empty.
 
-- Each verified spot has a **validity window** (`validUntil = createdAt + TTL`).
-- Default TTL _(tunable)_ depends on `parkingContext` (e.g. street spots shorter
-  than private-lot spots).
-- On expiry the spot moves to `EXPIRED` and is excluded from search results.
-- A claim must occur **before** `validUntil`; claims after expiry are rejected.
+- The lifetime starts when the spot is **published**, not when it is sent: 10 minutes
+  _(tunable, `PARKIO_SPOT_ACTIVE_DURATION`)_, the same for every parking context.
+- A driver who confirms it as available moves the end to at least 15 minutes from then; from
+  the second confirmation on, to at least 20 minutes.
+- At the end the spot becomes `EXPIRED` and leaves the search results. A claim after that is
+  refused.
 
 ## Vehicle types (vehicle fit)
 
@@ -91,20 +86,19 @@ that the vehicle maps to:
 
 Where the spot is:
 
-`STREET_FREE`, `STREET_PAID`, `PUBLIC_LOT`, `PRIVATE_LOT`, `RESIDENTIAL`,
-`DISABLED_RESERVED`, `LOADING_ZONE`, `OTHER`.
+`STREET_PARKING`, `OPEN_PARKING_LOT`, `INDOOR_PARKING`, `MALL_PARKING`,
+`RESIDENTIAL_AREA`, `OFFICE_AREA`, `UNKNOWN`.
 
 ## Legal status & violation-risk reasons
 
-**Legal status:** `LEGAL`, `RESTRICTED`, `ILLEGAL`, `UNKNOWN`.
+**Legal status**, chosen by the sharer: `LEGAL`, `UNCERTAIN`, `ILLEGAL_OR_RISKY`.
 
-**Violation-risk reasons** (zero or more, advisory flags that raise risk):
-`NO_PARKING_SIGN`, `FIRE_HYDRANT`, `DRIVEWAY`, `BUS_STOP`, `CROSSWALK`,
-`DISABLED_ONLY`, `LOADING_ONLY`, `TIME_RESTRICTED`, `TOW_AWAY_ZONE`,
-`PRIVATE_PROPERTY`.
+**Violation-risk reasons** (zero or more):
+`NO_PARKING_SIGN`, `GARAGE_ENTRANCE`, `BUS_STOP`, `PEDESTRIAN_CROSSING`,
+`FIRE_HYDRANT`, `SIDEWALK`, `TRAFFIC_FLOW_BLOCKING`, `PRIVATE_PROPERTY`, `OTHER`.
 
-Spots with `ILLEGAL` status or high-risk reasons should not be promoted as
-recommended parking; moderation may reject them.
+A spot that its sharer calls `ILLEGAL_OR_RISKY` is refused when it is sent
+(`422 ILLEGAL_SPOT_REJECTED`).
 
 A community `ILLEGAL_OR_RISKY` verification is an unconfirmed signal: it lowers
 confidence and moves the spot to `SUSPICIOUS`, but does not reject the spot or
@@ -141,48 +135,51 @@ expiry, a "filled" outcome and a failed review cost nothing.
 ## Scoring
 
 All scoring lives in **`gamification-service`**. Other services emit events; they
-never compute another service's scores.
+never compute another service's scores. The numbers are rows of its tables
+`reward_rules`, `penalty_rules`, `trust_rules` and `level_rules`; its
+[README](../../services/gamification-service/README.md) says when each one applies.
 
-### Points _(tunable defaults)_
-- Upload submitted: **small** reward (e.g. `+5`).
-- Spot verified: **larger** reward (e.g. `+25`).
-- Successful claim confirmed (contributor): **largest** reward (e.g. `+40`).
-- Rejected/abusive submission: penalty (e.g. `-10`).
+### Points _(tunable)_
+- A shared spot is published: `+5` for its owner.
+- Another driver confirms it as available: `+20` for the owner, `+5` for that driver.
+- Another driver claims it: `+30` for the owner, `+10` for that driver. A claim that is taken
+  back reverses both.
+- A moderator rejects a published spot: `-25` for its owner (see "Who pays" above).
+- An administrator's `DEDUCT_POINTS`: `-25`, or `-15` for spam.
+- The total never goes below zero.
 
 ### Level
-- Derived from cumulative points via thresholds (e.g. L1 0, L2 100, L3 300, …)
-  _(tunable)_.
-- Higher level unlocks access benefits (priority search, higher daily upload caps).
-- Level **never decreases** from point loss below a threshold already reached
-  (monotonic), unless a penalty explicitly demotes — see `08`/moderation.
+- Follows from the total of points: level 1 from 0, 2 from 100, 3 from 300, 4 from 700, 5 from
+  1500 _(tunable)_. It goes down again when the points do.
+- Each level has a search radius, a number of results, a number of views a day and two priorities.
+  The apps show them as benefits; no service enforces them today.
 
 ### Trust Score
-- Range `0–100`, reflects **long-term reliability**.
-- Increases with verified/claimed contributions; decreases with rejections,
-  confirmed reports, and penalties.
-- Gates sensitive actions (e.g. auto-verify eligibility, reduced moderation).
+- Range `0–100`, starts at 100. A spot confirmed as available gives its owner `+2`, a claimed one
+  `+1`, a rejection by a moderator takes `10`, an administrator's `REDUCE_TRUST` takes `15`
+  _(tunable)_.
+- user-service keeps a copy with a band for the profile. Nothing is allowed or refused because of
+  the score today.
 
 ### Contribution Score
-- Reflects **recent** community value over a rolling window (e.g. last 30 days).
-- **Decays over time** so inactivity lowers it; used for ranking/leaderboards.
+- Was planned as the recent value of a contributor, falling with time. It is not computed: the
+  event `ContributionScoreUpdated` is no longer sent, and the table `contribution_snapshots`
+  only keeps older rows.
 
 ## Ranking criteria
 
-Leaderboards/ranking combine, in priority order:
-1. **Contribution Score** (recent value) — primary.
-2. **Trust Score** (reliability) — tiebreaker / multiplier.
-3. **Level** — secondary tiebreaker.
-4. Total verified spots — final tiebreaker.
-
-Penalized/suspended users are excluded from public ranking.
+The public ranking orders people by their total of points; equal totals by who reached them
+first, then by id. Suspended accounts are left out, and nobody sees another person's account id.
 
 ## Moderation & penalties
 
-- Users can **report** spots (wrong location, illegal, fake, occupied, offensive).
-- Moderation outcomes: `DISMISS`, `WARN`, `REJECT_SPOT`, `PENALIZE_USER`,
-  `SUSPEND_USER`, `BAN_USER`.
-- Penalties: point deduction, Trust Score reduction, temporary upload limits,
-  suspension, ban. Repeated violations escalate.
+- Users can **report** a spot, with one of these reasons: `FAKE_PHOTO`, `DUPLICATE_PHOTO`,
+  `OLD_PHOTO`, `WRONG_LOCATION`, `NOT_A_PARKING_SPOT`, `ILLEGAL_OR_RISKY`,
+  `WRONG_VEHICLE_SIZE`, `PRIVATE_PROPERTY`, `SPAM_BEHAVIOR`, `ABUSE_REPORT`.
+- Outcomes of a case (`ModerationAction`): `APPROVE` (dismisses it) and `REJECT` for a moderator;
+  `REDUCE_TRUST`, `DEDUCT_POINTS`, `SUSPEND_USER` and `RESTORE_USER` for an administrator.
+- There is no automatic escalation, no temporary upload limit and no ban: each penalty is one
+  person's decision.
 - Moderation actions emit events consumed by `gamification`, `user`, and
   `notification` services.
 - Appeals (owner decisions D-A3 to D-A6, 2026-12-10): a decision is appealable by the
