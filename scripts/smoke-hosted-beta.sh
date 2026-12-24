@@ -114,7 +114,9 @@ bad() { echo "FAIL: $1" >&2; fail=$((fail + 1)); }
 http_code() {
   local url="$1"
   shift
-  curl -sS --max-redirs 0 -D "$SMOKE_HEADERS" -o "$SMOKE_BODY" -w '%{http_code}' "$@" "$url" || echo "000"
+  rm -f -- "$SMOKE_BODY"  # no answer must not leave the one before it
+  # When nobody listens, curl writes 000 itself before it fails.
+  curl -sS --max-redirs 0 -D "$SMOKE_HEADERS" -o "$SMOKE_BODY" -w '%{http_code}' "$@" "$url" || true
 }
 
 # Last Location: header seen by http_code (empty when the response was not a
@@ -185,7 +187,8 @@ if [ "$code" = "401" ]; then ok "nearby requires auth ($code)"; else bad "nearby
 code="$(http_code "$API/auth/login" -H "$CLIENT_HEADER" -H "Content-Type: application/json" \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}")"
 if [ "$LOGIN_MODE" = "clean-production-negative" ]; then
-  error_code="$(json_get "$SMOKE_BODY" code)"
+  # A proxy's error page is no JSON: the check below reports it.
+  error_code="$(json_get "$SMOKE_BODY" code 2>/dev/null || true)"
   if [ "$code" = "401" ] && [ "$error_code" = "INVALID_CREDENTIALS" ]; then
     ok "clean-production login rejects unprovisioned credentials (401 INVALID_CREDENTIALS)"
   else
