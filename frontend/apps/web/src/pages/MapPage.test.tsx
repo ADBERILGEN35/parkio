@@ -5249,6 +5249,29 @@ describe('MapPage asks for roadside rows only where the server publishes them', 
     expect(roadsideLatitudes).toEqual(['38.42']);
   });
 
+  it.each([
+    ['its page and "I parked here"', { sourceListDate: '2022-11-25' }, 1],
+    ['neither, where an older server has no page for it', {}, 0],
+  ])('leads from the card of a street to %s (PG-23)', async (_, added, ways) => {
+    serveFacilities('true', []);
+    server.use(
+      http.get(`${API_BASE}/parking/roadside/nearby`, () => HttpResponse.json([{ ...kerb, ...added }])),
+    );
+    renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+      initialEntries: ['/map?lat=38.42&lng=27.14'],
+    });
+    await expectMunicipalFacilityLoaded('Kerb Row', '1');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+
+    const card = within(await screen.findByTestId('selected-municipal-facility-preview'));
+    expect(card.queryAllByTestId('municipal-facility-view-details').map((link) => link.getAttribute('href'))).toEqual(
+      Array.from({ length: ways }, () => '/facilities/seg-kerb'),
+    );
+    expect(card.queryAllByTestId('park-here-at-facility')).toHaveLength(ways);
+    // The way to an outside map needs no page.
+    expect(card.getByTestId('municipal-facility-open-in-maps')).toBeInTheDocument();
+  });
+
   it('keeps a roadside-only source filter from the URL when the facilities answer comes first', async () => {
     serveFacilities('true');
     // Slower than the facilities answer, which holds no roadside row.

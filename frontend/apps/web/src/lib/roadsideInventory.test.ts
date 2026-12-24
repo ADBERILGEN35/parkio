@@ -1,6 +1,7 @@
 import { IZELMAN_ROADSIDE_SOURCE_LABEL, type RoadsideSegment } from '@parkio/types';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  hasFacilityPage,
   isIzelmanRoadsideFacility,
   rememberRoadsidePublished,
   resetRoadsidePublicationForTests,
@@ -43,6 +44,15 @@ describe('roadsideInventory', () => {
     expect(facility.sourceListDate).toBe('2022-11-25');
     expect(facility.lastUpdatedAt).toBeNull();
     expect(facility.availabilityObservationTimestamp).toBeNull();
+  });
+
+  it.each([
+    ['a car park', 'Izmir Buyuksehir Belediyesi / IZUM', undefined, true],
+    ['a street whose server dates its list', IZELMAN_ROADSIDE_SOURCE_LABEL, '2022-11-25', true],
+    ['a street of a list without a date', IZELMAN_ROADSIDE_SOURCE_LABEL, null, true],
+    ['a street of an older server', IZELMAN_ROADSIDE_SOURCE_LABEL, undefined, false],
+  ])('knows whether the server has a page for %s (PG-23)', (_, sourceLabel, sourceListDate, has) => {
+    expect(hasFacilityPage({ sourceLabel, sourceListDate })).toBe(has);
   });
 
   it('carries the hours of the street (question a)', () => {
