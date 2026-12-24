@@ -134,6 +134,15 @@ class OperatorDocumentsTest(unittest.TestCase):
         pages = {path.relative_to(OPERATIONS).as_posix() for path in OPERATIONS.rglob("*.md")} - {"README.md"}
         self.assertEqual([], sorted(pages - linked))
 
+    def test_every_script_of_an_operations_page_is_in_the_list_of_scripts(self):
+        named = set()
+        for path in [ROOT / "HOSTED-BETA-RUNBOOK.md", *sorted(OPERATIONS.rglob("*.md")), *sorted((ROOT / "docs/beta").glob("*.md"))]:
+            if "kept as history" not in read(path)[:900].lower():
+                named |= {name for name in re.findall(r"(?<![\w-])scripts/([\w.-]+\.(?:sh|py|mjs))\b", read(path))
+                          if (ROOT / "scripts" / name).is_file() and not name.startswith(("test-", "test_"))}
+        listed = set(re.findall(r"^\| `([\w./-]+)`", read(ROOT / "scripts/README.md"), re.MULTILINE))
+        self.assertEqual([], sorted(named - listed))
+
     def test_a_page_of_a_finished_phase_says_so_in_its_first_lines(self):
         records = re.findall(r"\]\(([^)#/]+\.md)\)", read(OPERATIONS / "README.md").split("\n## Records", 1)[1].split("\n## ", 1)[0])
         self.assertGreater(len(records), 30)
