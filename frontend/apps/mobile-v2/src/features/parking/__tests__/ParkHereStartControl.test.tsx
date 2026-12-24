@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Linking } from 'react-native';
-import { NetworkError } from '@parkio/api-client';
+import { NetworkError, toParkioError } from '@parkio/api-client';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { parkingKeys } from '@/data/keys';
@@ -163,11 +163,23 @@ describe('ParkHereStartControl', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('park-here-error')).toBeTruthy();
-      expect(screen.getByText('Bağlantı kesildi')).toBeTruthy();
+      expect(screen.getByText('Park kaydı doğrulanamadı')).toBeTruthy();
     });
     expect(screen.queryByText(/ECONNRESET/)).toBeNull();
     expect(screen.queryByText(/secret-stack/)).toBeNull();
     expect(screen.queryByText(/ACTIVE_PARKING/)).toBeNull();
+  });
+
+  it('does not blame the connection when the server answered with an error (CT-5)', async () => {
+    (api.parkingApi.startParkingSession as jest.Mock).mockRejectedValueOnce(
+      toParkioError(503, undefined),
+    );
+    renderControl();
+    fireEvent.press(await screen.findByRole('button', { name: 'Park ettim' }));
+
+    expect(await screen.findByTestId('park-here-error')).toBeTruthy();
+    expect(screen.getByText('Park kaydı doğrulanamadı')).toBeTruthy();
+    expect(screen.queryByText(/Bağlantı/)).toBeNull();
   });
 
   it('a location timeout shows Turkish copy and starts no session at the old position (#668)', async () => {
