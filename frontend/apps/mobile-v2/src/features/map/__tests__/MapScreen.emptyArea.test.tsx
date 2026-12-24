@@ -69,8 +69,8 @@ jest.mock('@/features/map/hooks', () => ({
     position: mockPosition.current,
     accuracy: 12,
     error: null,
-    request: jest.fn(),
-    refresh: jest.fn(),
+    request: jest.fn(async () => null),
+    refresh: jest.fn(async () => null),
   }),
   useAccessPolicy: () => ({ data: null }),
   useNearbySpots: (...args: unknown[]) => mockNearbySpots(...args),
@@ -168,6 +168,25 @@ describe('MapScreen where a search finds nothing', () => {
     expect(lastSearch(mockNearbySpots)).toEqual([{ lat: 38.5, lng: 27.2 }, 1000]);
     expect(screen.getByText(EMPTY)).toBeOnTheScreen();
     expect(button('Daha geniş ara (5 km)')).toBeOnTheScreen();
+  });
+
+  const CHOICES: [string, string, [LatLng, number]][] = [
+    ['the wider search', 'Daha geniş ara (5 km)', [ANKARA, 5000]],
+    ['the covered city', "İzmir'i göster", [DEFAULT_MAP_CENTER, 1000]],
+  ];
+
+  // "My location" that found none still waits for a position; the place that the driver asks for comes first.
+  it.each(CHOICES)('stays with %s when that position arrives later', async (_name, press, search) => {
+    mockPosition.current = ANKARA;
+    const view = renderWithProviders(<MapScreen />);
+    await act(async () => (mockOverlayProps.current.onLocate as () => Promise<void>)());
+    fireEvent.press(screen.getByRole('button', { name: press }));
+    mockFlyTo.mockClear();
+
+    mockPosition.current = BORNOVA;
+    view.rerender(<MapScreen />);
+    expect(lastSearch(mockNearbySpots)).toEqual(search);
+    expect(mockFlyTo).not.toHaveBeenCalled();
   });
 
   it('keeps the locate button above the sheet, however high its text makes it', () => {
