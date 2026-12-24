@@ -304,6 +304,8 @@ export function PublicExploreScreen() {
   const applyDiscoveryOrigin = useCallback((origin: LatLng) => {
     setDiscoveryOrigin(origin);
     setMapCenter(origin);
+    // A car park chosen for the search before must not open by itself in the next answer.
+    setSelectedId(null);
     framedRevisionRef.current = null;
     keepCameraRef.current = false;
   }, []);
@@ -321,10 +323,10 @@ export function PublicExploreScreen() {
     (place: GeocodeResult) => {
       endLocate();
       setSelectedDestination(place);
+      applyDiscoveryOrigin({ lat: place.lat, lng: place.lng });
       // A car park opens as its card once the search around it has answered.
       setSelectedId(place.facilityId ?? null);
       setSheetOpening((opening) => opening + 1);
-      applyDiscoveryOrigin({ lat: place.lat, lng: place.lng });
     },
     [applyDiscoveryOrigin, endLocate],
   );

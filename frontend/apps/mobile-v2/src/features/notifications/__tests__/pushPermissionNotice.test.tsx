@@ -99,6 +99,24 @@ describe('a phone that shows no notifications of the app', () => {
     expect(screen.queryByText(REFUSED)).toBeNull();
   });
 
+  it('asks once for two presses, and again after a "no"', async () => {
+    let refuse = () => {};
+    mockGetPermissions.mockResolvedValue({ granted: false, canAskAgain: true });
+    mockRequestPermissions.mockImplementation(
+      () => new Promise((resolve) => (refuse = () => resolve({ granted: false }))),
+    );
+    await open();
+    fireEvent.press(button('Bildirim izni iste')!);
+    fireEvent.press(button('Bildirim izni iste')!);
+    await settle();
+    expect(mockRequestPermissions).toHaveBeenCalledTimes(1);
+
+    refuse();
+    await settle();
+    fireEvent.press(button('Bildirim izni iste')!);
+    expect(mockRequestPermissions).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['shows them', async () => ({ granted: true, canAskAgain: true })],
     ['does not say', async () => Promise.reject(new Error('unavailable'))],

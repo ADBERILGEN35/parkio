@@ -16,6 +16,7 @@ export function PushPermissionNotice() {
   const t = useT();
   const { colors } = useTheme();
   const [permission, setPermission] = useState<PushPermission | null>(null);
+  const [asking, setAsking] = useState(false);
   const read = useCallback(() => readPushPermission().then(setPermission), []);
   useEffect(() => {
     void read();
@@ -29,8 +30,10 @@ export function PushPermissionNotice() {
   if (permission === null || permission === 'granted') return null;
 
   const ask = async () => {
+    setAsking(true);
     await requestPushPermissions();
     await read();
+    setAsking(false);
     void registerForPushNotifications();
   };
   const askable = permission === 'askable';
@@ -43,6 +46,8 @@ export function PushPermissionNotice() {
         label={t(askable ? 'profile.prefs.askPermission' : 'map.permission.openSettings')}
         size="sm"
         variant="tonal"
+        // Pressed twice, the phone would ask again right after a "no", and a second "no" is final on Android.
+        loading={asking}
         onPress={() => void (askable ? ask() : Linking.openSettings())}
       />
     </View>

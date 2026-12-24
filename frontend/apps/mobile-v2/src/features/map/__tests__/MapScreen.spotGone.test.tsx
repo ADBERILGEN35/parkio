@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { ServerError } from '@parkio/api-client';
 import type { ParkingSessionResponse, PublicSpot } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
@@ -9,6 +10,7 @@ const mockMapProps: { current: Record<string, (value?: unknown) => void> } = { c
 const mockOverlayProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
 const mockSession: { current: ParkingSessionResponse | null } = { current: null };
 const mockClaimSpot = jest.fn();
+const mockReadSession = jest.fn();
 const mockToast = jest.fn();
 
 jest.mock('@/config/env', () => ({
@@ -104,7 +106,7 @@ jest.mock('@/features/parking/useActiveParkingSession', () => ({
 jest.mock('@/services/api', () => ({
   usersApi: { getMyVehicle: jest.fn(async () => ({ vehicleType: null, plate: null })) },
   parkingApi: {
-    getActiveParkingSession: jest.fn(async () => null),
+    getActiveParkingSession: async () => mockReadSession(),
     claimSpot: () => mockClaimSpot(),
   },
 }));
@@ -167,6 +169,7 @@ describe('MapScreen when the chosen spot leaves the results', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSession.current = null;
+    mockReadSession.mockReturnValue(null);
     answers([near, far, next]);
   });
   afterEach(() => jest.useRealTimers());
@@ -229,12 +232,30 @@ describe('MapScreen when the chosen spot leaves the results', () => {
 
   // The map reads again every 30 seconds and with every reconnect, so its answer can come before the one of the claim.
   describe('while the driver takes it', () => {
+    /** What the server keeps once the driver has taken it. */
+    function recordOf({ id: spotId, latitude, longitude }: PublicSpot): ParkingSessionResponse {
+      const startedAt = new Date().toISOString();
+      return {
+        id: 'session-near',
+        status: 'ACTIVE',
+        parkingSource: 'COMMUNITY',
+        startedAt,
+        endedAt: null,
+        latitude,
+        longitude,
+        estimatedFee: null,
+        lastConfirmedAt: startedAt,
+        completionType: null,
+        spotId,
+      };
+    }
+
     async function claim(chosen: PublicSpot) {
-      const answer = { ok: () => {}, fail: () => {} };
+      const answer = { ok: () => {}, fail: (_error?: Error) => {} };
       mockClaimSpot.mockReturnValue(
         new Promise((resolve, reject) => {
           answer.ok = () => resolve({ ...chosen, status: 'FILLED' });
-          answer.fail = () => reject(new Error('no answer'));
+          answer.fail = (error = new Error('no answer')) => reject(error);
         }),
       );
       const view = renderWithProviders(<MapScreen />);
@@ -283,25 +304,21 @@ describe('MapScreen when the chosen spot leaves the results', () => {
       await act(async () => answer.fail());
       await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'error'));
 
-      const { latitude, longitude, id: spotId } = near;
-      const startedAt = new Date().toISOString();
-      mockSession.current = {
-        id: 'session-near',
-        status: 'ACTIVE',
-        parkingSource: 'COMMUNITY',
-        startedAt,
-        endedAt: null,
-        latitude,
-        longitude,
-        estimatedFee: null,
-        lastConfirmedAt: startedAt,
-        completionType: null,
-        spotId,
-      };
+      mockSession.current = recordOf(near);
       answers([far, next]);
       view.rerender(<MapScreen />);
       expect(screen.queryByText('Synthetic street near')).toBeNull();
       expect(screen.queryByText(GONE)).toBeNull();
+    });
+
+    it('counts as taken when the gateway gave up on the answer and the record is there', async () => {
+      const { answer } = await claim(near);
+      mockReadSession.mockReturnValue(recordOf(near));
+      const gaveUp = { code: 'SERVICE_UNAVAILABLE', message: '', traceId: 'trace-test', timestamp: '' };
+      await act(async () => answer.fail(new ServerError(503, gaveUp)));
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith('İyi park etmeler! +10 puan', 'success'));
+      expect(mockToast).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Synthetic street near')).toBeNull();
     });
   });
 

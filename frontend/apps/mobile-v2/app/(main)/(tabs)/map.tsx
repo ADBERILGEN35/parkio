@@ -805,6 +805,8 @@ export default function MapScreen() {
 
   const clearPickedPlace = useCallback(() => {
     setPickedPlace(null);
+    // Without a position the search stays here, and its answer would still open the card of this place.
+    setSelectedMunicipalId((id) => (id === pickedPlace?.facilityId ? null : id));
     const position = location.position;
     if (position) {
       setSelectedSpotId(null);
@@ -813,7 +815,7 @@ export default function MapScreen() {
       setSearchCenter(position);
       setViewCenter(position);
     }
-  }, [location.position, moveCamera]);
+  }, [location.position, moveCamera, pickedPlace]);
 
   const selectSpot = useCallback(
     (id: string) => {

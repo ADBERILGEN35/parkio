@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 // eslint-disable-next-line no-restricted-imports -- ends the session itself, and checks whose it is
 import { useMutation } from '@tanstack/react-query';
-import { NetworkError, TimeoutError, isParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import { isStrongPassword, isWithinPasswordByteLimit } from '@parkio/validation';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
@@ -15,7 +15,7 @@ import { TextField } from '@/components/ui/TextField';
 import { SessionEndedError } from '@/data/useSessionMutation';
 import { PasswordChecklist } from '@/features/auth/PasswordChecklist';
 import { useT } from '@/i18n/LocaleProvider';
-import { describeApiError } from '@/lib/apiErrors';
+import { describeApiError, isLostAnswer } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
 import { signOut } from '@/services/auth';
 import {
@@ -43,20 +43,6 @@ const FIELD_BY_CODE: Readonly<Record<string, PasswordField>> = {
 
 function errorField(error: unknown): PasswordField | null {
   return isParkioApiError(error) ? (FIELD_BY_CODE[error.code] ?? null) : null;
-}
-
-/**
- * No answer arrived, or the gateway got none from the service behind it, so the server may have
- * changed the password (CT-3). A 503 with a code of its own was turned away before that.
- */
-function answerLost(error: unknown): boolean {
-  if (error instanceof TimeoutError || error instanceof NetworkError) return true;
-  if (!isParkioApiError(error)) return false;
-  return (
-    error.status === 502 ||
-    error.status === 504 ||
-    (error.status === 503 && (error.code === 'SERVICE_UNAVAILABLE' || error.code === 'UNKNOWN_ERROR'))
-  );
 }
 
 export default function ChangePasswordScreen() {
@@ -98,7 +84,7 @@ export default function ChangePasswordScreen() {
         try {
           await authApi.changePassword({ currentPassword, newPassword });
         } catch (error) {
-          if (answerLost(error)) {
+          if (isLostAnswer(error)) {
             useAuthStore.getState().notePasswordOutcomeUnknown(sessionGeneration);
           } else if (sessionsSince() > 0) {
             // This page is gone with the session: that end is what there is to say.
@@ -131,7 +117,7 @@ export default function ChangePasswordScreen() {
         }
         return;
       }
-      if (answerLost(raw)) {
+      if (isLostAnswer(raw)) {
         // "Try again" alone could lock the driver out: every session is closed after a change.
         setError({ message: t('profile.password.outcomeUnknown'), traceId: null, field: null });
         return;

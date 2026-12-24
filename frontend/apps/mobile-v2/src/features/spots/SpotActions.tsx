@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { onlineManager, skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NetworkError, TimeoutError, createIdempotencyKey, isParkioApiError } from '@parkio/api-client';
+import { createIdempotencyKey } from '@parkio/api-client';
 import type {
   ParkingSessionResponse,
   PublicSpot,
@@ -18,7 +18,7 @@ import { parkingKeys } from '@/data/keys';
 import { useSessionMutation } from '@/data/useSessionMutation';
 import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useT } from '@/i18n/LocaleProvider';
-import { apiErrorCode, describeApiError } from '@/lib/apiErrors';
+import { apiErrorCode, describeApiError, isLostAnswer } from '@/lib/apiErrors';
 import { parkingApi } from '@/services/api';
 import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -72,15 +72,6 @@ const SAME_POSITION_DEGREES = 1e-6;
 const ONLINE_WAIT_MS = 30_000;
 /** The read before a claim must not hold up the claim (Cancel and Back are blocked meanwhile). */
 const SESSION_READ_BEFORE_CLAIM_MS = 5_000;
-
-/** No answer, or a gateway that gave up on the service: the claim may still have been made. */
-function isLostAnswer(error: unknown): boolean {
-  return (
-    error instanceof NetworkError ||
-    error instanceof TimeoutError ||
-    (isParkioApiError(error) && (error.status === 502 || error.status === 504))
-  );
-}
 
 function waitForOnline(timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {

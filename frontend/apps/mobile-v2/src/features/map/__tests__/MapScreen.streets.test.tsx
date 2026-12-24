@@ -15,6 +15,8 @@ const mockPush = jest.fn();
 const mockSetMunicipal = jest.fn();
 const mockSetFlag = jest.fn();
 const mockMapProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
+const HERE = { lat: 38.424, lng: 27.143 };
+const mockPosition: { current: typeof HERE | null } = { current: HERE };
 
 jest.mock('@/config/env', () => ({
   appConfig: {
@@ -69,7 +71,11 @@ jest.mock('@/features/map/MapSurface', () => {
   };
 });
 const mockSearch: {
-  current: { onSearchArea?: () => void; onPickPlace?: (place: GeocodeResult) => void };
+  current: {
+    onSearchArea?: () => void;
+    onPickPlace?: (place: GeocodeResult) => void;
+    onClearPlace?: () => void;
+  };
 } = { current: {} };
 jest.mock('@/features/map/MapSearchOverlay', () => ({
   MapSearchOverlay: (props: typeof mockSearch.current) => {
@@ -83,7 +89,7 @@ jest.mock('@/features/map/hooks', () => ({
   useLocation: () => ({
     status: 'granted',
     canAskAgain: true,
-    position: { lat: 38.424, lng: 27.143 },
+    position: mockPosition.current,
     accuracy: 12,
     error: null,
     request: jest.fn(),
@@ -355,7 +361,10 @@ describe('MapScreen and a car park that somebody searches by its name', () => {
       roadsidePublished: false,
     }));
   });
-  afterEach(() => act(() => useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS })));
+  afterEach(() => {
+    mockPosition.current = HERE;
+    act(() => useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS }));
+  });
 
   it('opens its card, and puts no flag over its pin', async () => {
     renderWithProviders(<MapScreen />);
@@ -422,5 +431,33 @@ describe('MapScreen and a car park that somebody searches by its name', () => {
     act(() => mockSearch.current.onSearchArea?.());
     await waitFor(() => expect(pins()).toEqual([carPark.id]));
     expect(card()).toBeNull();
+  });
+
+  // Without a position the map has nowhere to go back to: the search stays around the place.
+  describe('that is cleared while the position is not known', () => {
+    const clear = () => act(() => mockSearch.current.onClearPlace?.());
+    beforeEach(() => {
+      mockPosition.current = null;
+    });
+
+    it('does not open its card when the answer comes', async () => {
+      renderWithProviders(<MapScreen />);
+      pick();
+      expect(flag()).toEqual(FLAG);
+      clear();
+      expect(flag()).toBeNull();
+      await waitFor(() => expect(pins()).toEqual([carPark.id]));
+      expect(card()).toBeNull();
+    });
+
+    it('leaves the card of another one open', async () => {
+      there = [carPark, { ...carPark, id: 'other', displayName: 'Another car park' }];
+      renderWithProviders(<MapScreen />);
+      pick();
+      await waitFor(() => expect(card()).toBeOnTheScreen());
+      tapPin('other');
+      clear();
+      expect(screen.getByText('Another car park')).toBeOnTheScreen();
+    });
   });
 });

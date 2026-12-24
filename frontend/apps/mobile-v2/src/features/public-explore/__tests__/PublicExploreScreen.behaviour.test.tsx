@@ -35,6 +35,8 @@ let mockMapProps: {
 const mockFocusEffects: { current: (() => void | (() => void))[] } = { current: [] };
 let mockOverlayProps: {
   onPickPlace?: (place: GeocodeResult) => void;
+  onClearDestination?: () => void;
+  onLocate?: () => void;
   onSearchActiveChange?: (active: boolean) => void;
   near?: object | null;
 } = {};
@@ -275,6 +277,25 @@ describe('PublicExploreScreen map behaviour', () => {
       act(() => mockMapProps.onReady?.());
       act(() => mockOverlayProps.onPickPlace?.(found));
       expect(flag()).toEqual({ lat: found.lat, lng: found.lng, label: 'Katlı otopark' });
+
+      mockUseQuery.mockReturnValue(answer([facility]));
+      view.rerender(<PublicExploreScreen />);
+      expect(card()).toBeNull();
+    });
+
+    it.each([
+      ['clears the place', () => mockOverlayProps.onClearDestination?.()],
+      ['goes to the own position', () => mockOverlayProps.onLocate?.()],
+      ['searches another area', () => fireEvent.press(screen.getByLabelText('Bu bölgede ara'))],
+    ])('does not open by itself when the person %s before the answer', async (_step, moveOn) => {
+      mockUseQuery.mockReturnValue(answer([]));
+      const view = renderWithProviders(<PublicExploreScreen />);
+      act(() => mockMapProps.onReady?.());
+      mockUseQuery.mockReturnValue(answer([], { isFetching: true, isPlaceholderData: true }));
+      act(() => mockOverlayProps.onPickPlace?.(found));
+      act(() => mockMapProps.onMoveEnd?.({ lat: 38.55, lng: 27.13, zoom: 14, byGesture: true }));
+      await act(async () => moveOn());
+      expect(flag()).toBeNull();
 
       mockUseQuery.mockReturnValue(answer([facility]));
       view.rerender(<PublicExploreScreen />);
