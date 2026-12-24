@@ -925,6 +925,13 @@ parking-search/notification decision is persisted. Expired in-progress claims ca
 retried, while completed checks and sent notifications remain single-day idempotency
 guards.
 
+A check is handed out until the end of the return's day, so after an outage it can have its turn
+hours after the planned return. When that is more than `PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE`
+(60m) ago, the check ends without a search and without a notice: the user is home. It counts in
+`parkio_smart_return_return_checks_too_late_total`. The plan is completed as after a check that
+found nothing, so the apps tell the two apart by the time: `todayReturnCheckCompletedAt` is then
+more than 60 minutes after `todayExpectedReturnAt`.
+
 A completion applies only to its own claim (#787). Each claimed check carries its claim's
 instant (`claimedAt`, as stored, to the microsecond), and the scheduler sends it back with
 the completion. user-service applies the completion only while that claim is still the
@@ -960,11 +967,13 @@ equivalent database encryption controls.
 notification-service's `SmartReturnScheduler` sends each Smart Return user one morning prompt a
 day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDULER_ZONE`:
 - **Batches.** Each run claims due users from user-service in batches until a batch comes back
-  short. It claims no more after `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
+  short. A claim names the last user of the batch before (`after`), and user-service goes on behind
+  them instead of passing over everyone it handed out already (DB-14). A run's first claim names no
+  one: a user who became due since the last run can stand anywhere. The run claims no more after
+  `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` batches (1,000
   users with the defaults), or once it has run for `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET`
-  (60s). The next run goes on with the rest. The bounds exist because a run holds
-  notification-service's default scheduler thread, which the outbox relay, the retention cleanup
-  and the return checks share.
+  (60s). The next run goes on with the rest. The bounds exist because a run holds the one thread of
+  the Smart Return scheduler, which the return checks share.
 - **The batch in progress.** A run always finishes the batch it claimed, so a run can last up to
   the budget plus one batch. A slow user-service stretches a batch: each prompt's locale lookup can
   wait out its 2s read timeout, so a batch of 100 can take about 200s.
@@ -997,9 +1006,10 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
 | `parkio.smart-return.scheduler.batch-size` | `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` | `100` | Users per claim, for the prompt and the return checks; 1 to 500 |
 | `parkio.smart-return.scheduler.morning-prompt-max-batches` | `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` | `10` | Claims per morning run; 1 to 100 |
 | `parkio.smart-return.scheduler.morning-prompt-run-budget` | `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET` | `60s` | Time after which a run claims no more; above 0 and at most 5m |
+| `parkio.smart-return.scheduler.return-check-max-late` | `PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE` | `60m` | How long after the planned return a return check still looks for spots; above 0 |
 
 notification-service refuses to start with a value out of these bounds. `docker/docker-compose.apps.yml`
-maps the four variables from the host `.env` into the container, with the same defaults;
+maps these variables from the host `.env` into the container, with the same defaults;
 `scripts/slack_biz/deploy/civo/validate-compose-integration.sh` fails if the two drift apart.
 
 `parkio_smart_return_morning_prompt_runs_capped_total` counts the runs that stopped with users

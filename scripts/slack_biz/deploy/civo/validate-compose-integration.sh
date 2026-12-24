@@ -344,10 +344,11 @@ YAML_PINNED = {
         "PARKIO_IDEMPOTENCY_TTL",
         "PARKIO_MEDIA_MAX_IMAGE_HEIGHT",
         "PARKIO_MEDIA_MAX_IMAGE_PIXELS",
-        # #914: upload slots, the wait for one, and the per-account daily limit.
+        # #914: upload slots, the wait for one, and per account the daily limit and the attempts an hour.
         "PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT",
         "PARKIO_MEDIA_UPLOAD_MAX_WAIT",
         "PARKIO_MEDIA_UPLOAD_DAILY_LIMIT",
+        "PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS",
         # D-H7: the minimum shorter side of a photo. D-E1: the unattached-photo clean-up (dry run by default).
         "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE",
         "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED",
@@ -360,9 +361,12 @@ YAML_PINNED = {
     # NOTIF-07 / D-P1: notification and delivery-attempt retention (dry run by default); the appeal window is
     # moderation-service's variable, mapped into notification-service under a name of its own to keep a notice
     # naming a case while it may be appealed. NOTIF-05: the switch of the Expo receipt job, which can deactivate
-    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent.
+    # device tokens. D-P23 (NOTIF-11): the Android channel of pushes that are not urgent. FL-7: how long after the
+    # planned return the evening check still looks for spots. DB-11: how long one push tick goes on with a long queue.
     "notification-service": (
         "PARKIO_SMART_RETURN_SCHEDULER_ZONE",
+        "PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE",
+        "PARKIO_PUSH_DELIVERY_MAX_RUN",
         "PARKIO_EXPO_PUSH_RECEIPTS_ENABLED",
         "PARKIO_EXPO_ANDROID_QUIET_CHANNEL_ID",
         "PARKIO_NOTIFICATION_RETENTION_ENABLED",
@@ -529,8 +533,8 @@ RETENTION_KEYS = (
 )
 for svc_name in ("auth", "user", "parking", "media", "gamification", "notification", "moderation", "ai-validation", "analytics"):
     YAML_PINNED[f"{svc_name}-service"] = YAML_PINNED.get(f"{svc_name}-service", ()) + RETENTION_KEYS
-for svc_name in ("auth-service", "media-service", "gamification-service", "notification-service", "moderation-service",
-                 "ai-validation-service", "analytics-service"):
+for svc_name in ("auth-service", "user-service", "media-service", "gamification-service", "notification-service",
+                 "moderation-service", "ai-validation-service", "analytics-service"):
     YAML_PINNED[svc_name] += ("PARKIO_RETENTION_MAX_RUN_PER_TABLE",)
 
 
