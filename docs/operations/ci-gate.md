@@ -103,7 +103,9 @@ or job that no longer exists fails the gate as stale, unless it has a `transitio
   - Integration tests: `Integration test evidence: N tests`, printed the same way. The smallest shard has
     five tests, so each shard needs one, and all together (`min_all_jobs`) need 1,000 (1,236 ran). Each
     shard also fails by itself when one of its modules ran no test (`integration_shards.py record`).
-  - Frontend vitest: `Tests N passed`, at least 4,000 (4,722 ran, 1,136 of them outside the web app).
+  - Frontend vitest: `Tests N passed`, at least 4,000 (4,722 ran: 3,586 of the web app, 955 of the shared
+    packages, and 181 of the web app that run a second time in its focused suites).
+  - Texts of the web app in Turkish and English: `i18n parity OK: N texts`, at least 1,700 (2,058 compared).
   - Mobile-v2 jest: `Tests: N passed`, at least 1,800 (2,150 ran).
   - N-02 operator script stub test: `passed=N failed=0`, at least 90.
   - Restore drill 01 source guards: one rule per suite (#609, #640). The job prints

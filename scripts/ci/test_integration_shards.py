@@ -584,6 +584,24 @@ class Wiring(unittest.TestCase):
         self.assertEqual(sorted({call.split()[1] for call in calls}), sorted(shards.REUSE_CHECK_MODULES))
         self.assertTrue(check["run"].rstrip().endswith(f'> "$RUNNER_TEMP/integration-shard/{shards.REUSE_MARKER}"'))
 
+    def test_no_suite_can_skip_itself_for_a_missing_docker_when_docker_is_required(self):
+        # Testcontainers skips a suite when it finds no Docker, and a run with skipped suites ends green. With
+        # requireDocker each definition of the task switches that off; the reuse check tries one module of each.
+        definitions = {path.relative_to(ROOT).as_posix(): text for path in (
+            *ROOT.glob("*.gradle.kts"), *ROOT.glob("*/*/build.gradle.kts"), *(ROOT / "buildSrc" / "src").rglob("*.gradle.kts"))
+            if 'register<Test>("integrationTest")' in (text := path.read_text(encoding="utf-8"))}
+        self.assertEqual(sorted(definitions), ["buildSrc/src/main/kotlin/parkio.spring-service.gradle.kts",
+                                               "platform/parkio-platform/build.gradle.kts", "tools/dlt-redrive/build.gradle.kts"])
+        for path, text in definitions.items():
+            with self.subTest(definition=path):
+                self.assertRegex(text, r'if \(requireDocker\.get\(\)\) \{\n        systemProperty\('
+                                       r'"junit\.jupiter\.conditions\.deactivate", "org\.testcontainers\.\*"\)\n')
+        # A suite that asks for Docker itself would still be skipped.
+        sources = [path for folder in ("services", "platform", "tools") for path in ROOT.glob(f"{folder}/*/src/test*/**/*.java")]
+        self.assertGreater(len(sources), 500)
+        self.assertEqual([path.relative_to(ROOT).as_posix() for path in sources
+                          if "isDockerAvailable" in path.read_text(encoding="utf-8")], [])
+
     def test_only_the_full_run_on_api_saves_the_dependency_cache(self):
         (save,) = [step for step in self.steps if (step.get("uses") or "").startswith("actions/cache/save@")]
         condition = " ".join(save["if"].split())

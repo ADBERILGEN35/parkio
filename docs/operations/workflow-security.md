@@ -113,8 +113,10 @@ under tags of this publisher ([GHSA-69fq-xp46-6x23](https://github.com/aquasecur
 a digest cannot be moved.
 
 Dependabot moves the version and the digest together, in a pull request of its own. Security CI scans
-every image on it, because `scripts/ci/select_container_scans.py` counts the pin as a scan input. By
-hand, take the digest from `docker buildx imagetools inspect aquasec/trivy:<version>`.
+every image on it, because `scripts/ci/select_container_scans.py` counts the pin as a scan input. Before
+the merge, read the publisher's [advisories](https://github.com/aquasecurity/trivy/security/advisories):
+a digest does not help against a new version that is harmful itself. By hand, take the digest from
+`docker buildx imagetools inspect aquasec/trivy:<version>`.
 
 Scripts that a step calls are not traced, for either rule.
 
@@ -180,3 +182,21 @@ that ran Gradle on setup-java's cache restore those entries instead and save non
 (`scripts/ci/test_gradle_ro_dep_cache.py`). Reusable workflows and local actions are not traced.
 Nor are other cache actions (`gradle/actions/setup-gradle`), a path given only through
 `GRADLE_USER_HOME`, or the `pull_request_target` trigger.
+
+## Where the Gradle builds download from
+
+- **Gradle itself** comes from services.gradle.org and must match `distributionSha256Sum` in
+  `gradle/wrapper/gradle-wrapper.properties`, in CI and on a developer's machine. Dependabot moves the
+  checksum together with the version. By hand: `./gradlew wrapper --gradle-version <version>
+  --gradle-distribution-sha256-sum <checksum>`, with the value that Gradle publishes at
+  `<distributionUrl>.sha256`.
+- **Libraries and plugins** come from the repositories that the build files declare. Maven Central
+  sometimes answers 429 to the addresses that GitHub's runners share, for longer than Gradle's retries
+  last. The checks in CI therefore ask Google's copy of Maven Central first
+  (`gradle/maven-central-mirror.sh`), and Maven Central for what the copy does not have.
+- **Images that get published** never use the copy, nor the shared dependency cache: `release.yml`,
+  `supply-chain.yml` and the candidate builds read the declared repositories.
+
+`scripts/ci/test_gradle_supply.py` keeps it that way. A new job that runs Gradle or restores the shared
+entry (`gradle-deps-*`) needs the step `bash gradle/maven-central-mirror.sh` directly after the restore.
+Without it, Gradle finds nothing in the entry, because it keeps what it knows of a module per repository.

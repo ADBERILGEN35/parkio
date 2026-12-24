@@ -103,6 +103,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       # The tests pin the deployed image. In this checkout only, point them at the candidate.
       - name: MinIO integration tests against the candidate
         run: |

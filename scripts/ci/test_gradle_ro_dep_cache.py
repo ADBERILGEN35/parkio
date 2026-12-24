@@ -46,6 +46,7 @@ RUNNER_GRADLE_JOBS = (
     ("restore-replay-harness.yml", "harness", ("backend-integration.yml", "backend-ci.yml")),
     ("staging-verification.yml", "structural", ("backend-ci.yml",)),
     *((f"{job}.yml", job, ("backend-ci.yml",)) for job in COMPOSE_JOBS),
+    ("frontend-real-e2e.yml", "real-e2e", ("backend-ci.yml",)),
 )
 
 
@@ -148,9 +149,10 @@ class StageTest(unittest.TestCase):
 
     def test_a_previous_context_is_replaced(self):
         dest = self.work / "ro"
-        (dest / "modules-2" / "stale").mkdir(parents=True)
+        for folder in ("modules-2", "init.d"):
+            (dest / folder / "stale").mkdir(parents=True)
         cache.stage(self.source, dest, self.work / "repository")
-        self.assertFalse((dest / "modules-2" / "stale").exists())
+        self.assertEqual(list(dest.rglob("stale")), [])
 
     def test_refuses_the_repository_a_directory_inside_it_or_above_it(self):
         repository = self.work / "checkout" / "repository"
@@ -192,8 +194,10 @@ class StageTest(unittest.TestCase):
 
     def test_the_command_reads_the_gradle_user_home(self):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"GRADLE_USER_HOME": str(self.work / "home")}), redirect_stdout(out):
+        with mock.patch.dict(os.environ, {"GRADLE_USER_HOME": str(self.work / "home")}), redirect_stdout(out), \
+                mock.patch.object(cache, "add_mirror") as add_mirror:
             self.assertEqual(cache.main(["stage", str(self.work / "ro")]), 0)
+        add_mirror.assert_called_once_with(str(self.work / "ro"))  # it asks the network (test_gradle_supply.py)
         self.assertIn("1 artifacts", out.getvalue())
         self.assertTrue((self.work / "ro" / "modules-2" / "files-2.1").is_dir())
 

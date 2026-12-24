@@ -49,6 +49,11 @@ jobs:
       - name: The dead-letter redrive reaches Kafka from inside the stack
         run: python3 -m unittest scripts/ci/test_kafka_dlt_redrive.py
 
+      # The wrapper checks the Gradle it downloads. CI's builds ask a copy of Maven Central first, published images never.
+      # An image builds from every file that a service's jar is made of.
+      - name: What the Gradle builds get
+        run: python3 -m unittest scripts/ci/test_gradle_supply.py
+
       # A fresh clone runs these by path; the mode git recorded must allow it (H-14, #549).
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
