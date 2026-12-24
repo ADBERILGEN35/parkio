@@ -3300,8 +3300,13 @@ describe('ModerationPage opened at one of its lists', () => {
     expect(heading).toHaveFocus();
 
     // Who reads on with the wheel leaves the focus here: the next refresh of the lists does not take them back.
-    await act(() => queryClient.invalidateQueries());
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    // Awaited outside act(), inside which the page never renders that its lists are loading again.
+    const releaseRefresh = holdCases();
+    const refreshed = queryClient.invalidateQueries();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(1));
+    releaseRefresh();
+    await refreshed;
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(scrolledTo).toEqual([heading]);
   });
 
