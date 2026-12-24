@@ -62,10 +62,10 @@ docker inspect --format '{{.HostConfig.RestartPolicy.Name}} {{.Name}}' \
 
 `parkio-minio-setup` runs once and ends; it is the only one that is not running.
 
-**4. Nothing is waiting.** None of these prints a line:
+**4. Nothing is waiting.** The first prints one line with `=> 0`, the others print nothing:
 
 ```bash
-q 'sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~"parkio\\..+"}) > 0'
+q 'sum(kafka_consumergroup_lag{consumergroup=~"parkio\\..+"})'
 q 'parkio_outbox_oldest_unpublished_age_seconds > 60'
 q 'parkio_outbox_deadlettered_count > 0'
 q 'parkio_parking_moderation_pending_count > 0'
@@ -103,12 +103,12 @@ sudo systemctl reboot
 
 - Do not stop anything by hand first. Docker stops all containers at the same moment: the services get 30 seconds to
   finish their requests, Kafka and the databases 60.
-- Never "Reset" in the console while the machine still answers. That is a hard stop: events that Kafka had not written to
-  the disk yet are lost although their service counts them as sent, and so is a silence made a moment ago.
+- Never "Reset" in the console while the machine still answers. That is a hard stop: nothing gets its time to finish, and a
+  silence made a moment ago can be lost.
 
 ## What happens
 
-Docker starts everything at once and in no order: `depends_on` counts only for `docker compose up`.
+Docker starts everything at once and in no order: `depends_on` counts only when Compose starts the containers.
 
 - A container may say `unhealthy` after about 4 minutes and become healthy later. Nothing restarts it for that.
 - A service that asks its database too early ends and is started again. One or two restarts are normal, more is a loop.
@@ -176,7 +176,8 @@ Then open the app with an account and look at the map. When every signed-in requ
 are healthy, and that lasts longer than a minute, the gateway still uses old addresses of its neighbours:
 `docker restart parkio-gateway-service-1` (another minute or two without the API).
 
-**5. The queues.** The four queries of [step 4 before the restart](#before) print nothing, and neither does `q 'up == 0'`.
+**5. The queues.** The four queries of [step 4 before the restart](#before) answer as they did there, and `q 'up == 0'` prints
+nothing.
 
 **6. End the silence** when `am alert query --silenced` shows none of its alerts any more, or let it run out:
 

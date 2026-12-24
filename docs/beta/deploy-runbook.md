@@ -3,7 +3,8 @@
 > **Production:** with `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta`, this script is a
 > deprecated production path (owner decision B7, 2026-10-03). It still runs unchanged, and
 > prints a warning. The supported production path is `scripts/parkio-prod-compose.sh` with
-> `docker/compose.production.files`. See `docs/azure/AZURE-DEPLOYMENT-PROFILE.md`.
+> `docker/compose.production.files`, step by step in
+> [production-release-runbook.md](../operations/production-release-runbook.md).
 
 > **Default profile (CL-F12, owner decision 1b, 2026-10-05).**
 > - **Status.** `hosted-beta` is the profile an env file selects when it names none. It is a supported deployment path while `.github/workflows/hosted-beta-deploy.yml` uses it.
