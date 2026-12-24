@@ -42,6 +42,8 @@ import com.parkio.parking.domain.LegalStatus;
 import com.parkio.parking.domain.ModerationPolicy;
 import com.parkio.parking.domain.ParkingContext;
 import com.parkio.parking.domain.ParkingSession;
+import com.parkio.parking.domain.ParkingSessionCompletionReason;
+import com.parkio.parking.domain.ParkingSessionStatus;
 import com.parkio.parking.domain.ParkingSpot;
 import com.parkio.parking.domain.ParkingSpotSearchLog;
 import com.parkio.parking.domain.ParkingSpotStatus;
@@ -50,6 +52,7 @@ import com.parkio.parking.domain.ParkingSpotVerification;
 import com.parkio.parking.domain.ParkingSpotViewLog;
 import com.parkio.parking.domain.ParkingSource;
 import com.parkio.parking.domain.RejectionReasonCode;
+import com.parkio.parking.domain.SpotEndReason;
 import com.parkio.parking.domain.VehicleType;
 import com.parkio.parking.domain.VerificationResult;
 import com.parkio.parking.domain.event.ParkingEvent;
@@ -160,24 +163,25 @@ class ParkingApplicationServiceTest {
                 disabledExposureShadow(), new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, rules, transactionManager, clock);
+                }, mock(AccountErasureHandler.class), rules, transactionManager, clock);
     }
 
     /**
-     * Mirrors ParkingSessionService for claim records: one active record per user, one undo per user and
-     * spot, cancel at the clock's instant.
+     * Mirrors ParkingSessionService for claim records: a spot the user gave back is refused, a record ends
+     * at the clock's instant, and leaving one inside its undo window cancels it.
      */
     private void stubClaimRecords() {
         when(parkingSessions.startCommunityClaimSession(any(), any(), anyDouble(), anyDouble(), any(), any()))
                 .thenAnswer(invocation -> {
                     UUID user = invocation.getArgument(0);
                     UUID spotId = invocation.getArgument(1);
-                    Instant until = invocation.getArgument(4);
-                    boolean undoneBefore = claimRecords.values().stream().anyMatch(s -> s.getUserId().equals(user)
-                            && spotId.equals(s.getCommunitySpotId()) && s.getClaimUndoneAt() != null);
+                    if (claimRecords.values().stream().anyMatch(s -> s.getUserId().equals(user)
+                            && spotId.equals(s.getCommunitySpotId()) && s.getClaimUndoneAt() != null)) {
+                        throw new ParkingException(ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK);
+                    }
                     ParkingSession session = ParkingSession.startCommunityClaim(user, spotId,
                             invocation.getArgument(2), invocation.getArgument(3),
-                            undoneBefore ? null : until, invocation.getArgument(5));
+                            invocation.getArgument(4), invocation.getArgument(5));
                     claimRecords.put(session.getId(), session);
                     return session;
                 });
@@ -189,14 +193,23 @@ class ParkingApplicationServiceTest {
                     .reduce((first, second) -> second);
         });
         when(parkingSessions.cancelSession(any(), any())).thenAnswer(invocation -> {
-            ParkingSession session = claimRecords.get(invocation.<UUID>getArgument(1));
-            if (session == null || !session.getUserId().equals(invocation.getArgument(0))) {
-                throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_FOUND);
-            }
-            if (!session.isActive()) {
-                throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_ACTIVE);
-            }
+            ParkingSession session = claimRecord(invocation.getArgument(0), invocation.getArgument(1));
             session.cancel(clock.instant());
+            return session;
+        });
+        when(parkingSessions.completeSession(any(), any())).thenAnswer(invocation -> {
+            ParkingSession session = claimRecord(invocation.getArgument(0), invocation.getArgument(1));
+            session.complete(clock.instant(), ParkingSessionCompletionReason.MANUAL);
+            return session;
+        });
+        when(parkingSessions.completeOrCancelUndoableClaim(any(), any())).thenAnswer(invocation -> {
+            ParkingSession session = claimRecord(invocation.getArgument(0), invocation.getArgument(1));
+            Instant now = clock.instant();
+            if (session.isClaimUndoableAt(now)) {
+                session.cancel(now);
+            } else {
+                session.complete(now, ParkingSessionCompletionReason.MANUAL);
+            }
             return session;
         });
         when(parkingSessions.recordClaimUndone(any(), any())).thenAnswer(invocation -> {
@@ -204,6 +217,17 @@ class ParkingApplicationServiceTest {
             session.markClaimUndone(invocation.getArgument(1));
             return session;
         });
+    }
+
+    private ParkingSession claimRecord(UUID user, UUID sessionId) {
+        ParkingSession session = claimRecords.get(sessionId);
+        if (session == null || !session.getUserId().equals(user)) {
+            throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_FOUND);
+        }
+        if (!session.isActive()) {
+            throw new ParkingException(ParkingErrorCode.PARKING_SESSION_NOT_ACTIVE);
+        }
+        return session;
     }
 
     private static ExposureShadowOrchestrator disabledExposureShadow() {
@@ -882,8 +906,10 @@ class ParkingApplicationServiceTest {
                     assertThat(history.newStatus()).isEqualTo(ParkingSpotStatus.EXPIRED);
                     assertThat(history.reason()).isEqualTo("EXPIRED");
                 });
-        assertThat(outbox.events).hasSize(3)
-                .allSatisfy(event -> assertThat(event).isInstanceOf(ParkingSpotExpiredEvent.class));
+        assertThat(outbox.events).hasSize(3).hasOnlyElementsOfType(ParkingSpotExpiredEvent.class)
+                .extracting(event -> ((ParkingSpotExpiredEvent) event).previousStatus())
+                .containsExactlyInAnyOrder(
+                        ParkingSpotStatus.ACTIVE, ParkingSpotStatus.VERIFIED, ParkingSpotStatus.SUSPICIOUS);
     }
 
     @Test
@@ -2463,27 +2489,70 @@ class ParkingApplicationServiceTest {
     }
 
     @Test
-    void anotherDriverMayClaimAfterAnUndoAndTheSameDriverGetsNoSecondUndo() {
+    void afterAnUndoOthersMayClaimTheSpotAndTheSameDriverMayNot() {
         UUID claimer = UUID.randomUUID();
         ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
         SpotView first = service.claimSpotWithRecord(spot.id(), claimer);
         service.cancelParkingSession(claimer, first.parkingSessionId());
 
-        SpotView again = service.claimSpotWithRecord(spot.id(), claimer);
-        assertThat(again.claimUndoableUntil()).isNull();
-        service.cancelParkingSession(claimer, again.parkingSessionId());
-        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+        for (int driver = 0; driver < 2; driver++) {
+            UUID other = UUID.randomUUID();
+            SpotView claim = service.claimSpotWithRecord(spot.id(), other);
+            assertThat(claim.claimUndoableUntil()).isNotNull();
+            service.cancelParkingSession(other, claim.parkingSessionId());
+        }
 
-        ParkingSpot other = createPublishedSpot(UUID.randomUUID());
-        SpotView firstOther = service.claimSpotWithRecord(other.id(), claimer);
-        service.cancelParkingSession(claimer, firstOther.parkingSessionId());
-        UUID secondClaimer = UUID.randomUUID();
-        SpotView secondClaim = service.claimSpotWithRecord(other.id(), secondClaimer);
-        assertThat(secondClaim.claimUndoableUntil()).isNotNull();
-        service.cancelParkingSession(secondClaimer, secondClaim.parkingSessionId());
-
-        assertThat(spots.byId.get(other.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotClaimUndoneEvent).hasSize(3);
+        assertErrorCode(() -> service.claimSpotWithRecord(spot.id(), claimer),
+                ParkingErrorCode.SPOT_ALREADY_GIVEN_BACK);
+    }
+
+    @Test
+    void leavingInsideTheWindowGivesTheSpotBackAsACancelDoes() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        clock.set(claim.claimUndoableUntil().minusMillis(1));
+
+        ParkingSession ended = service.completeParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(ended.getStatus()).isEqualTo(ParkingSessionStatus.CANCELLED);
+        assertThat(ended.getClaimUndoneAt()).isEqualTo(ended.getEndedAt());
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+        assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotClaimUndoneEvent).singleElement()
+                .isInstanceOfSatisfying(ParkingSpotClaimUndoneEvent.class,
+                        event -> assertThat(event.claimedAt()).isEqualTo(NOW));
+        assertThat(outcomeTriggers.withdrawn).hasSize(1);
+    }
+
+    @Test
+    void leavingAtTheEndOfTheWindowCompletesTheRecordAndTheSpotStaysTaken() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        clock.set(claim.claimUndoableUntil());
+
+        ParkingSession ended = service.completeParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(ended.getStatus()).isEqualTo(ParkingSessionStatus.COMPLETED);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
+        assertThat(outbox.events).noneMatch(e -> e instanceof ParkingSpotClaimUndoneEvent);
+    }
+
+    /** The record of a claim made before the switch still names its window. */
+    @Test
+    void withTheUndoSwitchedOffLeavingInsideAStoredWindowCompletesTheRecord() {
+        UUID claimer = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+        SpotView claim = service.claimSpotWithRecord(spot.id(), claimer);
+        rules = new SpotRuleSettings(false, Duration.ZERO, true, true);
+        buildService();
+
+        ParkingSession ended = service.completeParkingSession(claimer, claim.parkingSessionId());
+
+        assertThat(ended.getStatus()).isEqualTo(ParkingSessionStatus.COMPLETED);
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
     }
 
     @Test
@@ -2513,6 +2582,213 @@ class ParkingApplicationServiceTest {
         assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.FILLED);
     }
 
+    // --- The owner withdraws a spot ----------------------------------------
+
+    @Test
+    void aWithdrawnSpotExpiresWithItsReasonAndOnlyItsOwnerAndModeratorsStillSeeIt() {
+        UUID owner = UUID.randomUUID();
+        UUID stranger = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(owner);
+        Instant listedUntil = spot.expiresAt();
+        assertThat(service.viewSpot(spot.id(), stranger, false).spot().endReason()).isNull();
+        outbox.events.clear();
+        statusHistory.all.clear();
+        outcomeTriggers.enqueued.clear();
+        clock.set(NOW.plus(1, ChronoUnit.MINUTES));
+
+        ParkingSpot withdrawn = service.withdrawSpot(spot.id(), owner);
+
+        assertThat(withdrawn.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(withdrawn.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+        // The time it ended, not the one it was listed until.
+        assertThat(withdrawn.expiresAt()).isEqualTo(clock.instant()).isBefore(listedUntil);
+        assertThat(withdrawn.updatedAt()).isEqualTo(clock.instant());
+        assertThat(statusHistory.all).singleElement().satisfies(row -> {
+            assertThat(row.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
+            assertThat(row.newStatus()).isEqualTo(ParkingSpotStatus.EXPIRED);
+            assertThat(row.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+        });
+        assertThat(outbox.events).singleElement().isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, event -> {
+            assertThat(event.parkingSpotId()).isEqualTo(spot.id());
+            assertThat(event.ownerUserId()).isEqualTo(owner);
+            assertThat(event.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+            assertThat(event.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
+            assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+        });
+        // Nothing for the outcome engine: the spot did not prove to be right or wrong.
+        assertThat(outcomeTriggers.enqueued).isEmpty();
+
+        assertSpotDetailNotFound(spot.id(), stranger);
+        assertMediaAccessNotFound(spot.id(), stranger);
+        assertThat(searchAround()).isEmpty();
+        assertErrorCode(() -> service.claimSpot(spot.id(), stranger), ParkingErrorCode.SPOT_NOT_FOUND);
+        assertErrorCode(() -> service.verifySpot(spot.id(), stranger, VerificationResult.AVAILABLE),
+                ParkingErrorCode.SPOT_NOT_FOUND);
+        assertThat(service.getMySpot(owner, spot.id()).endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+        assertThat(service.getSpotForViewer(spot.id(), owner, false).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(service.getSpotForViewer(spot.id(), stranger, true).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(service.getSpotMediaAccessUrl(spot.id(), owner).mediaId()).isEqualTo(spot.mediaId());
+        assertThat(service.getSpotMediaAccessUrl(spot.id(), stranger, true).mediaId()).isEqualTo(spot.mediaId());
+    }
+
+    @Test
+    void aVerdictThatComesAfterTheWithdrawalChangesNothing() {
+        for (boolean inReview : List.of(false, true)) {
+            UUID owner = UUID.randomUUID();
+            ParkingSpot spot = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+            if (inReview) {
+                service.applyAiValidationResult(spot.id(), "WARNING", List.of(), UUID.randomUUID(), clock.instant());
+            }
+            assertThat(service.withdrawSpot(spot.id(), owner).status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+            // moderation-service closes the spot's case by the status it had.
+            assertThat(outbox.events).last().isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, event -> {
+                assertThat(event.reason()).isEqualTo("WITHDRAWN_BY_OWNER");
+                assertThat(event.previousStatus()).isEqualTo(
+                        inReview ? ParkingSpotStatus.PENDING_REVIEW : ParkingSpotStatus.PENDING_VALIDATION);
+            });
+            outbox.events.clear();
+            statusHistory.all.clear();
+            outcomeTriggers.enqueued.clear();
+            clock.set(clock.instant().plusSeconds(30));
+
+            for (String verdict : List.of("PASSED", "WARNING", "FAILED")) {
+                assertThat(service.applyAiValidationResult(spot.id(), verdict, List.of(), UUID.randomUUID(),
+                        clock.instant()).kind()).isEqualTo(AiValidationApplyOutcome.Kind.NO_CHANGE);
+            }
+            assertThat(service.applyAuthoritativeFullPublish(spot.id(), UUID.randomUUID(), clock.instant(), "policy")
+                    .kind()).isEqualTo(AiValidationApplyOutcome.Kind.NO_CHANGE);
+            service.approveSpotByModerator(spot.id(), UUID.randomUUID(), clock.instant());
+            service.approveSpotFromReviewQueue(spot.id(), UUID.randomUUID(), clock.instant());
+            service.rejectSpotByModerator(spot.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID(), "late");
+
+            ParkingSpot unchanged = spots.byId.get(spot.id());
+            assertThat(unchanged.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+            assertThat(unchanged.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+            assertThat(unchanged.activatedAt()).isNull();
+            assertThat(unchanged.expiresAt()).isNull();
+            assertThat(outbox.events).isEmpty();
+            assertThat(statusHistory.all).isEmpty();
+            assertThat(outcomeTriggers.enqueued).isEmpty();
+        }
+        // The alarm is for a lifetime that ran out during the review, not for this.
+        assertThat(moderationMetrics.expiredBeforeApproved).isZero();
+        assertThat(service.listSpotsAwaitingReview(UUID.randomUUID(), true)).isEmpty();
+    }
+
+    @Test
+    void aRepeatedWithdrawalAnswersTheSameAndIsToldOnce() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(owner);
+        Instant listedUntil = spot.expiresAt();
+        service.withdrawSpot(spot.id(), owner);
+        int savesBefore = spots.saves;
+        outbox.events.clear();
+        statusHistory.all.clear();
+        // Also after the listing would have ended.
+        clock.set(listedUntil.plusSeconds(1));
+
+        ParkingSpot repeated = service.withdrawSpot(spot.id(), owner);
+
+        assertThat(repeated.status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(repeated.endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+        assertThat(repeated.expiresAt()).isEqualTo(NOW);
+        assertThat(repeated.updatedAt()).isEqualTo(NOW);
+        assertThat(spots.saves).isEqualTo(savesBefore);
+        assertThat(outbox.events).isEmpty();
+        assertThat(statusHistory.all).isEmpty();
+    }
+
+    @Test
+    void aSpotThatEndedOtherwiseCannotBeWithdrawn() {
+        UUID owner = UUID.randomUUID();
+        Instant later = NOW.plus(5, ChronoUnit.MINUTES);
+        for (ParkingSpotStatus ended : List.of(
+                ParkingSpotStatus.FILLED, ParkingSpotStatus.REJECTED, ParkingSpotStatus.REVIEW_FAILED)) {
+            ParkingSpot spot = spots.save(buildSpot(owner, ended, later, LegalStatus.LEGAL));
+            assertErrorCode(() -> service.withdrawSpot(spot.id(), owner), ParkingErrorCode.SPOT_NOT_WITHDRAWABLE);
+            assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ended);
+        }
+        ParkingSpot expired = spots.save(buildSpot(owner, ParkingSpotStatus.EXPIRED, later, LegalStatus.LEGAL));
+        ParkingSpot elapsed = spots.save(buildSpot(owner, ParkingSpotStatus.ACTIVE, NOW, LegalStatus.LEGAL));
+        ParkingSpot takenLongAgo = spots.save(buildSpot(owner, ParkingSpotStatus.FILLED, NOW, LegalStatus.LEGAL));
+        int savesBefore = spots.saves;
+
+        assertErrorCode(() -> service.withdrawSpot(expired.id(), owner), ParkingErrorCode.SPOT_EXPIRED);
+        assertErrorCode(() -> service.withdrawSpot(elapsed.id(), owner), ParkingErrorCode.SPOT_EXPIRED);
+        assertErrorCode(() -> service.withdrawSpot(takenLongAgo.id(), owner), ParkingErrorCode.SPOT_NOT_WITHDRAWABLE);
+
+        assertThat(spots.saves).isEqualTo(savesBefore);
+        assertThat(spots.byId.values()).allMatch(spot -> spot.endReason() == null);
+        assertThat(outbox.events).isEmpty();
+        assertThat(statusHistory.all).isEmpty();
+    }
+
+    @Test
+    void aVerifiedOrDoubtedSpotCanBeWithdrawnAsWell() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot verified = createPublishedSpot(owner);
+        service.verifySpot(verified.id(), UUID.randomUUID(), VerificationResult.AVAILABLE);
+        ParkingSpot doubted = createPublishedSpot(owner);
+        service.verifySpot(doubted.id(), UUID.randomUUID(), VerificationResult.FILLED);
+
+        for (ParkingSpot spot : List.of(verified, doubted)) {
+            assertThat(service.withdrawSpot(spot.id(), owner).endReason())
+                    .isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+        }
+    }
+
+    @Test
+    void anotherUsersSpotAnswersAWithdrawalLikeAnUnknownOne() {
+        ParkingSpot spot = createPublishedSpot(UUID.randomUUID());
+
+        assertErrorCode(() -> service.withdrawSpot(spot.id(), UUID.randomUUID()), ParkingErrorCode.SPOT_NOT_FOUND);
+        assertErrorCode(() -> service.withdrawSpot(UUID.randomUUID(), UUID.randomUUID()),
+                ParkingErrorCode.SPOT_NOT_FOUND);
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+    }
+
+    @Test
+    void anAccountThatIsBeingDeletedWithdrawsNothing() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(owner);
+        erasedUsers.add(owner);
+
+        assertErrorCode(() -> service.withdrawSpot(spot.id(), owner), ParkingErrorCode.FORBIDDEN);
+
+        assertThat(spots.byId.get(spot.id()).status()).isEqualTo(ParkingSpotStatus.ACTIVE);
+    }
+
+    @Test
+    void thePlaceOfAWithdrawnSpotCanBeSharedAgainWithANewPhotoOnly() {
+        UUID owner = UUID.randomUUID();
+        CreateSpotCommand first = createCommand(owner, LegalStatus.LEGAL);
+        ParkingSpot spot = service.createSpot(first);
+        service.withdrawSpot(spot.id(), owner);
+
+        assertPhotoAlreadyUsed(first);
+        ParkingSpot second = service.createSpot(createCommand(owner, LegalStatus.LEGAL));
+
+        assertThat(second.id()).isNotEqualTo(spot.id());
+        assertThat(second.status()).isEqualTo(ParkingSpotStatus.PENDING_VALIDATION);
+        assertThat(second.endReason()).isNull();
+    }
+
+    /** Withdrawing a published fake does not save its owner from the moderator's decision about it. */
+    @Test
+    void aCaseRejectionOfAWithdrawnPublishedSpotIsStillConfirmed() {
+        UUID owner = UUID.randomUUID();
+        ParkingSpot spot = createPublishedSpot(owner);
+        service.withdrawSpot(spot.id(), owner);
+        outbox.events.clear();
+
+        service.rejectSpotByModerator(spot.id(), UUID.randomUUID(), clock.instant(), UUID.randomUUID(), "fake");
+
+        assertThat(outbox.events).singleElement().isInstanceOfSatisfying(ParkingSpotRejectionAppliedEvent.class,
+                applied -> assertThat(applied.appliedAfterEnd()).isTrue());
+        assertThat(spots.byId.get(spot.id()).endReason()).isEqualTo(SpotEndReason.WITHDRAWN_BY_OWNER);
+    }
+
     // --- Suspended owner's spots -------------------------------------------
 
     @Test
@@ -2533,8 +2809,10 @@ class ParkingApplicationServiceTest {
         assertThat(statusHistory.all).extracting(ParkingSpotStatusHistory::reason)
                 .containsOnly("OWNER_SUSPENDED").hasSize(2);
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotExpiredEvent).singleElement()
-                .isInstanceOfSatisfying(ParkingSpotExpiredEvent.class,
-                        e -> assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED"));
+                .isInstanceOfSatisfying(ParkingSpotExpiredEvent.class, e -> {
+                    assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED");
+                    assertThat(e.previousStatus()).isEqualTo(ParkingSpotStatus.ACTIVE);
+                });
         assertThat(outbox.events).filteredOn(e -> e instanceof ParkingSpotReviewFailedEvent).singleElement()
                 .isInstanceOfSatisfying(ParkingSpotReviewFailedEvent.class,
                         e -> assertThat(e.reason()).isEqualTo("OWNER_SUSPENDED"));
@@ -2840,8 +3118,8 @@ class ParkingApplicationServiceTest {
         @Override
         public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
             if (unloadable.contains(id)) {
-                // What the persistence mapper throws for an open row with media_id NULL.
-                throw new NullPointerException("mediaId");
+                // What the persistence mapper throws for a row with an unknown vehicle type.
+                throw new IllegalArgumentException("No enum constant");
             }
             return findById(id).filter(spot -> isExpiredCandidate(spot, now));
         }

@@ -34,7 +34,7 @@ Repository-backed journey map. Entry points reference gateway routes in
 | Idempotency | Read-only |
 | Timeout budget | Gateway default Netty; geocoding `read-timeout: 3s` (`parkio.geocoding.provider.read-timeout`) |
 | Success | 200 + spot list within `parkio.parking.search.max-result-limit` (50) |
-| Degraded | Geocoding failure → empty suggestions; DB down → 503 readiness |
+| Degraded | Geocoding failure → no suggestions except car parks of the cities by name; DB down → 503 readiness |
 | Exposure shadow | Default **off**; when on, max `time-budget-millis: 25` — must not change order |
 | Observability | `http_server_requests_seconds_*{service="parking-service"}`, PostGIS pool metrics |
 | Rollback | Code/config rollback; no schema change on read path |
@@ -67,7 +67,7 @@ Repository-backed journey map. Entry points reference gateway routes in
 
 | Journey | E2E automated | Integration | Manual smoke |
 |---------|---------------|-------------|--------------|
-| Auth | PARTIAL | auth-service tests | `scripts/smoke-hosted-beta.sh` |
+| Auth | PARTIAL | auth-service tests | `scripts/smoke-hosted-beta.sh --no-account`, then a sign-in in the app |
 | Parking CRUD/search | PARTIAL | `ParkingPostgisIntegrationTest` | runtime-validation CI |
 | Media upload | PARTIAL | media-service tests | device smoke docs |
 | Full chain | TESTED_LOCALLY_ONLY | Testcontainers | hosted-beta checklist |

@@ -264,11 +264,16 @@ services:
     volumes: ["kafka-data:/var/lib/kafka/data"]
     networks: [parkio-backend]
     healthcheck:
-      test: ["CMD", "bash", "-c", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
-      interval: 15s
+      # The tool is a JVM of its own in the broker's container. With the broker's settings it would take the
+      # broker's heap size and move the broker's GC log away.
+      test: ["CMD", "bash", "-c", "KAFKA_HEAP_OPTS=-Xmx64m KAFKA_GC_LOG_OPTS= kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      # Each check costs seconds of processor time, so once a minute. Until the first success within
+      # start_period Docker checks every start_interval, so a start is still seen within seconds.
+      interval: 60s
       timeout: 10s
-      retries: 10
-      start_period: 20s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
 
   kafka-exporter:
     <<: *hardening

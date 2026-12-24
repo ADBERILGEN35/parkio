@@ -67,6 +67,10 @@
     "tr": "Bu vaka henüz sonuçlanmadı; itiraz için kararı bekleyin.",
     "en": "This case is not resolved yet; wait for the decision before appealing."
   },
+  "CLAIM_LIMIT_REACHED": {
+    "tr": "Kısa sürede çok fazla yer aldınız. Lütfen bir süre bekleyip yeniden deneyin.",
+    "en": "You have claimed too many spots in a short time. Please wait a while and try again."
+  },
   "CONFLICT": {
     "tr": "Bu işlem kaydın güncel durumuyla çakışıyor. Sayfayı yenileyip yeniden deneyin.",
     "en": "This conflicts with the current state. Refresh and try again."
@@ -467,6 +471,10 @@
     "tr": "Akıllı Dönüş şu anda kullanılamıyor.",
     "en": "Smart Return is not available right now."
   },
+  "SPOT_ALREADY_GIVEN_BACK": {
+    "tr": "Bu yeri geri verdiniz; yeniden alamazsınız.",
+    "en": "You gave this spot back, so you cannot claim it again."
+  },
   "SPOT_EXPIRED": {
     "tr": "Bu paylaşımın süresi doldu.",
     "en": "This listing has expired."
@@ -482,6 +490,10 @@
   "SPOT_NOT_VERIFIABLE": {
     "tr": "Bu yer artık doğrulanamaz.",
     "en": "This spot can no longer be verified."
+  },
+  "SPOT_NOT_WITHDRAWABLE": {
+    "tr": "Bu paylaşım artık geri çekilemez.",
+    "en": "This listing can no longer be withdrawn."
   },
   "SPOT_REPORT_WINDOW_CLOSED": {
     "tr": "Bu yer çok önce sona erdi; artık bildirilemez.",

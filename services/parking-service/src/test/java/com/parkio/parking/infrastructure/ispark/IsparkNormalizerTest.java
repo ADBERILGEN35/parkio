@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
+import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
+import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.MunicipalTimestampProvenance;
 import java.io.IOException;
 import java.time.Instant;
@@ -49,6 +53,25 @@ class IsparkNormalizerTest {
         assertThat(occupancy.availableSpaces()).isEqualTo(80);
         assertThat(occupancy.occupancyStatus()).isEqualTo(
                 com.parkio.parking.externalsource.MunicipalOccupancyFreshness.LIVE);
+    }
+
+    /** The answers read the hours and the free minutes back from the stored metadata. */
+    @Test
+    void theStoredHoursAndFreeMinutesCanBeReadBack() throws IOException {
+        List<IsparkParkingRecordDto> records = mapper.readerForListOf(IsparkParkingRecordDto.class)
+                .readValue(getClass().getResourceAsStream("/fixtures/municipal/ispark/park-sample.json"));
+
+        assertThat(records).extracting(this::statedByWhatIsStored).containsExactly(
+                new MunicipalHoursAndFees(new MunicipalOpeningHours("08:00", "22:00"), false, null, 15),
+                new MunicipalHoursAndFees(null, true, null, 0),
+                new MunicipalHoursAndFees(new MunicipalOpeningHours("08:00", "20:00"), false, null, 0),
+                new MunicipalHoursAndFees(null, null, null, 0));
+    }
+
+    private MunicipalHoursAndFees statedByWhatIsStored(IsparkParkingRecordDto record) {
+        var facility = normalizer.facility(record);
+        return MunicipalHoursAndFeesPolicy.stated(MunicipalSourceIdentity.ISPARK,
+                mapper.valueToTree(facility.sourceMetadata()).toString(), facility.addressText());
     }
 
     @Test

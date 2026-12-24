@@ -1,4 +1,9 @@
-import type { MunicipalFacilityType, MunicipalOccupancyFreshness } from './municipal';
+import type {
+  MunicipalFacilityType,
+  MunicipalOccupancyFreshness,
+  MunicipalOpeningHours,
+  MunicipalOpenState,
+} from './municipal';
 
 /** Anonymous public explore facility row (reviewed municipal sources only). */
 export interface PublicExploreFacility {
@@ -17,6 +22,15 @@ export interface PublicExploreFacility {
   attribution: string;
   /** Missing access metadata is UNKNOWN — never implied public. */
   accessClassification?: string | null;
+  /** The city's word on a reading that is not stale; null or absent: nothing is known about now. */
+  openState?: MunicipalOpenState | null;
+  /** Day (`YYYY-MM-DD`) of the city's list this row was copied from; null for a row that is read live. */
+  sourceListDate?: string | null;
+  /** Hours and words about paying, as in `MunicipalFacility`. */
+  openingHours?: MunicipalOpeningHours | null;
+  openAroundTheClock?: boolean | null;
+  paid?: boolean | null;
+  firstFreeMinutes?: number | null;
 }
 
 /**

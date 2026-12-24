@@ -350,9 +350,10 @@ class MediaApplicationServiceTest {
         MediaFile stored = mediaFiles.findById(result.mediaId()).orElseThrow();
         assertThat(stored.ownerUserId()).isEqualTo(owner);
         assertThat(stored.checksum()).isNotBlank();
-        assertThat(stored.objectKey()).startsWith("media/" + owner + "/");
-        // The original filename is never used for the key.
-        assertThat(stored.objectKey()).endsWith(".jpg");
+        // Random parts only: neither the owner nor the original filename is used for the key.
+        assertThat(stored.objectKey())
+                .matches("media/[0-9a-f]{32}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.jpg")
+                .doesNotContain(owner.toString().replace("-", ""));
 
         // Bytes landed in storage under the generated key.
         assertThat(storage.objects).containsKey(stored.objectKey());
@@ -930,6 +931,29 @@ class MediaApplicationServiceTest {
         assertThat(storage.presignedKeys).containsExactly(objectKey);
     }
 
+    /** Everyone who may see a spot gets its photo's address, so the address must not say whose photo it is. */
+    @Test
+    void aPhotosAddressNamesNeitherItsOwnerNorAnotherPhotoOfTheirs() {
+        UUID owner = UUID.randomUUID();
+        MediaFile first = mediaFiles.byId.get(service.upload(photo(owner, 900, 600)).mediaId());
+        MediaFile second = mediaFiles.byId.get(service.upload(photo(owner, 900, 700)).mediaId());
+
+        for (MediaFile media : List.of(first, second)) {
+            for (MediaVariant variant : MediaVariant.values()) {
+                MediaAccessUrl address = service.createAccessUrlForInternalCaller(media.id(), variant);
+                assertThat(address.variant()).isEqualTo(variant);
+                assertThat(address.url()).doesNotContain(owner.toString())
+                        .doesNotContain(owner.toString().replace("-", ""));
+            }
+        }
+        // A part that stayed the same for an owner would still tell that two spots were shared by one person.
+        assertThat(folderOf(first.objectKey())).isNotEqualTo(folderOf(second.objectKey()));
+    }
+
+    private static String folderOf(String objectKey) {
+        return objectKey.substring(0, objectKey.lastIndexOf('/') + 1);
+    }
+
     @Test
     void accessUrlDeniedForNonReadyMedia() {
         UUID owner = UUID.randomUUID();
@@ -1097,8 +1121,8 @@ class MediaApplicationServiceTest {
 
         transactions.executeWithoutResult(status -> service.delete(uploaded.mediaId(), owner));
 
-        // Best effort: the delete stands; the object stays under the owner's key namespace,
-        // where an account erasure still removes it.
+        // Best effort: the delete stands; the deleted row still names the object, and an account
+        // erasure removes what every row names, whatever its status.
         assertThat(storage.deleteAttempts).isEqualTo(1);
         assertThat(mediaFiles.byId.get(uploaded.mediaId()).isDeleted()).isTrue();
     }
@@ -1164,14 +1188,15 @@ class MediaApplicationServiceTest {
 
         MediaFile media = mediaFiles.byId.get(result.mediaId());
         assertThat(media.smallObjectKey()).isNotNull().isNotEqualTo(media.objectKey())
-                .startsWith("media/" + owner + "/");
+                .startsWith(folderOf(media.objectKey()));
         BufferedImage small = ImageIO.read(new java.io.ByteArrayInputStream(storage.objects.get(media.smallObjectKey())));
         assertThat(small.getWidth()).isEqualTo(512);
         assertThat(small.getHeight()).isEqualTo(341);
         assertThat(objectWrites.events).containsExactly(
                 "pending " + media.objectKey() + " stored=false", "pending " + media.smallObjectKey() + " stored=false",
-                "applied", "applied", "forgetWithCaller", "forgetWithCaller");
-        assertThat(objectWrites.states).isEmpty();
+                "applied", "applied", "forgetWithCaller");
+        // An earlier media-service erases the photo by its row and the small copy only by this write.
+        assertThat(objectWrites.states).containsOnly(Map.entry(objectWrites.writeOf(media.smallObjectKey()), "APPLIED"));
     }
 
     @Test
@@ -1259,7 +1284,7 @@ class MediaApplicationServiceTest {
         assertThatThrownBy(() -> service.upload(photo(owner, 900, 600))).isSameAs(outbox.appendFailure);
 
         assertThat(storage.objects).isEmpty();
-        assertThat(storage.deleted).hasSize(2).allMatch(key -> key.startsWith("media/" + owner + "/"));
+        assertThat(storage.deleted).hasSize(2).containsExactlyInAnyOrderElementsOf(objectWrites.writes.keySet());
         assertThat(objectWrites.states).isEmpty();
         assertThat(cleanupAttempts()).isEqualTo(1.0);
         assertThat(cleanupFailures()).isZero();
@@ -1529,10 +1554,17 @@ class MediaApplicationServiceTest {
     private final class FakeObjectWriteLedger implements ObjectWriteLedger {
         private final List<String> events = new ArrayList<>();
         private final Map<UUID, String> states = new HashMap<>();
+        /** Every write ever recorded, by object key. */
+        private final Map<String, UUID> writes = new HashMap<>();
+
+        private UUID writeOf(String objectKey) {
+            return writes.get(objectKey);
+        }
 
         @Override
         public UUID recordPending(UUID ownerUserId, String objectKey) {
             UUID writeId = UUID.randomUUID();
+            writes.put(objectKey, writeId);
             states.put(writeId, "PENDING");
             events.add("pending " + objectKey + " stored=" + storage.objects.containsKey(objectKey));
             return writeId;

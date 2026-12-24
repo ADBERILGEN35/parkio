@@ -32,7 +32,7 @@ as root and needs them to prepare a data directory or switch to its service user
 | auth, user, parking, media, gamification, notification, moderation, ai-validation, analytics, gateway | Parkio JVM images | 10001 | — | unchanged (`x-app-common`) |
 | clamav | `clamav/clamav:1.4` | root → clamav | CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the init script prepares the database and run directories, then runs freshclam and clamd as clamav |
 | web | Parkio web (nginx 1.30) | root → nginx | CHOWN, NET_BIND_SERVICE, SETGID, SETUID | the nginx master binds port 80, prepares its cache directories and starts workers as nginx |
-| caddy | `caddy:2.8-alpine` | root | NET_BIND_SERVICE | binds 80/443 |
+| caddy | `caddy:2.11.9-alpine` | root | NET_BIND_SERVICE | binds 80/443 |
 | kafka | `confluentinc/cp-kafka:7.7.1` | appuser | — | |
 | kafka-exporter | `danielqsj/kafka-exporter:v1.8.0` | nobody | — | |
 | prometheus | `prom/prometheus:v2.54.1` | nobody | — | |
@@ -52,7 +52,7 @@ These models keep today's root-start infra. Fresh MinIO volumes stay root-owned.
 | postgres-* (10) | `postgres:16-alpine`, `postgis/postgis:16-3.4` | root → postgres | CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the entrypoint creates and chowns `PGDATA`, then switches to postgres |
 | redis | `redis:7-alpine` | root | DAC_OVERRIDE | the command is a shell wrapper, so the entrypoint does not switch to redis; redis-server runs as root and writes into `/data`, which the image owns as redis |
 | minio | Parkio MinIO (GHCR pin) | root | — | root owns its own data volume |
-| minio-setup | Parkio mc (GHCR pin) | root | — | one-shot client; `MC_CONFIG_DIR=/tmp/.mc` because `/root` in the image is 0550 and root no longer has DAC_OVERRIDE |
+| minio-setup | Parkio mc (GHCR pin) | root | — | one-shot client; `MC_CONFIG_DIR=/tmp/.mc` because the root filesystem is read-only |
 | blackbox-exporter | `prom/blackbox-exporter:v0.25.0` | root | — | HTTP and TCP probes only (ICMP would need NET_RAW) |
 
 ### Civo production (with `docker-compose.civo-nonroot.yml`)
@@ -116,7 +116,7 @@ restart (`du` inside the container).
 | media-service | anonymous volume `/tmp` (disk) | — | Tomcat writes each multipart upload (up to 15 MB per request) to `/tmp` before the service reads it. As tmpfs, concurrent uploads would count against the 768 MB limit next to the heap. |
 | postgres-* (10) | `/var/run/postgresql` (1 MB), `/tmp` (16 MB) | 4 KB, 0 | socket, lock and pid files; `PGDATA` is the volume |
 | redis | `/tmp` (8 MB) | 0 | data in `/data` |
-| kafka | `/tmp` (16 MB), `/etc/kafka` (8 MB, 1777), `/var/log/kafka` (32 MB, 1777) | 32 KB, 16 KB, 28 KB | The entrypoint renders `/etc/kafka` from its templates. `KAFKA_GC_LOG_OPTS` keeps at most three 8 MB GC logs; the image default is ten of 100 MB. |
+| kafka | `/tmp` (16 MB), `/etc/kafka` (8 MB, 1777), `/var/log/kafka` (32 MB, 1777) | 32 KB, 16 KB, 28 KB | The entrypoint renders `/etc/kafka` from its templates. `KAFKA_GC_LOG_OPTS` keeps at most three 8 MB GC logs; the image default is ten of 100 MB. The health check empties it for its own JVM, which would otherwise move the broker's log away at every check. |
 | minio, minio-setup | `/tmp` (16 MB, 8 MB) | — | data in `/data`; mc keeps its config in `/tmp/.mc` |
 | alertmanager | `/tmp` (8 MB) | 4 KB | `render-config.sh` writes the runtime config there |
 | loki, tempo | `/tmp` (16 MB) | 0 | data in their volumes |
@@ -179,8 +179,8 @@ them to the guard.
   deploys.
 - What it holds: Tomcat deletes each upload's temp file when the request ends, so the volume holds
   only Tomcat's work directories and files from requests that a crash interrupted.
-- To start it empty, recreate the service with `docker compose up -d --renew-anon-volumes
-  media-service`. `docker compose down` leaves the old volume dangling; `down -v` removes it.
+- To start it empty, recreate the service in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host):
+  `scripts/parkio-prod-compose.sh up -d --no-build --no-deps --force-recreate --renew-anon-volumes media-service`.
 
 **Local probes.** Each image was started locally the way the production model starts it:
 `cap_drop ALL`, `no-new-privileges`, the same `cap_add`, `--read-only`, and these mounts with their

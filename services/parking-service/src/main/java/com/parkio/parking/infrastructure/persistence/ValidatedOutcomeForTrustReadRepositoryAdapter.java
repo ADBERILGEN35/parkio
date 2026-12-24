@@ -13,13 +13,23 @@ import com.parkio.parking.infrastructure.persistence.trust.OutcomeHistoryRecordR
 import com.parkio.parking.outcome.OutcomeClassification;
 import com.parkio.parking.outcome.OutcomeReason;
 import com.parkio.parking.trust.ValidatedTrustEvidenceFactory;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+/**
+ * Claims the outcomes the trust job evaluates. A claim reads what was stored since the first outcome the
+ * claim before it found pending, not every outcome of the retention period to see that it has its ledger
+ * row. It starts over at the first outcome in every process, so also after a switch of the policy version,
+ * and once a day.
+ */
 @Component
 public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedOutcomeForTrustReadPort {
 
@@ -32,12 +42,25 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
                     .map(reason -> classification.name() + '/' + reason.name()))
             .toList();
 
+    /**
+     * An outcome's time is taken before its transaction commits, so it can become visible behind outcomes
+     * that were already claimed. No transaction of this service stays open nearly as long.
+     */
+    static final Duration LATE_COMMIT_MARGIN = Duration.ofMinutes(10);
+
+    /** How often a claim looks at every outcome of the period again, for whatever got behind the start of the others. */
+    static final Duration FULL_PASS_EVERY = Duration.ofDays(1);
+
     private final OutcomeHistoryJpaRepository outcomes;
     private final OutcomeHistoryRecordReader historyReader;
     private final TrustShadowObserverPort observer;
     private final TrustShadowAttemptsPort attempts;
     private final OutcomeHistoryPeriod period;
     private final TrustShadowPolicy policy;
+    private final Clock clock;
+
+    private volatile Instant createdFrom = Instant.EPOCH;
+    private volatile Instant lastFullPass = Instant.EPOCH;
 
     public ValidatedOutcomeForTrustReadRepositoryAdapter(
             OutcomeHistoryJpaRepository outcomes,
@@ -45,20 +68,26 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
             TrustShadowObserverPort observer,
             TrustShadowAttemptsPort attempts,
             TrustShadowPolicy policy,
-            OutcomeHistoryPeriod period) {
+            OutcomeHistoryPeriod period,
+            Clock clock) {
         this.outcomes = outcomes;
         this.historyReader = historyReader;
         this.observer = observer;
         this.attempts = attempts;
         this.policy = policy;
         this.period = period;
+        this.clock = clock;
     }
 
     @Override
     public List<ValidatedOutcomeForTrust> claimPendingReporterOutcomes(int limit) {
+        List<ValidatedOutcomeForTrustRow> rows = new ArrayList<>(outcomes.claimFailedReporterOutcomes(
+                EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, period.start(), limit));
+        if (rows.size() < limit) {
+            rows.addAll(claimNew(limit - rows.size()));
+        }
         List<ValidatedOutcomeForTrust> batch = new ArrayList<>();
-        for (ValidatedOutcomeForTrustRow row : outcomes.claimPendingReporterOutcomes(
-                EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, period.start(), limit)) {
+        for (ValidatedOutcomeForTrustRow row : rows) {
             try {
                 batch.add(new ValidatedOutcomeForTrust(
                         historyReader.read(row.getId())
@@ -75,5 +104,27 @@ public class ValidatedOutcomeForTrustReadRepositoryAdapter implements ValidatedO
             }
         }
         return batch;
+    }
+
+    /**
+     * The next claim starts at the first outcome that is pending now, not behind the ones handed out here:
+     * those are done only once their ledger rows are committed, and others may be left out by the limit or
+     * because another transaction holds them.
+     */
+    private List<ValidatedOutcomeForTrustRow> claimNew(int limit) {
+        Instant now = clock.instant();
+        boolean fullPass = !now.isBefore(lastFullPass.plus(FULL_PASS_EVERY));
+        Optional<Instant> firstPending = outcomes.findFirstPendingReporterOutcome(
+                EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, period.start(),
+                fullPass ? Instant.EPOCH : createdFrom);
+        Instant settled = now.minus(LATE_COMMIT_MARGIN);
+        createdFrom = firstPending.filter(settled::isAfter).orElse(settled);
+        if (fullPass) {
+            lastFullPass = now;
+        }
+        return firstPending.map(first -> outcomes.claimPendingReporterOutcomes(
+                        EVIDENCE_OUTCOMES, policy.version(), AccountErasureHandler.ERASED_USER_SENTINEL, period.start(),
+                        first, limit))
+                .orElseGet(List::of);
     }
 }

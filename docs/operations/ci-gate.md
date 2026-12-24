@@ -46,7 +46,10 @@ approving review, so whoever merges must look in the diff for:
 
 - a change to `ci-gate.yml`; the gate's unit tests also run in its job before the base version is taken;
 - a workflow or job that is removed: the gate notices only the removal of one with an `evidence` entry;
-- a narrower `pull_request` trigger or path filter: the workflow is then no longer required;
+- a narrower `pull_request` trigger or path filter: the workflow is then no longer required. For the
+  long checks `scripts/ci/test_workflow_path_filters.py` compares the filter with the files that their
+  steps, scripts, Compose files, Dockerfiles and tests name; a new exception in that file needs the same
+  look;
 - `continue-on-error: true` on a job: it is then reported, not judged;
 - a step or script that prints test evidence, or that runs fewer tests above the minimum.
 

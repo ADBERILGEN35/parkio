@@ -37,7 +37,7 @@
 #   ssh deploy@beta-host
 #   cd /opt/parkio
 #   export PARKIO_REAL_USER_EMAIL=...    PARKIO_REAL_USER_PASSWORD=...
-#   PARKIO_ENV_FILE=docker/.env ./scripts/seed-real-e2e.sh --target hosted-beta
+#   PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/seed-real-e2e.sh --target hosted-beta
 #
 # Flags:
 #   --target local|hosted-beta|production  Where the containers live (default: local).

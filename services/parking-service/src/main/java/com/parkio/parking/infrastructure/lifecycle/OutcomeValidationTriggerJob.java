@@ -6,8 +6,11 @@ import com.parkio.parking.application.port.OutcomeEvaluationTriggerPort;
 import com.parkio.parking.application.port.OutcomeEvaluationTriggerPort.LockedTrigger;
 import com.parkio.parking.application.port.OutcomeOperationalizationObserverPort;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,9 +26,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Evaluates pending outcome triggers, oldest first, each in a transaction of its own. A trigger
  * that fails (an evaluation failure, a type this build cannot read, or a database error) is
  * counted on its row in another transaction and dead-lettered after
- * {@code parkio.parking.outcome.max-processing-attempts}; the rest of the batch goes on. Two
- * instances may read the same ids: a trigger is handled only by the transaction that locks it
- * while it is still pending.
+ * {@code parkio.parking.outcome.max-processing-attempts}; the rest of the batch goes on. A run
+ * goes on while a batch comes back full, for at most {@code max-run}. Two instances may read the
+ * same ids: a trigger is handled only by the transaction that locks it while it is still pending.
  */
 @Component
 @ConditionalOnProperty(
@@ -47,6 +50,7 @@ public class OutcomeValidationTriggerJob {
     private final OutcomeOperationalizationObserverPort observer;
     private final Clock clock;
     private final int batchSize;
+    private final Duration maxRun;
     private final TransactionTemplate transactions;
 
     public OutcomeValidationTriggerJob(
@@ -55,12 +59,14 @@ public class OutcomeValidationTriggerJob {
             OutcomeOperationalizationObserverPort observer,
             Clock clock,
             PlatformTransactionManager transactionManager,
-            @Value("${parkio.lifecycle.outcome-validation.batch-size:100}") int batchSize) {
+            @Value("${parkio.lifecycle.outcome-validation.batch-size:100}") int batchSize,
+            @Value("${parkio.lifecycle.outcome-validation.max-run:PT30S}") Duration maxRun) {
         this.triggers = triggers;
         this.service = service;
         this.observer = observer;
         this.clock = clock;
         this.batchSize = batchSize;
+        this.maxRun = maxRun;
         this.transactions = new TransactionTemplate(transactionManager);
         this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -68,19 +74,36 @@ public class OutcomeValidationTriggerJob {
     @Scheduled(fixedDelayString = "${parkio.lifecycle.outcome-validation.fixed-delay-ms:60000}")
     public void processPendingTriggers() {
         try {
-            List<UUID> batch = transactions.execute(status -> triggers.findPendingTriggerIds(batchSize));
-            observer.recordSchedulerCandidates(batch.size());
-            int completed = 0;
-            for (UUID triggerId : batch) {
-                if (processOne(triggerId)) {
-                    completed++;
+            long started = System.nanoTime();
+            Set<UUID> notCompleted = new HashSet<>();
+            List<UUID> batch;
+            int completed;
+            do {
+                batch = nextBatch(notCompleted);
+                observer.recordSchedulerCandidates(batch.size());
+                completed = 0;
+                for (UUID triggerId : batch) {
+                    if (processOne(triggerId)) {
+                        completed++;
+                    } else {
+                        notCompleted.add(triggerId);
+                    }
                 }
-            }
-            observer.recordSchedulerCompleted(completed);
+                observer.recordSchedulerCompleted(completed);
+                // A batch in which nothing succeeds ends the run: a fault that hits every trigger
+                // must not take an attempt from all that wait.
+            } while (batch.size() == batchSize && completed > 0 && System.nanoTime() - started < maxRun.toNanos());
         } catch (RuntimeException ex) {
             observer.recordSchedulerFailed();
             log.error("Outcome trigger scheduler tick failed", ex);
         }
+    }
+
+    /** The oldest pending triggers this run has not tried yet: a trigger gets one attempt per run. */
+    private List<UUID> nextBatch(Set<UUID> tried) {
+        List<UUID> pending = transactions.execute(
+                status -> triggers.findPendingTriggerIds(batchSize + tried.size()));
+        return pending.stream().filter(id -> !tried.contains(id)).limit(batchSize).toList();
     }
 
     /** True when the trigger was processed; false when it failed or was not this run's to handle. */
