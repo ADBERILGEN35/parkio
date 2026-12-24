@@ -278,7 +278,7 @@
       "taken": "Paylaştığınız yer alınsın",
       "take": "Aldığınız yeri işaretleyin"
     },
-    "recentActivity": "Son etkinlikler",
+    "pointHistory": "Puan geçmişi",
     "emptyActivityTitle": "Henüz puan etkinliği yok",
     "emptyActivityDescription": "Puan kazanmak için park yeri paylaşın veya doğrulayın.",
     "viewSpot": "Park yerini görüntüle",
@@ -353,7 +353,6 @@
     "setTodaysReturn": "Bugünkü dönüşü ayarla",
     "openMap": "Haritayı aç",
     "openMySpots": "Yerlerim'i aç",
-    "openPointHistory": "Puan geçmişini aç",
     "content": {
       "levelUp": {
         "title": "Seviye atladınız!",

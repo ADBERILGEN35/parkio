@@ -1295,14 +1295,14 @@ Behavior preserved:
 
 `/gamification` (route unchanged; labelled **"Impact"** in the nav, previously "Progress")
 is a user-facing impact/rewards view: a **"Your Impact"** header, a level/points hero, a
-two-column **Recent activity** + **Your current benefits** grid, and a full **level roadmap**
-below. On mobile it stacks single-column (hero → activity → benefits → roadmap). Composed of
+two-column **Point history** + **Your current benefits** grid, and a full **level roadmap**
+below. On mobile it stacks single-column (hero → point history → benefits → roadmap). Composed of
 independent read-only queries via `gamificationApi`, one query key per endpoint:
 
 | Section | Endpoint | Query key |
 |---------|----------|-----------|
 | Hero (level + points + progress bar + metric tiles) | `GET /gamification/me/level` | `['level']` |
-| Recent activity (point history) | `GET /gamification/me/points` | `['points']` |
+| Point history | `GET /gamification/me/points` | `['points']` |
 | Your current benefits (access policy, re-labelled) | `GET /gamification/me/access-policy` | `['access-policy']` |
 | Level roadmap | `GET /gamification/levels` | `['levels']` |
 
@@ -1313,7 +1313,7 @@ independent read-only queries via `gamificationApi`, one query key per endpoint:
 - **Your current benefits** presents the access policy in plain language (search radius,
   results per search, daily views, verified-spot / notification priority) — no technical config
   wording.
-- Recent activity lists the most recent 50 ledger entries (`sourceType`, `direction`
+- Point history lists the most recent 50 ledger entries (`sourceType`, `direction`
   `EARNED`/`DEDUCTED`, points, optional related spot link, timestamp) with an `EmptyState`
   when there are none.
 - The level roadmap highlights the current level (matched via `['level']`), shows completed

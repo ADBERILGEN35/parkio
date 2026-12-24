@@ -278,7 +278,7 @@
       "taken": "Someone takes your spot",
       "take": "Mark that you took a spot"
     },
-    "recentActivity": "Recent activity",
+    "pointHistory": "Point history",
     "emptyActivityTitle": "No point activity yet",
     "emptyActivityDescription": "Share or verify spots to start earning points.",
     "viewSpot": "View spot",
@@ -353,7 +353,6 @@
     "setTodaysReturn": "Set today's return",
     "openMap": "Open map",
     "openMySpots": "Open My spots",
-    "openPointHistory": "Open point history",
     "content": {
       "levelUp": {
         "title": "Level up!",

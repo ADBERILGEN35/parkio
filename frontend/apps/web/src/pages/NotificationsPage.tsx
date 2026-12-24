@@ -23,6 +23,7 @@ import {
   unreadNotificationCountQueryOptions,
   type NotificationPages,
 } from '@/data/query-options/notifications';
+import '@/i18n/onDemandTexts';
 import { showError, showSuccess } from '@/lib/toast';
 import { useOnPage } from '@/lib/useOnPage';
 import { isModerationNotification } from '@/lib/localizeNotification';
@@ -468,7 +469,7 @@ const FOLLOW_UPS: Readonly<Record<string, FollowUp>> = {
     fallback: '/gamification',
     ownPage: true,
     icon: 'history',
-    labelKey: 'notifications.openPointHistory',
+    labelKey: 'onDemand:notifications.openPointHistory',
   },
   appealAccepted: { type: 'SYSTEM', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
   appealAcceptedNotRestored: {

@@ -443,11 +443,13 @@ describe('RegisterPage', () => {
 
   it.each([
     ['one the form would show at its password', () => HttpResponse.json(apiErrorBody('WEAK_PASSWORD', 'No.'), { status: 400 }), false, 'Registration failed. Please try again.'],
-    ['one of the server', () => new HttpResponse(null, { status: 503 }), false, 'Registration failed. Please try again.'],
+    ['one of the server', () => HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'No.'), { status: 500 }), false, 'Registration failed. Please try again.'],
     ['a proxy that lost the server', () => new HttpResponse(null, { status: 502 }), false, MAY_HAVE_GONE_THROUGH],
     ['a proxy that gave up waiting', () => new HttpResponse(null, { status: 504 }), false, MAY_HAVE_GONE_THROUGH],
     // The gateway names its own code for it.
     ['the gateway that gave up waiting', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 504 }), false, MAY_HAVE_GONE_THROUGH],
+    // It says the same when it did not reach auth-service and when the connection ended before the answer.
+    ['the gateway that lost the service', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 503 }), false, MAY_HAVE_GONE_THROUGH],
     ['a lost connection', () => HttpResponse.error(), false, MAY_HAVE_GONE_THROUGH],
     ['an answer that names no account', () => HttpResponse.json({}), false, /^We could not confirm that your registration went through\. Check your inbox/],
     ['one that nobody waits for any more', () => new HttpResponse(null, { status: 502 }), true, undefined],
@@ -633,6 +635,20 @@ describe('RegisterPage', () => {
 
     expect(await screen.findByLabelText('Display name')).toHaveValue('');
     expect(screen.getByLabelText('Email')).toHaveValue('');
+  });
+
+  it.each([
+    ['a proxy that lost the server', () => new HttpResponse(null, { status: 502 }), MAY_HAVE_GONE_THROUGH],
+    ['the gateway that lost the service', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 503 }), MAY_HAVE_GONE_THROUGH],
+    ['the gateway that gave up waiting', () => HttpResponse.json(apiErrorBody('SERVICE_UNAVAILABLE', 'No.'), { status: 504 }), MAY_HAVE_GONE_THROUGH],
+    ['the server itself', () => new HttpResponse(null, { status: 500 }), 'Service is temporarily unavailable. Please try again.'],
+  ])('says in the form what may have become of the sign-up: an answer of %s', async (_case, refuse, told) => {
+    server.use(http.post(`${API_BASE}/auth/register`, refuse));
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText(told)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create account' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('says that the connection failed when the registration gets no answer', async () => {

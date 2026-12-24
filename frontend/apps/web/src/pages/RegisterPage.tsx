@@ -74,11 +74,11 @@ const OUTLINE_LINK_CLASSES = `${LINK_BUTTON_CLASSES} border border-outline text-
 class UnreadableRegistrationAnswer extends Error {}
 
 /**
- * The server may have made the account, and its answer never came: the time limit, a lost connection, or a 502 or
- * 504 of a proxy or the gateway, which waited for it in vain.
+ * A proxy or the gateway answered because auth-service did not: the account may exist. The gateway's 503 belongs
+ * here too: it says the same when auth-service was not reached and when the connection ended before its answer.
  */
-function isUnanswered(error: unknown): boolean {
-  return isConnectionFailure(error) || (isParkioApiError(error) && (error.status === 502 || error.status === 504));
+function isAnswerMissing(error: unknown): boolean {
+  return isParkioApiError(error) && [502, 503, 504].includes(error.status);
 }
 
 export function RegisterPage() {
@@ -221,10 +221,14 @@ export function RegisterPage() {
         : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
           timeoutMessage: t('errors:auth.timedOutMailMaySend'),
         });
+      const answerMissing = isAnswerMissing(error);
       if (!onPage.current) {
         // Away from the form, what was wrong with it says little: that there is no account counts,
         // and that there may be one after an answer that never came or cannot be read.
-        const told = isUnanswered(error) ? 'errors:auth.timedOutMailMaySend' : 'errors:auth.registrationFailed';
+        const told =
+          answerMissing || isConnectionFailure(error)
+            ? 'errors:auth.timedOutMailMaySend'
+            : 'errors:auth.registrationFailed';
         if (!isAnotherSignedIn()) showError(unreadable ? friendly.message : t(told));
         return;
       }
@@ -234,7 +238,7 @@ export function RegisterPage() {
         return;
       }
       // One announcement: the inline alert below the form.
-      setApiError(friendly.message);
+      setApiError(answerMissing ? t('errors:auth.timedOutMailMaySend') : friendly.message);
       setTraceId(friendly.traceId);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {

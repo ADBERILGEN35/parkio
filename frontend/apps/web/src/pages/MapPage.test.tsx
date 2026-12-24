@@ -5749,7 +5749,9 @@ describe('MapPage takes a favourite or recommended place outside the results to 
   // The server lists İZUM's own record of the same car park, which has another id, instead of a saved one of
   // the city's list. Under the saved id it answers with that record all the same.
   describe('of which the list holds another record', () => {
-    const LOST = "The place you selected can't be shown right now. You can choose another one from the list.";
+    const GONE = 'The place you selected is no longer listed. You can choose another one.';
+    const UNREAD = "The place you selected can't be shown right now. You can choose another one from the list.";
+    const ABOUT_IT = expect.stringMatching(/^The place you selected/);
     const ADDRESS = `/map?lat=38.46&lng=27.2&facility=${favourite.id}`;
     const listed = { ...favourite, id: '0b8f6c3a-0000-4000-8000-0000000000f4' };
     let details: () => Response;
@@ -5858,7 +5860,7 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       expect(stubMapProps.last).toMatchObject({ carParks: [favourite.id], chosenCarPark: favourite.id });
       expect(router.state.location.search).toContain(`facility=${favourite.id}`);
       expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
-      expect(said).not.toHaveBeenCalledWith(LOST);
+      expect(said).not.toHaveBeenCalledWith(ABOUT_IT);
     });
 
     it('has it again after a reload with filters that leave it out of the list', async () => {
@@ -5924,29 +5926,96 @@ describe('MapPage takes a favourite or recommended place outside the results to 
       expect(queryClient.getQueryState(parkingKeys.municipalFacility(nearbyLot.id))).toBeUndefined();
     });
 
-    it.each([404, 503])('says that it cannot be shown after a reload when its own request ends with %s', async (status) => {
+    it.each([
+      ['the server has no such place', favourite.id],
+      ['the id is none', 'konak-otoparki'],
+    ])('says after a reload that it is no longer listed, and takes it out of the address, when %s', async (_case, id) => {
       const said = vi.spyOn(toast, 'showInfo');
-      details = () => refused(status);
-      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+      details = () => refused(404);
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: [`/map?lat=38.46&lng=27.2&facility=${id}`],
+      });
 
-      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(LOST));
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(GONE));
       expect(card()).not.toBeInTheDocument();
       expect(stubMapProps.last).toMatchObject({ carParks: [listed.id], chosenCarPark: null });
       await waitFor(() => expect(router.state.location.search).toBe('?lat=38.46&lng=27.2'));
       expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+
+      const takenBack = vi.spyOn(toast, 'dismissInfo');
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+      expect(card()).toBeInTheDocument();
+      expect(takenBack).toHaveBeenCalledWith(GONE);
+    });
+
+    it.each([
+      ['the server fails', () => refused(503)],
+      ['the connection breaks', () => HttpResponse.error()],
+    ])('stays in the address for the next reload when %s, until another place is chosen', async (_case, answer) => {
+      const said = vi.spyOn(toast, 'showInfo');
+      details = answer;
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+      const addresses: string[] = [];
+      router.subscribe(({ location }) => addresses.push(location.search));
+
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(UNREAD));
+      expect(card()).not.toBeInTheDocument();
+      expect(stubMapProps.last).toMatchObject({ carParks: [listed.id], chosenCarPark: null });
+      expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+
+      const user = userEvent.setup();
+      const takenBack = vi.spyOn(toast, 'dismissInfo');
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+      await waitFor(() => expect(router.state.location.search).toContain(`facility=${listed.id}`));
+      expect(addresses.filter((address) => !address.includes('facility='))).toEqual([]);
+      // It would speak of the one whose card is open now.
+      expect(takenBack).toHaveBeenCalledWith(UNREAD);
+
+      await user.click(within(card()!).getByRole('button', { name: /close/i }));
+      await waitFor(() => expect(router.state.location.search).toBe('?lat=38.46&lng=27.2'));
+      expect(said).toHaveBeenCalledOnce();
+    });
+
+    it('leaves the address when the next request learns that there is no such place', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
+      details = () => refused(503);
+      assistantPicks.favouriteFacilityId = favourite.id;
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+        initialEntries: [ADDRESS],
+      });
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(UNREAD));
+
+      details = () => refused(404);
+      await userEvent.setup().click(screen.getByRole('button', { name: 'stub-favourite-parking' }));
+
+      await waitFor(() => expect(said).toHaveBeenLastCalledWith(GONE));
+      await waitFor(() => expect(router.state.location.search).not.toContain('facility='));
+    });
+
+    it.each([
+      [404, 'Seçtiğiniz yer artık listede yok. Başka bir yer seçebilirsiniz.'],
+      [503, 'Seçtiğiniz yer şu anda gösterilemiyor. Listeden başka bir yer seçebilirsiniz.'],
+    ])('says it in Turkish too (%s)', async (status, sentence) => {
+      await withLocale('tr');
+      const said = vi.spyOn(toast, 'showInfo');
+      details = () => refused(status);
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(sentence));
     });
 
     it('goes with a word once the server has it no longer', async () => {
       const said = vi.spyOn(toast, 'showInfo');
-      const { queryClient } = await pick();
+      const { queryClient, router } = await pick();
       expect(card()).toBeInTheDocument();
 
       details = () => refused(404);
       await act(() => queryClient.refetchQueries({ queryKey: parkingKeys.municipalFacility(favourite.id) }));
 
-      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(LOST));
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(GONE));
       expect(card()).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+      await waitFor(() => expect(router.state.location.search).not.toContain('facility='));
     });
 
     it('stays, as old as its own numbers are, when it cannot be read again', async () => {
@@ -5968,7 +6037,7 @@ describe('MapPage takes a favourite or recommended place outside the results to 
 
       expect(card()).toHaveTextContent('Live data temporarily out of date · 20m ago');
       expect(stubMapProps.last).toMatchObject({ chosenCarPark: favourite.id, chosenReadAt: readAt });
-      expect(said).not.toHaveBeenCalledWith(LOST);
+      expect(said).not.toHaveBeenCalledWith(ABOUT_IT);
     });
 
     it('is left behind without a word by a search somewhere else', async () => {
@@ -5980,7 +6049,7 @@ describe('MapPage takes a favourite or recommended place outside the results to 
 
       await waitFor(() => expect(router.state.location.search).not.toContain('facility='));
       expect(card()).not.toBeInTheDocument();
-      expect(said).not.toHaveBeenCalledWith(LOST);
+      expect(said).not.toHaveBeenCalledWith(ABOUT_IT);
     });
   });
 });

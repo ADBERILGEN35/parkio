@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { isParkioApiError } from '@parkio/api-client';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   MunicipalFacility,
@@ -77,6 +78,7 @@ import {
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { isNotFound } from '@/data/query-options/parking';
+import '@/i18n/onDemandTexts';
 import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
@@ -376,6 +378,9 @@ const firstResultControl = (page: HTMLElement) =>
 /** The form's rules for the fields a search away from the typed coordinates still takes. */
 const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
+/** The server has no such place, or the id in the address is none. Any other failure says nothing about it. */
+const isGone = (error: unknown) => isParkioApiError(error) && (error.status === 404 || error.status === 400);
+
 export function MapPage({
   municipalDiscoveryEnabled = frontendConfig.features.municipalDiscovery,
   smartParkingAssistantEnabled = frontendConfig.features.smartParkingAssistant,
@@ -491,6 +496,8 @@ function MapView({
   );
   /** The car park asked for by name: by the URL, or picked from the favourites or the recommendations (WMAP-18). */
   const [namedFacilityId, setNamedFacilityId] = useState(initialSearch.facilityId);
+  /** One that could not be read: the address keeps it for the next reload, until another place is chosen. */
+  const [unreadFacilityId, setUnreadFacilityId] = useState<string | null>(null);
   // A selection restored from the URL counts as made on the map: the list brings its card into view.
   const [selectionOrigin, setSelectionOrigin] = useState<DiscoverySelectionOrigin | null>(
     restoredSelection ? 'map' : null,
@@ -865,7 +872,7 @@ function MapView({
       sort,
       filters,
       spotId: selectedId,
-      facilityId: selectedMunicipalId,
+      facilityId: selectedMunicipalId ?? unreadFacilityId,
     };
   }, [
     centerSource,
@@ -877,6 +884,7 @@ function MapView({
     selectedId,
     selectedMunicipalId,
     sort,
+    unreadFacilityId,
   ]);
   const visibleMunicipalFacilities = useMemo(
     () => filterMunicipalFacilities(municipalFacilities, municipalFilters, municipalFreshnessClock),
@@ -1200,7 +1208,9 @@ function MapView({
     if (!stays) {
       setSelectedMunicipalId(null);
       setSelectionOrigin(null);
-      if (namedFacilityLost) showInfo(t('selectedPlaceUnavailable'));
+      const gone = isGone(namedFacility.error);
+      setUnreadFacilityId(namedFacilityLost && !gone ? selectedMunicipalId : null);
+      if (namedFacilityLost) showInfo(t(gone ? 'onDemand:chosenPlace.gone' : 'onDemand:chosenPlace.unread'));
       // The phone sheet stayed down for a preview that will not come: open it, as a search does.
       if ((namedByUrl || namedFacilityLost) && !isDesktop) setSheetState('half');
     }
@@ -1209,6 +1219,7 @@ function MapView({
     awaitsNamedFacility,
     isDesktop,
     municipalAnswersSettled,
+    namedFacility.error,
     namedFacilityLost,
     selectedMunicipalFacility,
     selectedMunicipalId,
@@ -1226,10 +1237,15 @@ function MapView({
   useEffect(() => {
     if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = spotSearchParams;
   }, [selectedSpot, spotAnswerSettled, spotSearchParams]);
-  // The message goes when another place is chosen, and with the page: its button acts on this map.
+  // What was said about "the place you selected" goes when another one is chosen. The spot's message goes with the
+  // page too: its button acts on this map.
   const placeChosen = selectedPlace !== null;
   useEffect(() => {
-    if (placeChosen) dismissInfo(t('selectedSpotGone'));
+    if (!placeChosen) return;
+    for (const said of ['selectedSpotGone', 'onDemand:chosenPlace.gone', 'onDemand:chosenPlace.unread']) {
+      dismissInfo(t(said));
+    }
+    setUnreadFacilityId(null);
   }, [placeChosen, t]);
   useEffect(() => () => dismissInfo(t('selectedSpotGone')), [t]);
   useEffect(() => {

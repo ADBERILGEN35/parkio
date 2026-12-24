@@ -33,5 +33,12 @@
     "text": "If it is still free, take a photo; its location is already set.",
     "share": "Share",
     "pin": "The spot you just left"
+  },
+  "chosenPlace": {
+    "gone": "The place you selected is no longer listed. You can choose another one.",
+    "unread": "The place you selected can't be shown right now. You can choose another one from the list."
+  },
+  "notifications": {
+    "openPointHistory": "Open point history"
   }
 }
