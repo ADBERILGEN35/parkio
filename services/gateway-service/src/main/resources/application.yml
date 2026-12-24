@@ -24,9 +24,12 @@
       validation-timeout: ${SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT:1000}
       idle-timeout: ${SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT:600000}
       max-lifetime: ${SPRING_DATASOURCE_HIKARI_MAX_LIFETIME:1800000}
+      # The pool makes its first connection in the background too. Otherwise the start of the gateway and every
+      # question for the complete health wait for it one after the other, half a minute each with a silent database.
+      initialization-fail-timeout: -1
       data-source-properties:
-        # Seconds the driver waits for an answer. Without it a database that takes the connection and then stays
-        # silent would hold the start of the gateway for ever. It bounds every statement, also of a migration;
+        # Seconds the driver waits for an answer. Without it the pool would wait for ever for a database that fell
+        # silent, and not see that it answers again. It bounds every statement, also of a migration;
         # ?socketTimeout= in SPRING_DATASOURCE_URL overrides it.
         socketTimeout: 30
   flyway:

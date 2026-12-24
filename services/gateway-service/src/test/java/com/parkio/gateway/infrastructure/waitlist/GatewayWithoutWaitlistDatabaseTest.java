@@ -110,7 +110,7 @@ class GatewayWithoutWaitlistDatabaseTest {
                 .anyMatch(task -> task.endsWith("WaitlistAvailability.tryAgain"));
     }
 
-    /** What it does: WaitlistAvailabilityTest.aDatabaseThatNeverAnswersDoesNotHoldTheStart. */
+    /** What it does: WaitlistSilentDatabaseTest.thePoolLeavesASilentConnectionForANewOne. */
     @Test
     void theDriverDoesNotWaitForEver() {
         assertThat(pool.getDataSourceProperties()).containsEntry("socketTimeout", "30");

@@ -1,6 +1,7 @@
 package com.parkio.gateway.infrastructure.waitlist;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
@@ -78,7 +79,11 @@ class WaitlistDatabaseComesAndGoesPostgresIT {
             owner.createStatement().execute(
                     "ALTER ROLE " + POSTGRES.getUsername() + " PASSWORD '" + NEW_PASSWORD + "'");
         }
-        waitlist.tryAgain();
+        // The pool looks for the database in the background, up to five seconds apart, and a try waits two for it.
+        await().atMost(Duration.ofSeconds(20)).until(() -> {
+            waitlist.tryAgain();
+            return waitlist.isAvailable();
+        });
         assertThat(signUp("first@example.test")).isEqualTo(HttpStatus.ACCEPTED);
         assertThat(jdbc.queryForList("SELECT email FROM waitlist_interest", String.class))
                 .containsExactly("first@example.test");

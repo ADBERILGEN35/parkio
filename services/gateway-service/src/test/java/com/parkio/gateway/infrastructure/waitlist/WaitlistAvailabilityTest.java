@@ -1,7 +1,6 @@
 package com.parkio.gateway.infrastructure.waitlist;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -19,13 +18,10 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -100,18 +96,6 @@ class WaitlistAvailabilityTest {
             assertThat(context.getBean(JdbcTemplate.class)
                     .queryForObject("SELECT COUNT(*) FROM waitlist_interest", Integer.class)).as("migrated").isZero();
         });
-    }
-
-    /** It takes the connection and stays silent, as when its disk hangs. Without the limit the driver waits for ever. */
-    @Test
-    void aDatabaseThatNeverAnswersDoesNotHoldTheStart() throws IOException {
-        try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
-            pool.setJdbcUrl("jdbc:postgresql://127.0.0.1:" + silent.getLocalPort() + "/parkio_gateway");
-            pool.addDataSourceProperty("socketTimeout", "1");
-
-            assertTimeoutPreemptively(Duration.ofSeconds(30), () -> gateway.run(context ->
-                    assertThat(context.getBean(WaitlistAvailability.class).isAvailable()).isFalse()));
-        }
     }
 
     /** The guard alone would let the waitlist open on the tables of the release before. */
