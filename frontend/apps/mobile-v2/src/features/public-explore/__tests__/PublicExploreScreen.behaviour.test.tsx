@@ -347,6 +347,26 @@ describe('PublicExploreScreen map behaviour', () => {
     expect(screen.getByText('Konumunuz alınamadı. Bir yer arayarak devam edebilirsiniz.')).toBeTruthy();
   });
 
+  // MB-21
+  it('shows that it is looking, and says after ten seconds that no position came', async () => {
+    jest.useFakeTimers();
+    try {
+      const never = jest.fn(() => new Promise(() => undefined));
+      mockLocation = location({ request: never, refresh: never });
+      renderWithProviders(<PublicExploreScreen />);
+      const button = () => screen.getByRole('button', { name: 'Konumuma git' });
+      fireEvent.press(button());
+      expect(button()).toBeBusy();
+      expect(screen.queryByText(tr['publicExplore.location.unavailable'])).toBeNull();
+
+      await act(async () => void (await jest.advanceTimersByTimeAsync(10_000)));
+      expect(screen.getByText(tr['publicExplore.location.unavailable'])).toBeOnTheScreen();
+      expect(button()).not.toBeBusy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('stops saying "near you" once the only fix is old', () => {
     mockLocation = location({ position: null });
     const view = renderWithProviders(<PublicExploreScreen />);

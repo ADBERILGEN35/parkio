@@ -15,6 +15,7 @@ import { readJson, writeJson } from '@/services/jsonStore';
 import { RECENT_SEARCHES_KEY } from './recentSearchesStorage';
 import { useDebouncedPlaceQuery } from '@/features/places/useDebouncedPlaceQuery';
 import { placeSearchStaleTime } from '@/features/places/placeSearchStaleTime';
+import { LOCATION_FIX_CURRENT_MS } from './locationFreshness';
 
 export type LocationError = 'denied' | 'unavailable';
 
@@ -43,6 +44,11 @@ export interface LocationState {
    */
   approximate?: boolean;
   /**
+   * {@link position} is the last known one (`lastKnownFirst`) and the first fix is still on its
+   * way. Always set by {@link useLocation}.
+   */
+  provisional?: boolean;
+  /**
    * Asks for the permission alone and says whether it is granted; the position then follows in the
    * background. For a caller that takes its own fix (the parking start): "allowed" and "no position
    * yet" are different answers, which the null of {@link request} cannot tell apart.
@@ -68,6 +74,12 @@ export interface UseLocationOptions {
    * arrives later is still used. Explicit `request()` and `refresh()` calls wait for their fix.
    */
   fixTimeoutMs?: number;
+  /**
+   * Start from the last known position while the first fix is on its way, unless it is older than
+   * {@link LOCATION_FIX_CURRENT_MS} or coarse. For a map that searches around the user; a screen
+   * that saves a place needs a new fix.
+   */
+  lastKnownFirst?: boolean;
 }
 
 /** Fixes coarser than this are treated as approximate. */
@@ -79,7 +91,11 @@ function isApproximatePermission(permission: Location.LocationPermissionResponse
   return permission.android?.accuracy === 'coarse' || permission.ios?.accuracy === 'reduced';
 }
 
-export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocationOptions = {}): LocationState {
+export function useLocation({
+  refreshOnResume = false,
+  fixTimeoutMs,
+  lastKnownFirst = false,
+}: UseLocationOptions = {}): LocationState {
   const [status, setStatus] = useState<LocationState['status']>('unknown');
   const [canAskAgain, setCanAskAgain] = useState(true);
   const canAskAgainRef = useRef(true);
@@ -90,13 +106,14 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
   const [fixedAt, setFixedAt] = useState<number | null>(null);
   const [error, setError] = useState<LocationError | null>(null);
   const [coarsePermission, setCoarsePermission] = useState(false);
+  const [provisional, setProvisional] = useState(false);
   const lastReadAtRef = useRef(0);
   // Reads are numbered; the state holds the number of the read (or clear) it came from. A slow
   // read that ends after a newer fix or after a revoke must not put back an older position.
   const readCountRef = useRef(0);
   const stateReadRef = useRef(0);
 
-  /** `keepIfClose`: a background re-read keeps the current position for a small move. */
+  /** `keepIfClose`: a read nobody asked for keeps the current position for a small move. */
   const applyFix = useCallback((
     location: Location.LocationObject,
     keepIfClose: boolean,
@@ -108,6 +125,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     stateReadRef.current = read;
     const next = { lat: location.coords.latitude, lng: location.coords.longitude };
     const previous = positionRef.current;
+    setProvisional(false);
     setError(null);
     accuracyRef.current = location.coords.accuracy ?? null;
     setAccuracy(accuracyRef.current);
@@ -120,12 +138,36 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     return next;
   }, []);
 
+  const showLastKnown = useCallback(async () => {
+    if (!lastKnownFirst || positionRef.current) return;
+    try {
+      const known = await Location.getLastKnownPositionAsync({
+        maxAge: LOCATION_FIX_CURRENT_MS,
+        requiredAccuracy: APPROXIMATE_ACCURACY_M,
+      });
+      // Every fix is newer than this one, and so is a revoked permission.
+      if (!known || stateReadRef.current > 0) return;
+      positionRef.current = { lat: known.coords.latitude, lng: known.coords.longitude };
+      setPosition(positionRef.current);
+      accuracyRef.current = known.coords.accuracy ?? null;
+      setAccuracy(accuracyRef.current);
+      setFixedAt(known.timestamp);
+      setProvisional(true);
+    } catch {
+      // The first fix is on its way.
+    }
+  }, [lastKnownFirst]);
+
   /**
    * `quiet`: a background re-read; its failure keeps an earlier position without an error.
    * `bounded`: stop waiting after `fixTimeoutMs` (mount and background reads only).
    */
   const readPosition = useCallback(async (
-    { quiet = false, bounded = false }: { quiet?: boolean; bounded?: boolean } = {},
+    {
+      quiet = false,
+      bounded = false,
+      keepIfClose = quiet,
+    }: { quiet?: boolean; bounded?: boolean; keepIfClose?: boolean } = {},
   ): Promise<LatLng | null> => {
     lastReadAtRef.current = Date.now();
     readCountRef.current += 1;
@@ -135,7 +177,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
       // Repeated by the clock: with location switched off, the dialog would come back every time.
       mayShowUserSettingsDialog: !quiet,
     });
-    const apply = (location: Location.LocationObject) => applyFix(location, quiet, read);
+    const apply = (location: Location.LocationObject) => applyFix(location, keepIfClose, read);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const location =
@@ -171,7 +213,8 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
       if (current.granted) {
         setStatus('granted');
         if (initial) {
-          void readPosition({ bounded: true });
+          void showLastKnown();
+          void readPosition({ bounded: true, keepIfClose: true });
         } else if (Date.now() - lastReadAtRef.current >= RECHECK_MIN_INTERVAL_MS) {
           void readPosition({ quiet: true, bounded: true });
         }
@@ -189,13 +232,14 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
         accuracyRef.current = null;
         setAccuracy(null);
         setFixedAt(null);
+        setProvisional(false);
         // A refusal already shown stays `denied`.
         setStatus((previous) =>
           !current.canAskAgain ? 'denied' : previous === 'granted' ? 'unknown' : previous,
         );
       }
     },
-    [readPosition],
+    [readPosition, showLastKnown],
   );
 
   useEffect(() => {
@@ -222,12 +266,13 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     if (result.granted) {
       setCoarsePermission(isApproximatePermission(result));
       setStatus('granted');
+      void showLastKnown();
       return true;
     }
     setStatus('denied');
     setError('denied');
     return false;
-  }, []);
+  }, [showLastKnown]);
 
   const requestPermission = useCallback(async (): Promise<boolean> => {
     const granted = await askPermission();
@@ -255,6 +300,7 @@ export function useLocation({ refreshOnResume = false, fixTimeoutMs }: UseLocati
     approximate:
       position !== null &&
       (coarsePermission || (accuracy !== null && accuracy > APPROXIMATE_ACCURACY_M)),
+    provisional,
     requestPermission,
     request,
     refresh,

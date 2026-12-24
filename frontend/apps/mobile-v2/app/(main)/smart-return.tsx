@@ -341,7 +341,12 @@ function HomePicker({
   const [center, setCenter] = useState<LatLng>(start);
   // With no home and no position the map shows the middle of the city, which is nobody's home.
   const [chosen, setChosen] = useState(initial !== null || device.position !== null);
-  const { failed: locateFailed, clear: clearLocateFailed, locate } = useGoToMyLocation(device);
+  const {
+    failed: locateFailed,
+    searching: locating,
+    clear: clearLocateFailed,
+    locate,
+  } = useGoToMyLocation(device);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const savingRef = useRef(false);
@@ -408,6 +413,7 @@ function HomePicker({
               size={44}
               variant="surface"
               elevated
+              busy={locating}
               accessibilityLabel={t('share.location.useMyLocation')}
               onPress={() => {
                 void locate({ pressed: true }).then((position) => {

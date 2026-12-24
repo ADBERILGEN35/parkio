@@ -51,6 +51,7 @@ import {
 } from '@/features/map/hooks';
 import { toMapSpotMarkers } from '@/features/map/spotMarkers';
 import { useAnswerReceivedAt } from '@/features/map/useAnswerReceivedAt';
+import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
 import {
   MunicipalFilterEntry,
   MunicipalFilterSheet,
@@ -181,7 +182,17 @@ export default function MapScreen() {
     [setMunicipalLayerEnabled],
   );
 
-  const location = useLocation({ refreshOnResume: true, fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS });
+  const location = useLocation({
+    refreshOnResume: true,
+    fixTimeoutMs: LOCATION_FIX_TIMEOUT_MS,
+    lastKnownFirst: true,
+  });
+  const {
+    failed: locateFailed,
+    searching: locating,
+    clear: endLocate,
+    locate: findMe,
+  } = useGoToMyLocation(location);
   const policy = useAccessPolicy();
   // The map tab stays mounted behind other tabs and pushed screens: no polling and no marker
   // pushes then, and the position is read again on return.
@@ -229,7 +240,6 @@ export default function MapScreen() {
   const [municipalFilterSheetOpen, setMunicipalFilterSheetOpen] = useState(false);
   // Location failures are explained (#683): the notice stays until dismissed or a fix arrives.
   const [locationNoticeDismissed, setLocationNoticeDismissed] = useState(false);
-  const [locateFailed, setLocateFailed] = useState(false);
   const [approximateNoticeDismissed, setApproximateNoticeDismissed] = useState(false);
   // The map could not render (no WebGL2, load failure): results are listed instead (#683).
   const [mapFailed, setMapFailed] = useState(false);
@@ -406,17 +416,40 @@ export default function MapScreen() {
   const smartReturnMutations = useSmartReturnMutations();
 
   const located = useRef(false);
-  // A locate that found no position: the fix that arrives later still moves the map, unless the
-  // user has moved it or picked a place since.
+  // Only the last known position so far, or a locate that found none: the fix that arrives later
+  // still moves the map, unless the user has moved it, picked a place or opened a pin since.
   const pendingLocate = useRef(false);
+  const stayHere = useCallback(() => {
+    located.current = true;
+    pendingLocate.current = false;
+    endLocate();
+  }, [endLocate]);
+  useEffect(() => {
+    if (!locateFailed) return;
+    located.current = false;
+    pendingLocate.current = true;
+  }, [locateFailed]);
   useEffect(() => {
     if (location.position && !located.current && !assistant.destination && !showReturnOutcome) {
-      located.current = true;
+      if (location.provisional) {
+        pendingLocate.current = true;
+      } else {
+        stayHere();
+      }
       moveCamera({ ...location.position, zoom: LOCATED_ZOOM });
       setSearchCenter(location.position);
       setViewCenter(location.position);
     }
-  }, [assistant.destination, location.position, showReturnOutcome, moveCamera]);
+    // `fixedAt`: a late fix close to the earlier position counts as well.
+  }, [
+    assistant.destination,
+    location.position,
+    location.provisional,
+    fixedAt,
+    showReturnOutcome,
+    moveCamera,
+    stayHere,
+  ]);
 
   const centredReturnHome = useRef<string | null>(null);
   useEffect(() => {
@@ -621,46 +654,38 @@ export default function MapScreen() {
   }, []);
 
   const searchHere = useCallback(() => {
+    stayHere();
+    setSelectedSpotId(null);
+    setSelectedMunicipalId(null);
+    setSearchCenter(viewCenter);
+  }, [stayHere, viewCenter]);
+
+  const locate = useCallback(async () => {
+    // A second press waits for the same answer.
+    if (locating) return;
+    setLocationNoticeDismissed(false);
+    const position = await findMe({ pressed: false });
+    // None: the location notice says why (#683). None as well when the user has moved on.
+    if (!position) return;
     located.current = true;
     pendingLocate.current = false;
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
-    setSearchCenter(viewCenter);
-  }, [viewCenter]);
-
-  const locate = useCallback(async () => {
-    const position =
-      location.status === 'granted' ? await location.refresh() : await location.request();
-    pendingLocate.current = false;
-    if (position) {
-      setLocateFailed(false);
-      setSelectedSpotId(null);
-      setSelectedMunicipalId(null);
-      moveCamera({ ...position, zoom: LOCATED_ZOOM });
-      setSearchCenter(position);
-      setViewCenter(position);
-    } else {
-      // The locate control used to do nothing here; the location notice now says why (#683).
-      // The fix that arrives later still moves the map once, also after a picked place.
-      located.current = false;
-      pendingLocate.current = true;
-      setLocateFailed(true);
-      setLocationNoticeDismissed(false);
-    }
-  }, [location, moveCamera]);
+    moveCamera({ ...position, zoom: LOCATED_ZOOM });
+    setSearchCenter(position);
+    setViewCenter(position);
+  }, [findMe, locating, moveCamera]);
 
   const pickPlace = useCallback((place: GeocodeResult) => {
     const target = { lat: place.lat, lng: place.lng };
-    // A first position that arrives later must not take the map away from the chosen place.
-    located.current = true;
-    pendingLocate.current = false;
+    stayHere();
     setPickedPlace(place);
     setSelectedSpotId(null);
     setSelectedMunicipalId(null);
     moveCamera({ ...target, zoom: LOCATED_ZOOM });
     setSearchCenter(target);
     setViewCenter(target);
-  }, [moveCamera]);
+  }, [moveCamera, stayHere]);
 
   const clearPickedPlace = useCallback(() => {
     setPickedPlace(null);
@@ -676,6 +701,7 @@ export default function MapScreen() {
 
   const selectSpot = useCallback(
     (id: string) => {
+      stayHere();
       setSelectedMunicipalId(null);
       setSelectedSpotId(id);
       setSheetOpening((opening) => opening + 1);
@@ -686,11 +712,12 @@ export default function MapScreen() {
         if (match) assistant.selectCandidate(match);
       }
     },
-    [assistant, spaEnabled],
+    [assistant, spaEnabled, stayHere],
   );
 
   const selectMunicipal = useCallback(
     (id: string) => {
+      stayHere();
       setSelectedSpotId(null);
       setSelectedMunicipalId(id);
       setSheetOpening((opening) => opening + 1);
@@ -702,7 +729,7 @@ export default function MapScreen() {
         if (match) assistant.selectCandidate(match);
       }
     },
-    [assistant, spaEnabled],
+    [assistant, spaEnabled, stayHere],
   );
 
   const clearSelection = useCallback(() => {
@@ -795,16 +822,16 @@ export default function MapScreen() {
   // the visible area is then offered without moving the map first.
   const locationUnusable =
     location.position === null &&
-    (location.error != null || location.status === 'denied' || permissionDismissed);
+    (location.error != null || locateFailed || location.status === 'denied' || permissionDismissed);
   const needsAreaSearch =
     !assistant.destination && searchCenter === null && locationUnusable && !showPermissionCard;
   const locationNoticeReason =
-    location.error != null &&
+    !locating &&
     !locationNoticeDismissed &&
     !showPermissionCard &&
     !assistant.destination &&
     (searchCenter === null || locateFailed)
-      ? location.error
+      ? (location.error ?? (locateFailed ? 'unavailable' : null))
       : null;
   // A rough position (approximate permission) is not a reliable search centre: say so and keep
   // the area search at hand.
@@ -870,10 +897,7 @@ export default function MapScreen() {
           setViewCenter({ lat: event.lat, lng: event.lng });
           setViewZoom(event.zoom);
           // Only a move the user made ends the wait for a late fix; the app's own moves do not.
-          if (pendingLocate.current && event.byGesture) {
-            pendingLocate.current = false;
-            located.current = true;
-          }
+          if (pendingLocate.current && event.byGesture) stayHere();
         }}
         style={styles.map}
       />
@@ -1037,6 +1061,11 @@ export default function MapScreen() {
             size={48}
             variant="surface"
             elevated
+            // Also while the first position is on its way.
+            busy={
+              locating ||
+              (location.status === 'granted' && location.position === null && location.error == null)
+            }
             accessibilityLabel={t('share.location.useMyLocation')}
             onPress={() => void locate()}
           />
