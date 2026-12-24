@@ -2,7 +2,6 @@ import { isParkioApiError } from '@parkio/api-client';
 import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
 import {
   municipalAvailabilityCopyKey,
-  municipalDataSourceLabels,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
   type MunicipalFreshnessClock,
@@ -24,6 +23,7 @@ import { hasMunicipalSource } from '@/lib/carParkKind';
 import { formatNumber } from '@/lib/format';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
+import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { isValidRouteParameter } from '@/routing/route-manifest';
@@ -240,12 +240,11 @@ function FacilityInfoSection({ facility }: { facility: MunicipalFacility }) {
 
 function FacilitySourceSection({ facility }: { facility: MunicipalFacility }) {
   const { t } = useTranslation('map');
-  const dataSourceLabels = municipalDataSourceLabels(facility);
-  if (dataSourceLabels.length === 0) {
+  const dataSources = municipalSourceTexts(facility, t);
+  if (dataSources.length === 0) {
     return null;
   }
-  const headingKey =
-    dataSourceLabels.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource';
+  const headingKey = dataSources.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource';
 
   return (
     <DetailSection
@@ -254,7 +253,7 @@ function FacilitySourceSection({ facility }: { facility: MunicipalFacility }) {
       headingId="municipal-facility-source-heading"
     >
       <ul className="m-0 list-none space-y-xs p-0" data-testid="municipal-facility-source-list">
-        {dataSourceLabels.map((label) => (
+        {dataSources.map((label) => (
           <li key={label} className="text-body-md text-on-surface">
             {label}
           </li>

@@ -8,10 +8,5 @@ import type { MunicipalFacility } from '@parkio/types';
 export function hasMunicipalSource(
   facility: Pick<MunicipalFacility, 'contributingSourceKeys' | 'sourceLabel'>,
 ): boolean {
-  // Explore and the recommendations send no source keys, and the known names are compared without the
-  // Turkish İ, which the server writes in "İZELMAN A.Ş.".
-  const sourceLabel = facility.sourceLabel?.replaceAll('İ', 'I') ?? null;
-  return municipalDataSourceLabels({ ...facility, sourceLabel }).some(
-    (label) => label !== MUNICIPAL_CANONICAL_LABEL_OSM,
-  );
+  return municipalDataSourceLabels(facility).some((label) => label !== MUNICIPAL_CANONICAL_LABEL_OSM);
 }

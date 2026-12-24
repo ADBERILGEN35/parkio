@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MunicipalFacilityResults } from './MunicipalFacilityResults';
 import { EMPTY_MUNICIPAL_FILTERS } from '@/lib/spotDiscovery';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 
 const scrollIntoList = vi.hoisted(() => vi.fn());
 vi.mock('@/components/map/scrollIntoList', () => ({ scrollIntoList }));
@@ -145,6 +145,25 @@ describe('MunicipalFacilityResults', () => {
     const names = screen.getAllByTestId('municipal-facility-result').map((row) => row.getAttribute('aria-label'));
     expect(names[0]).toMatch(new RegExp(`^${kind}: Konak Otopark, `));
     expect(names[1]).toMatch(new RegExp(`^${kind}: ${nameless}, `));
+  });
+
+  it('names the source of a street in its row and on its filter, in Turkish (DQ-11)', async () => {
+    await withLocale('tr');
+    const street = makeMunicipalFacility({
+      facilityType: 'ON_STREET',
+      contributingSourceKeys: ['izelman-roadside-parking'],
+      sourceLabel: 'İZELMAN roadside',
+    });
+    renderResults({
+      search: queryResult({ data: [street], isSuccess: true }),
+      facilities: [street],
+      totalCount: 1,
+      availableSourceLabels: ['İZELMAN roadside'],
+    });
+
+    const name = 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)';
+    expect(screen.getByTestId('municipal-facility-result')).toHaveTextContent(name);
+    expect(screen.getByTestId('municipal-filter-source')).toHaveTextContent(name);
   });
 
   it('renders filter chips and announces filter state', () => {

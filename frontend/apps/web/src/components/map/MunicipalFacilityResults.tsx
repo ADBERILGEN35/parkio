@@ -5,7 +5,6 @@ import type {
 } from '@parkio/types';
 import {
   displaySourceLabelForFilter,
-  formatMunicipalDataSourcesLine,
   summarizeMunicipalOccupancy,
   type MunicipalFreshnessClock,
 } from '@parkio/geo';
@@ -35,6 +34,7 @@ import {
 import { hasMunicipalSource } from '@/lib/carParkKind';
 import { awaitsFirstRows } from '@/lib/mapDiscoveryChrome';
 import { municipalOccupancyText, type MunicipalOccupancyText } from '@/lib/municipalOccupancyText';
+import { municipalSourceTexts, sourceLabelText } from '@/lib/municipalSourceText';
 import { trackProductEvent } from '@/services/productAnalytics';
 
 export interface MunicipalFacilityResultsProps {
@@ -408,7 +408,7 @@ function MunicipalFacilityListItem({
       ),
     [facility.latitude, facility.longitude, params.lat, params.lng],
   );
-  const source = formatMunicipalDataSourcesLine(facility);
+  const source = municipalSourceTexts(facility, t).join(' · ');
 
   useEffect(() => {
     if (selected && selectionFromMap) scrollIntoList(ref.current);
@@ -525,8 +525,9 @@ function MunicipalFilterBar({
 
       {availableSourceLabels.map((label) => {
         const pressed = filters.sourceLabels.includes(label);
-        const displayLabel = displaySourceLabelForFilter(label);
-        if (!displayLabel) return null;
+        const canonical = displaySourceLabelForFilter(label);
+        if (!canonical) return null;
+        const displayLabel = sourceLabelText(canonical, t);
         return (
           <FilterChip
             key={label}

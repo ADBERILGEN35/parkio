@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SelectedMunicipalFacilityPreview } from './SelectedMunicipalFacilityPreview';
 import { makeMunicipalFacility } from '@/test/municipalFixtures';
-import { renderWithProviders } from '@/test/utils';
+import { renderWithProviders, withLocale } from '@/test/utils';
 
 describe('SelectedMunicipalFacilityPreview', () => {
   it('shows normalized data source without field provenance', () => {
@@ -81,6 +81,24 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(
       screen.getByText('İzmir Büyükşehir Belediyesi / İZUM · OpenStreetMap'),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Data source', 'İzmir Büyükşehir Belediyesi / İZELMAN (street parking)'],
+    ['tr', 'Veri kaynağı', 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)'],
+  ] as const)('names the source of a street, which Explore gives by its label alone, %s (DQ-11)', async (locale, heading, source) => {
+    await withLocale(locale);
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview
+        facility={makeMunicipalFacility({
+          facilityType: 'ON_STREET',
+          contributingSourceKeys: null,
+          sourceLabel: 'İZELMAN roadside',
+        })}
+        onClose={() => undefined}
+      />,
+    );
+    expect(screen.getByText(heading).closest('div')).toHaveTextContent(source);
   });
 
   it('links to the dedicated municipal facility detail route', () => {

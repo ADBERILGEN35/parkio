@@ -1,9 +1,7 @@
 import type { MunicipalFacility } from '@parkio/types';
 import {
-  formatMunicipalDataSourcesLine,
   type MunicipalFreshnessClock,
   municipalAvailabilityCopyKey,
-  municipalDataSourceLabels,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
 } from '@parkio/geo';
@@ -17,6 +15,7 @@ import { formatNumber } from '@/lib/format';
 import { mapLinkState } from '@/lib/mapSearchUrlState';
 import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import { municipalSpacesText } from '@/lib/municipalOccupancyText';
+import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -65,10 +64,7 @@ export function SelectedMunicipalFacilityPreview({
     t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
   const occupancyKind = municipalOccupancyPresentationKind(facility, freshnessClock);
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
-  const dataSourceLabels = municipalDataSourceLabels(facility);
-  const dataSourceLine = formatMunicipalDataSourcesLine(facility);
-  const dataSourceHeadingKey =
-    dataSourceLabels.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource';
+  const dataSources = municipalSourceTexts(facility, t);
   const availabilityCopyKey = municipalAvailabilityCopyKey(occupancyKind);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
   const showParkHere = isAuthenticated && parkHereEnabled;
@@ -157,12 +153,12 @@ export function SelectedMunicipalFacilityPreview({
           ) : null}
 
           <dl className="m-0 mt-sm grid gap-xs text-label-sm text-on-surface">
-            {dataSourceLine ? (
+            {dataSources.length > 0 ? (
               <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">
-                  {t(dataSourceHeadingKey)}
+                  {t(dataSources.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource')}
                 </dt>
-                <dd className="m-0 min-w-0">{dataSourceLine}</dd>
+                <dd className="m-0 min-w-0">{dataSources.join(' · ')}</dd>
               </div>
             ) : null}
             <div className="flex gap-sm tight:flex-col tight:gap-0">

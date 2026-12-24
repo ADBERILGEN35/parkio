@@ -191,6 +191,7 @@
     "filterStateAria_one": "{{count}} municipal facility shown after filters",
     "filterStateAria_other": "{{count}} municipal facilities shown after filters",
     "clearFilters": "Clear",
+    "roadsideSource": "street parking",
     "dataSource": "Data source",
     "dataSources": "Data sources",
     "operator": "Operator",
