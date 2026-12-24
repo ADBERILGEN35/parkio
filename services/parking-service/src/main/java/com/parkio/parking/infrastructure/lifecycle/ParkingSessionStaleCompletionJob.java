@@ -14,7 +14,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Paginated stale-session job: reminders (24h/48h), auto-complete (72h), optional retention.
+ * Paginated stale-session job: reminders (24h/48h), auto-complete (72h, and a day after the second
+ * reminder), optional retention.
  * Candidate mutations run per-row (REQUIRES_NEW). Drain stops when a page makes no progress
  * to avoid spinning on contested rows. Concurrent nodes remain idempotent via optimistic
  * locking and persisted reminder stages.
@@ -54,8 +55,9 @@ public class ParkingSessionStaleCompletionJob {
     public void processStaleSessions() {
         Timer.Sample sample = metrics.startSchedulerTimer();
         try {
-            int failed = drainReminders(ParkingSessionReminderStage.FIRST);
-            failed += drainReminders(ParkingSessionReminderStage.SECOND);
+            // SECOND first: its window can open during the run, and a session just reminded by FIRST would get both.
+            int failed = drainReminders(ParkingSessionReminderStage.SECOND);
+            failed += drainReminders(ParkingSessionReminderStage.FIRST);
             failed += drainAutoComplete();
             drainRetention();
             sessions.refreshActiveSessionGauge();

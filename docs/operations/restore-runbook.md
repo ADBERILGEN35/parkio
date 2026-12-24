@@ -18,7 +18,7 @@ Standalone `restore-database.sh` does not replay erasures and is refused.
 ```bash
 # BLOCKED on production: exits 3 (parkio_restore_refuse_standalone_database,
 # parkio_restore_refuse_unverified_production). Shown for the argument shape only.
-PARKIO_ENV_FILE=docker/.env ./scripts/restore-database.sh auth \
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/restore-database.sh auth \
   /var/backups/parkio/<stamp>/auth.sql.gz.enc \
   --recovery-cutoff 2026-09-24T12:00:00Z
 ```
@@ -30,28 +30,23 @@ or a checksum/path-traversal failure is rejected with zero destructive commands.
 ## Recover from offsite (VM lost)
 
 ```bash
-# 1. Pull into a NEW directory (not the old local path)
-PARKIO_ENV_FILE=docker/.env \
+# 1. Pull into a NEW directory (not the old local path). It checks COMPLETE and every checksum.
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
   ./scripts/backup-offsite-pull.sh --stamp <stamp> --dest /tmp/parkio-restore-<stamp>
 
-# 2. Checksums (fail closed)
-sha256sum -c /tmp/parkio-restore-<stamp>/SHA256SUMS
-
-# 3. Isolated DB proof (does not overwrite live service DBs).
-#    NOTE: --from-dir asserts the CI drill canary row, so it only passes on drill-made
-#    stamps. For a real production stamp use restore-drill-01-isolated-database.md.
-PARKIO_ENV_FILE=docker/.env \
-  ./scripts/restore-drill.sh --from-dir /tmp/parkio-restore-<stamp>
-
-# 4. Isolated MinIO proof: BLOCKED outside CI. `restore-hosted-beta.sh --only minio`
-#    exits 3 (parkio_restore_refuse_unsupported_production_scope) even with an isolated
-#    MINIO_RESTORE_BUCKET; the isolated MinIO proof runs in CI (restore-drill-minio.sh).
+# 2. The same checksums again, at any later time. The file holds relative names: run it inside the folder.
+(cd /tmp/parkio-restore-<stamp> && sha256sum -c SHA256SUMS --strict)
 ```
 
-`backup-offsite-pull.sh` and `restore-drill.sh` load the env file after they have fixed their
-arguments and their own checkout, which are read-only from then on. A line in the env file that
-assigns one (`STAMP=`, `DEST=`, `FROM_DIR=`, `ROOT_DIR=`, ...) stops them at that line with exit 1,
-before they pull or restore anything.
+3. **Proof that the databases can be restored:** [restore-drill-01-isolated-database.md](restore-drill-01-isolated-database.md),
+   on a machine of its own. It handles real personal data, so it needs the owner's written word first. Do not use
+   `restore-drill.sh` for it: that is the CI drill, it writes test rows, and it fails on every copy it did not make itself.
+4. **Proof for the photos:** BLOCKED outside CI. `restore-hosted-beta.sh --only minio` exits 3
+   (`parkio_restore_refuse_unsupported_production_scope`); the isolated proof runs in CI (`restore-drill-minio.sh`).
+
+`backup-offsite-pull.sh` loads the env file after it has fixed its arguments and its own checkout, which are
+read-only from then on. A line in the env file that assigns one (`STAMP=`, `DEST=`, `ROOT=`, ...) stops it at
+that line with exit 1, before it pulls anything.
 
 ## Full hosted-beta restore (EMERGENCY) — BLOCKED
 
@@ -61,7 +56,7 @@ even when the recovery cutoff equals the stamp clock. No environment flag bypass
 by any script). Shown for the argument shape only:
 
 ```bash
-PARKIO_ENV_FILE=docker/.env \
+PARKIO_ENV_FILE=docker/.env.azure-hosted-beta \
   ./scripts/restore-hosted-beta.sh \
   --manifest /var/backups/parkio/<stamp>/backup-manifest.json \
   --recovery-cutoff <ISO-8601-UTC>
@@ -82,7 +77,7 @@ Dry-run (supported: stamp preflight only, nothing is decrypted or applied):
 
 Nothing is decrypted, the MinIO archive included, so a dry run neither needs nor checks
 `BACKUP_ENCRYPT_PASSPHRASE`. A wrong or missing key shows only on a restore that decrypts, such
-as the isolated database proof `restore-drill.sh --from-dir` above.
+as the isolated database proof above.
 
 The stamp preflight runs only on a `COMPLETE` stamp. When the destination is missing or has no
 `COMPLETE`, the dry run prints a `WARN` and continues without checking anything; it still decrypts
@@ -111,18 +106,15 @@ via `parkio_restore_refuse_unsupported_production_scope`):
 
 ```bash
 ./scripts/restore-hosted-beta.sh --manifest ... --yes --only databases
-MINIO_RESTORE_BUCKET=<isolated-or-live> \
-  ./scripts/restore-hosted-beta.sh --manifest ... --yes --only minio
+./scripts/restore-hosted-beta.sh --manifest ... --yes --only minio
 ```
-
-Live MinIO restore **overwrites the destination bucket**. Isolated drills must set `MINIO_RESTORE_BUCKET` to a throwaway name. A live MinIO restore is BLOCKED on the current code (see above); no flag enables it.
 
 Operator stop points:
 
 1. Verify `COMPLETE` + `SHA256SUMS` on the **offsite** copy.
 2. Dry-run the manifest.
-3. Restore databases into isolated verify DBs first (`restore-drill.sh --from-dir`, or the
-   separately authorized [restore-drill-01-isolated-database.md](restore-drill-01-isolated-database.md)).
+3. Restore the databases on an isolated machine first, with the separately authorized
+   [restore-drill-01-isolated-database.md](restore-drill-01-isolated-database.md).
 4. Live Postgres restore: BLOCKED on the current code. Stop here and escalate.
 5. Live MinIO restore: BLOCKED on the current code.
 
@@ -134,9 +126,9 @@ publishers, schedulers, Slack, or Fluent Bit. A copy whose erasure tail after th
 unknown must stay unexposed; applying erasures after users are back on it is not accepted.
 
 1. Start stopped services through the deployment profile's scripts, not a hand-written `docker compose -f` list. This is an operator decision, not part of the restore. With the default hosted-beta profile, `deploy-hosted-beta.sh` and `rollback-hosted-beta.sh` render `docker/compose.production.files` (CL-F12). Since U13 that list pins every app service, so `rollback-hosted-beta.sh` refuses (exit 3: nothing to re-point) and cannot start services; use `deploy-hosted-beta.sh`, or on parkio-civo-prod the canonical wrapper `scripts/parkio-prod-compose.sh` with named services.
-2. Wait for healthchecks (`docker compose ps`).
-3. `PARKIO_REAL_USER_PASSWORD='<from the secret store>' ./scripts/smoke-hosted-beta.sh`
-4. Verify Grafana dashboards and outbox/DLQ metrics.
+2. Wait for the health checks (`docker ps -a --filter name=parkio`).
+3. `PARKIO_DEPLOYMENT_PROFILE=azure-hosted-beta ./scripts/smoke-hosted-beta.sh --no-account`, then sign in once in the app.
+4. Look at the outbox and dead-letter alerts in Prometheus (Grafana is off in production).
 
 ## Isolated CI drill
 
@@ -154,6 +146,5 @@ Never point these scripts at hosted-beta or production.
 ## Checksums
 
 ```bash
-sha256sum -c /var/backups/parkio/<stamp>/SHA256SUMS
-test -f /var/backups/parkio/<stamp>/COMPLETE
+(cd /var/backups/parkio/<stamp> && sha256sum -c SHA256SUMS --strict && test -f COMPLETE && echo complete)
 ```

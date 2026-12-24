@@ -27,6 +27,9 @@ change-password and a refresh-token rotation are refused for a non-active accoun
 written (the erasure request has also revoked the account's refresh tokens), and a password reset is
 refused for an account that is being erased; a deletion request never marks a client known.
 
+The count of the mails that went to the address (`auth:mail-count:v1:{kid}:…`, a keyed digest of the address)
+is not removed: it ends by itself 24 h after the last of them.
+
 User-visible statuses: `IN_PROGRESS`, `COMPLETE`, `FAILED_RETRYING`.
 
 Coordinator: **auth-service**. It does not write other service databases.
@@ -140,7 +143,7 @@ API on the app's own origin, so the 202 must have stopped clearing the cookie be
 | Notification tokens/prefs | Hard delete |
 | Analytics rows with `user_id` | Delete |
 | Ranking evaluations | No user id — retain aggregates |
-| Gateway waitlist | Email-only, not `authUserId` — out of this workflow |
+| Gateway waitlist | Email-only, not `authUserId` — out of this workflow. A person leaves it with the link in their mail, or an administrator takes them off ([ADMIN-PANEL.md](../operations/ADMIN-PANEL.md)) |
 | SPA telemetry | Designed without user id / coords / facility ids |
 | Backups | Not mutated. Local copies are kept 14 days, offsite copies up to about 42 days (deleted at 35 days, recoverable for 7 more; see backup-runbook.md). Ledger `erasure-tombstones.json` in stamp |
 | Erasure transport copies (published outbox rows, erasure command and ACK records, dead-lettered records) | Not erased; bounded by transport retention (see "Transport copies" below) |
@@ -195,7 +198,7 @@ them.
 |---------|-------|----------------|
 | user | `parkio.user.erasure` | Hard-delete profile, places, favourites, recents, prefs, vehicle, trust projection |
 | parking | `parkio.parking.erasure` | Hard-delete sessions, search/view logs, verifications, idempotency rows; open spots ended first (pending → `REVIEW_FAILED`, published → `EXPIRED`, history reason `OWNER_ERASED`, no event, no erasure time written, #816); spots retained with sentinel owner and `media_id` null; trust/fraud/reward shadow rows, trust snapshot and calibration copies deleted (D-C1), and outcomes of the sentinel's spots never claimed by those jobs again |
-| media | `parkio.media.erasure` | One transaction hides (soft-deletes) the user's media and opens a durable erasure job. Then, outside it: remove every stored version and delete marker of each object, confirm with a fresh listing, and delete that media row and its validation results; empty the `media/<userId>/` key namespace; ack and drop the job only when nothing is left. Retried with backoff; an object that cannot be confirmed gone (object lock, another bucket) keeps it pending |
+| media | `parkio.media.erasure` | One transaction hides (soft-deletes) the user's media and opens a durable erasure job. Then, outside it: remove every stored version and delete marker of each object a row names (the photo and its small copy), confirm with a fresh listing, and delete that media row and its validation results; empty the `media/<userId>/` key namespace of earlier versions; do the same for every recorded object write; ack and drop the job only when nothing is left. Retried with backoff; an object that cannot be confirmed gone (object lock, another bucket) keeps it pending |
 | moderation | `parkio.moderation.erasure` | Retain cases/reports/appeals/violations; rewrite reporter/owner/target-USER ids to sentinel. Before that, the owner's spots (from `spot_owners` and the owner's own cases) are all locked, recorded in `spot_review_failures` (`OWNER_ERASED`) and their open cases closed as `EXPIRED`, no event, no erasure time written; then the owner's `spot_owners` rows are deleted (#841). A spot created before moderation V20 whose case carries no owner id is closed afterwards, the same way, by parking-service's one-off `OWNER_ERASED` re-emission for the sentinel's spots (operator-run, spot moderation lifecycle runbook; it carries no user id and no erasure time). The user's report and appeal text is deleted first; where the user decided as staff, `moderation_decisions.moderator_id`, `appeals.resolver_moderator_id`, `moderation_cases.assigned_moderator_id` and `sharer_case_links.opened_by` become the sentinel, and the decisions stay (D-P7). Each case or appeal row it rewrites gets a new version, so a copy loaded before the erasure fails instead of writing the id back into a case or resolving an appeal whose events would name the user. What erasures before D-P7 left (that text, and erased ids in `user_reports.reporter_user_id`, `appeals.appeal_user_id`, `appeals.resolver_moderator_id`, `moderation_decisions.moderator_id`, `sharer_case_links.opened_by`, and the USER `target_id`, `owner_user_id` and `assigned_moderator_id` of `moderation_cases`) is cleaned by `ErasureBackfillJob`, in dry run by default |
 | gamification | `parkio.gamification.erasure` | Delete progress/trust/contribution snapshots; anonymize `point_transactions` |
 | notification | `parkio.notification.erasure` | Delete tokens, prefs, notifications, delivery attempts |
@@ -205,6 +208,8 @@ them.
 Left unchanged (no account user id): ranking evaluation tables, analytics daily/parking snapshots, AI findings without requester id.
 
 Also left unchanged: the reviewer columns of the municipal registry in parking-service (`municipal_link_review_audit.reviewer`, `municipal_link_candidates.reviewed_by`, `municipal_facility_aliases.created_by`, `municipal_link_candidate_generation_runs.operator_user_id`). They hold the account id of the administrator who reviewed a car park record; the reasons beside them are about car parks, not about people. The review and generation endpoints are off by default.
+
+`waitlist_admin_actions.actor_user_id` in gateway-service stays too: the account id of the administrator who took an entry off the waiting list, kept as the actor of an `admin_audit_events` row is. The row holds the entry's id, no address and no name.
 
 ## Audit rows of deleted accounts
 

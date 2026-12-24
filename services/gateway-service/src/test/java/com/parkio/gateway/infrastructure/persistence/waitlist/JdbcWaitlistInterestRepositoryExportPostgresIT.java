@@ -128,7 +128,7 @@ class JdbcWaitlistInterestRepositoryExportPostgresIT {
                 """, total);
         WaitlistProperties properties = new WaitlistProperties();
         WaitlistApplicationService service = new WaitlistApplicationService(
-                repository, null, null, null, properties, null, null, Clock.systemUTC());
+                repository, null, null, null, null, properties, null, null, Clock.systemUTC());
 
         Runtime runtime = Runtime.getRuntime();
         System.gc();

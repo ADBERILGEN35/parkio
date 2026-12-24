@@ -105,6 +105,8 @@ concurrency:
 
 env:
   COMPOSE_PROJECT_NAME: parkio-ci-${{ github.run_id }}-${{ github.run_attempt }}
+  # restore-drill.sh writes test rows into the databases it runs on; this stack is thrown away.
+  PARKIO_DRILL_CONFIRM: local-or-ci
   # CI-only: server RELEASE.2026-12-21T00-09-29Z; mc RELEASE.2025-08-13T08-35-41Z.
   MINIO_IMAGE: ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b
   MINIO_MC_IMAGE: ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51
@@ -176,6 +178,16 @@ jobs:
 
       - name: Run restore drill (all ten PostgreSQL services)
         run: PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill.sh --keep-backups
+
+      - name: The drill leaves none of its rows behind
+        run: |
+          set -euo pipefail
+          rows() { docker exec "parkio-postgres-$1" psql -U "parkio_$1" -d "parkio_$1" -tAc "SELECT count(*) FROM $2"; }
+          for place in "parking parking_spots" "gateway waitlist_interest" "auth auth_users" "auth erased_user_tombstones"; do
+            left="$(rows $place)"
+            echo "$place: $left"
+            [ "$left" = 0 ]
+          done
 
       - name: Isolated MinIO backup/restore checksum
         run: PARKIO_ENV_FILE=docker/.env ./scripts/restore-drill-minio.sh

@@ -10,6 +10,8 @@ import java.util.UUID;
  * checked when the store receives a request, not when it completes it. So an upload records its
  * PUT before sending it, in a transaction of its own that survives the upload's rollback or a
  * crash, and a media erasure does not report SUCCESS while any write of the user is recorded.
+ *
+ * <p>The write of a small copy stays recorded, as applied, for as long as its photo's row exists.
  */
 public interface ObjectWriteLedger {
 

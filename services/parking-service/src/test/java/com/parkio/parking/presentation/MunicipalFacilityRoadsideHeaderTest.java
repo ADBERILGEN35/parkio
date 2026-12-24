@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.parking.application.MunicipalFacilityQueryService;
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.application.RegistryPublicationService;
 import java.time.Clock;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -86,6 +87,7 @@ class MunicipalFacilityRoadsideHeaderTest {
                 .withBean(MunicipalFacilityQueryService.class, () -> mock(MunicipalFacilityQueryService.class))
                 .withBean(RegistryPublicationService.class, () -> mock(RegistryPublicationService.class))
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(MunicipalTwins.class, () -> mock(MunicipalTwins.class))
                 .withUserConfiguration(Controllers.class);
         runner = set(runner, "parkio.municipal.enabled", municipal);
         runner = set(runner, "parkio.municipal.izelman.enabled", izelman);

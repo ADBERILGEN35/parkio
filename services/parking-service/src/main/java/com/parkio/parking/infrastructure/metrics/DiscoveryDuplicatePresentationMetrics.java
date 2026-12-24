@@ -21,13 +21,18 @@ public class DiscoveryDuplicatePresentationMetrics {
             return;
         }
         increment("considered", result.considered(), "none", "considered");
-        increment("strong_duplicates", result.strongDuplicates(), "IZUM_OSM", "presentation_duplicate");
-        increment("suppressed", result.suppressed(), "IZUM_OSM", "suppressed");
-        increment("hard_conflict_vetoes", result.hardConflictVetoes(), "IZUM_OSM", "hard_conflict");
-        increment("distance_only_rejected", result.distanceOnlyRejected(), "IZUM_OSM", "distance_only");
-        increment("name_only_rejected", result.nameOnlyRejected(), "IZUM_OSM", "name_only");
+        result.counts().forEach((count, amount) -> {
+            String pair = count.sourceFamilyPair();
+            switch (count.event()) {
+                case STRONG_DUPLICATE -> increment("strong_duplicates", amount, pair, "presentation_duplicate");
+                case SUPPRESSED -> increment("suppressed", amount, pair, "suppressed");
+                case HARD_CONFLICT -> increment("hard_conflict_vetoes", amount, pair, "hard_conflict");
+                case DISTANCE_ONLY -> increment("distance_only_rejected", amount, pair, "distance_only");
+                case NAME_ONLY -> increment("name_only_rejected", amount, pair, "name_only");
+            }
+        });
         if (result.overfetchExhausted()) {
-            increment("overfetch_exhausted", 1, "IZUM_OSM", "overfetch_exhausted");
+            increment("overfetch_exhausted", 1, "none", "overfetch_exhausted");
         }
     }
 

@@ -11,12 +11,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.application.PublicExploreQueryService;
 import com.parkio.parking.application.port.MunicipalFacilityRepository;
 import com.parkio.parking.application.port.MunicipalOccupancySnapshotRepository;
+import com.parkio.parking.application.port.MunicipalTwinRepository;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
 import com.parkio.parking.externalsource.MunicipalOccupancyFreshness;
+import com.parkio.parking.infrastructure.config.MunicipalSourceProperties;
 import com.parkio.parking.infrastructure.config.PublicExploreProperties;
 import java.time.Clock;
 import java.time.Instant;
@@ -181,6 +184,7 @@ class PublicExploreControllerTest {
                 mock(MunicipalFacilityRepository.class),
                 mock(MunicipalOccupancySnapshotRepository.class),
                 mock(com.parkio.parking.application.port.RoadsideDiscoveryQueryPort.class),
+                new MunicipalTwins(mock(MunicipalTwinRepository.class), new MunicipalSourceProperties().getDiscovery()),
                 props,
                 Clock.systemUTC());
     }

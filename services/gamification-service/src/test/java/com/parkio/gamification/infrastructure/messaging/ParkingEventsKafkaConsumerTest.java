@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -204,6 +205,25 @@ class ParkingEventsKafkaConsumerTest {
         verify(service).handleParkingSpotVerified(captor.capture());
         assertThat(captor.getValue().eventId()).isEqualTo(eventId);
         assertThat(captor.getValue().isAvailable()).isTrue();
+        verify(ack).acknowledge();
+    }
+
+    /** The end of a withdrawn spot takes no points back and gives none. */
+    @Test
+    void aSpotItsOwnerWithdrewKeepsItsPoints() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID spotId = UUID.randomUUID();
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("eventId", eventId.toString());
+        payload.put("parkingSpotId", spotId.toString());
+        payload.put("ownerUserId", UUID.randomUUID().toString());
+        payload.put("status", "EXPIRED");
+        payload.put("occurredAt", "2026-12-24T09:00:00Z");
+        payload.put("reason", "WITHDRAWN_BY_OWNER");
+
+        consumer.onMessage(record(eventId, spotId, "ParkingSpotExpired", payload), "ParkingSpotExpired", ack);
+
+        verifyNoInteractions(service);
         verify(ack).acknowledge();
     }
 

@@ -23,6 +23,46 @@ const CASE = {
   resolvedAt: null,
 };
 
+/** One of each kind of work that waits for a decision, and a full page of cases. */
+const WAITING_WORK = {
+  '/parking/review-queue': [
+    {
+      id: SPOT_ID,
+      mediaId: '0b8f6c3a-0000-4000-8000-0000000000d1',
+      latitude: 38.42,
+      longitude: 27.14,
+      addressText: 'Synthetic Street 1',
+      description: null,
+      manualLocationEdited: false,
+      suitableVehicleTypes: ['SEDAN'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'UNCERTAIN',
+      violationReasons: [],
+      status: 'PENDING_REVIEW',
+      createdAt: `${DAY}T09:00:00Z`,
+      publishableUntil: '2999-01-01T00:00:00Z',
+      submittedByYou: false,
+    },
+  ],
+  '/moderation/cases': Array.from({ length: 50 }, (_, index) => ({
+    ...CASE,
+    id: `0b8f6c3a-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`,
+  })),
+  '/moderation/appeals': [
+    {
+      id: '0b8f6c3a-0000-4000-8000-0000000000a1',
+      appealUserId: DRIVER_ID,
+      caseId: CASE_ID,
+      note: 'Synthetic appeal.',
+      status: 'OPEN',
+      resolverModeratorId: null,
+      resolutionNote: null,
+      createdAt: `${DAY}T09:30:00Z`,
+      resolvedAt: null,
+    },
+  ],
+};
+
 const pageOf = (row: object) => ({ content: [row], page: 0, size: 20, totalElements: 1, totalPages: 1 });
 
 const ANSWERS: Record<string, unknown> = {
@@ -124,7 +164,7 @@ const ANSWERS: Record<string, unknown> = {
   '/moderation/appeals': [],
   '/moderation/reports': [],
   '/moderation/spot-reviews': [],
-  '/parking/spots/review-queue': [],
+  '/parking/review-queue': [],
   '/notifications/me': [],
   '/notifications/me/unread-count': { count: 0 },
 };
@@ -196,7 +236,7 @@ const brokenWords = (texts: Locator) =>
 const cutNumbers = (page: Page) =>
   page
     .locator('main p')
-    .filter({ hasText: /^[\d.,%]+$/ })
+    .filter({ hasText: /^[\d.,%+]+$/ })
     .evaluateAll((values) => values.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
 
 /** How much wider the shown text of a field is than the room for it. */
@@ -253,6 +293,34 @@ test.describe('Staff pages on phones and tablets', () => {
     });
   }
 
+  // A spot in the review queue has half an hour for a person's decision: the number has to reach every screen.
+  for (const width of [360, 768, 1280]) {
+    test(`the work that waits is seen, and reached with the keyboard, at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, '/admin', width, 'tr', WAITING_WORK);
+      const menu = page.getByRole('link', { name: 'Moderasyon 52+ karar bekliyor' });
+      await expect(menu).toBeVisible();
+      const tiles = ['İnceleme bekleyen yerler 1', 'Vakalar 50+', 'İtirazlar 1'].map((name) =>
+        page.getByRole('link', { name }),
+      );
+      for (const tile of tiles) await expect(tile).toBeVisible();
+      expect(await cutNumbers(page)).toEqual([]);
+      for (const link of [menu, ...tiles]) expect(await brokenWords(link)).toEqual([]);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+      for (const tile of tiles) {
+        await page.keyboard.press('Tab');
+        await expect(tile).toBeFocused();
+      }
+      await page.keyboard.press('Enter');
+      // Fifty cases stand above the appeals on a phone.
+      const appeals = page.getByRole('heading', { name: 'İtirazlar' });
+      await expect(appeals).toBeFocused();
+      await expect(appeals).toBeInViewport();
+      await expect(page.getByText('Synthetic appeal.')).toBeInViewport();
+    });
+  }
+
   for (const width of [360, 768, 912, 1024, 1280]) {
     test(`the security tiles keep their words and numbers whole at ${width} px`, async ({ page }) => {
       await openStaffPage(page, '/admin/security', width, 'en');
@@ -277,6 +345,47 @@ test.describe('Staff pages on phones and tablets', () => {
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
     });
   }
+
+  test('someone is taken off the waitlist with the keyboard alone, at 360 px', async ({ page }) => {
+    const entry = {
+      ...(ANSWERS['/waitlist/admin'] as { content: object[] }).content[0],
+      id: '0b8f6c3a-0000-4000-8000-0000000000f3',
+      email: 'firstsecondlastname.withaverylongsurname@subdomain.example.test',
+    };
+    const addresses: string[] = [];
+    page.on('request', (request) => addresses.push(request.url()));
+    await openStaffPage(page, '/admin/waitlist', 360, 'tr', {
+      '/waitlist/admin/search': { entry },
+      [`/waitlist/admin/${entry.id}/withdraw`]: { status: 'withdrawn' },
+    });
+    await page.getByLabel('E-posta adresi').focus();
+    await page.keyboard.type(entry.email);
+    await page.keyboard.press('Enter');
+    const remove = page.getByRole('button', { name: 'Listeden çıkar' });
+    await expect(remove).toBeVisible();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(remove).toBeFocused();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Bu kişi listeden çıkarılsın mı?' });
+    await expect(dialog.getByRole('button', { name: 'İptal' })).toBeFocused();
+    await expect(dialog.getByRole('button')).toHaveCount(2);
+    for (const button of await dialog.getByRole('button').all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+    }
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    const done = page.getByText(/^Listeden çıkarıldı\./);
+    await expect(done).toBeInViewport();
+    await expect(done.locator('..')).toBeFocused();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    expect([...addresses, page.url()].filter((url) => /firstsecond/i.test(url))).toEqual([]);
+  });
 
   test('the search for users has room for its hint on a tablet', async ({ page }) => {
     await openStaffPage(page, '/admin/users', 768, 'tr');
