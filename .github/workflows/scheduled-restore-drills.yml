@@ -23,6 +23,7 @@ on:
     - cron: "12 6 * * 4"
     - cron: "17 6 * * 1"
     - cron: "17 6 * * 2"
+    - cron: "17 6 * * 5"
     - cron: "29 7 * * 1"
   workflow_dispatch:
     inputs:
@@ -58,7 +59,7 @@ jobs:
           CRON: ${{ github.event.schedule }}
         run: |
           set -euo pipefail
-          allowed='backup-restore-drill.yml restore-drill-01-procedure.yml backend-integration.yml security-ci.yml supply-chain.yml runtime-validation.yml staging-verification.yml runtime-baseline.yml chaos-validation.yml performance-smoke.yml dependency-vulnerability-report.yml'
+          allowed='backup-restore-drill.yml restore-drill-01-procedure.yml backend-integration.yml security-ci.yml supply-chain.yml runtime-validation.yml staging-verification.yml runtime-baseline.yml chaos-validation.yml performance-smoke.yml dependency-vulnerability-report.yml frontend-real-e2e.yml'
           children="${RUNNER_TEMP:-/tmp}/dispatched-runs.tsv"
           : > "$children"
           # The run a dispatch created: gh prints its URL. Without one, take the oldest
@@ -158,6 +159,10 @@ jobs:
           # Weekly report on known vulnerabilities in every npm and Maven package. Findings leave it green.
           if [ "$EVENT" = "workflow_dispatch" ] || [ "$CRON" = "29 7 * * 1" ]; then
             dispatch_one dependency-vulnerability-report.yml
+          fi
+          # The web app in a browser against the real services: the stack is built and started in the runner.
+          if [ "$EVENT" = "workflow_dispatch" ] || [ "$CRON" = "17 6 * * 5" ]; then
+            dispatch_one frontend-real-e2e.yml
           fi
           publish_children
           echo "Dispatch complete"

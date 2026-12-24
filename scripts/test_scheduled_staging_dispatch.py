@@ -224,6 +224,14 @@ class ScheduledStagingDispatchTest(unittest.TestCase):
         self.assertEqual([call["argv"] for call in calls],
                          [["workflow", "run", "dependency-vulnerability-report.yml", "--ref", "api"]])
 
+    def test_the_web_app_runs_against_the_real_services_every_week(self):
+        cron = "17 6 * * 5"
+        self.assertIn({"cron": cron}, self.dispatcher["on"]["schedule"])
+        result, calls = self.dispatch(event="schedule", cron=cron)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Without inputs it builds and tests the newest commit of api in the runner.
+        self.assertEqual([call["argv"] for call in calls], [["workflow", "run", "frontend-real-e2e.yml", "--ref", "api"]])
+
     @staticmethod
     def children_output(outputs):
         """The `children` job output as (workflow, run id, url) rows."""
