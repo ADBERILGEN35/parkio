@@ -82,6 +82,16 @@ describe('Brotli copies of the build', () => {
     }
   });
 
+  // Without the name of the encoding a browser would take the Brotli bytes for the script itself: a white page.
+  it('are named as Brotli by nginx, and the files themselves are not', () => {
+    const rule = /map \$uri \$parkio_asset_encoding \{\s*~(\S+) br;\s*default "";\s*\}/.exec(nginxConfig);
+    expect(rule, 'nginx.conf has no map that names the encoding').not.toBeNull();
+    const isCopy = new RegExp(rule![1]!);
+
+    expect(isCopy.test('/assets/main-1.js.br')).toBe(true);
+    expect(isCopy.test('/assets/main-1.js')).toBe(false);
+  });
+
   it.each([
     ['js', 'application/javascript'],
     ['css', 'text/css'],
