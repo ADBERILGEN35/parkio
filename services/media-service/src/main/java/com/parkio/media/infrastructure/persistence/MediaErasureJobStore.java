@@ -66,8 +66,13 @@ public class MediaErasureJobStore {
     public record Claim(UUID ackEventId, UUID token) {
     }
 
-    /** A media row of the user whose stored object is not yet confirmed gone. */
-    public record StoredMedia(UUID mediaId, String bucket, String objectKey) {
+    /** A media row of the user whose stored objects are not yet confirmed gone. */
+    public record StoredMedia(UUID mediaId, String bucket, String objectKey, String smallObjectKey) {
+
+        /** The photo and, if the row names one, its small copy. */
+        public List<String> objectKeys() {
+            return smallObjectKey == null ? List.of(objectKey) : List.of(objectKey, smallObjectKey);
+        }
     }
 
     /**
@@ -195,11 +200,12 @@ public class MediaErasureJobStore {
     /** Every media row the user still owns, whatever its status. */
     public List<StoredMedia> remainingMedia(UUID authUserId) {
         return jdbc.query("""
-                SELECT id, bucket_name, object_key FROM media_files
+                SELECT id, bucket_name, object_key, small_object_key FROM media_files
                 WHERE owner_user_id = ?
                 ORDER BY created_at, id
                 """, (rs, i) -> new StoredMedia(
-                        rs.getObject("id", UUID.class), rs.getString("bucket_name"), rs.getString("object_key")),
+                        rs.getObject("id", UUID.class), rs.getString("bucket_name"), rs.getString("object_key"),
+                        rs.getString("small_object_key")),
                 authUserId);
     }
 

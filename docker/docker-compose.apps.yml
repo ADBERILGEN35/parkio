@@ -562,11 +562,13 @@ services:
       PARKIO_MEDIA_MAX_IMAGE_PIXELS: ${PARKIO_MEDIA_MAX_IMAGE_PIXELS:-40000000}
       # Shorter side a spot photo must at least have (0 = off); same default as application.yml.
       PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE: ${PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE:-480}
-      # Upload slots, the wait for one, and uploads per account in 24 hours (0 = off). The service
+      # Upload slots, the wait for one, uploads per account in 24 hours (0 = off) and upload attempts per
+      # account in an hour, refused and repeated photos included (0 = off). The service
       # lowers the slots to what its memory and pool carry: 2 with the hosted-beta container (768m, heap 50%).
       PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT: ${PARKIO_MEDIA_UPLOAD_MAX_CONCURRENT:-2}
       PARKIO_MEDIA_UPLOAD_MAX_WAIT: ${PARKIO_MEDIA_UPLOAD_MAX_WAIT:-20s}
       PARKIO_MEDIA_UPLOAD_DAILY_LIMIT: ${PARKIO_MEDIA_UPLOAD_DAILY_LIMIT:-50}
+      PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS: ${PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS:-30}
       # Photos that never became a spot (D-E1): deleted after the retention once parking-service says
       # no spot uses them. Dry-run (the default) only counts; the owner switches it off after seeing
       # the first count. Same defaults as application.yml. An older media image ignores these. The dry

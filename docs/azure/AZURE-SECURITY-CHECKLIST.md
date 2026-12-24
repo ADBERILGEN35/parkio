@@ -51,7 +51,7 @@ Never print values in evidence or shell history.
 | JWT signing | `PARKIO_JWT_PRIVATE_KEY_PEM`, key id, additional public keys | publish old public key, rotate signer, drain access-token TTL, remove old key |
 | Gateway trust | internal current/accepted secrets | downstream accepts both, flip gateway, then remove old |
 | Databases | ten `POSTGRES_*_PASSWORD` values | rotate per service with maintenance validation |
-| Redis | `REDIS_PASSWORD` | coordinated service/Redis restart |
+| Redis | `REDIS_PASSWORD` | recreate Redis, gateway, auth and parking together |
 | MinIO | root user/password | rotate after off-host object export |
 | Waitlist privacy | `PARKIO_WAITLIST_HASH_SECRET` | rotation changes future HMAC linkage; document date |
 | Email | Resend API key, from/reply-to | revoke provider key and replace env |
