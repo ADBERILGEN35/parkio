@@ -268,7 +268,7 @@ link (below) follows the same rule.
 | Setting | Default | Above it |
 |---|---|---|
 | `parkio.auth.mail.daily-limit-per-address` | 5 mails to one address in any 24 hours, all kinds together | nothing is sent and the answer stays the same; the mailbox has a link that works, see below |
-| `parkio.auth.mail.hourly-limit` | 60 mails to all addresses in any hour | nothing is sent and the answer stays the same |
+| `parkio.auth.mail.hourly-limit` | 60 mails to all addresses in any hour, of which registrations may use 40, see below | nothing is sent and the answer stays the same |
 | `parkio.auth.registration.client-hourly-limit` | 20 registrations of one client address (an IPv6 /64) in any hour | `429 RATE_LIMITED` with `Retry-After`, before the address is looked up |
 
 `0` is no limit. The counts are rolling windows in Redis, shared by all instances and kept under keyed
@@ -277,8 +277,17 @@ it is taken back when the provider refuses it or cannot be reached, not when its
 the mail may have gone out then. A request whose mail was withheld starts no cooldown, and an
 account registered meanwhile gets its link by registering or asking again. An administrator who resends a
 verification mail does see the limit: `429 RATE_LIMITED` with `Retry-After`. Each withheld mail is one log line
-with a pseudonym of the address and one count in `email_withheld_total` (`limit="address"` or `"all"`);
-refused registrations count in `registration_client_limited_total`.
+with a pseudonym of the address and one count in `email_withheld_total` (`limit="address"`, or for the hour
+`"registrations"`, `"unverified"` or `"all"`); refused registrations count in `registration_client_limited_total`.
+
+Whoever makes up addresses can register them and then ask for more mails to each. That does not use up the hour
+for the others. How many mails may have gone out in the last hour, of all kinds together, for one more to go:
+
+| Asked for by | Fewer than | With the default |
+|---|---|---|
+| a registration, whatever it mails | two thirds of the limit | 40 |
+| an account whose address nobody has verified (a new verification link, a reset) | five sixths | 50 |
+| an account with a verified address (a reset), or an administrator who resends a verification mail | the limit | 60 |
 
 Whoever knows an address can use up its mails. That does not keep its owner out:
 

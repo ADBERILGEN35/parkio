@@ -63,10 +63,10 @@ public class GeocodingController {
             @RequestParam(value = "lat", required = false) String lat,
             @Parameter(description = NEAR_LNG_DOC, schema = @Schema(type = "number", format = "double"))
             @RequestParam(value = "lng", required = false) String lng) {
-        requireUserId(userId);
+        GeocodeCaller caller = GeocodeCaller.signedIn(requireUserId(userId));
         // Parsed here rather than by Spring, so only plain decimals pass, as on the public search.
         GeocodeNear near = GeocodeNear.parse(lat, lng);
-        GeocodeSearchOutcome outcome = geocodingService.search(query, limit, near, GeocodeCaller.SIGNED_IN);
+        GeocodeSearchOutcome outcome = geocodingService.search(query, limit, near, caller);
         return new GeocodeSearchResponse(
                 outcome.results().stream().map(GeocodeResultResponse::from).toList(), outcome.degraded());
     }

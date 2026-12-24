@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +40,7 @@ public class RedisMailBudget implements MailBudget {
     private final int dailyLimitPerAddress;
     private final int hourlyLimit;
     private final Counter withheldForTheAddress;
-    private final Counter withheldForAll;
+    private final Map<Asker, Counter> withheldForTheHour;
 
     public RedisMailBudget(StringRedisTemplate redis,
                            LoginThrottleKeys keys,
@@ -54,7 +55,11 @@ public class RedisMailBudget implements MailBudget {
         this.dailyLimitPerAddress = dailyLimitPerAddress;
         this.hourlyLimit = hourlyLimit;
         this.withheldForTheAddress = withheld(registry, "address");
-        this.withheldForAll = withheld(registry, "all");
+        this.withheldForTheHour = Map.of(
+                Asker.REGISTRATION, withheld(registry, "registrations"),
+                Asker.UNVERIFIED, withheld(registry, "unverified"),
+                Asker.VERIFIED, withheld(registry, "all"),
+                Asker.ADMIN, withheld(registry, "all"));
     }
 
     private static Counter withheld(MeterRegistry registry, String limit) {
@@ -65,8 +70,8 @@ public class RedisMailBudget implements MailBudget {
     }
 
     @Override
-    public Place take(String normalizedEmail, Mail mail) {
-        List<Limit> limits = limitsOf(normalizedEmail, mail);
+    public Place take(String normalizedEmail, Mail mail, Asker asker) {
+        List<Limit> limits = limitsOf(normalizedEmail, mail, asker);
         String event = UUID.randomUUID().toString();
         Answer answer;
         try {
@@ -77,18 +82,19 @@ public class RedisMailBudget implements MailBudget {
             return Place.WITHOUT_LIMITS;
         }
         if (answer.full() != null) {
-            boolean forAll = answer.full().key().equals(ALL_ADDRESSES);
-            (forAll ? withheldForAll : withheldForTheAddress).increment();
-            log.warn("Mail withheld, its limit is reached; limit={}, mail={}, emailRef={}, retryAfter={}",
-                    forAll ? hourlyLimit + " an hour to all" : dailyLimitPerAddress + " a day to one address",
-                    mail, keys.logPseudonym(normalizedEmail), answer.roomIn());
+            boolean forTheHour = answer.full().key().equals(ALL_ADDRESSES);
+            (forTheHour ? withheldForTheHour.get(asker) : withheldForTheAddress).increment();
+            log.warn("Mail withheld, its limit is reached; limit={}, mail={}, asker={}, emailRef={}, retryAfter={}",
+                    forTheHour ? shareOfTheHour(asker) + " of " + hourlyLimit + " an hour to all"
+                            : dailyLimitPerAddress + " a day to one address",
+                    mail, asker, keys.logPseudonym(normalizedEmail), answer.roomIn());
             throw new MailBudgetSpentException(answer.roomIn());
         }
         // The answer is about the first limit, and that is not the address's own when it has none.
         return new Place(dailyLimitPerAddress == 0 ? Duration.ZERO : answer.roomIn(), () -> takeBack(event, limits));
     }
 
-    private List<Limit> limitsOf(String normalizedEmail, Mail mail) {
+    private List<Limit> limitsOf(String normalizedEmail, Mail mail, Asker asker) {
         List<Limit> limits = new ArrayList<>();
         if (dailyLimitPerAddress > 0) {
             String address = PREFIX + keys.kid() + ":" + keys.digest(normalizedEmail);
@@ -102,9 +108,18 @@ public class RedisMailBudget implements MailBudget {
             }
         }
         if (hourlyLimit > 0) {
-            limits.add(new Limit(ALL_ADDRESSES, hourlyLimit, HOUR));
+            limits.add(new Limit(ALL_ADDRESSES, hourlyLimit, HOUR, shareOfTheHour(asker)));
         }
         return limits;
+    }
+
+    /** Parts of the limit and not numbers of their own, so that a lowered limit still lets every kind go out. */
+    private int shareOfTheHour(Asker asker) {
+        return switch (asker) {
+            case REGISTRATION -> hourlyLimit - hourlyLimit / 3;
+            case UNVERIFIED -> hourlyLimit - hourlyLimit / 6;
+            case VERIFIED, ADMIN -> hourlyLimit;
+        };
     }
 
     private void takeBack(String event, List<Limit> limits) {

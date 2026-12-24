@@ -2,6 +2,7 @@ package com.parkio.notification.infrastructure.metrics;
 
 import com.parkio.notification.infrastructure.persistence.jpa.InboxEventJpaRepository;
 import com.parkio.notification.infrastructure.persistence.jpa.OutboxEventJpaRepository;
+import com.parkio.platform.metrics.CachedCount;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;

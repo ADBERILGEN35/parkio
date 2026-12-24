@@ -1,16 +1,17 @@
 package com.parkio.parking.application.geocoding;
 
 import static com.parkio.parking.application.geocoding.GeocodeCaller.ANONYMOUS;
-import static com.parkio.parking.application.geocoding.GeocodeCaller.SIGNED_IN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.parkio.parking.application.geocoding.CarParkNames.Found;
+import com.parkio.parking.application.port.AccountSearchShare;
 import com.parkio.parking.application.port.AnonymousSearchShare;
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.application.port.GeocodingProvider;
@@ -44,11 +46,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class GeocodingServiceTest {
 
+    private static final UUID ACCOUNT = new UUID(0, 7);
+    private static final GeocodeCaller SIGNED_IN = GeocodeCaller.signedIn(ACCOUNT);
+
     @Mock
     private GeocodingProvider provider;
 
     @Mock
     private GeocodingCache cache;
+
+    @Mock
+    private AccountSearchShare accountShare;
 
     @Mock
     private AnonymousSearchShare anonymousShare;
@@ -61,15 +69,21 @@ class GeocodingServiceTest {
         lenient().when(carParkNames.find(any(), any(), any())).thenReturn(Found.NOTHING);
     }
 
+    @BeforeEach
+    void theShareOfTheAccountIsNotUsedUp() {
+        lenient().when(accountShare.take(any(), anyLong())).thenReturn(true);
+    }
+
     private GeocodingService service() {
-        return new GeocodingService(provider, cache, anonymousShare, carParkNames, new GeocodingProperties());
+        return new GeocodingService(provider, cache, accountShare, anonymousShare, carParkNames,
+                new GeocodingProperties());
     }
 
     private GeocodingService service(String countryCodes, String language) {
         GeocodingProperties properties = new GeocodingProperties();
         properties.getProvider().setCountryCodes(countryCodes);
         properties.getProvider().setLanguage(language);
-        return new GeocodingService(provider, cache, anonymousShare, carParkNames, properties);
+        return new GeocodingService(provider, cache, accountShare, anonymousShare, carParkNames, properties);
     }
 
     private static GeocodeResult sample() {
@@ -276,6 +290,47 @@ class GeocodingServiceTest {
         verifyNoInteractions(anonymousShare);
     }
 
+    // --- the share of an account ---
+
+    @Test
+    void aSearchBeyondTheShareOfTheAccountDoesNotReachTheProvider() {
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(accountShare.take(eq(ACCOUNT), anyLong())).thenReturn(false);
+
+        assertThat(service().search("Konak Pier", 5, null, SIGNED_IN)).isEqualTo(GeocodeSearchOutcome.unanswered());
+
+        verifyNoInteractions(provider);
+        verify(cache, never()).put(anyString(), anyList(), any());
+    }
+
+    @Test
+    void neitherAnAnswerFromTheCacheNorAVisitorUsesTheShareOfAnAccount() {
+        when(cache.get(anyString())).thenReturn(Optional.of(List.of(sample()))).thenReturn(Optional.empty());
+        when(anonymousShare.take()).thenReturn(true);
+
+        assertThat(service().search("Konak Pier", 5, null, SIGNED_IN).results()).containsExactly(sample());
+        service().search("Konak Pier", 5, null, ANONYMOUS);
+
+        verify(provider).search("Konak Pier", 5, null);
+        verifyNoInteractions(accountShare);
+    }
+
+    /** So a newer search can take the place of an older one, and never of itself. */
+    @Test
+    void bothRequestsOfASearchCarryItsNumberAndANewerSearchHasAHigherOne() {
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        when(provider.search(anyString(), anyInt(), isNull())).thenReturn(List.of());
+        GeocodingService service = service();
+
+        service.search("Alsncak", 5, null, SIGNED_IN);
+        service.search("nowhere place", 5, null, SIGNED_IN);
+
+        ArgumentCaptor<Long> numbers = ArgumentCaptor.forClass(Long.class);
+        verify(accountShare, times(3)).take(eq(ACCOUNT), numbers.capture());
+        assertThat(numbers.getAllValues().get(1)).isEqualTo(numbers.getAllValues().get(0));
+        assertThat(numbers.getAllValues().get(2)).isGreaterThan(numbers.getAllValues().get(1));
+    }
+
     // --- own car parks (DQ-5) and slips in the name of a place (DQ-9) ---
 
     private static final GeocodeResult CAR_PARK = new GeocodeResult("car-park:1", "Eski Salı Pazarı, Kadıköy, İstanbul",
@@ -320,6 +375,8 @@ class GeocodingServiceTest {
 
         assertThat(service().search("Eski Salı Pazarı", 5, null, SIGNED_IN)).isEqualTo(carParksOnly);
         assertThat(service().search("Eski Salı Pazarı", 5, null, ANONYMOUS)).isEqualTo(carParksOnly);
+        when(accountShare.take(any(), anyLong())).thenReturn(false);
+        assertThat(service().search("Eski Salı Pazarı", 5, null, SIGNED_IN)).isEqualTo(carParksOnly);
         verify(cache, never()).put(anyString(), anyList(), any());
     }
 
@@ -389,6 +446,20 @@ class GeocodingServiceTest {
 
         verify(cache, times(1)).get(anyString());
         verify(cache, never()).put(anyString(), anyList(), any());
+    }
+
+    @Test
+    void aCacheThatFallsSilentAfterItsAnswerIsWaitedForOnceToo() {
+        when(cache.get(anyString())).thenReturn(Optional.empty());
+        doThrow(new GeocodingCacheUnavailableException("silent", null)).when(cache).put(anyString(), anyList(), any());
+        when(provider.search("Taksm", 5, null)).thenReturn(List.of());
+        when(provider.search("Taksim", 5, null)).thenReturn(List.of(sample()));
+
+        assertThat(service().search("Taksm", 5, null, SIGNED_IN))
+                .isEqualTo(GeocodeSearchOutcome.answered(List.of(sample())));
+
+        verify(cache, times(1)).get(anyString());
+        verify(cache, times(1)).put(anyString(), anyList(), any());
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.metrics;
 
 import com.parkio.parking.domain.ParkingSpotStatus;
+import com.parkio.platform.metrics.CachedCount;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;

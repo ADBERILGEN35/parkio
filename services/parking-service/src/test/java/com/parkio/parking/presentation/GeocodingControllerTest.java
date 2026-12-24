@@ -37,6 +37,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class GeocodingControllerTest {
 
     private static final String USER_ID = UUID.randomUUID().toString();
+    private static final GeocodeCaller CALLER = GeocodeCaller.signedIn(UUID.fromString(USER_ID));
 
     private GeocodingService service;
     private MockMvc mockMvc;
@@ -53,7 +54,7 @@ class GeocodingControllerTest {
 
     @Test
     void returnsResultsWrappedInEnvelope() throws Exception {
-        when(service.search(any(), any(), any(), eq(GeocodeCaller.SIGNED_IN))).thenReturn(answered(List.of(
+        when(service.search(any(), any(), any(), eq(CALLER))).thenReturn(answered(List.of(
                 new GeocodeResult("123", "Konak Pier, İzmir", "Konak Pier", "Konak, İzmir", 38.42, 27.14))));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "Konak Pier").header("X-User-Id", USER_ID))
@@ -70,7 +71,7 @@ class GeocodingControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"Konak", "Alsancak", "Karşıyaka", "Vali Nevzat Ayaz Lisesi"})
     void commonTurkishPlaceQueriesReturnOkWhenProviderHasResults(String query) throws Exception {
-        when(service.search(any(), any(), any(), eq(GeocodeCaller.SIGNED_IN))).thenReturn(answered(List.of(
+        when(service.search(any(), any(), any(), eq(CALLER))).thenReturn(answered(List.of(
                 new GeocodeResult("tr-1", query + ", İzmir", query, "İzmir", 38.42, 27.14))));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", query).header("X-User-Id", USER_ID))
@@ -81,7 +82,7 @@ class GeocodingControllerTest {
 
     @Test
     void providerDegradationSurfacesAsEmptyResultsMarkedDegraded() throws Exception {
-        when(service.search(any(), any(), any(), eq(GeocodeCaller.SIGNED_IN)))
+        when(service.search(any(), any(), any(), eq(CALLER)))
                 .thenReturn(GeocodeSearchOutcome.unanswered());
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "nowhere").header("X-User-Id", USER_ID))
@@ -99,7 +100,7 @@ class GeocodingControllerTest {
 
     @Test
     void validationErrorMapsToBadRequest() throws Exception {
-        when(service.search(any(), any(), any(), eq(GeocodeCaller.SIGNED_IN)))
+        when(service.search(any(), any(), any(), eq(CALLER)))
                 .thenThrow(new IllegalArgumentException("Query must be 3–256 chars."));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "ab").header("X-User-Id", USER_ID))
@@ -111,17 +112,17 @@ class GeocodingControllerTest {
 
     @Test
     void withoutLatAndLngTheServiceGetsNoNearPoint() throws Exception {
-        when(service.search(any(), any(), any(), eq(GeocodeCaller.SIGNED_IN))).thenReturn(answered(List.of()));
+        when(service.search(any(), any(), any(), eq(CALLER))).thenReturn(answered(List.of()));
 
         mockMvc.perform(get("/api/v1/geocoding/search").param("q", "Konak Pier").header("X-User-Id", USER_ID))
                 .andExpect(status().isOk());
 
-        verify(service).search("Konak Pier", null, null, GeocodeCaller.SIGNED_IN);
+        verify(service).search("Konak Pier", null, null, CALLER);
     }
 
     @Test
     void latAndLngArePassedToTheServiceAsTheNearPoint() throws Exception {
-        when(service.search(any(), any(), any(), eq(GeocodeCaller.SIGNED_IN))).thenReturn(answered(List.of()));
+        when(service.search(any(), any(), any(), eq(CALLER))).thenReturn(answered(List.of()));
 
         mockMvc.perform(get("/api/v1/geocoding/search")
                         .param("q", "Konak Pier")
@@ -131,7 +132,7 @@ class GeocodingControllerTest {
                         .header("X-User-Id", USER_ID))
                 .andExpect(status().isOk());
 
-        verify(service).search("Konak Pier", 10, new GeocodeNear(38.4189, 27.1287), GeocodeCaller.SIGNED_IN);
+        verify(service).search("Konak Pier", 10, new GeocodeNear(38.4189, 27.1287), CALLER);
     }
 
     @ParameterizedTest

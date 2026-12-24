@@ -222,7 +222,8 @@ parkio:
       # Mails of all kinds together (verification, reset, registration): to one address in any 24 hours, and to all
       # addresses in any hour, so that nobody uses up what the mail provider sends for us in a day. Above either the
       # answer stays the same and nothing is sent; the link in an address's last mail works until the next mail can
-      # go out. 0 is no limit.
+      # go out. Registrations may use two thirds of the hour and mails for unverified addresses five sixths, so that
+      # made-up sign-ups leave the others their password resets. 0 is no limit.
       daily-limit-per-address: ${PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS:5}
       hourly-limit: ${PARKIO_AUTH_MAIL_HOURLY_LIMIT:60}
   gateway:

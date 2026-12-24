@@ -1,7 +1,6 @@
 package com.parkio.parking.application.geocoding;
 
 import static com.parkio.parking.application.geocoding.GeocodeCaller.ANONYMOUS;
-import static com.parkio.parking.application.geocoding.GeocodeCaller.SIGNED_IN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -45,6 +44,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 /** Searches by name in the car parks of the cities, with names, positions and districts of the real lists (DQ-5). */
 class CarParkNamesTest {
 
+    private static final GeocodeCaller SIGNED_IN = GeocodeCaller.signedIn(new UUID(0, 1));
     private static final GeocodeNear IZMIR = new GeocodeNear(38.4237, 27.1428);
     private static final GeocodeNear KADIKOY = new GeocodeNear(40.9901, 29.0290);
 
