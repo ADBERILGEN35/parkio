@@ -349,6 +349,20 @@ test.describe('Staff pages on phones and tablets', () => {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('button', { name: 'Vakayı aç' })).toBeFocused();
+    await page.route(
+      '**/moderation/spot-reviews/*/sharer-cases',
+      (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"code":"SERVICE_UNAVAILABLE"}' }),
+      { times: 1 },
+    );
+    await page.keyboard.press('Enter');
+
+    // It failed. The button that waited, disabled, had lost the keyboard: it goes on at the reason.
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(dialog.getByRole('combobox')).toBeFocused();
+    await expect(dialog.getByRole('combobox')).toHaveValue('SPAM_BEHAVIOR');
+    for (const button of await dialog.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
 
     const detail = page.getByRole('region', { name: 'Vaka detayı' });

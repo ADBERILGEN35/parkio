@@ -1,7 +1,7 @@
 import type { AuthRoleName, ModerationCase, SharerCaseLink, SpotReviewQueueItem } from '@parkio/types';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
@@ -86,6 +86,8 @@ function serveModeration({ cases = [spotCase], queue = [], links = {}, answer }:
   const known = [...cases, accountCase];
   const takeStep = async (request: Request, originCaseId: string | null) => {
     sent.push({ to: new URL(request.url).pathname.replace(/^.*\/moderation/, ''), body: await request.json() });
+    // As over a network: the answer comes after the page has drawn that it waits.
+    await delay(20);
     if (answer) return answer();
     const step = { ...link, originCaseId };
     stored[ACCOUNT_CASE_ID] = [step];
