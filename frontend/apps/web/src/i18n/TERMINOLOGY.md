@@ -90,6 +90,7 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 | Municipal facility | Belediye otoparkı, belediye tesisi | Municipal facility | |
 | A share (the act, or the shared spot) | Paylaşım | Share | |
 | View spot | Park yerini görüntüle | View spot | |
+| Directions (to a spot) | Yol tarifi | Directions | Opens the place in an external map. Only for a live spot of another driver. |
 | Verify a spot | Doğrula | Verify | |
 | Start a parking session | Park ettim | I parked | Saves where you parked, at your current location. Not "Buraya park et". |
 | Claim a spot, or park at a municipal facility | Buraya park ettim | I parked here | A claimed spot is then "alındı" (taken). |

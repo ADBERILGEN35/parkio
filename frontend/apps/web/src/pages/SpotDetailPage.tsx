@@ -37,6 +37,7 @@ import { InlineConfirmPanel } from '@/components/parking/InlineConfirmPanel';
 import { useNowTicker } from '@/components/parking/useNowTicker';
 import { CommunityWarningNote } from '@/components/product/CommunityWarningNote';
 import { RejectionFollowUp } from '@/components/product/RejectionFollowUp';
+import { SpotDirectionsButton } from '@/components/product/SpotDirectionsButton';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import {
   useOwnSpotQuery,
@@ -239,6 +240,7 @@ function TrustStatusPanel({
   distanceMeters: number | null;
 }) {
   const { t } = useTranslation('parking');
+  const isOwnSpot = useViewerOwnsSpot(spot);
   const freshness = showsFreshness(spot) ? getTrustFreshnessVisual(spot.updatedAt) : null;
   // A pending spot has not started its visibility window, so `expiresAt` is null —
   // showing it as a countdown would be a lie. A spot whose review failed never will.
@@ -293,6 +295,7 @@ function TrustStatusPanel({
       </p>
 
       <CommunityWarningNote spot={spot} className="mt-sm" />
+      {isOwnSpot === false ? <SpotDirectionsButton spot={spot} className="mt-md w-full" /> : null}
 
       {reviewFailed ? (
         // Not phrased as a rejection: the review did not finish in time, which is the

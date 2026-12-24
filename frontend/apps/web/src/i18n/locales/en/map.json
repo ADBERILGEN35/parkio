@@ -103,7 +103,9 @@
     "notListedFor": "Not listed for {{vehicle}}",
     "closeAria": "Close preview",
     "selectedAria": "Selected spot: {{address}}",
-    "viewSpotDetails": "View spot details"
+    "viewSpotDetails": "View spot details",
+    "directions": "Directions",
+    "directionsA11y": "Directions: opens the spot's location in an external maps app, in a new tab"
   },
   "sheet": {
     "handleAria": "Search results, {{state}}. Drag or use arrow keys to resize.",

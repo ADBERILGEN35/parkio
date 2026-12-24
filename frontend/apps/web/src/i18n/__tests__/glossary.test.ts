@@ -107,6 +107,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['auth:login.registerLink', 'Kayıt ol'],
     ['auth:authGate.register', 'Kayıt ol'],
     ['analytics:metricType.PARKING_CLAIMED', 'Park yeri alındı'],
+    ['map:preview.directions', 'Yol tarifi'],
   ])('names %s "%s"', (id, expected) => {
     expect(term(id)).toBe(expected);
   });
@@ -120,6 +121,7 @@ describe('Turkish voice and glossary (#680)', () => {
     ['common:enums.SUPER_ADMIN', 'Super admin'],
     ['common:pointSource.PENALTY_ILLEGAL_RISK', 'Penalty: rejected share'],
     ['admin:roles.SUPER_ADMIN', 'Super admin'],
+    ['map:preview.directions', 'Directions'],
   ])('names %s "%s" in English', (id, expected) => {
     expect(term(id, 'en')).toBe(expected);
   });
@@ -170,6 +172,7 @@ describe('accessible names (WCAG 2.5.3)', () => {
     ['map:parkingSession.complete.cta', 'map:parkingSession.complete.a11y'],
     ['map:parkingSession.cancel.cta', 'map:parkingSession.cancel.a11y'],
     ['map:municipal.detail.openInMaps', 'map:municipal.detail.openInMapsA11y'],
+    ['map:preview.directions', 'map:preview.directionsA11y'],
     ['map:assistant.entryPrompt', 'map:assistant.entryAria'],
     ['explore:contributeCta', 'explore:contributeCtaAria'],
     ['settings:parkingHistory.openMaps', 'settings:parkingHistory.openMapsA11y'],

@@ -953,6 +953,35 @@ describe('SpotDetailPage', () => {
     expect(screen.getByText('12 / 1000 characters')).toBeInTheDocument();
   });
 
+  it('opens the position of a live spot of another driver in a map (PG-1)', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    useSpotHandlers();
+    serveSpotWith({ viewerOwnsSpot: false });
+    renderSpotDetail();
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Directions/ }));
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      'https://www.openstreetmap.org/?mlat=41.01&mlon=29.02#map=18/41.01/29.02',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    open.mockRestore();
+  });
+
+  it.each([
+    ['the own spot', { viewerOwnsSpot: true }],
+    ['a spot that ended', { viewerOwnsSpot: false, status: 'EXPIRED' as const }],
+  ])('offers no way to %s (PG-1)', async (_, change) => {
+    useSpotHandlers();
+    serveSpotWith(change);
+    const { queryClient } = renderSpotDetail();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Test Street 1' })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole('button', { name: /directions/i })).not.toBeInTheDocument();
+  });
+
   it('re-requests the signed URL when "Refresh photo link" is clicked', async () => {
     let mediaCalls = 0;
     useMySpots();
