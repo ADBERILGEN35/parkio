@@ -37,7 +37,13 @@ import {
 import { MapListFallback } from '@/features/map/MapListFallback';
 import { searchAreaThresholdMeters } from '@/features/map/searchAreaThreshold';
 import { LOCATION_FIX_CURRENT_MS, LOCATION_REREAD_AFTER_MS } from '@/features/map/locationFreshness';
-import { COMMUNITY_SEARCH_RADIUS_METERS, COMMUNITY_SEARCH_RESULT_LIMIT } from '@/features/map/searchLimits';
+import {
+  COMMUNITY_SEARCH_RADIUS_METERS,
+  COMMUNITY_SEARCH_RESULT_LIMIT,
+  WIDER_SEARCH_RADIUS_METERS,
+  WIDER_SEARCH_ZOOM,
+} from '@/features/map/searchLimits';
+import { isFarFromCoveredCities } from '@/features/map/coveredCities';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import {
   areaStatusKey,
@@ -117,6 +123,9 @@ function mapBridgeErrorToCode(
   if (code.includes('timeout')) return 'timeout';
   return 'bridge_error';
 }
+
+/** The locate button over the empty sheet, until the sheet has said how high it is. */
+const FAB_ABOVE_EMPTY = 128;
 
 function isViewLimitCode(code: string | null): boolean {
   return Boolean(code && /VIEW/.test(code) && /LIMIT/.test(code));
@@ -225,6 +234,9 @@ export default function MapScreen() {
   // The search that listed the selected spot, and the one whose selected spot is gone (PG-24).
   const [selectionListedIn, setSelectionListedIn] = useState<string | null>(null);
   const [spotGoneIn, setSpotGoneIn] = useState<string | null>(null);
+  // The place that is searched wider (PG-7), and how high the empty sheet reaches.
+  const [widenedArea, setWidenedArea] = useState<string | null>(null);
+  const [areaStatusReach, setAreaStatusReach] = useState(0);
   // The place chosen from the search: marked on the map until another search or a clear.
   const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
@@ -322,11 +334,15 @@ export default function MapScreen() {
   const returnDistance = useQuery({ ...myPreferencesQueryOptions(), enabled: showReturnOutcome });
   const returnDistanceSettled =
     !showReturnOutcome || !returnDistance.isPending || returnDistance.fetchStatus === 'paused';
-  const communityRadius = assistant.destination
+  const usualRadius = assistant.destination
     ? ASSISTANT_RECOMMEND_RADIUS_METERS
     : showReturnOutcome
       ? (returnDistance.data?.preferredRadiusMeters ?? COMMUNITY_SEARCH_RADIUS_METERS)
       : COMMUNITY_SEARCH_RADIUS_METERS;
+  // Asked for one place: the next search starts with the usual distance again.
+  const areaKey = areaStatusKey(effectiveSearchCenter);
+  const widened = areaKey !== null && widenedArea === areaKey && !assistant.destination;
+  const communityRadius = widened ? WIDER_SEARCH_RADIUS_METERS : usualRadius;
   const nearby = useNearbySpots(
     returnDistanceSettled || assistant.destination ? effectiveSearchCenter : null,
     communityRadius,
@@ -346,7 +362,11 @@ export default function MapScreen() {
 
   const municipalNearby = useNearbyMunicipalFacilities(
     municipalLayerActive ? effectiveSearchCenter : null,
-    assistant.destination ? ASSISTANT_RECOMMEND_RADIUS_METERS : municipalRadiusMeters,
+    assistant.destination
+      ? ASSISTANT_RECOMMEND_RADIUS_METERS
+      : widened
+        ? WIDER_SEARCH_RADIUS_METERS
+        : municipalRadiusMeters,
     municipalResultLimit,
     { active: focused },
   );
@@ -479,7 +499,7 @@ export default function MapScreen() {
   // A selection whose item is not in a settled answer is closed, so it cannot reopen by itself
   // when a later search brings the item back.
   const spotsSettled = nearby.isSuccess && !nearby.isPlaceholderData && !nearby.isFetching;
-  const spotSearchKey = `${areaStatusKey(effectiveSearchCenter)}/${communityRadius}`;
+  const spotSearchKey = `${areaKey}/${communityRadius}`;
   if (selectedSpotId) {
     const isSelected = (spot: PublicSpot) => spot.id === selectedSpotId;
     const listedIn = `${spotSearchKey}/${selectedSpotId}`;
@@ -683,6 +703,22 @@ export default function MapScreen() {
     setViewCenter(target);
   }, [moveCamera]);
 
+  const searchWider = () => {
+    if (!effectiveSearchCenter) return;
+    setWidenedArea(areaKey);
+    moveCamera({ ...effectiveSearchCenter, zoom: WIDER_SEARCH_ZOOM });
+  };
+
+  const showCoveredCity = () => {
+    // A first position that arrives later must not take the map away again.
+    located.current = true;
+    pendingLocate.current = false;
+    setPickedPlace(null);
+    moveCamera({ ...DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM });
+    setSearchCenter(DEFAULT_MAP_CENTER);
+    setViewCenter(DEFAULT_MAP_CENTER);
+  };
+
   const clearPickedPlace = useCallback(() => {
     setPickedPlace(null);
     const position = location.position;
@@ -860,8 +896,19 @@ export default function MapScreen() {
     !selectedMunicipal &&
     !assistant.destination;
   // MMAP-18: closed for this search centre only; the locate button follows the sheet itself.
-  const areaStatus = useAreaStatusDismissal(areaStatusKey(effectiveSearchCenter));
+  const areaStatus = useAreaStatusDismissal(areaKey);
   const areaStatusShown = showEmptyCard && !areaStatus.dismissed;
+  const widerSearch = !widened
+    ? usualRadius < WIDER_SEARCH_RADIUS_METERS
+      ? 'offered'
+      : undefined
+    : nearby.isPlaceholderData
+      ? 'searching'
+      : 'empty';
+  const noCityNear =
+    effectiveSearchCenter !== null &&
+    municipalFacilitiesRaw.length === 0 &&
+    isFarFromCoveredCities(effectiveSearchCenter);
   const showBanner =
     Boolean(smartReturn.data?.enabled) &&
     (smartReturn.data?.todayStatus === 'LEFT_BY_CAR' ||
@@ -1078,7 +1125,10 @@ export default function MapScreen() {
 
       {!sheetOpen && !showRecommendations ? (
         <View
-          style={[styles.fabColumn, areaStatusShown && styles.fabAboveEmpty]}
+          style={[
+            styles.fabColumn,
+            areaStatusShown && { bottom: Math.max(FAB_ABOVE_EMPTY, areaStatusReach + 12) },
+          ]}
           pointerEvents="box-none"
           testID="map-locate-column"
         >
@@ -1098,6 +1148,10 @@ export default function MapScreen() {
         radiusLabel={radiusLabel}
         lastRefreshedAt={nearby.dataUpdatedAt ? new Date(nearby.dataUpdatedAt) : null}
         onShare={() => openShareSheet('map-empty-cta')}
+        wider={widerSearch}
+        onSearchWider={searchWider}
+        onShowCity={noCityNear ? showCoveredCity : undefined}
+        onReach={setAreaStatusReach}
         closeOnBack={focused}
         dismissed={areaStatus.dismissed}
         onDismiss={areaStatus.dismiss}
@@ -1213,5 +1267,4 @@ const styles = StyleSheet.create({
   topOverlay: { position: 'absolute', left: 12, right: 12, gap: 8 },
   municipalChrome: { gap: 8 },
   fabColumn: { position: 'absolute', right: 14, bottom: 24 },
-  fabAboveEmpty: { bottom: 128 },
 });

@@ -29,6 +29,7 @@ import {
 } from '@/features/map/discoveryQueryState';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { MunicipalFacilitySheet } from '@/features/map/MunicipalFacilitySheet';
+import { isFarFromCoveredCities } from '@/features/map/coveredCities';
 import { useLocation } from '@/features/map/hooks';
 import { promptLocationSettings } from '@/features/map/locationSettingsPrompt';
 import { LOCATION_FIX_CURRENT_MS } from '@/features/map/locationFreshness';
@@ -310,6 +311,15 @@ export function PublicExploreScreen() {
     }
   }, [applyDiscoveryOrigin, centreOn, userLocation]);
 
+  const showCoveredCity = useCallback(() => {
+    setLocateFailed(false);
+    setSelectedDestination(null);
+    // A first fix that arrives now no longer moves the search away from there.
+    setGpsAdopted(true);
+    applyDiscoveryOrigin(DEFAULT_MAP_CENTER);
+    centreOn(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
+  }, [applyDiscoveryOrigin, centreOn]);
+
   const locate = useCallback(async () => {
     // Only a denial that was already final: on iOS the first refusal in the system dialog makes
     // it final at once, and the settings would then follow that dialog straight away.
@@ -485,6 +495,7 @@ export function PublicExploreScreen() {
           onMunicipalHiddenPress={() => openAuthGate('municipal-hidden')}
           onCommunityPress={() => openAuthGate('community-teaser')}
           onRetry={() => void exploreQuery.refetch()}
+          onShowCity={isFarFromCoveredCities(discoveryOrigin) ? showCoveredCity : undefined}
         />
 
         {showDiscoveryChrome && movedAway ? (

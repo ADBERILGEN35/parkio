@@ -205,6 +205,31 @@ describe('PublicExploreScreen map behaviour', () => {
     );
   });
 
+  // PG-7: a visitor who looks for Ankara read "none here", and nowhere that data exists for two cities.
+  it('names the covered cities where a place far from them has nothing, and leads to İzmir', () => {
+    const cities = 'Otopark bilgileri şimdilik İzmir ve İstanbul için var.';
+    mockUseQuery.mockReturnValue(answer([]));
+    mockLocation = location({ status: 'unknown', position: null });
+    const view = renderWithProviders(<PublicExploreScreen />);
+    act(() => mockMapProps.onReady?.());
+    expect(screen.getByText(tr['publicExplore.summary.empty'])).toBeOnTheScreen();
+    expect(screen.queryByText(cities)).toBeNull();
+
+    act(() => mockOverlayProps.onPickPlace?.(farPlace));
+    expect(screen.getByText(cities)).toBeOnTheScreen();
+    mockMap.flyTo.mockClear();
+    fireEvent.press(screen.getByRole('button', { name: "İzmir'i göster" }));
+    expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(DEFAULT_MAP_CENTER));
+    expect(lastQueryOrigin()).toContain(String(DEFAULT_MAP_CENTER.lat));
+    expect(mockMap.setDestinationMarker).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByText(cities)).toBeNull();
+
+    // The first position arrives only now: the map stays where the visitor asked to be.
+    mockLocation = location();
+    view.rerender(<PublicExploreScreen />);
+    expect(lastQueryOrigin()).toContain(String(DEFAULT_MAP_CENTER.lat));
+  });
+
   it('centres a picked place and the user below the cards, as the fitted frame does', async () => {
     renderWithProviders(<PublicExploreScreen />);
     act(() => mockMapProps.onReady?.());

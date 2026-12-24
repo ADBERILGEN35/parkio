@@ -15,9 +15,11 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
-import { useT } from '@/i18n/LocaleProvider';
-import { formatClock } from '@/lib/time';
+import { useAnnounceOnIos } from '@/components/ui/announce';
+import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { formatClock, formatRadius } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
+import { WIDER_SEARCH_RADIUS_METERS } from './searchLimits';
 import { useCloseOnBack } from './useCloseOnBack';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -29,6 +31,16 @@ export interface MapAreaStatusSheetProps {
   radiusLabel: string | null;
   lastRefreshedAt: Date | null;
   onShare: () => void;
+  /**
+   * The wider search around the same place: on offer, on its way, or answered with nothing either.
+   * Absent where the usual search already reaches that far.
+   */
+  wider?: 'offered' | 'searching' | 'empty';
+  onSearchWider?: () => void;
+  /** Set far from the cities whose car parks the app knows: they are named, with the way to one. */
+  onShowCity?: () => void;
+  /** How far the sheet reaches up from the lower edge of the map, for the controls above it. */
+  onReach?: (height: number) => void;
   /** Android Back collapses the expanded sheet; false while the map is not on screen. */
   closeOnBack?: boolean;
   /** Closed by the user for this area (MMAP-18); see useAreaStatusDismissal. Own state when absent. */
@@ -62,12 +74,17 @@ export function MapAreaStatusSheet({
   radiusLabel,
   lastRefreshedAt,
   onShare,
+  wider,
+  onSearchWider,
+  onShowCity,
+  onReach,
   closeOnBack = true,
   dismissed: dismissedProp,
   onDismiss,
 }: MapAreaStatusSheetProps) {
   const theme = useTheme();
   const t = useT();
+  const { locale } = useLocale();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
@@ -80,6 +97,12 @@ export function MapAreaStatusSheet({
 
   const maxExpanded = Math.round(windowHeight * 0.42);
   const refreshedLabel = lastRefreshedAt ? formatClock(lastRefreshedAt) : null;
+  const lowerEdge = Math.max(insets.bottom, 8) + 8;
+  const widerRadius = formatRadius(WIDER_SEARCH_RADIUS_METERS, locale);
+  const widerFoundNothing =
+    wider === 'empty' ? t('map.empty.widerNone', { radius: widerRadius }) : null;
+  // The answer to the driver's press: said on both platforms, like every answer to an action.
+  useAnnounceOnIos(visible && !dismissed ? widerFoundNothing : null);
 
   if (!visible || dismissed) {
     return null;
@@ -101,11 +124,32 @@ export function MapAreaStatusSheet({
     else setDismissedHere(true);
   };
 
+  const size = expanded ? 'md' : 'sm';
+  const actions = (
+    <View style={styles.actions}>
+      {wider === 'offered' || wider === 'searching' ? (
+        <Button
+          label={t('map.empty.wider', { radius: widerRadius })}
+          size={size}
+          variant="tonal"
+          wrapLabel
+          loading={wider === 'searching'}
+          onPress={onSearchWider}
+        />
+      ) : null}
+      {onShowCity ? (
+        <Button label={t('map.empty.showCity')} size={size} variant="tonal" onPress={onShowCity} />
+      ) : null}
+      <Button label={t('map.empty.cta')} size={size} onPress={onShare} />
+    </View>
+  );
+
   return (
     <View
-      style={[styles.host, { bottom: Math.max(insets.bottom, 8) + 8 }]}
+      style={[styles.host, { bottom: lowerEdge }]}
       pointerEvents="box-none"
       testID="map-area-status-sheet"
+      onLayout={(event) => onReach?.(lowerEdge + event.nativeEvent.layout.height)}
     >
       <Glass
         radius={20}
@@ -125,8 +169,13 @@ export function MapAreaStatusSheet({
 
         <View style={styles.collapsedRow}>
           <View style={[styles.dot, { backgroundColor: theme.colors.tertiary }]} />
-          <AppText variant="bodySm" numberOfLines={expanded ? 3 : 2} style={styles.message}>
-            {t('map.empty.title')}
+          <AppText
+            variant="bodySm"
+            numberOfLines={expanded ? 3 : 2}
+            accessibilityLiveRegion={widerFoundNothing ? 'polite' : 'none'}
+            style={styles.message}
+          >
+            {widerFoundNothing ?? t('map.empty.title')}
           </AppText>
           <IconButton
             icon={expanded ? 'chevron-down' : 'chevron-up'}
@@ -145,13 +194,14 @@ export function MapAreaStatusSheet({
         </View>
 
         {!expanded ? (
-          <Button
-            label={t('map.empty.cta')}
-            size="sm"
-            block={false}
-            style={styles.compactCta}
-            onPress={onShare}
-          />
+          <>
+            {onShowCity ? (
+              <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
+                {t('map.empty.cities')}
+              </AppText>
+            ) : null}
+            {actions}
+          </>
         ) : (
           <View style={styles.expandedBody}>
             {/* The sheet takes less than half of the window: on a small phone its text scrolls. */}
@@ -163,7 +213,7 @@ export function MapAreaStatusSheet({
             >
               <AppText variant="titleMd">{t('map.empty.sectionTitle')}</AppText>
               <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
-                {t('map.empty.body')}
+                {t(onShowCity ? 'map.empty.cities' : 'map.empty.body')}
               </AppText>
               {radiusLabel ? (
                 <MetaRow icon="radar" label={t('map.empty.radius')} value={radiusLabel} />
@@ -172,7 +222,7 @@ export function MapAreaStatusSheet({
                 <MetaRow icon="clock-outline" label={t('map.empty.refreshed')} value={refreshedLabel} />
               ) : null}
             </ScrollView>
-            <Button label={t('map.empty.cta')} size="md" onPress={onShare} />
+            {actions}
           </View>
         )}
       </Glass>
@@ -216,9 +266,9 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     gap: 8,
   },
+  // No largest height: with large text the lines and the buttons need more room.
   collapsed: {
     minHeight: 88,
-    maxHeight: 110,
   },
   handleRow: {
     alignItems: 'center',
@@ -240,7 +290,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   message: { flex: 1 },
-  compactCta: { alignSelf: 'flex-start', marginLeft: 16 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   expandedBody: { gap: 10, paddingTop: 4, flexShrink: 1 },
   expandedText: { flexGrow: 0, flexShrink: 1 },
   expandedTextContent: { gap: 10 },

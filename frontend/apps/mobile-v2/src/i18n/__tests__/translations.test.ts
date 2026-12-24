@@ -68,6 +68,8 @@ describe('Turkish voice and glossary (#680)', () => {
       'auth.passwordTooLong',
       'apiError.PASSWORD_TOO_LONG',
       'map.municipal.filters.hint',
+      'map.empty.cities',
+      'map.empty.showCity',
     ]);
     // Words that read the same in both languages: the brand, vehicle classes and loanwords.
     // Units and initialisms ("{km} km", "AI") are shorter than three letters.

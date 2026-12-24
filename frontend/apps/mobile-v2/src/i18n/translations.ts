@@ -354,6 +354,10 @@ export const tr = {
   'map.empty.body':
     'Haritada otoparklar olabilir; topluluk henüz boş bir park yeri bildirmedi.',
   'map.empty.cta': 'Park yeri paylaş',
+  'map.empty.wider': 'Daha geniş ara ({radius})',
+  'map.empty.widerNone': '{radius} içinde de güncel boş yer bildirimi yok.',
+  'map.empty.cities': 'Otopark bilgileri şimdilik İzmir ve İstanbul için var.',
+  'map.empty.showCity': "İzmir'i göster",
   'map.empty.sectionTitle': 'Bölge durumu',
   'map.empty.expand': 'Genişlet',
   'map.empty.collapse': 'Daralt',
@@ -1677,6 +1681,10 @@ export const en: Record<TranslationKey, string> = {
   'map.empty.body':
     'Parking facilities may still exist here. The community has not shared an open spot yet.',
   'map.empty.cta': 'Share a spot',
+  'map.empty.wider': 'Search wider ({radius})',
+  'map.empty.widerNone': 'No open spots shared within {radius} either.',
+  'map.empty.cities': 'Car park information covers İzmir and İstanbul for now.',
+  'map.empty.showCity': 'Show İzmir',
   'map.empty.sectionTitle': 'Area status',
   'map.empty.expand': 'Expand',
   'map.empty.collapse': 'Collapse',
