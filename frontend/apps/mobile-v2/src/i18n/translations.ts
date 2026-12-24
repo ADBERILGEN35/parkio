@@ -62,6 +62,8 @@ export const tr = {
   'common.justNow': 'şimdi',
   'common.timeAgo': '{time} önce',
   'common.percent': '%{value}',
+  // For a value the server learned after this app was built, in a group without its own `UNKNOWN`.
+  'common.unknown': 'Bilinmiyor',
   'common.error.generic': 'Bir şeyler ters gitti. Lütfen tekrar deneyin.',
   'common.error.network': 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.',
   'common.error.timeout': 'İstek zaman aşımına uğradı. Lütfen tekrar deneyin.',
@@ -88,6 +90,8 @@ export const tr = {
   'status.FILLED': 'Dolu',
   'status.EXPIRED': 'Süresi doldu',
   'status.REJECTED': 'Reddedildi',
+  // `<group>.UNKNOWN`: shown for a value the server learned after this app was built (translate.ts).
+  'status.UNKNOWN': 'Durumu bilinmiyor',
 
   // ── Spot vehicle fit ─────────────────────────────────────────────────────
   'vehicle.SEDAN': 'Sedan',
@@ -96,6 +100,7 @@ export const tr = {
   'vehicle.VAN': 'Panelvan',
   'vehicle.MOTORCYCLE': 'Motosiklet',
   'vehicle.ANY': 'Tüm araçlar',
+  'vehicle.UNKNOWN': 'Başka araç türü',
   'vehicle.more': '+{count}',
   'vehicle.moreLabel': '{count} boyut daha',
 
@@ -112,6 +117,7 @@ export const tr = {
   'legal.LEGAL': 'Yasal görünüyor',
   'legal.UNCERTAIN': 'Belirsiz',
   'legal.ILLEGAL_OR_RISKY': 'Yasadışı veya riskli',
+  'legal.UNKNOWN': 'Yasal durumu bilinmiyor',
   'legal.advisory': 'Topluluk bildirimi — garanti değildir.',
 
   // ── Trust bands ──────────────────────────────────────────────────────────
@@ -596,6 +602,7 @@ export const tr = {
   'report.ABUSE_REPORT': 'Hakaret veya kötüye kullanım',
   // A case reason only moderation records, never offered to a reporter (#808).
   'report.AI_UNCERTAIN': 'Yapay zekâ karar veremedi',
+  'report.UNKNOWN': 'Başka bir neden',
 
   // ── Share wizard ─────────────────────────────────────────────────────────
   'share.title': 'Park yeri paylaş',
@@ -767,6 +774,7 @@ export const tr = {
   'impact.ledger.lost': '{points} puan düşüldü',
   'impact.roadmap.title': 'Seviye yol haritası',
   'impact.roadmap.perLevel': '{radius} · {results} sonuç · günde {views} görüntüleme',
+  'impact.source.UNKNOWN': 'Puan hareketi',
   'impact.source.PARKING_UPLOAD': 'Park yeri paylaşıldı',
   'impact.source.PARKING_VERIFIED': 'Park yeri doğrulandı',
   'impact.source.PARKING_CLAIMED': 'Park yeri alındı',
@@ -876,6 +884,7 @@ export const tr = {
   'reports.appeal.OPEN': 'İtiraz açık',
   'reports.appeal.ACCEPTED': 'İtiraz kabul edildi',
   'reports.appeal.REJECTED': 'İtiraz reddedildi',
+  'reports.appeal.UNKNOWN': 'İtiraz edildi',
   'reports.appeal.cta': 'İtiraz et',
   'reports.appeal.caseId': 'Vaka numarası',
   'reports.appeal.title': 'Karara itiraz edin',
@@ -887,6 +896,7 @@ export const tr = {
   'reports.target.PARKING_SPOT': 'Park yeri',
   'reports.target.USER': 'Kullanıcı',
   'reports.target.MEDIA': 'Fotoğraf',
+  'reports.target.UNKNOWN': 'Başka bir içerik',
 
   // ── Smart Return ─────────────────────────────────────────────────────────
   'smartReturn.title': 'Akıllı Dönüş',
@@ -1390,6 +1400,7 @@ export const en: Record<TranslationKey, string> = {
   'common.justNow': 'now',
   'common.timeAgo': '{time} ago',
   'common.percent': '{value}%',
+  'common.unknown': 'Unknown',
   'common.error.generic': 'Something went wrong. Please try again.',
   'common.error.network': 'Could not reach the server. Check your connection.',
   'common.error.timeout': 'The request timed out. Please try again.',
@@ -1413,6 +1424,7 @@ export const en: Record<TranslationKey, string> = {
   'status.FILLED': 'Filled',
   'status.EXPIRED': 'Expired',
   'status.REJECTED': 'Rejected',
+  'status.UNKNOWN': 'Status unknown',
 
   'vehicle.SEDAN': 'Sedan',
   'vehicle.HATCHBACK': 'Hatchback',
@@ -1420,6 +1432,7 @@ export const en: Record<TranslationKey, string> = {
   'vehicle.VAN': 'Van',
   'vehicle.MOTORCYCLE': 'Motorcycle',
   'vehicle.ANY': 'All vehicles',
+  'vehicle.UNKNOWN': 'Other vehicle type',
   'vehicle.more': '+{count}',
   // No plural forms here: "and 1 more" / "and 3 more" read right after the sizes before it.
   'vehicle.moreLabel': 'and {count} more',
@@ -1435,6 +1448,7 @@ export const en: Record<TranslationKey, string> = {
   'legal.LEGAL': 'Looks legal',
   'legal.UNCERTAIN': 'Uncertain',
   'legal.ILLEGAL_OR_RISKY': 'Illegal or risky',
+  'legal.UNKNOWN': 'Legal status unknown',
   'legal.advisory': 'Community-reported — not a guarantee.',
 
   'trust.UNTRUSTED': 'Untrusted',
@@ -1900,6 +1914,7 @@ export const en: Record<TranslationKey, string> = {
   'report.SPAM_BEHAVIOR': 'Spam',
   'report.ABUSE_REPORT': 'Abuse or harassment',
   'report.AI_UNCERTAIN': 'AI could not decide',
+  'report.UNKNOWN': 'Another reason',
 
   'share.title': 'Share a spot',
   'share.source.camera': 'Take a photo',
@@ -2062,6 +2077,7 @@ export const en: Record<TranslationKey, string> = {
   'impact.ledger.lost': '{points} points deducted',
   'impact.roadmap.title': 'Level roadmap',
   'impact.roadmap.perLevel': '{radius} · {results} results · {views} views a day',
+  'impact.source.UNKNOWN': 'Points update',
   'impact.source.PARKING_UPLOAD': 'Spot shared',
   'impact.source.PARKING_VERIFIED': 'Spot verified',
   'impact.source.PARKING_CLAIMED': 'Spot claimed',
@@ -2165,6 +2181,7 @@ export const en: Record<TranslationKey, string> = {
   'reports.appeal.OPEN': 'Appeal open',
   'reports.appeal.ACCEPTED': 'Appeal accepted',
   'reports.appeal.REJECTED': 'Appeal rejected',
+  'reports.appeal.UNKNOWN': 'Appealed',
   'reports.appeal.cta': 'Appeal',
   'reports.appeal.caseId': 'Case number',
   'reports.appeal.title': 'Appeal this decision',
@@ -2176,6 +2193,7 @@ export const en: Record<TranslationKey, string> = {
   'reports.target.PARKING_SPOT': 'Parking spot',
   'reports.target.USER': 'User',
   'reports.target.MEDIA': 'Photo',
+  'reports.target.UNKNOWN': 'Other content',
 
   'smartReturn.title': 'Smart Return',
   'smartReturn.loadError': 'Your Smart Return settings could not be loaded.',

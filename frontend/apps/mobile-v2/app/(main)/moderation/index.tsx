@@ -223,7 +223,13 @@ function CaseRow({
     <PressableScale scaleTo={0.98} onPress={onPress} accessibilityRole="button" accessibilityLabel={t(`report.${moderationCase.reason}`)}>
       <Card padding={14} style={styles.caseCard}>
         <View style={styles.caseHeader}>
-          <View style={[styles.severityDot, { backgroundColor: SEVERITY_COLOR[moderationCase.severity] }]} />
+          <View
+            style={[
+              styles.severityDot,
+              // A severity this build does not know gets the quiet colour.
+              { backgroundColor: SEVERITY_COLOR[moderationCase.severity] ?? SEVERITY_COLOR.LOW },
+            ]}
+          />
           <AppText variant="bodyMd" style={styles.caseReason} numberOfLines={1}>
             {t(`report.${moderationCase.reason}`)}
           </AppText>

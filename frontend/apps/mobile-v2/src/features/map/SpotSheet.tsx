@@ -147,7 +147,7 @@ function OpenSpotSheet({
           )}
         </View>
 
-        {spot.status === 'EXPIRED' ? null : (
+        {!live ? null : (
           <SpotActions
             spotId={spot.id}
             position={{ latitude: spot.latitude, longitude: spot.longitude }}

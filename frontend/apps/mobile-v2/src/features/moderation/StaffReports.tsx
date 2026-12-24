@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { isParkioApiError } from '@parkio/api-client';
-import type { ModerationReport } from '@parkio/types';
+import { isModerationCaseReason, type ModerationReport } from '@parkio/types';
 import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
@@ -13,7 +13,6 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
-import type { TranslationKey } from '@/i18n/translations';
 import { formatRelative } from '@/lib/time';
 import { moderationApi } from '@/services/api';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -82,10 +81,9 @@ function nextPage(lastPage: StaffReport[], pages: StaffReport[][]): number | und
   return lastPage.length >= STAFF_REPORTS_PAGE_SIZE ? pages.length : undefined;
 }
 
+/** Staff see a reason this build does not know as the server names it. */
 function reasonLabel(reason: string, t: ReturnType<typeof useT>): string {
-  const key = `report.${reason}` as TranslationKey;
-  const label = t(key);
-  return label === key ? reason : label;
+  return isModerationCaseReason(reason) ? t(`report.${reason}`) : reason;
 }
 
 /**
