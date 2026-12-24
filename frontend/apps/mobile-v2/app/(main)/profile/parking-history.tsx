@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { QueryFailureState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -74,11 +75,11 @@ export default function ParkingHistoryScreen() {
           <Skeleton height={64} radius={14} />
         </View>
       ) : showError ? (
-        <EmptyState
+        <QueryFailureState
+          state="error"
+          error={query.error}
           title={t('parkingSession.history.error')}
-          body={t('parkingSession.history.errorBody')}
-          ctaLabel={t('common.retry')}
-          onCtaPress={() => void history.refetch()}
+          onRetry={() => void history.refetch()}
         />
       ) : items.length === 0 ? (
         <EmptyState

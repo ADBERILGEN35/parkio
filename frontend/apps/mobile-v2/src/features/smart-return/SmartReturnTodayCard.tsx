@@ -10,7 +10,7 @@ import { formatClock } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   RETURN_STEP_MINUTES,
-  answerErrorKey,
+  answerErrorMessage,
   formatReturnMinutes,
   initialReturnMinutes,
   isSelectableReturnMinutes,
@@ -48,7 +48,7 @@ export function SmartReturnTodayCard({ settings }: { settings: SmartReturnSettin
       await send();
       onSaved?.();
     } catch (failure) {
-      setError(t(answerErrorKey(failure)));
+      setError(answerErrorMessage(failure, t));
     }
   };
 

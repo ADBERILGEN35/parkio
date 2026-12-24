@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { toParkioError } from '@parkio/api-client';
 import ParkingHistoryScreen from '../../../../app/(main)/profile/parking-history';
 import { parkingKeys } from '@/data/keys';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
+import { tr } from '@/i18n/translations';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { useAuthStore } from '@/state/authStore';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -105,6 +107,23 @@ describe('S1-P0-11 ParkingHistoryScreen', () => {
     });
     renderScreen(client);
     await waitFor(() => expect(screen.getByText('Geçmiş park oturumu yok')).toBeTruthy());
+  });
+
+  // CT-5: an answer of the server is not a lost connection.
+  it('says why the history could not load', async () => {
+    (api.parkingApi.getParkingSessionHistory as jest.Mock).mockRejectedValue(
+      toParkioError(503, {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Service unavailable.',
+        traceId: 'trace-503',
+        timestamp: '2026-12-24T00:00:00Z',
+      }),
+    );
+    renderScreen(client);
+    await waitFor(() => expect(screen.getByText('Park geçmişi alınamadı')).toBeTruthy());
+    expect(screen.getByText(new RegExp(tr['apiError.SERVICE_UNAVAILABLE']))).toBeTruthy();
+    expect(screen.queryByText(/Bağlantınızı/)).toBeNull();
+    expect(screen.getByText('Tekrar dene')).toBeTruthy();
   });
 
   it('opens individual delete confirmation and calls delete once on confirm', async () => {
