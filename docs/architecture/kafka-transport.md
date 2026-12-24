@@ -444,7 +444,8 @@ are tagged `integration`, so they are opt-in:
   by itself, and *Backend integration summary* fails unless the shards together
   ran every integration test exactly once. One shard runs a single
   class, auth-service's long `AccountExistenceTimingPostgresIT`, and another runs
-  that module without it. The nightly run on `api` runs them all in one job.
+  that module without it. A pull request that changes only other services or `docker/`
+  leaves that class to the nightly run on `api`, which runs them all in one job.
 
 ### Remaining integration-test backlog
 - Consumer-side ITs for the other live flows: parking→{notification, analytics, ai-validation},
