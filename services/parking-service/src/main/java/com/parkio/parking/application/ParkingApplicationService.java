@@ -181,6 +181,7 @@ public class ParkingApplicationService {
     private final OutcomeEvaluationTriggerPort outcomeTriggers;
     private final ExposureShadowOrchestrator exposureShadow;
     private final ParkingOwnerFence ownerFence;
+    private final AccountErasureHandler accountErasure;
     private final SpotRuleSettings rules;
     /** One transaction per spot of a moderation-timeout or expiry batch, so a spot that fails rolls back alone. */
     private final TransactionTemplate spotTransactions;
@@ -203,6 +204,7 @@ public class ParkingApplicationService {
                                      OutcomeEvaluationTriggerPort outcomeTriggers,
                                      ExposureShadowOrchestrator exposureShadow,
                                      ParkingOwnerFence ownerFence,
+                                     AccountErasureHandler accountErasure,
                                      SpotRuleSettings rules,
                                      PlatformTransactionManager transactionManager,
                                      Clock clock) {
@@ -221,6 +223,7 @@ public class ParkingApplicationService {
         this.outcomeTriggers = outcomeTriggers;
         this.exposureShadow = exposureShadow;
         this.ownerFence = ownerFence;
+        this.accountErasure = accountErasure;
         this.rules = Objects.requireNonNull(rules, "rules");
         this.spotTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.spotTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -1181,9 +1184,10 @@ public class ParkingApplicationService {
 
     /** One spot of an expiry batch, inside its own transaction. */
     private int expireClaimed(UUID spotId, Instant now) {
-        return spots.claimExpiredCandidate(spotId, now)
-                .map(spot -> expireIfElapsed(spot, now) ? 1 : 0)
-                .orElse(0);
+        boolean ended = spots.claimExpiredCandidate(spotId, now)
+                .map(spot -> expireIfElapsed(spot, now))
+                .orElseGet(() -> accountErasure.endElapsedSpotWithoutPhoto(spotId, now));
+        return ended ? 1 : 0;
     }
 
     /**

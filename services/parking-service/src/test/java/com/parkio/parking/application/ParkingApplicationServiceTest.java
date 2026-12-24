@@ -163,7 +163,7 @@ class ParkingApplicationServiceTest {
                 disabledExposureShadow(), new com.parkio.parking.application.port.ParkingOwnerFence() {
                     @Override public boolean admitWrite(java.util.UUID userId) { return !erasedUsers.contains(userId); }
                     @Override public void holdForErasure(java.util.UUID userId) {}
-                }, rules, transactionManager, clock);
+                }, mock(AccountErasureHandler.class), rules, transactionManager, clock);
     }
 
     /**
@@ -3105,8 +3105,8 @@ class ParkingApplicationServiceTest {
         @Override
         public Optional<ParkingSpot> claimExpiredCandidate(UUID id, Instant now) {
             if (unloadable.contains(id)) {
-                // What the persistence mapper throws for an open row with media_id NULL.
-                throw new NullPointerException("mediaId");
+                // What the persistence mapper throws for a row with an unknown vehicle type.
+                throw new IllegalArgumentException("No enum constant");
             }
             return findById(id).filter(spot -> isExpiredCandidate(spot, now));
         }

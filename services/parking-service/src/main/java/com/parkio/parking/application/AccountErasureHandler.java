@@ -10,7 +10,9 @@ import com.parkio.parking.domain.event.UserErasureRestoreAcknowledgedEvent;
 import com.parkio.parking.infrastructure.persistence.entity.ErasedUserTombstoneEntity;
 import com.parkio.parking.infrastructure.persistence.jpa.ErasedUserTombstoneJpaRepository;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -193,24 +195,48 @@ public class AccountErasureHandler {
                         + ") FOR UPDATE",
                 authUserId);
         for (Map<String, Object> row : open) {
-            UUID spotId = (UUID) row.get("id");
-            ParkingSpotStatus previous = ParkingSpotStatus.valueOf((String) row.get("status"));
-            ParkingSpotStatus ended = previous.endedByOwnerErasure();
-            if (previous.isPendingModeration()) {
-                jdbc.update("UPDATE parking_spots SET status = ?, "
-                        + "moderation_decided_at = GREATEST(moderation_decided_at, updated_at), "
-                        + "version = version + 1 WHERE id = ?", ended.name(), spotId);
-            } else {
-                jdbc.update("UPDATE parking_spots SET status = ?, expires_at = LEAST(expires_at, updated_at), "
-                        + "version = version + 1 WHERE id = ?", ended.name(), spotId);
-            }
-            jdbc.update("""
-                    INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, created_at)
-                    SELECT ?, s.id, ?, ?, ?, GREATEST(s.updated_at,
-                           (SELECT max(h.created_at) FROM parking_spot_status_history h WHERE h.spot_id = s.id))
-                           + interval '1 microsecond'
-                    FROM parking_spots s WHERE s.id = ?
-                    """, UUID.randomUUID(), previous.name(), ended.name(), REASON_OWNER_ERASED, spotId);
+            endOpenSpot((UUID) row.get("id"), ParkingSpotStatus.valueOf((String) row.get("status")));
         }
+    }
+
+    /**
+     * Ends a published spot without a photo whose time is up, as {@link #endOpenSpots} would have ended
+     * it. Only an erasure clears a photo; before it locked the taken spots too, it could leave a spot open
+     * that a driver gave back at the same moment. The domain cannot load such a row, so the expiry job
+     * cannot expire it like any other.
+     *
+     * @return whether it ended the spot; one that another transaction holds is left for a later run
+     */
+    @Transactional
+    public boolean endElapsedSpotWithoutPhoto(UUID spotId, Instant now) {
+        List<String> status = jdbc.queryForList(
+                "SELECT status FROM parking_spots WHERE id = ? AND media_id IS NULL AND status IN (" + OPEN_STATUSES
+                        + ") AND expires_at < ? FOR UPDATE SKIP LOCKED",
+                String.class, spotId, Timestamp.from(now));
+        if (status.isEmpty()) {
+            return false;
+        }
+        endOpenSpot(spotId, ParkingSpotStatus.valueOf(status.getFirst()));
+        log.warn("Ended an open spot without a photo spotId={}: its owner's account was erased", spotId);
+        return true;
+    }
+
+    private void endOpenSpot(UUID spotId, ParkingSpotStatus previous) {
+        ParkingSpotStatus ended = previous.endedByOwnerErasure();
+        if (previous.isPendingModeration()) {
+            jdbc.update("UPDATE parking_spots SET status = ?, "
+                    + "moderation_decided_at = GREATEST(moderation_decided_at, updated_at), "
+                    + "version = version + 1 WHERE id = ?", ended.name(), spotId);
+        } else {
+            jdbc.update("UPDATE parking_spots SET status = ?, expires_at = LEAST(expires_at, updated_at), "
+                    + "version = version + 1 WHERE id = ?", ended.name(), spotId);
+        }
+        jdbc.update("""
+                INSERT INTO parking_spot_status_history (id, spot_id, previous_status, new_status, reason, created_at)
+                SELECT ?, s.id, ?, ?, ?, GREATEST(s.updated_at,
+                       (SELECT max(h.created_at) FROM parking_spot_status_history h WHERE h.spot_id = s.id))
+                       + interval '1 microsecond'
+                FROM parking_spots s WHERE s.id = ?
+                """, UUID.randomUUID(), previous.name(), ended.name(), REASON_OWNER_ERASED, spotId);
     }
 }
