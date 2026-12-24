@@ -27,6 +27,7 @@ function defaultReturnFor(origin: ShareOrigin): ShareReturnHref {
     case 'my-spots':
       return '/(main)/(tabs)/my-spots';
     case 'map-empty-cta':
+    case 'just-left':
     case 'tab-bar':
     case 'unknown':
     default:

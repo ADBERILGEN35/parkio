@@ -280,6 +280,26 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
     expect(useParkedCarCopyStore.getState().copy?.placeName).toBe('Konak Pier');
   });
 
+  it('says which result is a car park, as the search of the map does', async () => {
+    searchPlaces.mockResolvedValue({
+      results: [
+        {
+          id: 'place-2',
+          primary: 'Bostanlı Katlı',
+          secondary: 'İzmir',
+          province: 'İzmir',
+          displayName: 'Bostanlı Katlı, İzmir',
+          lat: CAR.lat,
+          lng: CAR.lng,
+          kind: 'CAR_PARK',
+        },
+      ],
+    });
+    await parkWithoutPosition();
+    fireEvent.changeText(screen.getByLabelText('Adres veya yer ara'), 'Bostanlı');
+    expect(await screen.findByText('Otopark · İzmir')).toBeOnTheScreen();
+  });
+
   it('takes no text that is too long for the search, and says what to check when nothing is found', async () => {
     searchPlaces.mockResolvedValue({ results: [] });
     await parkWithoutPosition();

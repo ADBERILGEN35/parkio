@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +21,7 @@ import { useToast } from '@/providers/ToastProvider';
 import { useAuthStore } from '@/state/authStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import { usePlaceJustLeftStore } from '@/features/share/placeJustLeftStore';
 import { parkingApi } from '@/services/api';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatClock } from '@/lib/time';
@@ -57,6 +58,13 @@ export function ActiveParkingSessionBanner() {
     enabled: Boolean(userId),
   });
   const sessionId = query.data?.id ?? null;
+  const offerPlace = usePlaceJustLeftStore((s) => s.offer);
+  const forgetPlace = usePlaceJustLeftStore((s) => s.forget);
+  // When the driver said "I left"; null for "I already left", which can be a day ago.
+  const leftAtRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (sessionId) forgetPlace();
+  }, [forgetPlace, sessionId]);
   const onEnded = useCallback(
     (_op: TerminalParkingOp, result: ParkingSessionResponse) => {
       // The record of a claim says whether ending it took the claim back, whichever button ended it.
@@ -65,8 +73,12 @@ export function ActiveParkingSessionBanner() {
       } else if (result.claimUndoResult === 'SPOT_STAYS_TAKEN') {
         toast.show(t('parkingSession.cancel.spotStaysTaken'), 'neutral');
       }
+      // A claim that is taken back ends as cancelled: that place is somebody else's share again.
+      if (result.status === 'COMPLETED' && leftAtRef.current !== null) {
+        offerPlace(result, leftAtRef.current);
+      }
     },
-    [t, toast],
+    [offerPlace, t, toast],
   );
   const terminal = useTerminalParkingSession(sessionId, { onEnded });
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -411,6 +423,7 @@ export function ActiveParkingSessionBanner() {
         loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
         onConfirm={() => {
           setCompleteConfirmOpen(false);
+          leftAtRef.current = Date.now();
           void terminal.complete(session.id);
         }}
         onCancel={() => {
@@ -427,6 +440,7 @@ export function ActiveParkingSessionBanner() {
         loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
         onConfirm={() => {
           setStaleLeaveConfirmOpen(false);
+          leftAtRef.current = null;
           void terminal.complete(session.id);
         }}
         onCancel={() => {

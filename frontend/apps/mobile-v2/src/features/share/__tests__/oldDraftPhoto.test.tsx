@@ -89,6 +89,19 @@ async function publish(): Promise<unknown> {
   return failure;
 }
 
+/** The app starts again: only what the draft has saved is left. */
+async function restart(atThatMinute: number) {
+  await act(async () => undefined);
+  const stored = new Map(mockFiles);
+  await act(async () => {
+    useShareDraftStore.setState(useShareDraftStore.getInitialState(), true);
+    mockFiles.clear();
+    stored.forEach((value, key) => mockFiles.set(key, value));
+    atMinute(atThatMinute);
+    await state().hydrate();
+  });
+}
+
 const TOO_OLD = /30 dakikadan eski/;
 
 /**
@@ -152,6 +165,39 @@ describe('a draft whose photo is more than 30 minutes old', () => {
     expect(state().location).toEqual({ latitude: 38.43, longitude: 27.15 });
   });
 
+  it('takes the place just left with it, which is as old', async () => {
+    state().setLocation({ latitude: 38.43, longitude: 27.15 }, { source: 'just-left' });
+    atMinute(31);
+
+    const failure = await publish();
+    act(() => void publishErrorMessage(failure, t));
+
+    expect(state().location).toBeNull();
+  });
+
+  it.each([
+    ['keeps', 29, { latitude: 38.43, longitude: 27.15 }],
+    ['loses', 31, null],
+  ])('%s its pin on the place just left when a photo comes %d minutes after that, also after a restart', async (_verb, minute, pin) => {
+    state().setLocation({ latitude: 38.43, longitude: 27.15 }, { source: 'just-left', leftAt: START });
+    await restart(20);
+    atMinute(minute);
+    state().setPhoto({ uri: 'file://another.jpg', width: 10, height: 10 });
+
+    expect(state().location).toEqual(pin);
+  });
+
+  it.each([
+    ['by hand', () => state().setLocation({ latitude: 38.43, longitude: 27.15 }, { manual: true })],
+    ['with an address', () => state().pickAddress('Alsancak, İzmir', { latitude: 38.43, longitude: 27.15 })],
+  ])('keeps a pin the driver placed %s when another photo is taken', (_how, place) => {
+    place();
+    atMinute(31);
+    state().setPhoto({ uri: 'file://another.jpg', width: 10, height: 10 });
+
+    expect(state().location).toEqual({ latitude: 38.43, longitude: 27.15 });
+  });
+
   it('is published in time, and its lost answer can be asked for a few minutes longer', async () => {
     atMinute(29);
     await publish();
@@ -168,15 +214,7 @@ describe('a draft whose photo is more than 30 minutes old', () => {
   });
 
   it('is offered after a restart only with a new photo', async () => {
-    await act(async () => undefined);
-    const stored = new Map(mockFiles);
-    await act(async () => {
-      useShareDraftStore.setState(useShareDraftStore.getInitialState(), true);
-      mockFiles.clear();
-      stored.forEach((value, key) => mockFiles.set(key, value));
-      atMinute(31);
-      await state().hydrate();
-    });
+    await restart(31);
     expect(state().resumableDraft).toBe(true);
     act(() => useShareSheetStore.getState().open('tab-bar'));
     renderWithProviders(

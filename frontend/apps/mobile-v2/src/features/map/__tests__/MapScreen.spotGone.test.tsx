@@ -260,6 +260,8 @@ describe('MapScreen when the chosen spot leaves the results', () => {
 
       await act(async () => answer.ok());
       await waitFor(() => expect(mockToast).toHaveBeenCalledWith('İyi park etmeler! +10 puan', 'success'));
+      // The claim counts as on its way until just after its message; a card could only come then.
+      await act(async () => void (await new Promise((done) => setTimeout(done, 20))));
       if (!mapFirst) leaveOut();
       expect(screen.queryByText('Synthetic street near')).toBeNull();
       expect(screen.queryByText(GONE)).toBeNull();

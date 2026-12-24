@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { removeJson, writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import { LocationStep } from '../steps/LocationStep';
@@ -59,6 +60,8 @@ describe('LocationStep when the first GPS fix arrives late', () => {
     useShareDraftStore.getState().reset();
   });
 
+  afterEach(() => removeJson('locale'));
+
   // MM-4: the tip of the drawn pin is 22/24 down its icon; the stored point is the map's centre.
   it('draws the tip of the pin on the point that is stored', async () => {
     renderWithProviders(<LocationStep />);
@@ -108,6 +111,23 @@ describe('LocationStep when the first GPS fix arrives late', () => {
     renderWithProviders(<LocationStep />);
     await flush();
     expect(screen.getByText('Pin seçtiğiniz adrese taşındı')).toBeTruthy();
+  });
+
+  it.each([
+    ['tr', 'Ayrıldığınız park yeri', 'Pin elle düzeltildi'],
+    ['en', 'The spot you just left', 'Pin adjusted manually'],
+  ])('says that the pin stands on the place just left, until it is moved (%s)', async (locale, words, moved) => {
+    await writeJson('locale', locale);
+    useShareDraftStore.getState().setLocation({ latitude: 38.41, longitude: 27.12 }, { source: 'just-left' });
+    renderWithProviders(<LocationStep />);
+    await flush();
+    expect(await screen.findByText(words)).toBeTruthy();
+    // No position is asked for: the driver may stand somewhere else by now.
+    expect(mockDevice.pending).toHaveLength(0);
+
+    act(() => mockDevice.onMoveEnd?.({ lat: 38.4102, lng: 27.1201, byGesture: true }));
+    expect(screen.getByText(moved)).toBeTruthy();
+    expect(useShareDraftStore.getState().manualLocationEdited).toBe(true);
   });
 
   it('shows the accuracy again after "Konumuma git" when it did not change', async () => {

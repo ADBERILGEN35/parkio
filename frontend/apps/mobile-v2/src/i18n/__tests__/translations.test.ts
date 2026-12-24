@@ -193,7 +193,7 @@ describe('Turkish voice and glossary (#680)', () => {
     // The trust score belongs to a person; a spot has its own reliability.
     expect(tr['mySpots.confidence']).not.toMatch(/Güven puanı/);
     expect(Object.entries(tr).filter(([, value]) => /arabayla|migrasyon/iu.test(value))).toEqual([]);
-    // Every button that tries again reads "Tekrar dene", for the screen reader too.
+    // No button says "Yeniden dene" beside "Tekrar dene", for the screen reader too.
     expect(Object.entries(tr).filter(([, value]) => /yeniden dene$/iu.test(value))).toEqual([]);
     expect(tr['impact.stat.dailyViews']).toBe('günlük görüntüleme');
     // The percent sign comes before the number in Turkish.
