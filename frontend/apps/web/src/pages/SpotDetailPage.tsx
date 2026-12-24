@@ -201,29 +201,20 @@ const LEGAL_STATUS_TONES: Record<LegalStatus, BadgeTone> = {
 function PremiumSection({
   title,
   icon,
-  description,
   children,
   className,
 }: {
   title: string;
   icon?: string;
-  description?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <Surface level="raised" className={cn('rounded-3xl p-lg', className)}>
-      <div className="mb-md flex flex-wrap items-start justify-between gap-sm">
-        <div className="min-w-0">
-          <h2 className="m-0 flex items-center gap-sm text-title-lg text-on-surface">
-            {icon ? <Icon name={icon} className="text-primary tight:hidden" /> : null}
-            <span className="min-w-0">{title}</span>
-          </h2>
-          {description ? (
-            <p className="m-0 mt-xs text-body-md text-on-surface-variant">{description}</p>
-          ) : null}
-        </div>
-      </div>
+      <h2 className="m-0 mb-md flex items-center gap-sm text-title-lg text-on-surface">
+        {icon ? <Icon name={icon} className="text-primary tight:hidden" /> : null}
+        <span className="min-w-0">{title}</span>
+      </h2>
       {children}
     </Surface>
   );
@@ -375,11 +366,6 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
   // The answer may carry the same address (links are signed for a window): forget that it failed, so
   // the photo is asked for again.
   const retry = () => void mediaQuery.refetch().then(() => setFailedUrl(null));
-  // The photo on screen stays as it is, so a press that failed says so.
-  const refreshLink = () =>
-    void mediaQuery.refetch().then(({ isError }) => {
-      if (isError) showError(t('spotDetail.photoRefreshFailed'));
-    });
   // The first failure is usually an expired link: ask for a fresh one once, then show the retry.
   const autoRefreshedRef = useRef(false);
   const onImageError = (url: string) => {
@@ -414,26 +400,12 @@ function SpotPhotoHero({ spotId }: { spotId: string }) {
           />
         </div>
       ) : (
-        <>
-          <img
-            src={mediaQuery.data.accessUrl}
-            onError={() => onImageError(mediaQuery.data.accessUrl)}
-            alt={t("spotDetail.photoAlt")}
-            className="aspect-[4/3] w-full bg-surface-container object-cover md:aspect-[16/9]"
-          />
-          <div className="glass-panel flex flex-wrap items-center justify-between gap-sm border-t border-outline-variant/10 px-lg py-md">
-            <p className="m-0 text-label-sm text-on-surface-variant">
-              {t('spotDetail.photoExpires', { time: formatInstant(mediaQuery.data.expiresAt) })}
-            </p>
-            <Button
-              variant="secondary"
-              onClick={refreshLink}
-              disabled={mediaQuery.isFetching}
-            >
-              {mediaQuery.isFetching ? t('spotDetail.refreshing') : t('spotDetail.refreshPhoto')}
-            </Button>
-          </div>
-        </>
+        <img
+          src={mediaQuery.data.accessUrl}
+          onError={() => onImageError(mediaQuery.data.accessUrl)}
+          alt={t("spotDetail.photoAlt")}
+          className="aspect-[4/3] w-full bg-surface-container object-cover md:aspect-[16/9]"
+        />
       )}
     </section>
   );
@@ -455,9 +427,6 @@ function SpotOverviewSection({ spot }: { spot: PublicSpot }) {
       <div className="flex flex-col gap-sm">
         <DetailRow label={t("spotDetail.address")}>{spot.addressText ?? '—'}</DetailRow>
         <DetailRow label={t("spotDetail.description")}>{spot.description ?? '—'}</DetailRow>
-        <DetailRow label={t("spotDetail.coordinates")}>
-          {spot.latitude}, {spot.longitude}
-        </DetailRow>
       </div>
     </PremiumSection>
   );
@@ -516,11 +485,7 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation('parking');
 
   return (
-    <PremiumSection
-      title={t("spotDetail.communitySignal")}
-      icon="groups"
-      description={t("spotDetail.communitySignalDesc")}
-    >
+    <PremiumSection title={t("spotDetail.communitySignal")} icon="groups">
       <div className="flex flex-col gap-sm">
         <SignalRow icon="update" label={t("spotDetail.lastUpdated")} value={formatInstant(spot.updatedAt)} />
         <SignalRow icon="add_circle" label={t("spotDetail.created")} value={formatInstant(spot.createdAt)} />
@@ -534,9 +499,6 @@ function CommunitySignalSection({ spot }: { spot: PublicSpot }) {
           }
         />
       </div>
-      <p className="m-0 mt-md text-label-sm text-on-surface-variant">
-        {t('spotDetail.freshnessNote')}
-      </p>
     </PremiumSection>
   );
 }
@@ -558,11 +520,7 @@ function SignalRow({ icon, label, value }: { icon: string; label: string; value:
 function SpotMapSection({ spot }: { spot: PublicSpot }) {
   const { t } = useTranslation('parking');
   return (
-    <PremiumSection
-      title={t("spotDetail.location")}
-      icon="location_on"
-      description={t("spotDetail.locationDesc")}
-    >
+    <PremiumSection title={t("spotDetail.location")} icon="location_on">
       <div className="overflow-hidden rounded-3xl shadow-deep ring-1 ring-outline-variant/20">
         <SpotMap
           latitude={spot.latitude}

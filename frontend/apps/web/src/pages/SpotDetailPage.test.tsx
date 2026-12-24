@@ -4,7 +4,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { parkingKeys } from '@/data/keys';
 import i18n from '@/i18n';
@@ -855,7 +854,6 @@ describe('SpotDetailPage', () => {
     });
 
     it('keeps a photo on screen when only its link could not be renewed', async () => {
-      const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
       useSpotHandlers();
       let linkCalls = 0;
       server.use(
@@ -866,18 +864,14 @@ describe('SpotDetailPage', () => {
             : HttpResponse.json(apiErrorBody('MEDIA_ACCESS_UNAVAILABLE', 'Media unavailable'), { status: 503 });
         }),
       );
-      renderSpotDetail();
+      const { queryClient } = renderSpotDetail();
       const shown = await screen.findByRole('img', { name: 'Parking spot' });
 
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh photo link' }));
+      await act(() => queryClient.refetchQueries({ queryKey: parkingKeys.spotMediaAccessUrl(SPOT_ID) }));
 
-      await waitFor(() => expect(linkCalls).toBe(2));
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh photo link' })).toBeEnabled());
+      expect(linkCalls).toBe(2);
       expect(photo()).toBe(shown);
       expect(screen.queryByText('The photo is temporarily unavailable.')).not.toBeInTheDocument();
-      // The photo says nothing about the press that failed.
-      expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't refresh the photo link.");
-      showError.mockRestore();
     });
   });
 
@@ -953,6 +947,18 @@ describe('SpotDetailPage', () => {
     expect(screen.getByText('12 / 1000 characters')).toBeInTheDocument();
   });
 
+  it('describes the spot, not how the page works (PG-8)', async () => {
+    useSpotHandlers();
+    renderSpotDetail();
+
+    expect(await screen.findByRole('img', { name: 'Parking spot' })).toBeInTheDocument();
+    expect(await screen.findByTestId('spot-map')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /photo link/i })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(
+      /photo link|41\.01|verification history|record was last updated|on the main map/i,
+    );
+  });
+
   it('opens the position of a live spot of another driver in a map (PG-1)', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     useSpotHandlers();
@@ -982,29 +988,6 @@ describe('SpotDetailPage', () => {
     expect(screen.queryByRole('button', { name: /directions/i })).not.toBeInTheDocument();
   });
 
-  it('re-requests the signed URL when "Refresh photo link" is clicked', async () => {
-    let mediaCalls = 0;
-    useMySpots();
-    server.use(
-      http.get(`${API_BASE}/parking/spots/${SPOT_ID}`, () => HttpResponse.json(spot)),
-      http.get(`${API_BASE}/parking/spots/${SPOT_ID}/media-access-url`, () => {
-        mediaCalls += 1;
-        return HttpResponse.json({
-          spotId: SPOT_ID,
-          mediaId: spot.mediaId,
-          accessUrl: 'https://signed.example/photo.jpg',
-          expiresAt: '2026-06-11T10:05:00Z',
-        });
-      }),
-    );
-
-    renderSpotDetail();
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole('button', { name: 'Refresh photo link' }));
-
-    await waitFor(() => expect(mediaCalls).toBe(2));
-  });
 });
 
 /** Serves the spot page's spot with these fields changed. */
