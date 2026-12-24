@@ -58,11 +58,11 @@
   "errorBoundary": {
     "reloading": "Uygulama yenileniyor…",
     "title": "Bir şeyler ters gitti",
-    "description": "Uygulamayı güvenli şekilde çalıştıramadık. Uygulamayı yenileyin veya kararlı bir başlangıç noktasına dönüp tekrar deneyin.",
+    "description": "Beklenmeyen bir hata oluştu. Sayfayı yenileyip yeniden deneyin.",
     "reload": "Yenile",
     "goToMap": "Haritaya git",
     "goToLogin": "Giriş yap",
-    "shareTrace": "Destek ile iletişime geçerken bu tanılama kimliğini paylaşın."
+    "shareTrace": "Bize yazarsanız ({{email}}) bu kodu da ekleyin."
   },
   "enums": {
     "ACTIVE": "Aktif",

@@ -107,7 +107,7 @@ describe('GamificationPage', () => {
   });
 
   it.each([
-    ['tr', '.', ['Toplam 110.100 puan', 'Sonraki seviyeye 18.300 puan (10)', 'Sonraki seviyeye 110.100 / 128.400 puan.', '+1.200', '10.000 m']],
+    ['tr', '.', ['Toplam 110.100 puan', '10. seviyeye 18.300 puan kaldı', 'Sonraki seviyeye 110.100 / 128.400 puan.', '+1.200', '10.000 m']],
     ['en', ',', ['110,100 total points', '18,300 pts to level 10', '110,100 / 128,400 points toward the next level.', '+1,200', '10,000 m']],
   ] as const)('groups the digits of long numbers (%s)', async (locale, mark, texts) => {
     await withLocale(locale);

@@ -960,6 +960,15 @@ describe('SpotDetailPage', () => {
     );
   });
 
+  // It is the judgement of the driver who shared it, whichever it is.
+  it.each(['LEGAL', 'UNCERTAIN'] as const)('says that a legal status of %s is no guarantee', async (legalStatus) => {
+    useSpotHandlers();
+    serveSpotWith({ legalStatus });
+    renderSpotDetail();
+
+    expect(await screen.findByText('Community-reported — not a guarantee.')).toBeInTheDocument();
+  });
+
   it('opens the position of a live spot of another driver in a map (PG-1)', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     useSpotHandlers();

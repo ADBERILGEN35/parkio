@@ -51,7 +51,7 @@ describe('ErrorBoundary', () => {
 
     expect(screen.getByRole('heading', { name: /something went wrong/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /reload app/i })).toBeInTheDocument();
-    expect(screen.getByText(/share this diagnostic id/i)).toBeInTheDocument();
+    expect(screen.getByText('If you write to us (info@parkio.dev), add this code.')).toBeInTheDocument();
     expect(reportFrontendError).toHaveBeenCalled();
   });
 
@@ -202,7 +202,7 @@ describe('ErrorBoundary', () => {
     );
 
     expect(screen.getByRole('heading', { name: /something went wrong/i })).toBeInTheDocument();
-    expect(screen.getByText(/share this diagnostic id/i)).toBeInTheDocument();
+    expect(screen.getByText('If you write to us (info@parkio.dev), add this code.')).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });

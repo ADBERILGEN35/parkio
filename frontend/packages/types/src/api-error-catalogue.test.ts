@@ -7,4 +7,9 @@ describe('error catalogue texts', () => {
     expect(apiErrorMessage('CASE_NOT_APPEALABLE', 'tr')).toBe('Bu karara itiraz edilemez.');
     expect(apiErrorMessage('CASE_NOT_APPEALABLE', 'en')).toBe('This decision cannot be appealed.');
   });
+
+  it('says of a missing thing what may have happened to it, not that a "resource" is missing', () => {
+    expect(apiErrorMessage('NOT_FOUND', 'tr')).toBe('Aradığınız şey bulunamadı. Silinmiş ya da taşınmış olabilir.');
+    expect(apiErrorMessage('NOT_FOUND', 'en')).toBe('We could not find this. It may have been deleted or moved.');
+  });
 });
