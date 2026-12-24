@@ -1,13 +1,15 @@
 import React from 'react';
-import { act, fireEvent, screen } from '@testing-library/react-native';
-import type { PublicSpot } from '@parkio/types';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import type { ParkingSessionResponse, PublicSpot } from '@parkio/types';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
 const mockNearbySpots = jest.fn();
 const mockFlyTo = jest.fn();
 const mockMapProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
 const mockOverlayProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
-const mockActionProps: { current: { onClaimed?: () => void } } = { current: {} };
+const mockSession: { current: ParkingSessionResponse | null } = { current: null };
+const mockClaimSpot = jest.fn();
+const mockToast = jest.fn();
 
 jest.mock('@/config/env', () => ({
   appConfig: {
@@ -81,12 +83,6 @@ jest.mock('@/features/map/hooks', () => ({
   useNearbySpots: (...args: unknown[]) => mockNearbySpots(...args),
   useNearbyMunicipalFacilities: () => ({ data: undefined, isSuccess: false, fetchStatus: 'idle' }),
 }));
-jest.mock('@/features/spots/SpotActions', () => ({
-  SpotActions: (props: typeof mockActionProps.current) => {
-    mockActionProps.current = props;
-    return null;
-  },
-}));
 jest.mock('@/features/spots/useSpotPhoto', () => ({
   useSpotPhoto: () => ({ data: null, isError: false, refetch: jest.fn() }),
 }));
@@ -103,11 +99,16 @@ jest.mock('@/features/smart-return/MorningPromptModal', () => ({ MorningPromptMo
 jest.mock('@/features/parking/ActiveParkingSessionBanner', () => ({ ActiveParkingSessionBanner: () => null }));
 jest.mock('@/features/parking/ParkHereStartControl', () => ({ ParkHereStartControl: () => null }));
 jest.mock('@/features/parking/useActiveParkingSession', () => ({
-  useActiveParkingSession: () => ({ data: null, isPending: false }),
+  useActiveParkingSession: () => ({ data: mockSession.current, isPending: false }),
 }));
 jest.mock('@/services/api', () => ({
   usersApi: { getMyVehicle: jest.fn(async () => ({ vehicleType: null, plate: null })) },
+  parkingApi: {
+    getActiveParkingSession: jest.fn(async () => null),
+    claimSpot: () => mockClaimSpot(),
+  },
 }));
+jest.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ show: mockToast }) }));
 
 import MapScreen from '../../../../app/(main)/(tabs)/map';
 
@@ -165,6 +166,7 @@ function open(chosen: PublicSpot) {
 describe('MapScreen when the chosen spot leaves the results', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSession.current = null;
     answers([near, far, next]);
   });
   afterEach(() => jest.useRealTimers());
@@ -216,20 +218,89 @@ describe('MapScreen when the chosen spot leaves the results', () => {
     expect(screen.getByText(GONE)).toBeOnTheScreen();
   });
 
-  it('is silent about a spot that the driver took or closed', () => {
+  it('is silent about a spot that the driver closed', () => {
     const view = renderWithProviders(<MapScreen />);
-    open(near);
-    act(() => mockActionProps.current.onClaimed?.());
-    expect(screen.queryByText('Synthetic street near')).toBeNull();
-    answers([far, next]);
-    view.rerender(<MapScreen />);
-    expect(screen.queryByText(GONE)).toBeNull();
-
     open(next);
     act(() => mockMapProps.current.onMapTap?.());
     answers([far]);
     view.rerender(<MapScreen />);
     expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  // The map reads again every 30 seconds and with every reconnect, so its answer can come before the one of the claim.
+  describe('while the driver takes it', () => {
+    async function claim(chosen: PublicSpot) {
+      const answer = { ok: () => {}, fail: () => {} };
+      mockClaimSpot.mockReturnValue(
+        new Promise((resolve, reject) => {
+          answer.ok = () => resolve({ ...chosen, status: 'FILLED' });
+          answer.fail = () => reject(new Error('no answer'));
+        }),
+      );
+      const view = renderWithProviders(<MapScreen />);
+      open(chosen);
+      fireEvent.press(screen.getByRole('button', { name: 'Buraya park ettim' }));
+      // The question has the same words on its button.
+      fireEvent.press(screen.getAllByRole('button', { name: 'Buraya park ettim' }).at(-1)!);
+      await waitFor(() => expect(mockClaimSpot).toHaveBeenCalledTimes(1));
+      return { view, answer };
+    }
+
+    it.each([
+      ['before', true],
+      ['after', false],
+    ])('says nothing when the map leaves it out %s the answer', async (_when, mapFirst) => {
+      const { view, answer } = await claim(near);
+      const leaveOut = () => {
+        answers([far, next]);
+        view.rerender(<MapScreen />);
+      };
+      if (mapFirst) leaveOut();
+      expect(screen.queryByText(GONE)).toBeNull();
+
+      await act(async () => answer.ok());
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith('İyi park etmeler! +10 puan', 'success'));
+      if (!mapFirst) leaveOut();
+      expect(screen.queryByText('Synthetic street near')).toBeNull();
+      expect(screen.queryByText(GONE)).toBeNull();
+    });
+
+    it('says it once the claim has failed', async () => {
+      const { view, answer } = await claim(near);
+      answers([far, next]);
+      view.rerender(<MapScreen />);
+      expect(screen.queryByText(GONE)).toBeNull();
+
+      await act(async () => answer.fail());
+      expect(await screen.findByText(GONE)).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'En yakın diğer yer: 240 m' })).toBeOnTheScreen();
+    });
+
+    it('says nothing when only the answer was lost: the parking record names the spot', async () => {
+      const { view, answer } = await claim(near);
+      await act(async () => answer.fail());
+      await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.any(String), 'error'));
+
+      const { latitude, longitude, id: spotId } = near;
+      const startedAt = new Date().toISOString();
+      mockSession.current = {
+        id: 'session-near',
+        status: 'ACTIVE',
+        parkingSource: 'COMMUNITY',
+        startedAt,
+        endedAt: null,
+        latitude,
+        longitude,
+        estimatedFee: null,
+        lastConfirmedAt: startedAt,
+        completionType: null,
+        spotId,
+      };
+      answers([far, next]);
+      view.rerender(<MapScreen />);
+      expect(screen.queryByText('Synthetic street near')).toBeNull();
+      expect(screen.queryByText(GONE)).toBeNull();
+    });
   });
 
   it('is silent about the own spot, which its owner may have ended', () => {

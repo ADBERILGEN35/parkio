@@ -101,10 +101,10 @@ describe.each(PLACES)('the saved vehicle in %s', (_place, show) => {
   });
 
   it.each<[VehicleType, PublicSpot['suitableVehicleTypes'], string]>([
-    ['VAN', ['SEDAN', 'SUV', 'VAN'], 'Panelvan aracınıza uyar'],
+    ['VAN', ['SEDAN', 'SUV', 'VAN'], 'Aracınıza uygun'],
     // The profile's small car is the share form's hatchback; only "all vehicles" fits a truck (#811).
-    ['SMALL_CAR', ['HATCHBACK'], 'Küçük araç aracınıza uyar'],
-    ['TRUCK', ['ANY'], 'Kamyonet aracınıza uyar'],
+    ['SMALL_CAR', ['HATCHBACK'], 'Aracınıza uygun'],
+    ['TRUCK', ['ANY'], 'Aracınıza uygun'],
     ['TRUCK', ['SEDAN', 'VAN'], 'Kamyonet için listelenmemiş'],
   ])('judges a %s by the sizes %j', async (vehicleType, suitableVehicleTypes, text) => {
     saved(vehicleType);
@@ -112,11 +112,14 @@ describe.each(PLACES)('the saved vehicle in %s', (_place, show) => {
     expect(await screen.findByText(text)).toBeOnTheScreen();
   });
 
-  it('says it in English too', async () => {
+  it.each<[PublicSpot['suitableVehicleTypes'], string]>([
+    [['SEDAN'], 'Not listed for Van'],
+    [['VAN'], 'Fits your vehicle'],
+  ])('says it in English too, for the sizes %j', async (suitableVehicleTypes, text) => {
     await writeJson('locale', 'en');
     saved('VAN');
-    show(spot());
-    expect(await screen.findByText('Not listed for Van')).toBeOnTheScreen();
+    show(spot({ suitableVehicleTypes }));
+    expect(await screen.findByText(text)).toBeOnTheScreen();
   });
 
   it.each<[string, VehicleType | null]>([
@@ -127,7 +130,7 @@ describe.each(PLACES)('the saved vehicle in %s', (_place, show) => {
     show(spot());
     await waitFor(() => expect(getMyVehicle).toHaveBeenCalledTimes(1));
     await act(async () => {});
-    expect(screen.queryByText(/aracınıza uyar|için listelenmemiş/)).toBeNull();
+    expect(screen.queryByText(/Aracınıza uygun|için listelenmemiş/)).toBeNull();
   });
 
   it.each<[string, Partial<PublicSpot>]>([
