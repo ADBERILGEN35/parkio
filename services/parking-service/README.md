@@ -400,7 +400,7 @@ From the repository root:
 ```
 
 The normal build uses H2 and does not require Docker. The opt-in infrastructure
-test starts `postgis/postgis:16-3.4`, runs all Flyway migrations with Hibernate
+test starts the pinned `postgis/postgis:16-3.7`, runs all Flyway migrations with Hibernate
 validation enabled, and verifies the PostGIS extension, location trigger, GiST
 index, and production nearby query:
 

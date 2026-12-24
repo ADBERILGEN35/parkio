@@ -25,7 +25,9 @@ services:
     image: postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
   postgres-parking:
     <<: *infra-pin
-    image: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+    # Only with docs/operations/parking-database-upgrade-runbook.md: the data have to be brought up to date.
+    # previous: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5 (16.4 with PostGIS 3.4.3, now 16.16 with 3.7.0)
+    image: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
   postgres-media:
     <<: *infra-pin
     image: postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea

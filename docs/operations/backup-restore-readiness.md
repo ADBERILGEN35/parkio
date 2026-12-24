@@ -56,10 +56,10 @@ Every live-state statement below carries one of these tags:
 | Role | Version | Provenance |
 |---|---|---|
 | Live gateway **server** | PostgreSQL **16.15** (`postgres:16-alpine`) | **[OBS 2026-09-22]** |
-| Live parking **server** | UNKNOWN | Not independently confirmed on the host |
+| Live parking **server** | PostgreSQL **16.4** (`postgis/postgis:16-3.4`), until the [upgrade](parking-database-upgrade-runbook.md) | **[OBS 2026-12-23]** |
 | Live **client** (`psql` / `pg_dump` on the host or in the dump container) | UNKNOWN | Not separately recorded on the host |
-| Live **PostGIS** | UNKNOWN | Not independently confirmed on the host |
-| Intended parking image | `postgis/postgis:16-3.4` | **[REPO]** |
+| Live **PostGIS** | **3.4**, until the same upgrade | **[OBS 2026-12-23]** |
+| Pinned parking image | `postgis/postgis:16-3.7` (16.16, PostGIS 3.7.0) | **[REPO]** |
 | CI restore **client** | `psql` **16.10** (`postgres:16.10`, Debian 16.10-1.pgdg13+1) | **[CI]** run `35888589173` |
 | CI auth dump **client** | **16.10** | **[CI]** same run |
 | CI parking dump **client** | **16.4** | **[CI]** same run |
@@ -67,7 +67,8 @@ Every live-state statement below carries one of these tags:
 | CI **PostGIS** | **3.4.3** | **[CI]** same run |
 
 Do not collapse server, client, and PostGIS into one number. The live gateway server
-(16.15) is not the CI drill target (16.4 / PostGIS 3.4.3).
+(16.15) is not the CI drill target (16.4 / PostGIS 3.4.3 in that run, the pinned parking image since).
+A parking dump restores only on the image it comes from: see [Afterwards](parking-database-upgrade-runbook.md#afterwards).
 
 ## 2. Recovery scope and classification
 
@@ -80,7 +81,7 @@ state needed to avoid duplicates or budget resets · **S** = configuration/secre
 | `parkio_auth` | `postgres-auth-data` | A | yes | Accounts, roles, `erased_user_tombstones` (append-only: no delete path in code), auth outbox |
 | `parkio_gateway` | `postgres-gateway-data` | A + O | yes | Waitlist (V1–V10). `waitlist_ops_notification_outbox` status (`PENDING/EXPORTED/FAILED`) is what prevents re-export |
 | `parkio_user`, `_media`, `_gamification`, `_notification`, `_moderation`, `_analytics`, `_aivalidation` | per-service volumes | A + O | yes | `outbox_events.published`, plus consumer dedup in `inbox_events` / `idempotency_records` |
-| `parkio_parking` (PostGIS) | `postgres-parking-data` | A + O | yes | Intended image `postgis/postgis:16-3.4` **[REPO]**. Live parking server and PostGIS versions **UNKNOWN** (see the version table). CI target-server 16.4 / PostGIS 3.4.3 **[CI]** |
+| `parkio_parking` (PostGIS) | `postgres-parking-data` | A + O | yes | Image and versions: see the version table |
 | Erasure ledger | `erasure-tombstones.json` in each stamp | A (privacy) | yes, export failure tolerated (FU-1) | A ledger only knows erasures up to its own stamp. See §5 |
 | MinIO media | `minio-data` | A | yes (`minio.tar.gz.enc`) | User photos |
 | Kafka log / offsets | `kafka-data` | R | no | The relays send the outbox rows that are not published yet. A published event that no consumer had read is lost |

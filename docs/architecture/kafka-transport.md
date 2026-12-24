@@ -428,7 +428,7 @@ are tagged `integration`, so they are opt-in:
   `./gradlew :services:parking-service:integrationTest`,
   `./gradlew :services:media-service:integrationTest`, etc.
 - Images currently match local Compose: Kafka `confluentinc/cp-kafka:7.7.1`,
-  PostGIS `postgis/postgis:16-3.4`, PostgreSQL `postgres:16-alpine`, and MinIO
+  PostGIS `postgis/postgis:16-3.7`, PostgreSQL `postgres:16-alpine`, and MinIO
   `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b`.
 - **Docker handling:** without Docker, container suites are discovered and
   **skipped** (not failed) — convenient locally. CI passes
