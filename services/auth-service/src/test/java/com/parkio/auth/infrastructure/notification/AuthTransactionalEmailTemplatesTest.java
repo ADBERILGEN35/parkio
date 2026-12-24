@@ -3,9 +3,38 @@ package com.parkio.auth.infrastructure.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.auth.domain.EmailLocale;
+import java.util.Arrays;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class AuthTransactionalEmailTemplatesTest {
+
+    private static final String LINK = "https://app.parkio.dev/page?token=x";
+
+    static Stream<Arguments> everyMail() {
+        return Arrays.stream(EmailLocale.values()).flatMap(locale -> Stream.of(
+                Arguments.of("verification", locale, AuthTransactionalEmailTemplates.verification(locale, LINK)),
+                Arguments.of("password reset", locale, AuthTransactionalEmailTemplates.passwordReset(locale, LINK)),
+                Arguments.of("finish registration", locale,
+                        AuthTransactionalEmailTemplates.finishRegistration(locale, LINK)),
+                Arguments.of("account exists", locale, AuthTransactionalEmailTemplates.accountExists(locale))));
+    }
+
+    /** Without a language a screen reader takes its own voice, and CSS capitals turn "Şifre" into "ŞIFRE". */
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("everyMail")
+    void everyMailNamesItsLanguageAndIsReadable(String mail, EmailLocale locale,
+                                                AuthTransactionalEmailTemplates.Copy copy) {
+        assertThat(AuthTransactionalEmailTemplates.renderHtml(copy))
+                .startsWith("<!DOCTYPE html><html lang=\"" + locale.code() + "\"><head><meta charset=\"utf-8\"><title>"
+                        + AuthTransactionalEmailTemplates.escapeHtml(copy.subject()) + "</title></head><body ")
+                .doesNotContain("text-transform")
+                .as("this grey has 3.23 : 1 on white, small text needs 4.5 : 1").doesNotContain("#8490a3");
+        assertThat(AuthTransactionalEmailTemplates.renderText(copy)).doesNotContain("önizleme", "previews");
+    }
 
     @Test
     void verificationTurkishIncludesBrandingAndApplicationAccountWording() {
