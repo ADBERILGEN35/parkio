@@ -83,6 +83,10 @@ pnpm lint        # ESLint across packages that define it
 pnpm test        # Vitest across packages that define it
 ```
 
+`vite build` writes a Brotli copy (`*.br`, highest level) beside each script, stylesheet and SVG in
+`dist/assets/` (`apps/web/vite-plugins/brotliAssets.ts`). The web image's nginx has no Brotli module,
+so `apps/web/nginx.conf` sends the copy to a browser that accepts Brotli and the file itself to any other.
+
 ## Supported browsers
 
 The web app supports **Chromium 93, Safari 15.4 and Firefox 114** and newer (Chrome, Edge,
@@ -562,6 +566,9 @@ All auth calls go through the gateway (`VITE_API_BASE_URL`, **required** — def
   copy; the frontend does not expose lock state details. Login for an unverified
   account shows the friendly `Please verify your email before signing in.` copy
   and still does not store any token.
+- When the visitor will land on the map, its files are fetched ahead once the sign-in form is there
+  and the browser is idle (`pages/auth/useMapFilesAhead.ts`), unless the browser reports data saving.
+  Files only: no code of the map runs and nothing asks for a list before the sign-in.
 
 ### Account recovery and password changes
 
@@ -663,7 +670,7 @@ first verified login after local registration hands off to a short-lived
 ### Extended registration profile capture (beta)
 
 `POST /auth/register` accepts **only** `email` + `password`, so that is all `RegisterPage`
-sends. To improve onboarding, the register form additionally collects **Full name**,
+sends. To improve onboarding, the register form additionally collects a **Display name**,
 **Phone number (optional)**, **Confirm password** and a **Terms** checkbox
 (`registerProfileSchema`: displayName 2–50, phone ≤32, passwords must match, terms required).
 
@@ -713,9 +720,15 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 - Toasts use **Sonner** through the app-level `AppToaster`. Call only the shared
   helpers in `apps/web/src/lib/toast.ts`: `showSuccess`, `showError`, `showWarning`,
   and `showInfo`. Helpers use stable ids (`kind:message`) so repeated submissions
-  update/dedupe instead of stacking excessive duplicate toasts.
+  update/dedupe instead of stacking excessive duplicate toasts. The helpers also set how long
+  a toast stays: 2 s plus 60 ms for each character, at least 4 s, and an error at least 10 s.
 - Durable state still belongs inline. For example, a form may keep its success
-  panel or `traceId` alert while also emitting a toast for immediate feedback.
+  panel while also emitting a toast for immediate feedback.
+- A failure is told once, inline, beside the control that was pressed
+  (`FriendlyApiErrorMessage`, with a sentence for the action as its `fallback`). With a
+  toast next to it a screen reader says it twice, and on a phone the toast covers the form.
+  A toast is for a user who has left the form by then (`lib/useOnPage.ts`), and for a failure
+  that has no place on the page.
 - Route titles are centralized in `RouteAccessibility`: every route should resolve
   to `Parkio — <Page>`. Add new routes there when adding route entries.
 - After route navigation, focus moves to `[data-route-focus]`, the first `h1`, or
@@ -735,6 +748,9 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 - API errors should render through `ApiErrorAlert`/`FriendlyApiErrorMessage` so
   network/401/403/404/409/422/429/5xx states get consistent wording, code, and
   `traceId` display.
+- Until the first script has drawn a page, `index.html` itself shows a small turning mark in the
+  empty `#root` (style only, still with reduced motion). The start-up notice takes its place when the
+  app has not started after ten seconds.
 - Unknown routes render a real 404 page. Anonymous users get a login CTA;
   authenticated users get a map CTA. A direct load restores the session first
   (`public-restore`, #811); while that runs the page shows neither CTA. Do not
@@ -771,7 +787,9 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 
 - `403 FORBIDDEN` — insufficient role (for example, moderation without
   `MODERATOR`/`ADMIN` or analytics without `ADMIN`).
-- `429` — gateway rate limit; surfaced as a friendly "too many attempts" message.
+- `429` — `RATE_LIMITED` from the gateway's limiter and from services with limits of their own (auth, media, moderation),
+  `MEDIA_QUOTA_EXCEEDED` (media), `CLAIM_LIMIT_REACHED` (parking). Each code has its own text, with the wait of `Retry-After` when the
+  answer names one.
 - `503 USER_STATUS_UNAVAILABLE` — transient; surfaced as "service unavailable, try again".
 
 ## Profile — Settings & Preferences
@@ -874,8 +892,9 @@ Behavior notes:
   message instead of an error box.
 - `503 MEDIA_ACCESS_UNAVAILABLE` on the photo URL keeps the spot details visible and
   shows a "photo temporarily unavailable" state with a retry button.
-- The signed photo URL is never cached by TanStack Query (`staleTime: 0, gcTime: 0`);
-  a **Refresh photo link** button re-requests it after expiry (~5 minutes).
+- The signed photo URL is never cached by TanStack Query (`staleTime: 0, gcTime: 0`). A photo
+  that does not load any more, usually because its link expired (~5 minutes), is asked for again
+  once by itself, then through the retry button of the "photo unavailable" state.
 - Parking enums used in the UI (`ParkingStatus`, `SpotVehicleType`, `LegalStatus`,
   `ParkingContext`) mirror parking-service values exactly. Note the parking
   `SpotVehicleType` (incl. `HATCHBACK`, `ANY`) is a **different enum** from the
@@ -1012,9 +1031,10 @@ product surface:
     button) runs an immediate geocode of the typed text; a single unambiguous match
     is auto-selected, unless the user has asked the page for something else meanwhile.
   - **Provider:** the browser asks `GET /api/v1/geocoding/search` at the gateway (public Explore, without a
-    sign-in: `GET /api/v1/public/geocoding/search`). parking-service asks the provider, OpenStreetMap
-    **Nominatim** by default, and keeps the answers in Redis. Which provider, country and language it uses are
-    settings of parking-service (`PARKIO_GEOCODING_*`); the web app has none for it
+    sign-in: `GET /api/v1/public/geocoding/search`). parking-service looks for car parks of the cities by
+    name, asks the provider for places, OpenStreetMap **Nominatim** by default, and keeps its answers in Redis.
+    Which provider, country and language it uses are settings of parking-service (`PARKIO_GEOCODING_*`); the
+    web app has none for it
     ([ADR-014](../docs/architecture/adr/ADR-014-place-search-through-the-gateway.md)).
   - **Errors are isolated:** a geocoding network/HTTP failure shows a friendly
     suggestion error and never breaks the parking search, which keeps its own
@@ -1031,6 +1051,15 @@ product surface:
 - **Bundle** — MapLibre/react-map-gl are loaded through lazy map components and Vite
   manual chunks (`maplibre`, `react-vendor`, `app-vendor`) so large map/vendor code stays
   split from the entry bundle where possible.
+- **Explore's first list** — the build writes a preload for it into `explore/index.html`
+  (`vite-plugins/exploreList.ts`), so its request leaves with the page and not after the scripts.
+  Its address has to be the one the page asks for: the numbers are in `lib/publicExploreScope.ts`.
+- **Labels** — drawn with the device's own fonts: `components/map/maplibreSetup.ts` takes the
+  provider's fonts out of its style, because they come without a cache header and each new map
+  would download them again, and sets the letters as close as the provider's, so that no street
+  loses its name. A browser that hides what is drawn on a canvas keeps the provider's.
+- **Icons** — on a sharp screen the provider's icon sheet of double size; the single one, a third
+  of the bytes, when the browser reports data saving or a connection slower than 4G.
 - **Performance policy:** markers remain plain React markers while visible result
   counts are beta-sized. Add clustering once typical visible result sets exceed
   roughly 75 markers or map interaction shows measurable frame drops; do not add
@@ -1080,13 +1109,12 @@ provider-side usage limits, and rotate it if those restrictions or allowed origi
   restrictions stay backend-enforced.
 - **Signed photo URL:** unchanged flow via
   `GET /parking/spots/{id}/media-access-url` only (never media-service
-  directly, no constructed storage URLs). The section shows a loading state,
-  the signed-URL expiry caption, a **Refresh photo link** button, and — if
-  media access fails (e.g. 503 `MEDIA_ACCESS_UNAVAILABLE`) — a
+  directly, no constructed storage URLs). The section shows a loading state
+  and — if media access fails (e.g. 503 `MEDIA_ACCESS_UNAVAILABLE`) — a
   "photo unavailable" state with retry **without hiding the spot details**.
 - **Trust/freshness limitation:** same as `/map` — freshness derives from
-  `updatedAt` (no `lastVerifiedAt` from the backend), and the validity section
-  says so. `confidenceScore`/`verificationCount`/`filledReportCount` exist
+  `updatedAt` (no `lastVerifiedAt` from the backend).
+  `confidenceScore`/`verificationCount`/`filledReportCount` exist
   only on the owner view (`SpotResponse`), so the public detail page renders
   none of them — no invented trust data, no verification timeline, no price.
 

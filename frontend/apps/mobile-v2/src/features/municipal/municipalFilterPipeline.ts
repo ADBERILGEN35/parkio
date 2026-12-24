@@ -5,11 +5,11 @@ import {
   MUNICIPAL_CANONICAL_LABEL_KONYA,
   MUNICIPAL_CANONICAL_LABEL_KAYSERI,
   MUNICIPAL_CANONICAL_LABEL_OSM,
+  municipalClosedNow,
   municipalDataSourceLabels,
   municipalOccupancyPresentationKind,
   summarizeMunicipalOccupancy,
   type MunicipalFreshnessClock,
-  type MunicipalOccupancySummary,
 } from '@parkio/geo';
 import type { MunicipalFacility } from '@parkio/types';
 import type {
@@ -29,6 +29,8 @@ export interface MunicipalFilterSummaryCounts {
   staticOnly: number;
   /** Stale-live İZUM — reported separately; not live, not static. */
   staleLive: number;
+  /** Closed now, by the city's word: its occupancy is shared again once it opens. */
+  closed: number;
 }
 
 export interface MunicipalFilterPipelineResult {
@@ -87,8 +89,8 @@ export function matchesMunicipalSourceFilter(
 /**
  * Occupancy policy (MOBILE-MUNI-V2-04):
  * - live: live | aging only (not stale_live)
- * - static: static only (not stale_live)
- * - all: includes stale_live and invalid
+ * - static: static only (not stale_live, not closed now)
+ * - all: includes stale_live, invalid and closed now
  */
 export function matchesMunicipalOccupancyFilter(
   facility: MunicipalFacility,
@@ -98,7 +100,7 @@ export function matchesMunicipalOccupancyFilter(
   if (occupancy === 'all') return true;
   const kind = municipalOccupancyPresentationKind(facility, clock);
   if (occupancy === 'live') return kind === 'live' || kind === 'aging';
-  if (occupancy === 'static') return kind === 'static';
+  if (occupancy === 'static') return kind === 'static' && !municipalClosedNow(facility, clock);
   return true;
 }
 
@@ -113,12 +115,18 @@ export function facilityMatchesMunicipalFilters(
   );
 }
 
-function toSummaryCounts(occupancy: MunicipalOccupancySummary): MunicipalFilterSummaryCounts {
+function summaryCounts(
+  facilities: readonly MunicipalFacility[],
+  clock: MunicipalFreshnessClock | undefined,
+): MunicipalFilterSummaryCounts {
+  const notClosed = facilities.filter((facility) => !municipalClosedNow(facility, clock));
+  const occupancy = summarizeMunicipalOccupancy(notClosed, clock);
   return {
-    total: occupancy.total,
+    total: facilities.length,
     live: occupancy.live + occupancy.aging,
     staticOnly: occupancy.staticOnly,
     staleLive: occupancy.staleLive,
+    closed: facilities.length - notClosed.length,
   };
 }
 
@@ -145,7 +153,7 @@ export function applyMunicipalMapFilters(
   if (!filters.layerEnabled) {
     return {
       facilities: [],
-      summary: { total: 0, live: 0, staticOnly: 0, staleLive: 0 },
+      summary: { total: 0, live: 0, staticOnly: 0, staleLive: 0, closed: 0 },
       emptyReason: null,
       selectedFacilityValid: false,
       resultLimitReached: false,
@@ -156,7 +164,7 @@ export function applyMunicipalMapFilters(
     ? facilities.filter((facility) => facilityMatchesMunicipalFilters(facility, filters, clock))
     : [...facilities];
 
-  const summary = toSummaryCounts(summarizeMunicipalOccupancy(filtered, clock));
+  const summary = summaryCounts(filtered, clock);
 
   let emptyReason: MunicipalFilterEmptyReason | null = null;
   if (filtered.length === 0) {

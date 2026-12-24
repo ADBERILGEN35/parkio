@@ -48,6 +48,13 @@ function renderOverlay() {
   return view;
 }
 
+/** CT-4: the server refuses more than 256 characters, and the panel then said that the search cannot run. */
+it('takes no more characters than the server searches for', () => {
+  mockPlaceSearch.mockReturnValue(search({}));
+  const { getByLabelText } = renderOverlay();
+  expect(getByLabelText('Nereye park edeceksiniz?').props.maxLength).toBe(256);
+});
+
 /** #683 (MAP-10): a 429, a 503 or being offline used to read "Sonuç bulunamadı". */
 describe('MapSearchOverlay search states', () => {
   beforeEach(() => mockPlaceSearch.mockReset());
@@ -72,6 +79,7 @@ describe('MapSearchOverlay search states', () => {
     expect(getByText('Arama şu anda yapılamıyor.')).toBeTruthy();
     expect(getByText('Tekrar deneyin')).toBeTruthy();
     expect(queryByText('Sonuç bulunamadı')).toBeNull();
+    expect(queryByText('Yazımı kontrol edin.')).toBeNull();
   });
 
   it('says the device is offline when the server cannot be reached', () => {
@@ -92,6 +100,8 @@ describe('MapSearchOverlay search states', () => {
     mockPlaceSearch.mockReturnValue(search({ data: [], refetch }));
     const { getByText } = renderOverlay();
     expect(getByText('Sonuç bulunamadı')).toBeTruthy();
+    // DQ-9: one wrong letter ("Alsncak") finds nothing.
+    expect(getByText('Yazımı kontrol edin.')).toBeTruthy();
     fireEvent.press(getByText('Tekrar deneyin'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
@@ -198,6 +208,22 @@ describe('MapSearchOverlay place results for screen readers', () => {
     expect(getByText('İzmir')).toBeTruthy();
     expect(queryByText('Alsancak Mahallesi, İzmir')).toBeNull();
     expect(getByLabelText('Alsancak Mahallesi, İzmir')).toBeTruthy();
+  });
+
+  // DQ-5: the server puts car parks of its own first; their name does not always say what they are.
+  it('says of a car park among the results that it is one', () => {
+    mockPlaceSearch.mockReturnValue(
+      search({
+        data: [
+          { id: 'car-park:1', primary: 'Bostanlı Katlı', secondary: 'İzmir', lat: 38.4582, lng: 27.0998, kind: 'CAR_PARK' },
+          { id: 'p1', primary: 'Bostanlı', secondary: 'Karşıyaka, İzmir', lat: 38.4599, lng: 27.0967 },
+        ],
+      }),
+    );
+    const { getByText, getByLabelText } = renderOverlay();
+    expect(getByText('Otopark · İzmir')).toBeTruthy();
+    expect(getByLabelText('Bostanlı Katlı, Otopark · İzmir')).toBeTruthy();
+    expect(getByLabelText('Bostanlı, Karşıyaka, İzmir')).toBeTruthy();
   });
 
   // VM-N3: the provider sent "Alsancak Gar" five times, two neighbourhoods alternating.

@@ -10,10 +10,12 @@ import {
   stripDisplayName,
 } from '@parkio/validation';
 import { appConfig } from '@/config/env';
+import { queryScreenState } from '@/components/feedback/QueryFailureState';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { TextField } from '@/components/ui/TextField';
 import { AuthScreen } from '@/features/auth/AuthScreen';
 import { rememberAuthEmail } from '@/features/auth/knownEmail';
@@ -23,8 +25,9 @@ import { escapeToPublicExplore } from '@/features/auth/escapeToPublicExplore';
 import { LegalDocumentLink } from '@/features/legal/LegalDocumentLink';
 import {
   isRegistrationSignupAllowed,
-  useRegistrationMode,
+  useRegistrationModeQuery,
 } from '@/features/auth/useRegistrationMode';
+import { useOpenWaitlist } from '@/features/auth/useOpenWaitlist';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { authApi } from '@/services/api';
@@ -40,8 +43,10 @@ export default function RegisterScreen() {
   const t = useT();
   const { locale } = useLocale();
   const router = useRouter();
-  const registrationMode = useRegistrationMode();
+  const modeQuery = useRegistrationModeQuery();
+  const registrationMode = modeQuery.data ?? null;
   const signupAllowed = isRegistrationSignupAllowed(registrationMode);
+  const openWaitlist = useOpenWaitlist();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -143,22 +148,55 @@ export default function RegisterScreen() {
   if (!signupAllowed) {
     // INVITE: sign-up happens through the invitation link (web); the account then signs in here.
     const invite = registrationMode === 'INVITE';
+    const closedCopy = {
+      title: t(invite ? 'auth.register.inviteTitle' : 'auth.register.closedTitle'),
+      subtitle: t(invite ? 'auth.register.inviteBody' : 'auth.register.closedBody'),
+    };
+    const modeState = queryScreenState(modeQuery);
+    const copy = {
+      ready: closedCopy,
+      loading: { title: t('auth.register.title'), subtitle: t('auth.register.checkingMode') },
+      offline: { title: t('common.offline'), subtitle: t('common.offlineLoad') },
+      error: {
+        title: t('auth.register.modeUnavailableTitle'),
+        subtitle: describeApiError(modeQuery.error, t).message,
+      },
+    }[modeState];
     return (
-      <AuthScreen
-        title={t(invite ? 'auth.register.inviteTitle' : 'auth.register.closedTitle')}
-        subtitle={t(invite ? 'auth.register.inviteBody' : 'auth.register.closedBody')}
-      >
-        {appConfig.features.publicExplore ? (
+      <AuthScreen title={copy.title} subtitle={copy.subtitle}>
+        {modeState === 'loading' ? <Skeleton height={50} radius={8} /> : null}
+        {modeState === 'offline' || modeState === 'error' ? (
+          <Button
+            label={t('common.retry')}
+            loading={modeQuery.isFetching}
+            onPress={() => void modeQuery.refetch()}
+          />
+        ) : null}
+        {modeState === 'ready' && appConfig.features.publicExplore ? (
           <Button
             label={t('auth.register.exploreLive')}
             onPress={() => escapeToPublicExplore(router)}
           />
         ) : null}
+        {modeState === 'ready' ? (
+          <Button
+            label={t('auth.register.joinWaitlist')}
+            variant="tonal"
+            accessibilityHint={t('legal.opensInBrowser')}
+            onPress={() => void openWaitlist()}
+          />
+        ) : null}
         <Button
           label={t('auth.register.loginLink')}
-          variant="tonal"
+          variant="ghost"
           onPress={() => router.replace('/(auth)/login')}
         />
+        {modeState === 'ready' ? (
+          <View style={styles.legalLinks}>
+            <LegalDocumentLink document="terms" />
+            <LegalDocumentLink document="privacy" />
+          </View>
+        ) : null}
       </AuthScreen>
     );
   }
@@ -207,7 +245,7 @@ export default function RegisterScreen() {
           </AppText>
         </Checkbox>
         {/* Outside the checkbox, so that each document is a link of its own for screen readers. */}
-        <View style={styles.legalLinks}>
+        <View style={[styles.legalLinks, styles.underConsent]}>
           <LegalDocumentLink document="terms" />
           <LegalDocumentLink document="privacy" />
         </View>
@@ -253,7 +291,8 @@ const styles = StyleSheet.create({
   passwordBlock: { gap: 10 },
   formError: { gap: 4 },
   consentText: { flex: 1 },
+  legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4 },
   // Aligned with the consent text: the checkbox box (20) plus its gap (10).
-  legalLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, paddingLeft: 30 },
+  underConsent: { paddingLeft: 30 },
   footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 8 },
 });

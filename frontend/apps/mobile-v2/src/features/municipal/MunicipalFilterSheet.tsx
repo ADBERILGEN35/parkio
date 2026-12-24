@@ -194,6 +194,8 @@ export function MunicipalFilterEntry({ filters, onPress }: MunicipalFilterEntryP
   return (
     <PressableScale
       onPress={onPress}
+      // Drawn 30 dp high.
+      hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={t('map.municipal.filters.entryHint')}

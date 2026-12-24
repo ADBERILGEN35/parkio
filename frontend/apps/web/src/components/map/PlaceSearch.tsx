@@ -10,8 +10,9 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GEOCODING_QUERY_MAX_LENGTH, type GeocodeResult } from '@/lib/geocoding';
-import { placeAreaLabel } from '@/lib/placeSuggestions';
+import { isPlausibleChoice, placeLines } from '@/lib/placeSuggestions';
 import {
+  AUTOCOMPLETE_MIN_CHARS,
   usePlaceAutocomplete,
   type AutocompleteStatus,
   type PlaceSearchFn,
@@ -171,7 +172,7 @@ export function PlaceSearch({
     const results = await autocomplete.flush(trimmed);
     // A single unambiguous match is selected immediately on submit, unless the user has asked the
     // page for something else before it came.
-    if (results.length === 1 && questionRef?.current === question) {
+    if (results.length === 1 && questionRef?.current === question && isPlausibleChoice(trimmed, results[0])) {
       choose(results[0]);
     }
   };
@@ -258,7 +259,7 @@ export function PlaceSearch({
               type="button"
               data-testid="place-search-clear"
               aria-label={resolvedClearLabel}
-              className="absolute right-2 top-1/2 z-[1] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30"
+              className="absolute right-2 top-1/2 z-[1] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               onMouseDown={(event) => event.preventDefault()}
               onClick={clearQuery}
             >
@@ -313,6 +314,7 @@ function SuggestionsDropdown({
 }) {
   const { t } = useTranslation('map');
   const showEmpty = status === 'success' && results.length === 0;
+  const lines = placeLines(results);
   return (
     <div className="absolute left-0 right-0 top-full z-[1200] mt-xs overflow-hidden rounded-xl border border-outline-variant/30 bg-surface shadow-deep">
       {status === 'loading' ? (
@@ -325,6 +327,12 @@ function SuggestionsDropdown({
           <SkeletonBlock className="h-4 w-2/3" rounded="full" />
           <SkeletonBlock className="h-3 w-1/2" rounded="full" />
         </div>
+      ) : null}
+      {status === 'tooShort' ? (
+        // An alert, not the polite region: this text arrives together with the list that holds it.
+        <p role="alert" className="m-0 px-md py-sm text-label-sm text-on-surface-variant">
+          {t('placeSearchTooShort', { min: AUTOCOMPLETE_MIN_CHARS })}
+        </p>
       ) : null}
       {/* One polite region, there from the first key press and empty while loading, says each
           answer once: the count, nothing found, or a failure. */}
@@ -341,7 +349,10 @@ function SuggestionsDropdown({
           </p>
         ) : null}
         {showEmpty ? (
-          <p className="m-0 px-md py-sm text-label-sm text-on-surface-variant">{t('placeSearchEmpty')}</p>
+          <div className="px-md py-sm text-label-sm text-on-surface-variant">
+            <p className="m-0 font-medium text-on-surface">{t('placeSearchEmpty')}</p>
+            <p className="m-0">{t('placeSearchEmptyHint')}</p>
+          </div>
         ) : null}
       </div>
       {results.length > 0 ? (
@@ -352,7 +363,10 @@ function SuggestionsDropdown({
           className="m-0 flex max-h-[min(15rem,45dvh)] list-none flex-col overflow-y-auto p-0"
         >
           {results.map((result, index) => {
-            const secondary = placeAreaLabel(result);
+            const secondary =
+              result.kind === 'CAR_PARK'
+                ? `${t('assistant.titleFallback.offStreet')} · ${lines[index]}`
+                : lines[index];
             return (
               // The option itself is chosen (no control inside it); the field keeps the focus.
               <li
@@ -375,7 +389,8 @@ function SuggestionsDropdown({
                   {result.primary}
                 </span>
                 <span
-                  className="line-clamp-1 text-label-sm text-on-surface-variant tight:line-clamp-none"
+                  // Two lines: where rows would read the same, a full address stands here.
+                  className="line-clamp-2 text-label-sm text-on-surface-variant tight:line-clamp-none"
                   aria-hidden={secondary === result.primary || undefined}
                 >
                   {secondary}

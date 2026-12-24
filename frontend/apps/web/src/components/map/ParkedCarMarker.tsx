@@ -30,7 +30,7 @@ export const ParkedCarMarker = memo(function ParkedCarMarker({
         onSelect();
       }}
       className={cn(
-        'group relative flex h-11 w-11 items-center justify-center rounded-full border-2 border-white bg-primary text-on-primary shadow-lg transition-transform duration-std motion-reduce:transition-none focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:hover:-translate-y-0.5',
+        'group relative flex h-11 w-11 items-center justify-center rounded-full border-2 border-white bg-primary text-on-primary shadow-lg transition-transform duration-std motion-reduce:transition-none focus:outline-none focus-visible:ring-4 focus-visible:ring-primary motion-safe:hover:-translate-y-0.5',
         selected && 'scale-110 shadow-xl ring-4 ring-primary/30',
       )}
     >

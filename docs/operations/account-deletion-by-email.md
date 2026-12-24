@@ -16,9 +16,9 @@ What a deletion does, and how it completes, is described in
   would go around the owner's switch.
 - The auth-service image that is live was built from a commit that has this runbook. An older one does not know the
   command and would start as a second complete auth-service.
-- The web app that is live knows the audit action `ADMIN_USER_DELETION_REQUESTED`. One that does not cannot show an
-  audit page or a user's page with such a row. The same holds for an auth-service image from before this command: after
-  the first run, do not step back to one.
+- After the first run, do not step back to an auth-service image from before this command: it does not know the audit
+  action `ADMIN_USER_DELETION_REQUESTED` and cannot answer with an audit page or a user's page that has such a row. An
+  older web app shows the row, with the constant instead of a label.
 
 ## 1. Make sure that the account's owner is asking
 

@@ -160,8 +160,8 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
     weekly + on PRs touching the backup scripts / compose / parking migrations + on demand): it
     seeds a canary row into every service DB, runs the real backup, restores each dump into a
     disposable `*_drill_*` DB, and **asserts the canary survives** — and for `parking` asserts the
-    real PostGIS objects restore (the `postgis` extension, the `idx_parking_spots_location` GiST
-    index, the `trg_parking_spots_sync_location` trigger) and that a live spatial query still works
+    real PostGIS objects restore (the `postgis` extension, the `idx_parking_spots_location_live`
+    GiST index, the `trg_parking_spots_sync_location` trigger) and that a live spatial query still works
     (applying the real `V*.sql` migrations first when the schema is absent). This proves
     restorability on real postgres/postgis images on every run. **Still recommended before relying
     on it in production:** run the drill once **on the actual VPS host** against the live data path,
@@ -222,7 +222,7 @@ PostGIS is required by `parking-service`; everything else is plain Postgres 16.
   (Multi-AZ). Not needed for beta; **required** for public production.
 - **PostGIS** continuity: verify the extension version, GiST index, and the location trigger
   migrate cleanly on the managed instance (the existing `ParkingPostgisIntegrationTest` validates
-  this against `postgis/postgis:16-3.4` — keep the managed version aligned).
+  this against `postgis/postgis:16-3.7` — keep the managed version aligned).
 
 ---
 
@@ -505,10 +505,22 @@ When Resend is selected, missing API key or from address fails startup. With the
 logging also fails startup. Delivery is observable through
 `email_sent_total`, `email_failed_total`, and `email_verification_sent_total`.
 
+auth-service limits its mails of all kinds together to 5 in 24 hours per address
+(`PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS`) and to 60 an hour over all addresses
+(`PARKIO_AUTH_MAIL_HOURLY_LIMIT`), and registrations to 20 an hour per client address
+(`PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT`). `email_withheld_total` (tag `limit`:
+`address` or `all`) and `registration_client_limited_total` count what they refuse. The
+hourly limit must fit the plan of the mail provider: 60 an hour is more than a plan with
+100 mails a day allows, so it slows a flood down but does not keep such a plan from
+running out. An address that has used up its five keeps a link that works
+(`services/auth-service/README.md`, "Limits of mails and registrations").
+
 ## Auth password reset
 
 Password reset is implemented as an enumeration-safe credential-rotation flow.
-`POST /api/v1/auth/forgot-password` always returns `200 OK`. A one-hour reset link goes
+`POST /api/v1/auth/forgot-password` returns `200 OK` whatever the account (`503`, also for
+every address, while Redis cannot answer the request cooldown). A reset link (one hour, or
+until the next mail can go out when it is the last one the address gets for now) goes
 to an active account, to one whose address is not verified yet, and to a verified
 suspended one, which stays suspended: its owner needs the password for the appeal. All
 other states get the same client response. Reset tokens are generated from 256 bits of randomness, stored only as
@@ -629,11 +641,12 @@ Security CI runs on PRs, pushes to `master`, weekly, and on demand:
 > Details: **[`docs/operations/supply-chain-security.md`](../operations/supply-chain-security.md)**.
 
 All scan reports are uploaded as workflow artifacts on every run. Trivy steps authenticate to
-`ghcr.io` with the workflow `GITHUB_TOKEN`, run the official pinned Trivy Docker image
-(`TRIVY_IMAGE`), and cache `.cache/trivy` with `actions/cache` to avoid anonymous vulnerability-DB
-rate limits (`TOOMANYREQUESTS`) and scanner-version drift. Trivy is not installed on the GitHub
-runner. To update Trivy, change `TRIVY_IMAGE` in `.github/workflows/security-ci.yml` and rerun
-Security CI. Dependency artifacts are uploaded as `trivy-dependencies-reports`; image artifacts
+`ghcr.io` with the workflow `GITHUB_TOKEN`, run the official Trivy Docker image pinned by digest in
+`.github/actions/trivy-image/Dockerfile` (`TRIVY_IMAGE`), and cache `.cache/trivy` with
+`actions/cache` to avoid anonymous vulnerability-DB rate limits (`TOOMANYREQUESTS`) and
+scanner-version drift. Trivy is not installed on the GitHub runner. Dependabot updates it in that
+Dockerfile, for every workflow at once ([`workflow-security.md`](../operations/workflow-security.md)).
+Dependency artifacts are uploaded as `trivy-dependencies-reports`; image artifacts
 are uploaded per service as `trivy-image-<service>-reports`. A final `summary` job prints the
 policy and per-gate result (including whether CodeQL ran or was skipped) to the run summary.
 

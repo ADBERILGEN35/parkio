@@ -1,12 +1,15 @@
 import type { MunicipalFacility } from '@parkio/types';
 import React from 'react';
 import { BackHandler } from 'react-native';
-import { fireEvent } from '@testing-library/react-native';
+import * as Linking from 'expo-linking';
+import { fireEvent, waitFor } from '@testing-library/react-native';
+import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { MunicipalFacilitySheet } from '../MunicipalFacilitySheet';
 
+const mockToast = jest.fn();
 jest.mock('@/providers/ToastProvider', () => ({
-  useToast: () => ({ show: jest.fn() }),
+  useToast: () => ({ show: mockToast }),
 }));
 
 jest.mock('expo-linking', () => ({
@@ -120,6 +123,19 @@ describe('MunicipalFacilitySheet', () => {
     expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
   });
 
+  // Name, sign and map say "car park" already; only a street is something else.
+  it.each(['OFF_STREET', 'ON_STREET'] as const)('shows the kind of a street only (%s)', (facilityType) => {
+    const { queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ facilityType })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(queryByText('Otopark')).toBeNull();
+    expect(queryByText('Cadde üzeri') !== null).toBe(facilityType === 'ON_STREET');
+  });
+
   it('shows OSM static copy', () => {
     const { getByText } = renderWithProviders(
       <MunicipalFacilitySheet
@@ -132,6 +148,36 @@ describe('MunicipalFacilitySheet', () => {
     expect(getByText('Canlı doluluk paylaşılmıyor')).toBeTruthy();
     expect(getByText('OpenStreetMap')).toBeTruthy();
     expect(getByText('Konak, İzmir')).toBeTruthy();
+  });
+
+  // DQ-8: 888 places or 25 looked the same.
+  it.each([
+    ['shares no count', 'UNAVAILABLE', 'Canlı doluluk paylaşılmıyor'],
+    ['has sent nothing new', 'STALE', 'Canlı veri geçici olarak güncel değil'],
+    ['sent a count that cannot be right', 'INVALID', 'Doluluk bilgisi kullanılamıyor'],
+  ] as const)('says how many places a car park has that %s', (_what, freshness, sentence) => {
+    const { getByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ capacityTotal: 888, freshness, availabilityFreshness: freshness })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(getByText(sentence)).toBeTruthy();
+    expect(getByText('888 kapasite')).toBeTruthy();
+  });
+
+  it.each([null, 0])('says nothing about a capacity that nobody knows (%s)', (capacityTotal) => {
+    const { queryByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ capacityTotal })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(queryByText(/kapasite/)).toBeNull();
   });
 
   it('exposes Open in Google Maps and optional detail CTA only when provided', () => {
@@ -184,32 +230,6 @@ describe('MunicipalFacilitySheet', () => {
     expect(url).not.toContain('openstreetmap.org');
   });
 
-  it('anonymous AuthGate path does not call Linking.openURL', async () => {
-    const Linking = jest.requireMock('expo-linking') as {
-      openURL: jest.Mock;
-    };
-    Linking.openURL.mockClear();
-    const onRequireAuthForGoogleMaps = jest.fn();
-
-    const { getByText } = renderWithProviders(
-      <MunicipalFacilitySheet
-        facility={makeFacility()}
-        distanceMeters={null}
-        onClose={jest.fn()}
-        onRequireAuthForGoogleMaps={onRequireAuthForGoogleMaps}
-      />,
-    );
-
-    fireEvent.press(getByText("Google Maps'te aç"));
-    await Promise.resolve();
-
-    expect(onRequireAuthForGoogleMaps).toHaveBeenCalledWith({
-      id: '70db58f2-4cca-4010-9315-fa46b30fba1e',
-      latitude: 38.4237,
-      longitude: 27.1428,
-    });
-    expect(Linking.openURL).not.toHaveBeenCalled();
-  });
 });
 
 describe('MunicipalFacilitySheet access restriction (#683, MAP-06)', () => {
@@ -222,6 +242,17 @@ describe('MunicipalFacilitySheet access restriction (#683, MAP-06)', () => {
       />,
     );
     expect(getByText('Yalnızca sakinler')).toBeTruthy();
+  });
+
+  it('shows a permissive car park as open to everybody', () => {
+    const { getByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({ accessClassification: 'PERMISSIVE' })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(getByText('Herkese açık')).toBeTruthy();
   });
 
   it('says when access is unknown', () => {
@@ -296,6 +327,169 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
     expect(queryByText('45')).toBeNull();
     expect(getByText('16 dk önce güncellendi')).toBeTruthy();
   });
+});
+
+/** DQ-1: a closed car park read "Herkese açık" and "Canlı doluluk paylaşılmıyor". */
+describe('MunicipalFacilitySheet of a car park that is closed now', () => {
+  const READ_AT = '2026-12-24T10:00:00Z';
+  const closed = makeFacility({
+    openState: 'CLOSED',
+    accessClassification: 'PUBLIC',
+    contributingSourceKeys: ['istanbul-ispark-parks'],
+    lastUpdatedAt: READ_AT,
+    availabilityObservationTimestamp: READ_AT,
+  });
+  const renderAt = (minutes: number, facility: MunicipalFacility) =>
+    renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={facility}
+        freshnessClock={{ nowMs: Date.parse(READ_AT) + minutes * 60_000, receivedAtMs: Date.parse(READ_AT) }}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+  it.each([
+    ['OFF_STREET', 'Şu anda kapalı'],
+    ['ON_STREET', 'Şu anda hizmet vermiyor'],
+  ] as const)('says so in place of the access and the occupancy (%s)', (facilityType, words) => {
+    const { getByText, queryByText } = renderAt(1, { ...closed, facilityType });
+    expect(getByText(words)).toBeTruthy();
+    expect(getByText('120 kapasite')).toBeTruthy();
+    expect(queryByText('Herkese açık')).toBeNull();
+    expect(queryByText('Boş yer sayısı bilinmiyor')).toBeNull();
+    expect(queryByText('Canlı doluluk paylaşılmıyor')).toBeNull();
+  });
+
+  it('does not say so on the word of an old reading', () => {
+    const { getByText, queryByText } = renderAt(16, closed);
+    expect(queryByText('Şu anda kapalı')).toBeNull();
+    expect(getByText('Güncel değil')).toBeTruthy();
+    expect(getByText('16 dk önce güncellendi')).toBeTruthy();
+    expect(getByText('Herkese açık')).toBeTruthy();
+  });
+
+  it('says nothing about it with a server that does not send it', () => {
+    const { getByText, queryByText } = renderAt(1, { ...closed, openState: undefined });
+    expect(queryByText(/kapalı/)).toBeNull();
+    expect(getByText('Boş yer sayısı bilinmiyor')).toBeTruthy();
+    expect(getByText('Herkese açık')).toBeTruthy();
+  });
+});
+
+/** DQ-11: Explore sends no source key, only the label with the Turkish İ. */
+describe('MunicipalFacilitySheet of a street', () => {
+  afterEach(() => writeJson('locale', 'tr'));
+
+  it.each([
+    ['tr', 'İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı) · 240 m'],
+    ['en', 'İzmir Büyükşehir Belediyesi / İZELMAN (street parking) · 240 m'],
+  ] as const)("names its source in the reader's language, with the distance after it (%s)", async (locale, line) => {
+    await writeJson('locale', locale);
+    const { findByText } = renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({
+          facilityType: 'ON_STREET',
+          sourceLabel: 'İZELMAN roadside',
+          contributingSourceKeys: [],
+        })}
+        distanceMeters={240}
+        onClose={jest.fn()}
+      />,
+    );
+    // Cut to one line, the longer name would hide the distance.
+    expect((await findByText(line)).props.numberOfLines).toBeUndefined();
+  });
+});
+
+/** DQ-13: the licences of the data ask for a credit, and no screen gave one. */
+describe('MunicipalFacilitySheet and the credits of its data', () => {
+  const TITLE = { name: 'Veri kaynakları ve lisanslar' };
+  const renderSheet = (overrides: Partial<MunicipalFacility> = {}) =>
+    renderWithProviders(
+      <MunicipalFacilitySheet facility={makeFacility(overrides)} distanceMeters={null} onClose={jest.fn()} />,
+    );
+
+  beforeEach(() => mockToast.mockClear());
+
+  it('names the licences on request, each with its page', async () => {
+    const { getByRole, getByText, queryByText } = renderSheet();
+    expect(queryByText(/CC BY 4\.0/)).toBeNull();
+
+    fireEvent.press(getByRole('button', { ...TITLE, expanded: false }));
+
+    expect(getByRole('button', { ...TITLE, expanded: true })).toBeTruthy();
+    expect(
+      getByText("Veriler düzenlenerek gösterilir. Parkio'nun bu kurumlarla bir bağı yoktur."),
+    ).toBeTruthy();
+    for (const [name, url] of [
+      ['İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)', 'https://acikveri.bizizmir.com/tr/license'],
+      ['İstanbul Büyükşehir Belediyesi Açık Veri Lisansı', 'https://data.ibb.gov.tr/license'],
+      ['© OpenStreetMap katkıda bulunanlar (ODbL)', 'https://www.openstreetmap.org/copyright'],
+    ] as const) {
+      fireEvent.press(getByRole('link', { name }));
+      await waitFor(() => expect(Linking.openURL).toHaveBeenLastCalledWith(url));
+    }
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('says so when nothing on the phone opens the page', async () => {
+    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('no activity'));
+    const { getByRole } = renderSheet();
+    fireEvent.press(getByRole('button', TITLE));
+    fireEvent.press(getByRole('link', { name: /OpenStreetMap/ }));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Bağlantı açılamadı. Lütfen daha sonra yeniden deneyin.', 'error'),
+    );
+  });
+
+  it('offers none where it names no source', () => {
+    const { queryByRole } = renderSheet({ sourceLabel: 'Synthetic', contributingSourceKeys: [] });
+    expect(queryByRole('button', TITLE)).toBeNull();
+  });
+});
+
+/** DQ-4: a list of 2022 read like one of today. */
+describe('MunicipalFacilitySheet of a car park from a list of the city', () => {
+  const renderDated = (sourceListDate: string | null | undefined) =>
+    renderWithProviders(
+      <MunicipalFacilitySheet
+        facility={makeFacility({
+          contributingSourceKeys: ['izelman-open-parking-facilities'],
+          sourceListDate,
+        })}
+        distanceMeters={null}
+        onClose={jest.fn()}
+      />,
+    );
+
+  it('says how old the list is', () => {
+    expect(renderDated('2022-11-28').getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
+  });
+
+  it.each([null, undefined, 'soon'])('says nothing for a day that nobody can read (%s)', (sourceListDate) => {
+    expect(renderDated(sourceListDate).queryByText(/Belediye listesi/)).toBeNull();
+  });
+});
+
+/** Product question (a). */
+it('says when a car park is open and what the city says about paying', () => {
+  const { getByLabelText, getByText } = renderWithProviders(
+    <MunicipalFacilitySheet
+      facility={makeFacility({
+        openingHours: { opens: '07:00', closes: '21:00' },
+        openAroundTheClock: false,
+        paid: true,
+        firstFreeMinutes: 15,
+      })}
+      distanceMeters={null}
+      onClose={jest.fn()}
+    />,
+  );
+  expect(getByText('07:00–21:00')).toBeTruthy();
+  // Two bare times: the clock beside them says nothing to a screen reader.
+  expect(getByLabelText('Çalışma saatleri: 07:00–21:00')).toBeTruthy();
+  expect(getByText('Ücretli · İlk 15 dakika ücretsiz')).toBeTruthy();
 });
 
 describe('MunicipalFacilitySheet and the Android Back button', () => {

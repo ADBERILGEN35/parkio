@@ -28,6 +28,8 @@ export interface MunicipalMarkerBuildOptions {
   occupancyLabels: Record<MunicipalOccupancyState, string>;
   /** Localized access restrictions (#683); the label names it when the payload has one. */
   accessLabels?: Record<MunicipalAccessClassification, string>;
+  /** The source line in the reader's language; see `municipalSourceText`. */
+  sourceText?: (sourceLine: string | null) => string | null;
   /** Screen clock + receive time (#669): aged cached occupancy stops looking live. */
   clock?: MunicipalFreshnessClock;
 }
@@ -60,7 +62,7 @@ function buildAccessibilityLabel(
       ? // A value this client does not know yet has no label (#683 review).
         (options.accessLabels[presented.accessClassification] ?? '')
       : '';
-  const source = presented.sourceLine ?? '';
+  const source = (options.sourceText ? options.sourceText(presented.sourceLine) : presented.sourceLine) ?? '';
   return [title, occupancy, access, source].filter((part) => part.length > 0).join(', ');
 }
 

@@ -4,6 +4,7 @@ import { isParkioApiError, MY_SPOTS_MAX_LIMIT } from '@parkio/api-client';
 import type {
   MediaVariant,
   MunicipalFacility,
+  MunicipalFacilityNearbyResult,
   NearbySearchParams,
   ParkingSessionHistoryResponse,
   Spot,
@@ -123,7 +124,8 @@ function isUsableMunicipalRadius(radiusMeters: number): boolean {
 }
 
 /**
- * Nearby municipal facilities (MOBILE-MUNI-V2-01).
+ * Nearby municipal facilities (MOBILE-MUNI-V2-01), and whether the server also publishes the street
+ * car parks ({@link nearbyRoadsideSegmentsQueryOptions}).
  * Separate inventory from {@link nearbySpotsQueryOptions} — never fuse results.
  * Disabled when the feature flag is off or coordinates/radius are invalid → no request.
  */
@@ -135,8 +137,8 @@ export function nearbyMunicipalFacilitiesQueryOptions(filters: NearbyMunicipalFi
 
   return queryOptions({
     queryKey: parkingKeys.municipalNearby(filters),
-    queryFn: ({ signal }): Promise<MunicipalFacility[]> =>
-      parkingApi.getNearbyMunicipalFacilities(
+    queryFn: ({ signal }): Promise<MunicipalFacilityNearbyResult> =>
+      parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag(
         {
           lat: filters.lat,
           lng: filters.lng,
@@ -148,6 +150,25 @@ export function nearbyMunicipalFacilitiesQueryOptions(filters: NearbyMunicipalFi
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 10_000,
+  });
+}
+
+/** The most street car parks that the server answers with. */
+const ROADSIDE_RESULT_LIMIT = 50;
+
+/**
+ * İzmir's street car parks near a point. Only a server that publishes them has an answer, so ask after
+ * a car park answer said so. They are a copy of the city's list, not a reading: no need to ask often.
+ */
+export function nearbyRoadsideSegmentsQueryOptions(
+  near: Pick<NearbyMunicipalFilters, 'lat' | 'lng' | 'radiusMeters'>,
+) {
+  const filters = { ...near, limit: ROADSIDE_RESULT_LIMIT };
+  return queryOptions({
+    queryKey: parkingKeys.roadsideNearby(filters),
+    queryFn: ({ signal }) => parkingApi.getNearbyRoadsideSegments(filters, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 10 * 60_000,
   });
 }
 

@@ -104,6 +104,14 @@ distributed app. Never distribute it.
   Token registration and a delivered notification are still missing: they need the
   push setup (`google-services.json`), which no build has yet. The emulator's camera
   gives a black picture in every build, so look at one real photo on a phone too.
+- The barcode scanner of `expo-camera` was still in that build. Leaving it out takes two
+  settings: `expo.camera.barcode-scanner-enabled=false` in `android/gradle.properties`,
+  and `expo.autolinking.android.buildFromSource` in `package.json`. Expo links most of
+  its libraries ready-made, this one with the scanner in it, and only a library that is
+  compiled here reads our Gradle properties; `storeSettings.test.ts` fails when a
+  ready-made one would have to. A shrunk x86_64 build with both settings passed on
+  2026-12-24: no ML Kit library is left in `releaseRuntimeClasspath`, and the APK has
+  45.1 MB instead of 52.2. Nobody has opened the camera page of such a build yet.
 
 ## Verified app links
 
@@ -122,8 +130,11 @@ handed back to the browser (`app/+native-intent.tsx`).
 
 Store version (`versionCode` / `versionName` in Gradle) is owned by
 `android/`. `app.json` `version` is the JS/Expo identity and may differ
-(today `0.1.2-backnav` vs `0.1.0`). Do not "fix" that by deleting native
-files.
+(today `0.1.2` vs `0.1.0`). Do not "fix" that by deleting native
+files. Drivers read `versionName` in the store and on the About page: numbers
+only, no working title after them. The About page adds the stage and the
+environment in test builds; a store build (`EXPO_PUBLIC_APP_ENV=production`)
+shows the version and build alone.
 
 Do not delete `android/` to silence expo-doctor. Do not set
 `continue-on-error` on the Mobile-v2 doctor step.

@@ -80,6 +80,8 @@ describe('municipalFacilityDetailFields', () => {
     expect(stale.occupancyKind).toBe('stale_live');
     expect(stale.showLiveMetrics).toBe(false);
     expect(stale.availableSpaces).toBeNull();
+    // DQ-8: how many places a car park has does not age with the count of the free ones.
+    expect(stale.capacityTotal).toBe(59);
 
     const osm = buildMunicipalFacilityDetailFields(makeFacility(), {
       unnamedLabel: 'Belediye otoparkı',

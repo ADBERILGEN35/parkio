@@ -105,6 +105,42 @@ test('without JavaScript both pages say, in both languages, that Parkio needs it
   }
 });
 
+/** The mark of the app page, drawn before the content of `#root`: what the visitor sees of it, and what moves it. */
+function markOf(page: Page) {
+  return page.locator('#root').evaluate((root) => {
+    const { content, visibility, width, animationName } = getComputedStyle(root, '::before');
+    const moving = root.getAnimations({ subtree: true }).map((animation) => (animation as CSSAnimation).animationName);
+    return { drawn: content !== 'none', visibility, width, animationName, moving, height: root.getBoundingClientRect().height };
+  });
+}
+
+test('the app page shows a mark until the app draws, and the mark makes way for the start-up notice (PF-9)', async ({ page }, testInfo) => {
+  await refuseScripts(page);
+  await page.goto('/login');
+
+  // Without a script, and without moving anything: the root stays empty and takes no room.
+  expect(await markOf(page)).toMatchObject({ drawn: true, visibility: 'visible', width: '40px', height: 0 });
+  expect((await markOf(page)).moving).toContain('startup-mark');
+  await snap(page, testInfo, '1-mark');
+
+  // The ten seconds pass for both.
+  await page.locator('html').evaluate((root) =>
+    root.getAnimations({ subtree: true }).forEach((animation) => {
+      if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+    }),
+  );
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(await markOf(page)).toMatchObject({ drawn: true, visibility: 'hidden' });
+});
+
+test('the mark of the app page stands still for a visitor who asked for less motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await refuseScripts(page);
+  await page.goto('/login');
+
+  expect(await markOf(page)).toMatchObject({ drawn: true, visibility: 'visible', animationName: 'startup-mark-end' });
+});
+
 test('the start-up notice is gone once the app has drawn', async ({ page }) => {
   await installMockApi(page, 'tr');
 
@@ -116,6 +152,8 @@ test('the start-up notice is gone once the app has drawn', async ({ page }) => {
   // Not waiting for its ten seconds either: it is out of the page's layout.
   expect(await notice.evaluate((element) => getComputedStyle(element).display)).toBe('none');
   expect(await notice.evaluate((element) => element.getAnimations().length)).toBe(0);
+  // So is the mark that turned until then (PF-9).
+  expect((await markOf(page)).drawn).toBe(false);
 
   // On the Explore page it is part of the loading state, and the app replaces that state. The
   // state has a heading of its own, so the app is there when its main area is.

@@ -68,6 +68,9 @@ enumeration. Do not return whether an email was already present.
 ## Abuse Controls
 
 - Rate limit by IP hash and email hash at the gateway/API layer.
+- Limit the mails to all addresses together (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40 a day, UTC). A sign-up
+  above it is stored and answered like any other; its confirmation goes out on a later day, the longest
+  waiting first, and nobody who signs up later overtakes. A withdrawal notice above it is left out.
 - Add a honeypot field only if spam appears; keep it absent from the initial public contract.
 - Do not log raw email, city, IP, or full user agent.
 - Store raw email encrypted at rest if available; otherwise restrict DB role access and exports.
@@ -83,5 +86,5 @@ Do not expose export to moderators. Do not include IP/user-agent hashes in norma
 
 ## Owner
 
-gateway-service, with a database of its own (`parkio-postgres-gateway`) and an admin-only export. No other service
-reads that data.
+gateway-service, with a database of its own (`parkio-postgres-gateway`). Administrators export the list and take people
+off it ([ADMIN-PANEL.md](../operations/ADMIN-PANEL.md)). No other service reads that data.

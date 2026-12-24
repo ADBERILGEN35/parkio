@@ -16,13 +16,14 @@ names the application, and a browser sends its own.
 
 - Clients ask Parkio only: `GET /api/v1/geocoding/search`, and without an account `GET /api/v1/public/geocoding/search`. The
   gateway sends both to parking-service, each with its own rate limit.
-- parking-service asks the provider. Its address, the User-Agent, the country and the language are settings
-  (`PARKIO_GEOCODING_*`). Answers stay in Redis for 24 hours, empty ones for 5 minutes.
+- parking-service looks for car parks of the cities by name in its own data and asks the provider for places. The provider's
+  address, the User-Agent, the country and the language are settings (`PARKIO_GEOCODING_*`). Answers stay in Redis for
+  24 hours, those for a search without an account for 1 hour, empty ones for 5 minutes.
 - Short timeouts: a slow provider means a search without suggestions, never a request that hangs.
 
 ## Consequences
 
 - No client holds the address or the key of a provider, and another provider needs no release of an app.
 - The provider gets the text and a point rounded to about 10 km, but neither the IP address nor the account of the person.
-- The provider sees one sender for all of Parkio, so its limit is shared by everybody. The cache and the rate limits are part of
-  the design, not an extra.
+- The provider sees one sender for all of Parkio, so its limit is shared by everybody, and searches without an account get only
+  a part of it. The cache and the rate limits are part of the design, not an extra.

@@ -26,6 +26,8 @@ PARKIO_ENV_FILE=docker/.env.azure-hosted-beta ./scripts/restore-database.sh auth
 Supports `.sql`, `.sql.gz`, `.sql.gz.enc` (needs `BACKUP_ENCRYPT_PASSPHRASE`). Missing/wrong key fails closed.
 A dump outside a COMPLETE stamp, a DB-only stamp used as a full-system backup,
 or a checksum/path-traversal failure is rejected with zero destructive commands.
+A dump of parking's database restores only on the image it was taken from: see
+[Afterwards](parking-database-upgrade-runbook.md#afterwards) in its upgrade runbook.
 
 ## Recover from offsite (VM lost)
 

@@ -49,7 +49,7 @@ These models keep today's root-start infra. Fresh MinIO volumes stay root-owned.
 
 | Service | Image | Runs as | `cap_add` | Why |
 |---|---|---|---|---|
-| postgres-* (10) | `postgres:16-alpine`, `postgis/postgis:16-3.4` | root → postgres | CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the entrypoint creates and chowns `PGDATA`, then switches to postgres |
+| postgres-* (10) | `postgres:16-alpine`, `postgis/postgis:16-3.7` | root → postgres | CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID | the entrypoint creates and chowns `PGDATA`, then switches to postgres |
 | redis | `redis:7-alpine` | root | DAC_OVERRIDE | the command is a shell wrapper, so the entrypoint does not switch to redis; redis-server runs as root and writes into `/data`, which the image owns as redis |
 | minio | Parkio MinIO (GHCR pin) | root | — | root owns its own data volume |
 | minio-setup | Parkio mc (GHCR pin) | root | — | one-shot client; `MC_CONFIG_DIR=/tmp/.mc` because the root filesystem is read-only |
@@ -64,7 +64,7 @@ exact `user:` values and empty `cap_add` on the Civo model
 | Service | Image | Runs as | `cap_add` | Why |
 |---|---|---|---|---|
 | postgres-* except parking (9) | `postgres:16-alpine` | 70:70 | — | volume already owned by postgres; no root entrypoint chown needed |
-| postgres-parking | `postgis/postgis:16-3.4` | 999:999 | — | Debian postgres uid; same as above |
+| postgres-parking | `postgis/postgis:16-3.7` | 999:999 | — | Debian postgres uid; same as above |
 | redis | `redis:7-alpine` | 999:1000 | — | after `nonroot-volume-migration.sh apply` on redis-data |
 | minio | Parkio MinIO (GHCR pin) | 10001:10001 | — | after apply on minio-data |
 | minio-setup | Parkio mc (GHCR pin) | 10001:10001 | — | one-shot; `MC_CONFIG_DIR=/tmp/.mc` |

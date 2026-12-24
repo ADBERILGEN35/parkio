@@ -242,9 +242,10 @@ export function useTerminalParkingSession(
         if (result.status !== 'ACTIVE') {
           clearActiveCache();
           clearAttempt();
-          trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
+          // "I left" inside the undo window of a claim ends as a cancelled record.
+          trackParkingSessionEnded(result.status === 'COMPLETED' ? 'completed' : 'cancelled');
           if (result.spotId) {
-            // Cancelling a claim inside its undo window reopens the spot: show it as it is now.
+            // Ending a claim inside its undo window reopens the spot: show it as it is now.
             void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(result.spotId) });
             void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
           }

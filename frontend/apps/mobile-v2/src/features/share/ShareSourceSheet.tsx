@@ -3,9 +3,11 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
 import { Sheet } from '@/components/ui/Sheet';
+import { PhotoNotes } from '@/features/share/components/PhotoNotes';
 import { useT } from '@/i18n/LocaleProvider';
-import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
+import { isDraftPhotoTooOld, useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
+import { debugLog } from '@/lib/debugLog';
 import { useToast } from '@/providers/ToastProvider';
 import { radius } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -32,6 +34,7 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
   const entry = useShareSheetStore((s) => s.entry);
   const resumable = useShareDraftStore((s) => s.resumableDraft);
   const hasContent = useShareDraftStore((s) => Boolean(s.photo || s.description || s.addressText));
+  const photoTooOld = useShareDraftStore((s) => isDraftPhotoTooOld(s.photo));
   const reset = useShareDraftStore((s) => s.reset);
   const instanceId = useId();
 
@@ -41,12 +44,12 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
 
   useEffect(() => {
     shareSourceSheetMountCount += 1;
-    console.info(
+    debugLog(
       `[ShareSheet] ShareSourceSheet mounted id=${instanceId} count=${shareSourceSheetMountCount}`,
     );
     return () => {
       shareSourceSheetMountCount = Math.max(0, shareSourceSheetMountCount - 1);
-      console.info(
+      debugLog(
         `[ShareSheet] ShareSourceSheet unmounted id=${instanceId} count=${shareSourceSheetMountCount}`,
       );
     };
@@ -56,22 +59,22 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
     if (!visible) {
       return;
     }
-    console.info(
+    debugLog(
       `[ShareSheet] opened entry=${entry} draft=${showResume} mounts=${shareSourceSheetMountCount}`,
     );
-    console.info(
+    debugLog(
       `[ShareSheet] action disabled=${disabled} loading=${loading}`,
     );
     if (showResume) {
-      console.info('[ShareSheet] draft mode rendered');
+      debugLog('[ShareSheet] draft mode rendered');
     } else {
-      console.info('[ShareSheet] source mode rendered');
+      debugLog('[ShareSheet] source mode rendered');
     }
   }, [visible, entry, showResume, disabled, loading]);
 
   const discardDraft = () => {
-    console.info('[ShareSheet] delete button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSheet] delete button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
     try {
       reset();
       toast.show(t('share.draft.discarded'), 'success');
@@ -82,27 +85,27 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
   };
 
   const handleCameraPress = () => {
-    console.info('[ShareSheet] camera button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
-    console.info('[ShareSourceSheet] camera handler entered');
+    debugLog('[ShareSheet] camera button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSourceSheet] camera handler entered');
     onPick('camera');
   };
 
   const handleGalleryPress = () => {
-    console.info('[ShareSheet] gallery button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
-    console.info('[ShareSourceSheet] gallery handler entered');
+    debugLog('[ShareSheet] gallery button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSourceSheet] gallery handler entered');
     onPick('gallery');
   };
 
   const handleContinuePress = () => {
-    console.info('[ShareSheet] continue button press received');
-    console.info(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
+    debugLog('[ShareSheet] continue button press received');
+    debugLog(`[ShareSheet] action disabled=${disabled} loading=${loading}`);
     onResume();
   };
 
   const handleClose = () => {
-    console.info('[ShareSheet] close requested');
+    debugLog('[ShareSheet] close requested');
     onClose();
   };
 
@@ -112,7 +115,7 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
         <View style={styles.resumeBlock} testID="share-resume-block">
           <AppText variant="titleMd">{t('share.draft.resumeTitle')}</AppText>
           <AppText variant="bodySm" color={theme.colors.onSurfaceVariant}>
-            {t('share.draft.resumeBody')}
+            {t(photoTooOld ? 'share.draft.resumePhotoTooOld' : 'share.draft.resumeBody')}
           </AppText>
           <ActionButton
             label={t('share.draft.resume')}
@@ -139,15 +142,8 @@ export function ShareSourceSheet({ visible, onClose, onPick, onResume }: ShareSo
             variant="tonal"
             onPress={handleGalleryPress}
           />
-          <View style={styles.footnote}>
-            <MaterialCommunityIcons
-              name="shield-check-outline"
-              size={14}
-              color={theme.colors.onSurfaceVariant}
-            />
-            <AppText variant="bodySm" color={theme.colors.onSurfaceVariant} style={styles.footnoteText}>
-              {t('share.source.exifNote')}
-            </AppText>
+          <View style={styles.notes}>
+            <PhotoNotes />
           </View>
         </View>
       )}
@@ -212,13 +208,5 @@ const styles = StyleSheet.create({
     gap: 8,
     alignSelf: 'stretch',
   },
-  footnote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingTop: 6,
-    paddingBottom: 2,
-  },
-  footnoteText: { flexShrink: 1 },
+  notes: { paddingTop: 6, paddingBottom: 2 },
 });

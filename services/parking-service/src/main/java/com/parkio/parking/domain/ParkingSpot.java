@@ -86,6 +86,7 @@ public final class ParkingSpot {
     private ParkingSpotRejection rejection;
     /** Latest AI publication-gate policy version applied to this spot (denormalized). */
     private String lastAiPolicyVersion;
+    private SpotEndReason endReason;
 
     /** Backward-compatible constructor used by tests and pre-rejection call sites. */
     public ParkingSpot(UUID id,
@@ -118,7 +119,7 @@ public final class ParkingSpot {
                 suitableVehicleTypes, parkingContext, legalStatus, violationReasons, status, confidenceScore,
                 verificationCount, filledReportCount, expiresAt, createdAt, updatedAt, version, activatedAt,
                 moderationDeadlineAt, moderationAttempts, moderationDecidedAt, moderationRequestId,
-                reviewSlaBreachedAt, null, null);
+                reviewSlaBreachedAt, null, null, null);
     }
 
     public ParkingSpot(UUID id,
@@ -148,7 +149,8 @@ public final class ParkingSpot {
                        UUID moderationRequestId,
                        Instant reviewSlaBreachedAt,
                        ParkingSpotRejection rejection,
-                       String lastAiPolicyVersion) {
+                       String lastAiPolicyVersion,
+                       SpotEndReason endReason) {
         this.id = Objects.requireNonNull(id, "id");
         this.ownerUserId = Objects.requireNonNull(ownerUserId, "ownerUserId");
         this.mediaId = requirePhotoUnlessClosed(mediaId, status);
@@ -179,6 +181,7 @@ public final class ParkingSpot {
         this.reviewSlaBreachedAt = reviewSlaBreachedAt;
         this.rejection = rejection;
         this.lastAiPolicyVersion = blankToNull(lastAiPolicyVersion);
+        this.endReason = endReason;
     }
 
     /**
@@ -486,6 +489,38 @@ public final class ParkingSpot {
         return true;
     }
 
+    /**
+     * Ends the spot because its owner takes it back: it expires at once with
+     * {@link SpotEndReason#WITHDRAWN_BY_OWNER}. Only a spot that waits for its review or is published can be
+     * withdrawn, and only before anybody took it; once withdrawn, a repeat changes nothing. The end of a
+     * published spot becomes {@code now}: the apps show it as the time an expired spot ended.
+     *
+     * @return {@code true} if the status changed
+     */
+    public boolean withdraw(Instant now) {
+        if (isWithdrawn()) {
+            return false;
+        }
+        if (status == ParkingSpotStatus.EXPIRED || (!isTerminal() && isTimeExpired(now))) {
+            throw new ParkingException(ParkingErrorCode.SPOT_EXPIRED, "Spot has expired.");
+        }
+        if (isTerminal()) {
+            throw new ParkingException(ParkingErrorCode.SPOT_NOT_WITHDRAWABLE, "Spot can no longer be withdrawn.");
+        }
+        this.status = ParkingSpotStatus.EXPIRED;
+        this.endReason = SpotEndReason.WITHDRAWN_BY_OWNER;
+        if (expiresAt != null) {
+            this.expiresAt = now;
+        }
+        this.updatedAt = now;
+        return true;
+    }
+
+    /** Whether the owner took the spot back. */
+    public boolean isWithdrawn() {
+        return endReason == SpotEndReason.WITHDRAWN_BY_OWNER;
+    }
+
     /** Applies an authoritative moderator rejection without emitting another report. */
     public boolean markRejectedByModerator(Instant now) {
         return markRejectedByModerator(now, null);
@@ -640,12 +675,12 @@ public final class ParkingSpot {
 
     /**
      * Whether other users must not learn that this spot exists: it was never public (waiting for
-     * review, failed review, declared illegal or risky by its owner) or moderation or the community
-     * hid it (rejected, two negative reports). A spot that was public and has ended (taken, expired)
-     * is not hidden: its end was public too.
+     * review, failed review, declared illegal or risky by its owner), moderation or the community
+     * hid it (rejected, two negative reports), or its owner withdrew it. A spot that was public and has
+     * ended otherwise (taken, expired) is not hidden: its end was public too.
      */
     public boolean isHiddenFromOthers(boolean singleReportHides) {
-        if (legalStatus == LegalStatus.ILLEGAL_OR_RISKY) {
+        if (legalStatus == LegalStatus.ILLEGAL_OR_RISKY || isWithdrawn()) {
             return true;
         }
         return switch (status) {
@@ -885,6 +920,11 @@ public final class ParkingSpot {
     /** Latest AI publication-gate policy version denormalized onto the spot. */
     public String lastAiPolicyVersion() {
         return lastAiPolicyVersion;
+    }
+
+    /** Why the spot ended before its time; {@code null} for an open spot and for every other end. */
+    public SpotEndReason endReason() {
+        return endReason;
     }
 
     /** How long this spot has waited on moderation, for queue-latency observability. */

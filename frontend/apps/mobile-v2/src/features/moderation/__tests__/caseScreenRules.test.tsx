@@ -198,6 +198,23 @@ describe('a spot that has ended', () => {
     expect(screen.getByLabelText('Karar')).toBeTruthy();
   });
 
+  // PG-2: the case stays open after the owner took the spot back.
+  it('says that the owner withdrew the spot', async () => {
+    getModerationCase.mockResolvedValue({
+      ...openCase,
+      spotEndedAt: SPOT_ENDED_AT,
+      spotEndReason: 'WITHDRAWN_BY_OWNER',
+    });
+    renderCase();
+
+    expect(
+      await screen.findByText(
+        `Park yeri sona erdi · ${formatDateTime(SPOT_ENDED_AT, 'tr')} (sahibi geri çekti).`,
+      ),
+    ).toBeTruthy();
+    expect(en['mod.spotEndReason.WITHDRAWN_BY_OWNER']).toBe('its owner withdrew it');
+  });
+
   it('names a reason this build does not know only as an ended spot', async () => {
     getModerationCase.mockResolvedValue({
       ...openCase,

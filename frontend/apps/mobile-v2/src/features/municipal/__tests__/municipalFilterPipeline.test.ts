@@ -144,6 +144,7 @@ describe('municipalFilterPipeline', () => {
       live: 2,
       staticOnly: 1,
       staleLive: 1,
+      closed: 0,
     });
     expect(result.emptyReason).toBeNull();
   });
@@ -213,11 +214,30 @@ describe('applyMunicipalMapFilters ages cached live occupancy (#669)', () => {
     const fresh = applyMunicipalMapFilters([live, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, {
       clock: at(60_000),
     });
-    expect(fresh.summary).toEqual({ total: 2, live: 1, staticOnly: 1, staleLive: 0 });
+    expect(fresh.summary).toEqual({ total: 2, live: 1, staticOnly: 1, staleLive: 0, closed: 0 });
     const aged = applyMunicipalMapFilters([live, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, {
       clock: at(16 * 60_000),
     });
-    expect(aged.summary).toEqual({ total: 2, live: 0, staticOnly: 1, staleLive: 1 });
+    expect(aged.summary).toEqual({ total: 2, live: 0, staticOnly: 1, staleLive: 1, closed: 0 });
+  });
+
+  // DQ-1: as in the hint of the filters, what is neither live nor static stays under "Tümü".
+  it('counts a car park that is closed now apart, and finds it under neither kind', () => {
+    const closed = {
+      ...live,
+      openState: 'CLOSED' as const,
+      availableSpaces: null,
+      freshness: 'UNAVAILABLE' as const,
+      availabilityFreshness: 'UNAVAILABLE' as const,
+    };
+    const all = (minutes: number) =>
+      applyMunicipalMapFilters([closed, osm], DEFAULT_MUNICIPAL_MAP_FILTERS, { clock: at(minutes * 60_000) });
+    expect(all(1).summary).toEqual({ total: 2, live: 0, staticOnly: 1, staleLive: 0, closed: 1 });
+    expect(all(16).summary).toEqual({ total: 2, live: 0, staticOnly: 1, staleLive: 1, closed: 0 });
+
+    for (const occupancy of ['live', 'static'] as const) {
+      expect(matchesMunicipalOccupancyFilter(closed, occupancy, at(60_000))).toBe(false);
+    }
   });
 
   it('drops an aged reading from the live occupancy filter', () => {

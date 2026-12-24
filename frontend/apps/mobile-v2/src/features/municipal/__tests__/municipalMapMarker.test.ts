@@ -1,5 +1,6 @@
 import type { MunicipalFacility } from '@parkio/types';
-import { toMapMunicipalMarker, toMapMunicipalMarkers } from '../municipalMapMarker';
+import { translatorFor } from '@/i18n/translate';
+import { municipalAccessLabels, toMapMunicipalMarker, toMapMunicipalMarkers } from '../municipalMapMarker';
 
 const labelOptions = {
   unnamedLabel: 'Municipal parking',
@@ -11,6 +12,8 @@ const labelOptions = {
     stale_live: 'Out of date',
     static: 'Static information',
     invalid: 'Invalid data',
+    closed: 'Closed now',
+    out_of_service: 'Not in service now',
   },
 } as const;
 
@@ -116,7 +119,7 @@ describe('municipal marker labels name the access restriction (#683, MAP-06)', (
   const accessLabels = {
     PUBLIC: 'Public access',
     CUSTOMERS: 'Customers only',
-    PERMISSIVE: 'Permissive access',
+    PERMISSIVE: 'Open to the public',
     PRIVATE: 'Private',
     RESIDENTS: 'Residents only',
     RESTRICTED: 'Restricted / subscribers',
@@ -129,6 +132,16 @@ describe('municipal marker labels name the access restriction (#683, MAP-06)', (
       accessLabels,
     });
     expect(marker?.accessibilityLabel).toContain('Residents only');
+  });
+
+  // OpenStreetMap's "permissive": open to everybody until the owner takes it back.
+  it('says that a permissive car park is open to everybody', () => {
+    const marker = toMapMunicipalMarker(makeFacility({ accessClassification: 'PERMISSIVE' }), {
+      ...labelOptions,
+      accessLabels: municipalAccessLabels(translatorFor('tr')),
+    });
+    expect(marker?.accessibilityLabel).toContain('Herkese açık');
+    expect(marker?.accessibilityLabel).not.toContain('İzinli');
   });
 
   it('says access is unknown rather than implying public access', () => {

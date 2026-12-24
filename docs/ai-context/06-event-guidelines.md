@@ -8,8 +8,9 @@ Asynchronous side effects flow through **Kafka**. Events keep services decoupled
   moderation triggers, read-model updates.
 - Use **REST** only when the caller needs an immediate response.
 - A service emits events about **its own** domain; it never emits on behalf of
-  another service. One exception: a suspension or restoration in the admin panel is sent
-  by auth-service on moderation's topic `parkio.moderation.action`.
+  another service. One exception: a suspension or restoration in the admin panel, or one that
+  corrects a decision auth-service refused, is sent by auth-service on moderation's topic
+  `parkio.moderation.action`.
 
 ## Topic & naming
 

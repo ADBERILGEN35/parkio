@@ -11,10 +11,10 @@
 #   * Images   : produced in release.yml (Trivy image scan), not here, to avoid rebuilding
 #                all 10 images on every push.
 #
-# The two attestation steps (GitHub Artifact Attestations, keyless via OIDC) are switched off by the
-# unset repository variable ATTESTATIONS_ENABLED, and no run of them is known: see
+# The job that attests the SBOM files (GitHub Artifact Attestations, keyless via OIDC) is switched off by
+# the unset repository variable ATTESTATIONS_ENABLED, and no run of it is known: see
 # docs/operations/supply-chain-security.md section 3. A portable provenance.json manifest is ALWAYS
-# produced so the build is traceable (commit, run, timestamp, version, branch) without them.
+# produced so the build is traceable (commit, run, timestamp, version, branch) without it.
 
 name: Supply chain (SBOM)
 
@@ -23,11 +23,8 @@ on:
     branches: [api, master]
   workflow_dispatch:
 
-# Least privilege. id-token/attestations are only consumed by the gated attestation steps.
 permissions:
   contents: read
-  id-token: write
-  attestations: write
 
 concurrency:
   # A run that is started by hand or by master's scheduler has a group of its own: a merge into api must not
@@ -115,18 +112,10 @@ jobs:
           path: sbom/backend/*.cdx.json
           retention-days: 90
 
-      - name: Attest where the backend SBOM files were built (off)
-        if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: "sbom/backend/*.cdx.json"
-
   frontend-sbom:
     name: Frontend SBOM (CycloneDX / Trivy)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      TRIVY_IMAGE: aquasec/trivy:0.64.1
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -139,6 +128,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pinned Trivy image
+        uses: ./.github/actions/trivy-image
 
       # Trivy reads frontend/pnpm-lock.yaml and emits a CycloneDX SBOM of the JS deps.
       - name: Generate frontend SBOM
@@ -159,8 +151,25 @@ jobs:
           path: sbom/frontend.cdx.json
           retention-days: 90
 
-      - name: Attest where the frontend SBOM file was built (off)
-        if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
+  # A job of its own: with id-token: write a job can sign as this workflow, and the jobs above run the
+  # plugins of the build.
+  attest-sboms:
+    name: Attest where the SBOM files were built (off)
+    if: ${{ vars.ATTESTATIONS_ENABLED == 'true' }}
+    needs: [backend-sbom, frontend-sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the SBOMs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: sbom-*
+          path: sbom
+
+      - name: Attest
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: "sbom/frontend.cdx.json"
+          subject-path: "sbom/**/*.cdx.json"

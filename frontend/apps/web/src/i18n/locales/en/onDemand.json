@@ -1,0 +1,36 @@
+{
+  "withdraw": {
+    "cta": "Withdraw listing",
+    "ctaFor": "Withdraw listing, {{address}}",
+    "title": "Withdraw this listing?",
+    "live": "The spot leaves the map; other drivers no longer see it or its photo. You keep the points you earned.",
+    "unlisted": "The spot is not on the map now; withdrawing ends the listing for good. You keep the points you earned.",
+    "waiting": "The spot will not go live on the map, and it earns no points.",
+    "effect": "This cannot be undone. To share the same place again, you need a new photo.",
+    "confirm": "Withdraw",
+    "busy": "Withdrawing…",
+    "success": "Your listing was withdrawn.",
+    "state": "Withdrawn",
+    "ownNote": "You withdrew this listing; it is not on the map.",
+    "changed": "Your listing changed in the meantime and can no longer be withdrawn. The spot is already off the map, so there is nothing more to do.",
+    "expired": "Your listing expired in the meantime. The spot is already off the map, so there is nothing more to do.",
+    "gone": "This listing is no longer in your account. My spots shows your current listings.",
+    "unavailable": "Withdrawing is not available right now. Try again a little later.",
+    "failed": "We couldn't confirm that your listing was withdrawn. Check your connection and try again."
+  },
+  "claimUndo": {
+    "leaveBody": "Confirm that you have left the parking spot. If you end it now, the spot opens again for other drivers and the points given for this parking are taken back.",
+    "confirmBodyUndo": "If you marked it by mistake, cancel: the spot opens again for other drivers and the points given for this parking are taken back.",
+    "confirmBodyStaysTaken": "Your parking record is cancelled; the spot stays taken and does not open again.",
+    "undoUntil": "Marked it by mistake? Cancel before {{time}} and the spot opens again.",
+    "spotReopened": "Parking record cancelled. The spot is open again.",
+    "spotStaysTaken": "Parking record cancelled. The spot stays taken.",
+    "ended": "Your parking session has ended."
+  },
+  "justLeft": {
+    "title": "Share the spot you just left",
+    "text": "If it is still free, take a photo; its location is already set.",
+    "share": "Share",
+    "pin": "The spot you just left"
+  }
+}

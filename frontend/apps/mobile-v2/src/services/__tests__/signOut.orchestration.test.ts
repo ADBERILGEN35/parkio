@@ -143,6 +143,25 @@ describe('signOut orchestration (PA-02/PA-03)', () => {
     },
   );
 
+  // MB-27: whoever waited for the sign-out went on seconds after the person had moved on.
+  it('does not wait for the server to answer the sign-out of this phone', async () => {
+    (authApi.logout as jest.Mock).mockReturnValueOnce(new Promise<void>(() => undefined));
+    jest.useFakeTimers();
+    try {
+      let ended = false;
+      void signOut().then(() => {
+        ended = true;
+      });
+      await jest.advanceTimersByTimeAsync(100);
+
+      expect(authApi.logout).toHaveBeenCalledWith('refresh-live');
+      expect(ended).toBe(true);
+      expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('completes local logout when server revoke fails', async () => {
     (authApi.logout as jest.Mock).mockRejectedValueOnce(new Error('offline'));
     await signOut();

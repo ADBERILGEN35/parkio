@@ -46,7 +46,7 @@ Why not higher:
 
 | Service | What fails without its database | Redis | Other services it asks, and what happens without an answer |
 |---|---|---|---|
-| gateway-service | the waiting list (`postgres-gateway`): sign-up, confirmation and its mails; the routes go on. **The gateway does not start without this database**: look there first when it starts again and again | requests pass without their limit; the waiting list refuses | auth-service (ended sessions) and user-service (state of the account): every signed-in request gets 503, at most 30 seconds later (cache) |
+| gateway-service | the waiting list (`postgres-gateway`): its addresses answer 503 and its notices wait; the routes go on. The gateway starts without this database and looks for it every 30 seconds | requests pass without their limit; the waiting list refuses | auth-service (ended sessions) and user-service (state of the account): every signed-in request gets 503, at most 30 seconds later (cache) |
 | auth-service | registration, sign-in and sessions | sign-in and the mails for a reset or a new link fail, because their limits cannot be checked | Resend for e-mail, with a time limit |
 | user-service | profiles, favourites and Smart Return | not used | none |
 | parking-service | the map, the search, sharing and claiming | the addresses found before are asked again (cache) | media-service for photos; user-service for favourites (300 ms and a circuit breaker, the ranking goes on without them); moderation-service for spots it holds (the clean-up of ended spots deletes nothing); the cities (the last data stays); the search of addresses, with a circuit breaker |
@@ -86,7 +86,7 @@ Why not higher:
 | Resend email | no retry in request thread; bounded connect/read timeout; failures are logged/metriced and surfaced |
 | Kafka producer | idempotent producer, `acks=all`, bounded request/delivery/max-block timeouts; outbox relay retries by polling persisted rows |
 | Kafka consumer | manual ack; 2 retries 500 ms apart, or about five minutes of retries while the database is away, then DLT ([details](../architecture/kafka-transport.md#consumer-error-handling)) |
-| Redis | bounded command timeout; no app-level retry loop |
+| Redis | bounded command timeout; no app-level retry loop; parking-service looks the address up again after 5 seconds, so it follows a container that came back with another one |
 | JDBC/Hikari | bounded connection/validation timeout; no app-level retry loop |
 | MinIO/S3 | bounded connect/read/write/call timeout; no app-level retry loop |
 | ClamAV | bounded connect/read timeout; fail-closed |
@@ -97,6 +97,7 @@ Why not higher:
 Explicit timeouts now exist for:
 
 - Hikari connection acquisition and validation;
+- an answer of PostgreSQL to the gateway (`socketTimeout`, 30 s for one statement);
 - Kafka producer request, delivery, and max-block waits;
 - Kafka consumer request/default API/max poll/session/heartbeat windows;
 - Redis command timeout;

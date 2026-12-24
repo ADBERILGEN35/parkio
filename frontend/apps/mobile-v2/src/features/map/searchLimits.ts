@@ -5,3 +5,7 @@
  */
 export const COMMUNITY_SEARCH_RADIUS_METERS = 1000;
 export const COMMUNITY_SEARCH_RESULT_LIMIT = 10;
+
+/** The one step wider that an empty map offers (PG-7), and the zoom at which a phone shows it all. */
+export const WIDER_SEARCH_RADIUS_METERS = 5000;
+export const WIDER_SEARCH_ZOOM = 11;

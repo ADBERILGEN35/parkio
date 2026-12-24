@@ -35,29 +35,38 @@ Env: `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED`
 Independent of: provenance publication, candidate generation, review API,
 reviewed/automatic linking, İZELMAN publication.
 
-Radius / overfetch / supported pairs remain unchanged from DATA-WP-07:
+Radius / overfetch remain unchanged from DATA-WP-07:
 
 - `duplicate-radius-meters` default **100**
 - `overfetch-factor` default **2**
 - `overfetch-absolute-max` default **200**
-- supported pairs: **IZUM_OSM** only
+- supported pairs: **IZUM_OSM** and, since 2026-12-24, **IZELMAN_OSM**
 
-## 4. Behavior contract (unchanged from DATA-WP-07)
+## 4. Behavior contract (extended 2026-12-24)
 
-Only `GET /api/v1/parking/facilities/nearby` may suppress presentation duplicates.
+One car park is one row in `GET /api/v1/parking/facilities/nearby` and in
+`GET /api/v1/public/explore/facilities`, whose `municipalTotalInScope` and `municipalHiddenCount` count without the
+suppressed rows. `GET /api/v1/parking/roadside/nearby` leaves out the streets of the reviewed list.
 
 Never affect `GET /api/v1/parking/facilities/{id}` — suppressed IDs remain directly
 retrievable.
 
-Preserve:
+The rule:
 
-- IZUM↔OSM only
+- IZUM↔OSM and İZELMAN's car park lists↔OSM
+- the municipality of İzmir counts as another name of its operator İZELMAN: the map names one or the other
 - multi-signal evidence required
 - distance-only / name-only never suppress
 - hard conflicts veto suppression
 - uncertainty shows both
-- winner: LIVE/AGING IZUM → STALE IZUM → OSM → stable ID
+- winner: LIVE/AGING IZUM → STALE IZUM → İZELMAN's list → OSM → stable ID
 - suppression before final limit; bounded overfetch/refill; deterministic ordering
+
+The reviewed list `services/parking-service/src/main/resources/municipal/reviewed-twins.txt`:
+
+- names İZELMAN's car parks and streets that İZUM serves too, each with the reason
+- a row of it is left out while the İZUM row is active and lies in the same circle; otherwise it is shown again
+- the rule never compares İZUM with İZELMAN's lists: two stretches of one street are less than 100 m apart
 
 **Zero suppressions is valid.** False positives are avoided conservatively; do not lower
 thresholds to force suppression.
@@ -70,7 +79,8 @@ aliases, occupancy, tariffs, provenance, publication state, or registry lifecycl
 ## 6. Kill-switch / rollback
 
 Set `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED=false` (or property false).
-Nearby immediately restores legacy result set/order (exact limit fetch, no suppression).
+Nearby immediately restores legacy result set/order (exact limit fetch, no suppression); the public list and the
+streets show every row again, those of the reviewed list included.
 No migration or DB rewrite.
 
 ## 7. Migration
@@ -82,7 +92,7 @@ None.
 1. Deploy image that includes DATA-WP-12 defaults (`:-true` on Compose).
 2. Confirm env/Compose leave presentation **on**.
 3. Capture representative nearby queries before/after (baseline may already be on).
-4. Prove only strong IZUM↔OSM duplicates suppress; hard-conflict / distance-only remain.
+4. Prove only strong duplicates of a supported pair suppress; hard-conflict / distance-only remain.
 5. Prove detail lookup for suppressed-from-nearby IDs.
 6. Prove mutation checksums unchanged; linking + İZELMAN remain false.
 7. Canonical smoke; leave flag on (do not restore false unless incident).

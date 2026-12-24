@@ -19,6 +19,7 @@ import {
  * - publicExploreKeys
  * - publicGeocodingKeys
  * - gamification/levels catalog
+ * - registrationKeys
  *
  * Authenticated nearby / spot / media / municipal / geocoding are SESSION_PRIVATE.
  */

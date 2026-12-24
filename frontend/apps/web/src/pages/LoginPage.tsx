@@ -18,11 +18,12 @@ import { describeAuthError, isConnectionFailure } from '@/api/error-messages';
 import { useAppRuntime, useParkioSdk } from '@/app/AppRuntimeContext';
 import { AuthPageRestoring } from '@/pages/auth/AuthPageRestoring';
 import { AuthSplitLayout } from '@/pages/auth/AuthSplitLayout';
+import { useMapFilesAhead } from '@/pages/auth/useMapFilesAhead';
 import { getPendingProfileFor } from '@/auth/pendingProfile';
 import { authPageReturnTarget } from '@/auth/redirect';
 import { useAuthStore } from '@/auth/store';
 import { usePublicAuthState } from '@/auth/usePublicAuthState';
-import { useRegistrationMode } from '@/auth/useRegistrationMode';
+import { WAITLIST_URL, useRegistrationMode } from '@/auth/useRegistrationMode';
 import { createLoginSchema } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
 import { trackProductEvent } from '@/services/productAnalytics';
@@ -97,6 +98,7 @@ export function LoginPage() {
   } = useForm<LoginFormValues>({ resolver: zodResolver(schema) });
 
   const returnTarget = authPageReturnTarget(searchParams, location.state);
+  useMapFilesAhead(publicAuth === 'signed-out' && /^\/map(?:\?|$)/.test(returnTarget));
   // The sign-in page leaves history once the visitor is in: Back does not return to the form (D-D6).
   const navigateToReturnTarget = () => {
     navigate(returnTarget, { replace: true });
@@ -236,7 +238,7 @@ export function LoginPage() {
         ) : null}
 
         <div>
-          <Button type="submit" disabled={isSubmitting} className="w-full">
+          <Button type="submit" busy={isSubmitting} className="w-full">
             {isSubmitting ? t('auth:login.submitting') : t('auth:login.submit')}
             {isSubmitting ? null : <Icon name="arrow_forward" className="text-[1.125rem] leading-none" />}
           </Button>
@@ -258,14 +260,23 @@ export function LoginPage() {
         </Link>
       </p>
 
-      {registrationMode !== 'CLOSED' ? (
-        <p className="m-0 mt-sm text-center text-body-md text-on-surface-variant">
-          {t('auth:login.noAccount')}{' '}
+      <p className="m-0 mt-sm text-center text-body-md text-on-surface-variant">
+        {t('auth:login.noAccount')}{' '}
+        {registrationMode === 'CLOSED' ? (
+          <a
+            href={WAITLIST_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-primary hover:underline"
+          >
+            {t('auth:register.joinWaitlist')}
+          </a>
+        ) : (
           <Link to="/register" className="font-semibold text-primary hover:underline">
             {t('auth:login.registerLink')}
           </Link>
-        </p>
-      ) : null}
+        )}
+      </p>
     </AuthSplitLayout>
   );
 }

@@ -17,6 +17,8 @@ jest.mock('@/services/api', () => ({
   parkingApi: {
     getNearbySpots: jest.fn(),
     getNearbyMunicipalFacilities: jest.fn(),
+    getNearbyMunicipalFacilitiesWithRoadsideFlag: jest.fn(),
+    getNearbyRoadsideSegments: jest.fn(),
     getMunicipalFacility: jest.fn(),
     getSpot: jest.fn(),
   },
@@ -73,6 +75,8 @@ describe('public Explore anonymous network hard gate', () => {
     mockList.mockResolvedValue(sampleEnvelope);
     jest.mocked(parkingApi.getNearbySpots).mockClear();
     jest.mocked(parkingApi.getNearbyMunicipalFacilities).mockClear();
+    jest.mocked(parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).mockClear();
+    jest.mocked(parkingApi.getNearbyRoadsideSegments).mockClear();
     jest.mocked(parkingApi.getMunicipalFacility).mockClear();
     jest.mocked(parkingApi.getSpot).mockClear();
     jest.mocked(geocodingApi.searchPlaces).mockClear();
@@ -107,6 +111,8 @@ describe('public Explore anonymous network hard gate', () => {
     expect(data.municipalHiddenCount).toBe(14);
     expect(data.communitySpotCountInScope).toBe(5);
     expect(parkingApi.getNearbyMunicipalFacilities).not.toHaveBeenCalled();
+    expect(parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).not.toHaveBeenCalled();
+    expect(parkingApi.getNearbyRoadsideSegments).not.toHaveBeenCalled();
     expect(parkingApi.getNearbySpots).not.toHaveBeenCalled();
     expect(parkingApi.getMunicipalFacility).not.toHaveBeenCalled();
     expect(parkingApi.getSpot).not.toHaveBeenCalled();

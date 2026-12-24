@@ -29,6 +29,7 @@ jest.mock('@tanstack/react-query', () => {
       const key = options.queryKey.join('/');
       if (key.includes('/media-access-url')) return { data: undefined };
       if (key.endsWith('/own')) return { data: undefined, refetch: jest.fn() };
+      if (key.endsWith('/vehicle')) return { data: undefined };
       if (key.includes('my-spots')) {
         mockMySpotsOptions.push(options);
         return { data: [], refetch: jest.fn(), isPending: false, fetchStatus: 'idle' };
@@ -146,6 +147,16 @@ describe('SpotDetailScreen with a community warning', () => {
     mockSpot.mockReturnValue(spot({ status: 'SUSPICIOUS' }));
     const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
     getByText(tr['spot.suspicious.body']);
+    expect(queryByText('mock-claim')).toBeNull();
+    expect(queryByText(/kaldı$/)).toBeNull();
+  });
+
+  // An installed app outlives the server's next status: what it cannot name, it does not offer.
+  it('shows a spot of a status this build does not know as closed, without actions', () => {
+    mockSpot.mockReturnValue(spot({ status: 'ADDED_LATER' as PublicSpot['status'] }));
+    const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
+    getByText(tr['status.UNKNOWN']);
+    expect(queryByText(/ADDED_LATER/)).toBeNull();
     expect(queryByText('mock-claim')).toBeNull();
     expect(queryByText(/kaldı$/)).toBeNull();
   });

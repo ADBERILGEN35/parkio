@@ -72,6 +72,8 @@ export interface DraftPhoto {
   height: number;
   /** Monotonic identity for preview cache busting and race-safe hydration. */
   revision?: number;
+  /** When the driver took or chose it. Absent only until a draft of an older version is read. */
+  chosenAt?: string;
   /** Optional legacy annotation; not required for upload or continue. */
   claimedRegion?: ClaimedRegion | null;
   /**
@@ -81,8 +83,22 @@ export interface DraftPhoto {
   uploadKey?: string;
 }
 
-/** What placed the pin: the phone's fix, a drag of the map, or a picked address. */
-export type PinSource = 'gps' | 'manual' | 'address';
+/**
+ * A place is shared as free now, and parking-service publishes none that is older than this. It
+ * counts from the create, so only the phone knows that the picture itself is older (MB-5).
+ */
+const PHOTO_MAX_AGE_MS = 30 * 60_000;
+
+export function isDraftPhotoTooOld(photo: DraftPhoto | null, graceMs = 0): boolean {
+  const chosenAt = Date.parse(photo?.chosenAt ?? '');
+  return Number.isFinite(chosenAt) && Date.now() - chosenAt > PHOTO_MAX_AGE_MS + graceMs;
+}
+
+/** What placed the pin: the phone's fix, a drag of the map, a picked address, or the parking that just ended. */
+export type PinSource = 'gps' | 'manual' | 'address' | 'just-left';
+
+/** The app put the pin there by itself, for the moment of the photo: no correction by hand. */
+const placedByApp = (source: PinSource | null | undefined) => source === 'gps' || source === 'just-left';
 
 export interface DraftLocation {
   latitude: number;
@@ -101,6 +117,8 @@ interface PersistedDraft {
   manualLocationEdited: boolean;
   /** Absent in drafts saved before it existed. */
   pinSource?: PinSource | null;
+  /** With the source 'just-left': when the driver left that place. */
+  leftAt?: number | null;
   addressText: string;
   /**
    * Where the picked suggestion that filled `addressText` lies; null for a typed address.
@@ -144,6 +162,8 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setClaimedRegion: (claimedRegion: ClaimedRegion | null) => void;
   clearPhoto: () => void;
   setUpload: (phase: UploadPhase, progress?: number, errorCode?: string | null, retryAt?: number | null) => void;
+  /** The photo is too old to say that the place is free: back to the photo step for a new one. */
+  dropOldPhoto: () => void;
   /** The server refused the uploaded picture as used before: back to the photo step for another. */
   markPhotoAlreadyUsed: () => void;
   /**
@@ -155,11 +175,12 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setMediaId: (mediaId: string | null) => void;
   /**
    * `source` defaults to 'manual' for a manual move and to 'gps' otherwise. `accuracy` is that of
-   * the fix that places the pin; without one the draft says nothing about its accuracy.
+   * the fix that places the pin; without one the draft says nothing about its accuracy. `leftAt`
+   * belongs to 'just-left'.
    */
   setLocation: (
     location: DraftLocation,
-    options?: { manual?: boolean; source?: PinSource; accuracy?: number | null },
+    options?: { manual?: boolean; source?: PinSource; accuracy?: number | null; leftAt?: number },
   ) => void;
   /** Typed address text: it describes the pin wherever the user puts it. */
   setAddressText: (addressText: string) => void;
@@ -199,6 +220,7 @@ const EMPTY: Omit<
   gpsAccuracy: null,
   manualLocationEdited: false,
   pinSource: null,
+  leftAt: null,
   addressText: '',
   addressPlace: null,
   description: '',
@@ -246,6 +268,7 @@ function persist(state: ShareDraftState): void {
     gpsAccuracy: state.gpsAccuracy,
     manualLocationEdited: state.manualLocationEdited,
     pinSource: state.pinSource,
+    leftAt: state.leftAt,
     addressText: state.addressText,
     addressPlace: state.addressPlace,
     description: state.description,
@@ -333,6 +356,8 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
             ? {
                 ...photo,
                 revision: photo.revision ?? photoRevision,
+                // A draft from before `chosenAt`: its photo is at least as old as the last save.
+                chosenAt: photo.chosenAt ?? recovered.savedAt,
               }
             : null,
           hydrated: true,
@@ -358,7 +383,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     setStep: (step) => update({ step }),
 
     setPhoto: (photo) => {
-      const previous = get().photo;
+      const { photo: previous, pinSource, leftAt } = get();
       if (previous?.uri && previous.uri !== photo.uri) {
         deleteAppOwnedDraftPhoto(previous.uri);
       }
@@ -370,6 +395,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
           width: photo.width,
           height: photo.height,
           revision: photoRevision,
+          chosenAt: new Date().toISOString(),
           claimedRegion: null,
         },
         photoRevision,
@@ -378,6 +404,10 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         uploadPhase: 'idle',
         uploadProgress: 0,
         uploadErrorCode: null,
+        // This pin was there before the photo: one taken much later shows another place.
+        ...(pinSource === 'just-left' && Date.now() - (leftAt ?? 0) > PHOTO_MAX_AGE_MS
+          ? { location: null, gpsAccuracy: null }
+          : {}),
       });
     },
 
@@ -422,6 +452,24 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
       }
     },
 
+    dropOldPhoto: () => {
+      const { photo, pinSource } = get();
+      if (photo) {
+        deleteAppOwnedDraftPhoto(photo.uri);
+      }
+      update({
+        photo: null,
+        mediaId: null,
+        photoAlreadyUsed: false,
+        uploadPhase: 'idle',
+        uploadProgress: 0,
+        uploadErrorCode: null,
+        step: 'photo',
+        // What the app placed is as old as the photo; a pin placed by hand is the driver's own word.
+        ...(placedByApp(pinSource) ? { location: null, gpsAccuracy: null } : {}),
+      });
+    },
+
     markPhotoAlreadyUsed: () =>
       update({
         mediaId: null,
@@ -461,9 +509,10 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         ...(leavesAddressPlace(get().addressPlace, location) ? { addressText: '', addressPlace: null } : {}),
         location,
         // A pin put back on the phone's fix is no longer corrected by hand.
-        manualLocationEdited: options?.manual ? true : options?.source === 'gps' ? false : get().manualLocationEdited,
+        manualLocationEdited: options?.manual ? true : placedByApp(options?.source) ? false : get().manualLocationEdited,
         pinSource: options?.source ?? (options?.manual ? 'manual' : 'gps'),
         gpsAccuracy: options?.accuracy ?? null,
+        leftAt: options?.leftAt ?? null,
       }),
 
     setAddressText: (addressText) => update({ addressText, addressPlace: null }),

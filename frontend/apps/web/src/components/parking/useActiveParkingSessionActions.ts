@@ -12,6 +12,8 @@ import {
   useConfirmActiveParkingSessionMutation,
 } from '@/data/hooks/useParkingSessionMutations';
 import { forgetClaimIntent } from '@/data/mutation-options/parking';
+import { rememberGivenBack } from '@/data/parking/givenBackSpot';
+import { forgetPlaceJustLeft, rememberPlaceJustLeft } from '@/data/parking/placeJustLeft';
 import {
   readEndedParkingSession,
   refetchActiveParkingSession,
@@ -26,6 +28,7 @@ import { describeLocalizedApiError } from '@/i18n/map-api-error';
 import { useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
 import { needsActiveConfirmation } from '@/lib/parkingSessionStale';
 import { showError, showErrorWithCopyableText, showInfo, showSuccess } from '@/lib/toast';
+import { focusWhenReady } from '@/pages/profile/focusWhenReady';
 import { trackParkingSessionEnded, trackReturnToCarStarted } from '@/services/spaTelemetry';
 import { openParkingLocationInMaps } from './openParkingMaps';
 import { shareParkingLocation } from './shareParkingLocation';
@@ -64,13 +67,30 @@ export interface ActiveParkingSessionActions {
   confirmAlreadyLeft: () => void;
 }
 
-/** What a request that ended the record did, as the server says; `null` when its answer was lost. */
-function endedMessageKey(op: 'complete' | 'cancel', ended: ParkingSessionResponse | null): string {
+/**
+ * What a request that ended the record did, as the server says; `ended` is null when its answer was lost.
+ * Leaving a claimed spot inside its undo window (`undoable`) cancels the record, so the pressed button
+ * alone does not tell.
+ */
+function endedMessageKey(
+  op: 'complete' | 'cancel',
+  ended: ParkingSessionResponse | null,
+  undoable: boolean,
+): string {
+  if (!ended && op === 'complete' && undoable) return 'onDemand:claimUndo.ended';
   const cancelled = ended ? ended.status === 'CANCELLED' : op === 'cancel';
   if (!cancelled) return 'parkingSession.complete.success';
-  if (ended?.claimUndoResult === 'SPOT_REOPENED') return 'parkingSession.cancel.spotReopened';
-  if (ended?.claimUndoResult === 'SPOT_STAYS_TAKEN') return 'parkingSession.cancel.spotStaysTaken';
+  if (ended?.claimUndoResult === 'SPOT_REOPENED') return 'onDemand:claimUndo.spotReopened';
+  if (ended?.claimUndoResult === 'SPOT_STAYS_TAKEN') return 'onDemand:claimUndo.spotStaysTaken';
   return 'parkingSession.cancel.success';
+}
+
+/**
+ * The record's card goes away with the button that was pressed: the keyboard goes on with what stands in
+ * its place, not at the start of the page.
+ */
+function goOnAfterCard(): void {
+  focusWhenReady(() => document.querySelector<HTMLElement>('[data-after-parking]'), { onlyIfLost: true });
 }
 
 /**
@@ -114,6 +134,9 @@ export function useActiveParkingSessionActions(options: {
       inFlightRef.current = false;
     }
   }, [session.id]);
+
+  // The car stands somewhere again: the place before that is not offered for sharing any more.
+  useEffect(() => forgetPlaceJustLeft(queryClient), [queryClient, session.id]);
 
   const confirmAfterMs = lifecycleConfigQuery.data?.confirmAfterMs;
   const requiresActiveConfirmation =
@@ -221,6 +244,7 @@ export function useActiveParkingSessionActions(options: {
         const active = await refetchActiveParkingSession(queryClient, sdk);
         if (!active) {
           setActiveParkingSession(queryClient, null);
+          goOnAfterCard();
           return 'cleared';
         }
         if (active.id !== targetSessionId) {
@@ -234,14 +258,30 @@ export function useActiveParkingSessionActions(options: {
         }
         // Stale conflict but refetch failed — drop local active to avoid zombie UI.
         setActiveParkingSession(queryClient, null);
+        goOnAfterCard();
         return 'cleared';
       }
     },
     [isStillSignedIn, queryClient, sdk],
   );
 
+  /** `leftAt`: when the driver said that the car drives away now. */
+  const tellEnded = useCallback(
+    (op: 'complete' | 'cancel', ended: ParkingSessionResponse | null, leftAt?: number) => {
+      if (session.spotId && ended?.claimUndoResult === 'SPOT_REOPENED') {
+        rememberGivenBack(queryClient, session.spotId);
+      }
+      // Not by the pressed button alone: leaving can give a claimed spot back, which is open again then.
+      if (leftAt && ended?.status === 'COMPLETED') {
+        rememberPlaceJustLeft(queryClient, { latitude: session.latitude, longitude: session.longitude, leftAt });
+      }
+      showSuccess(t(endedMessageKey(op, ended, Boolean(session.claimUndoableUntil))));
+    },
+    [queryClient, session, t],
+  );
+
   const runTerminal = useCallback(
-    async (op: 'complete' | 'cancel') => {
+    async (op: 'complete' | 'cancel', leftAt?: number) => {
       if (inFlightRef.current) return;
       if (sessionIdRef.current !== session.id) return;
 
@@ -268,8 +308,9 @@ export function useActiveParkingSessionActions(options: {
           return;
         }
 
-        showSuccess(t(endedMessageKey(op, result)));
-        trackParkingSessionEnded(op === 'complete' ? 'completed' : 'cancelled');
+        tellEnded(op, result, leftAt);
+        goOnAfterCard();
+        trackParkingSessionEnded(result.status === 'CANCELLED' ? 'cancelled' : 'completed');
         setPhase('idle');
       } catch (error) {
         if (!isCurrent(targetId)) {
@@ -303,7 +344,7 @@ export function useActiveParkingSessionActions(options: {
             // Only a claim has more to tell than that the record ended.
             const ended = session.spotId ? await readEndedParkingSession(sdk, targetId) : null;
             if (!isCurrent(targetId)) return;
-            showSuccess(t(endedMessageKey(op, ended)));
+            tellEnded(op, ended, leftAt);
             setPhase('idle');
             return;
           }
@@ -335,7 +376,7 @@ export function useActiveParkingSessionActions(options: {
         if (!isStillSignedIn()) setPhase('idle');
       }
     },
-    [cancelMutation, completeMutation, isCurrent, isStillSignedIn, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t],
+    [cancelMutation, completeMutation, isCurrent, isStillSignedIn, queryClient, reconcileAfterTerminal, sdk, session.id, session.spotId, t, tellEnded],
   );
 
   const confirmComplete = useCallback(async () => {
@@ -345,7 +386,8 @@ export function useActiveParkingSessionActions(options: {
     ) {
       return;
     }
-    await runTerminal('complete');
+    // "I already left" may be about yesterday.
+    await runTerminal('complete', phaseRef.current === 'confirming-complete' ? Date.now() : undefined);
   }, [runTerminal]);
 
   const confirmCancel = useCallback(async () => {
@@ -368,6 +410,7 @@ export function useActiveParkingSessionActions(options: {
 
       if (result.status !== 'ACTIVE') {
         showInfo(t('parkingSession.terminal.alreadyEnded'));
+        goOnAfterCard();
         setPhase('idle');
         return;
       }

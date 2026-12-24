@@ -19,6 +19,7 @@ Run them on the host, in `/opt/parkio`. The steps around them are in the
 | `install-cosign-pinned.sh` | Installs the version of cosign that the repository pins, after a check of its checksum. |
 | `outbox-deadletter-recovery.sh` | Private operator tool to inspect, retry, bulk retry, or acknowledge outbox dead-letter rows with durable DB audit rows. |
 | `kafka-dlt-redrive.sh` | Private operator wrapper for the Java Kafka DLT redrive tool. Dry-run by default; preserves Kafka headers and caps redrive batches. `--in-docker` runs the built tool in the stack's network, for the production host. |
+| `parking-database-upgrade.sh` | Moves parking's database to the image that its pin names, and back ([runbook](../docs/operations/parking-database-upgrade-runbook.md)). |
 | `notifications-switch-resync.sh` | Private operator tool to re-queue the current notifications switch, for all users or one user, through user-service's outbox, when notification-service's copy lags (#721). All users go in batches of 500 with a pause between them; `preview` rolls back; `queue` writes one audit row per event. See the disaster-recovery runbook. |
 | `create-registration-invite.sh` | Creates one registration invite while registration is by invitation. |
 | `bootstrap-super-admin.sh` | Makes an existing account the first SUPER_ADMIN ([ADMIN-PANEL.md](../docs/operations/ADMIN-PANEL.md)). |

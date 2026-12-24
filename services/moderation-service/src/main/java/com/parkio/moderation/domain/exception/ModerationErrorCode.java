@@ -37,5 +37,10 @@ public enum ModerationErrorCode {
      */
     RATE_LIMITED,
     /** The reported spot ended longer ago than an ended spot can still be reported (owner decision D-P6). */
-    SPOT_REPORT_WINDOW_CLOSED
+    SPOT_REPORT_WINDOW_CLOSED,
+    /**
+     * Nobody can tell who shared the spot (PG-18): it was created before moderation-service recorded owners (V20), or
+     * the account was erased. No case about its sharer can be opened from it.
+     */
+    SPOT_OWNER_UNKNOWN
 }

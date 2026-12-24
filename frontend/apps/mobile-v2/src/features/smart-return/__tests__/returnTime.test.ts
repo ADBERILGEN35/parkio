@@ -1,7 +1,9 @@
-import { NetworkError, ServerError, ValidationError } from '@parkio/api-client';
+import { NetworkError, ServerError, ValidationError, toParkioError } from '@parkio/api-client';
+import { interpolate } from '@/i18n/LocaleProvider';
+import { tr, type TranslationKey } from '@/i18n/translations';
 import {
   LATEST_RETURN_MINUTES,
-  answerErrorKey,
+  answerErrorMessage,
   earliestReturnMinutes,
   formatReturnMinutes,
   initialReturnMinutes,
@@ -54,13 +56,17 @@ describe('returnTime (#682)', () => {
     expect(formatReturnMinutes(LATEST_RETURN_MINUTES)).toBe('23:59');
   });
 
-  it('maps a 400 to the past-time copy and anything else to the retry copy', () => {
+  // CT-5: a refusal from the server must not send the driver to look for a connection fault.
+  it('says a 400 is about the time, and why anything else failed', () => {
+    const t = (key: TranslationKey, params?: Record<string, string | number>) => interpolate(tr[key], params);
     const envelope = { code: 'INVALID_REQUEST', message: 'x', traceId: 't', timestamp: '2026-11-30T08:00:00Z' };
-    expect(answerErrorKey(new ValidationError(400, envelope))).toBe('smartReturn.answer.pastTime');
-    expect(answerErrorKey(new ServerError(503, { ...envelope, code: 'SERVICE_UNAVAILABLE' }))).toBe(
-      'smartReturn.answer.failed',
+    const message = (error: unknown) => answerErrorMessage(error, t);
+    expect(message(new ValidationError(400, envelope))).toBe(tr['smartReturn.answer.pastTime']);
+    expect(message(new ServerError(503, { ...envelope, code: 'SERVICE_UNAVAILABLE' }))).toBe(
+      tr['apiError.SERVICE_UNAVAILABLE'],
     );
-    expect(answerErrorKey(new NetworkError('lost'))).toBe('smartReturn.answer.failed');
-    expect(answerErrorKey(new Error('boom'))).toBe('smartReturn.answer.failed');
+    expect(message(toParkioError(502, ''))).toBe(tr['apiError.SERVICE_UNAVAILABLE']);
+    expect(message(new NetworkError('lost'))).toBe(tr['common.error.network']);
+    expect(message(new Error('boom'))).toBe(tr['common.error.generic']);
   });
 });

@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RateLimitError, isParkioApiError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import type { ParkingSessionResponse } from '@parkio/types';
 import { needsActiveConfirmation } from '@parkio/validation';
 import { AppText } from '@/components/ui/AppText';
@@ -21,10 +21,14 @@ import { useToast } from '@/providers/ToastProvider';
 import { useAuthStore } from '@/state/authStore';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import { usePlaceJustLeftStore } from '@/features/share/placeJustLeftStore';
 import { parkingApi } from '@/services/api';
+import { describeApiError } from '@/lib/apiErrors';
 import { formatClock } from '@/lib/time';
 import { serverDeadline } from '@/services/serverClock';
+import { LastKnownParkedCar } from './LastKnownParkedCar';
 import { formatElapsedFromStartedAt } from './elapsedDuration';
+import { useLastKnownParkedCar } from './parkedCarCopy';
 import { useActiveParkingSession } from './useActiveParkingSession';
 import { useNowTicker } from './useNowTicker';
 import { useParkingLocationActions } from './useParkingLocationActions';
@@ -48,22 +52,33 @@ export function ActiveParkingSessionBanner() {
   const toast = useToast();
   const userId = useAuthStore((s) => s.user?.id ?? null);
   const query = useActiveParkingSession();
+  const lastKnown = useLastKnownParkedCar(query);
   const lifecycleConfig = useQuery({
     ...parkingSessionLifecycleConfigQueryOptions(),
     enabled: Boolean(userId),
   });
   const sessionId = query.data?.id ?? null;
+  const offerPlace = usePlaceJustLeftStore((s) => s.offer);
+  const forgetPlace = usePlaceJustLeftStore((s) => s.forget);
+  // When the driver said "I left"; null for "I already left", which can be a day ago.
+  const leftAtRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (sessionId) forgetPlace();
+  }, [forgetPlace, sessionId]);
   const onEnded = useCallback(
-    (op: TerminalParkingOp, result: ParkingSessionResponse) => {
-      // The record of a claim says whether cancelling it took the claim back.
-      if (op !== 'cancel') return;
+    (_op: TerminalParkingOp, result: ParkingSessionResponse) => {
+      // The record of a claim says whether ending it took the claim back, whichever button ended it.
       if (result.claimUndoResult === 'SPOT_REOPENED') {
         toast.show(t('parkingSession.cancel.spotReopened'), 'success');
       } else if (result.claimUndoResult === 'SPOT_STAYS_TAKEN') {
         toast.show(t('parkingSession.cancel.spotStaysTaken'), 'neutral');
       }
+      // A claim that is taken back ends as cancelled: that place is somebody else's share again.
+      if (result.status === 'COMPLETED' && leftAtRef.current !== null) {
+        offerPlace(result, leftAtRef.current);
+      }
     },
-    [t, toast],
+    [offerPlace, t, toast],
   );
   const terminal = useTerminalParkingSession(sessionId, { onEnded });
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -90,11 +105,16 @@ export function ActiveParkingSessionBanner() {
   const confirmStillParked = useCallback(async () => {
     if (!query.data || confirmingActive || terminal.busy) return;
     setConfirmingActive(true);
+    // The request can outlast the session: its answer, or its failure, is not the next account's.
+    const { sessionEpoch } = useAuthStore.getState();
+    const sameSession = () => useAuthStore.getState().sessionEpoch === sessionEpoch;
     try {
       const updated = await parkingApi.confirmActiveParkingSession(query.data.id);
+      if (!sameSession()) return;
       queryClient.setQueryData(parkingKeys.activeSession(), updated);
       await queryClient.invalidateQueries({ queryKey: activeParkingSessionQueryOptions().queryKey });
     } catch (error) {
+      if (!sameSession()) return;
       if (
         isParkioApiError(error) &&
         (error.code === PARKING_SESSION_NOT_ACTIVE || error.code === PARKING_SESSION_NOT_FOUND)
@@ -109,6 +129,19 @@ export function ActiveParkingSessionBanner() {
       setConfirmingActive(false);
     }
   }, [confirmingActive, query.data, queryClient, t, terminal.busy, toast]);
+
+  if (lastKnown) {
+    return (
+      <Glass radius={16}>
+        <LastKnownParkedCar
+          car={lastKnown}
+          // A paused query loads by itself on reconnect.
+          onRetry={query.fetchStatus === 'paused' ? undefined : () => void query.refetch()}
+          retrying={query.fetchStatus === 'fetching'}
+        />
+      </Glass>
+    );
+  }
 
   // Started offline, the query waits paused: say so, it loads by itself on reconnect.
   if (query.isPending && query.fetchStatus === 'paused') {
@@ -165,11 +198,8 @@ export function ActiveParkingSessionBanner() {
             <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
               {t('parkingSession.error')}
             </AppText>
-            <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
-              {/* A 429 from the gateway is rate limiting, not a lost connection (#688). */}
-              {query.error instanceof RateLimitError
-                ? t('common.error.rateLimited')
-                : t('common.error.network')}
+            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+              {describeApiError(query.error, t).message}
             </AppText>
           </View>
           <Button
@@ -198,7 +228,7 @@ export function ActiveParkingSessionBanner() {
     busy || terminal.phase === 'ambiguousCancel' || (offline && terminal.cancelKey !== null);
   const cancelBlocked =
     busy || terminal.phase === 'ambiguousComplete' || (offline && terminal.completeKey !== null);
-  // A record that claimed a community spot: cancelling it inside its window reopens the spot.
+  // A record that claimed a community spot: ending it inside its window reopens the spot.
   const claimUndoUntil = session.spotId ? (session.claimUndoableUntil ?? null) : null;
   // The window is the server's: counted on its time, so a wrong phone clock neither hides the
   // undo nor promises it too long (review N1). The ticker re-renders this every second.
@@ -275,12 +305,7 @@ export function ActiveParkingSessionBanner() {
 
         {status ? (
           <View style={styles.statusRow} testID="active-parking-terminal-status">
-            <AppText
-              variant="labelSm"
-              color={colors.onSurfaceVariant}
-              numberOfLines={2}
-              style={styles.flexGrow}
-            >
+            <AppText variant="labelSm" color={colors.onSurfaceVariant} style={styles.flexGrow}>
               {status.body}
             </AppText>
             {(terminal.phase === 'ambiguousComplete' ||
@@ -390,12 +415,15 @@ export function ActiveParkingSessionBanner() {
       <ConfirmModal
         visible={completeConfirmOpen}
         title={t('parkingSession.complete.confirmTitle')}
-        body={t('parkingSession.complete.confirmBody')}
+        body={t(
+          claimUndoOpen ? 'parkingSession.complete.confirmBodyUndo' : 'parkingSession.complete.confirmBody',
+        )}
         confirmLabel={t('parkingSession.complete.confirmCta')}
         cancelLabel={t('parkingSession.keepSession')}
         loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
         onConfirm={() => {
           setCompleteConfirmOpen(false);
+          leftAtRef.current = Date.now();
           void terminal.complete(session.id);
         }}
         onCancel={() => {
@@ -412,6 +440,7 @@ export function ActiveParkingSessionBanner() {
         loading={terminal.phase === 'completing' || terminal.phase === 'reconciling'}
         onConfirm={() => {
           setStaleLeaveConfirmOpen(false);
+          leftAtRef.current = null;
           void terminal.complete(session.id);
         }}
         onCancel={() => {

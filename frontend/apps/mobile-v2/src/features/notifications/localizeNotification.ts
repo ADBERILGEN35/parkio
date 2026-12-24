@@ -38,18 +38,33 @@ function trustSentence(meta: Record<string, string>, key: TranslationKey, t: Tra
   return t(key, { previousScore: meta.previousScore, newScore: meta.newScore });
 }
 
-/** Why a share was rejected, or null for a code this build does not know. */
+/** Why a share was rejected: '' for a code that only says so, null for one this build does not know. */
 function rejectionReason(meta: Record<string, string>, t: Translator): string | null {
   const code = meta.reasonCode?.trim();
   if (!code || !isKnownRejectionCode(code)) return null;
-  return GENERIC_REJECTION_CODES.has(code)
-    ? t('notifications.message.spotRejected.seeWhy')
-    : t(`rejection.codes.${code}` as TranslationKey);
+  return GENERIC_REJECTION_CODES.has(code) ? '' : t(`rejection.codes.${code}` as TranslationKey);
 }
 
 /** A moderator's rejection that reached the share after it had ended did not take it down. */
 function afterEnd(meta: Record<string, string>, t: Translator): string {
   return meta.appliedAfterEnd === 'true' ? t('notifications.message.spotRejected.afterEnd') : '';
+}
+
+/** System notices about a decision on the user's own share or account; the web has the same list. */
+const MODERATION_SYSTEM_KEYS = new Set([
+  'spotPublished',
+  'spotRejected',
+  'spotReviewFailed',
+  'moderationCaseResolved',
+  'appealResolved',
+  'appealAccepted',
+  'appealAcceptedNotRestored',
+  'accountRestored',
+]);
+
+/** What the filter "Moderasyon" finds: not every notice of the system, such as a parking reminder. */
+export function isModerationNotification({ type, metadata }: AppNotification): boolean {
+  return type === 'WARNING' || (type === 'SYSTEM' && MODERATION_SYSTEM_KEYS.has(metadata?.messageKey ?? ''));
 }
 
 /**
@@ -87,17 +102,22 @@ export function localizeNotification(notification: AppNotification, t: Translato
       };
     }
     case 'spotRejected': {
-      const decidedBy =
-        meta.source === 'AI'
-          ? t('notifications.message.spotRejected.byAi')
-          : meta.source === 'MODERATOR'
-            ? t('notifications.message.spotRejected.byModerator')
-            : null;
       const reason = rejectionReason(meta, t);
-      if (!decidedBy || reason === null) return stored;
+      if (reason === null) return stored;
+      const title = t('notifications.message.spotRejected.title');
+      const why = reason || t('notifications.message.spotRejected.seeWhy');
+      if (meta.source === 'AI') {
+        const byAi = t('notifications.message.spotRejected.byAi');
+        return { title, body: sentences(byAi, why, t('rejection.shareAgain')) };
+      }
+      if (meta.source !== 'MODERATOR') return stored;
+      const byModerator = t('notifications.message.spotRejected.byModerator');
       return {
-        title: t('notifications.message.spotRejected.title'),
-        body: sentences(decidedBy, afterEnd(meta, t), reason),
+        title,
+        body:
+          meta.wasPublished === 'true'
+            ? sentences(byModerator, afterEnd(meta, t), reason, t('notifications.message.spotRejected.appeal'))
+            : sentences(byModerator, afterEnd(meta, t), why),
       };
     }
     case 'spotRejectedPenalty': {
@@ -118,6 +138,7 @@ export function localizeNotification(notification: AppNotification, t: Translato
           points,
           trust,
           reason,
+          t('notifications.message.spotRejected.appeal'),
         ),
       };
     }
@@ -131,9 +152,57 @@ export function localizeNotification(notification: AppNotification, t: Translato
       if (points === null || trust === null) return stored;
       return {
         title: t('notifications.message.moderationPenalty.title'),
-        body: sentences(t('notifications.message.moderationPenalty.body'), points, trust),
+        body: sentences(points, trust, t('notifications.message.seeDecision')),
       };
     }
+    case 'moderationCaseResolved':
+      return {
+        title: t('notifications.message.caseResolved.title'),
+        body: t('notifications.message.seeDecision'),
+      };
+    case 'accountSuspended':
+      // Without its case the notice does not say that My reports has the decision.
+      if (!meta.caseId) return stored;
+      return {
+        title: t('notifications.message.accountSuspended.title'),
+        body: t('notifications.message.seeDecision'),
+      };
+    case 'accountRestored':
+      return {
+        title: t('notifications.message.accountRestored.title'),
+        body: t('notifications.message.appealAccepted.restored'),
+      };
+    case 'pointsDeducted': {
+      const points = pointsSentence(
+        meta,
+        { one: 'notifications.message.moderationPenalty.pointsOne', other: 'notifications.message.moderationPenalty.points' },
+        t,
+      );
+      if (!points) return stored;
+      return {
+        title: t('notifications.message.pointsDeducted.title'),
+        body: sentences(points, t('notifications.message.pointsDeducted.seeWhy')),
+      };
+    }
+    case 'trustChanged': {
+      if (meta.direction !== 'decreased' && meta.direction !== 'increased') return stored;
+      const lowered = meta.direction === 'decreased';
+      const trust = trustSentence(
+        meta,
+        lowered ? 'notifications.message.trustLowered' : 'notifications.message.trustIncreased.body',
+        t,
+      );
+      if (!trust) return stored;
+      return {
+        title: t(lowered ? 'notifications.message.trustLowered.title' : 'notifications.message.trustIncreased.title'),
+        body: trust,
+      };
+    }
+    case 'smartReturnPrompt':
+      return {
+        title: t('notifications.message.smartReturnPrompt.title'),
+        body: t('notifications.message.smartReturnPrompt.body'),
+      };
     case 'appealAccepted': {
       const points = pointsSentence(
         meta,

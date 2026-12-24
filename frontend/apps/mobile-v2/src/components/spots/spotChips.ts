@@ -1,5 +1,6 @@
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import type { LegalStatus, ParkingContext, PublicSpot, SpotVehicleType } from '@parkio/types';
+import { spotFitsVehicle } from '@parkio/types';
+import type { LegalStatus, ParkingContext, PublicSpot, SpotVehicleType, VehicleType } from '@parkio/types';
 import type { Translator } from '@/i18n/LocaleProvider';
 
 type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -10,11 +11,15 @@ export interface SpotChipModel {
   label: string;
   /** What a screen reader says when the label is a symbol ("+1"). */
   accessibilityLabel?: string;
+  /** The one chip to see first: the place fits the driver's vehicle. */
+  selected?: boolean;
 }
 
 export interface SpotChipOptions {
   /** Name every size instead of two and "+N" (spot details, where the fit is checked). */
   allSizes?: boolean;
+  /** The driver's saved vehicle: says first whether the place is listed for it. */
+  vehicle?: VehicleType | null;
 }
 
 /** Sizes named one by one before the rest collapse into a "+N" chip. */
@@ -54,10 +59,21 @@ export const LEGAL_ICONS: Record<LegalStatus, IconName> = {
 export function spotChips(
   spot: Pick<PublicSpot, 'suitableVehicleTypes' | 'parkingContext' | 'legalStatus'>,
   t: Translator,
-  { allSizes = false }: SpotChipOptions = {},
+  { allSizes = false, vehicle }: SpotChipOptions = {},
 ): SpotChipModel[] {
   const chips: SpotChipModel[] = [];
   const vehicles = spot.suitableVehicleTypes;
+  if (vehicle) {
+    const fits = spotFitsVehicle(vehicles, vehicle);
+    chips.push({
+      key: 'fit',
+      icon: fits ? 'check-circle-outline' : 'information-outline',
+      label: t(fits ? 'spot.vehicle.fits' : 'spot.vehicle.notListed', {
+        vehicle: t(`profile.vehicle.${vehicle}`),
+      }),
+      selected: fits,
+    });
+  }
   if (vehicles.includes('ANY')) {
     chips.push({ key: 'veh', icon: VEHICLE_ICONS.ANY, label: t('vehicle.ANY') });
   } else {

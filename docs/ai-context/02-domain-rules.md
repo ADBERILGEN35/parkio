@@ -19,7 +19,7 @@ every time limit, is in the
 | `VERIFIED`      | Published, and another driver has confirmed that it is free.   |
 | `SUSPICIOUS`    | Published, and doubted. One report keeps it listed, reports of two drivers hide it (see below). |
 | `FILLED`        | Taken: a driver claimed it, or two drivers reported it as taken. |
-| `EXPIRED`       | Validity window elapsed without claim, or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
+| `EXPIRED`       | Validity window elapsed without claim, the owner withdrew the spot (end reason `WITHDRAWN_BY_OWNER`), or the owner's account was erased while the spot was published (history reason `OWNER_ERASED`). |
 | `REJECTED`      | Refused by the automatic photo check or by a moderator.        |
 | `REVIEW_FAILED` | Terminal: no verdict before `max-publishable-age`, the AI-gate retries ran out, or the owner's account was erased while the spot waited on moderation (history reason `OWNER_ERASED`). Never published; not a penalty. |
 
@@ -27,7 +27,8 @@ The first two are waiting steps, the next three are published, and the last four
 exception: a driver who takes back a claim within 5 minutes _(tunable)_ opens the spot again
 while its lifetime has not ended. The server has no draft: until it is sent, the form stays in
 the browser or on the phone. When an account is suspended, its open spots end: a published one
-as `EXPIRED`, a waiting one as `REVIEW_FAILED`.
+as `EXPIRED`, a waiting one as `REVIEW_FAILED`. A withdrawn spot has no status of its own, because
+installed apps cannot show a status they do not know: it is `EXPIRED`, with an end reason.
 
 ## Parking validity duration
 
@@ -116,11 +117,24 @@ moderators; two `FILLED` reports end it as `FILLED`. The kill switch
 `parkio.parking.verification.single-report-hides` (default `false`) restores the
 visibility rule that one report hides a `SUSPICIOUS` spot; it does not restore the
 old verify answers (a hidden spot answers `SPOT_NOT_FOUND` to every report). A spot
-that is hidden from a caller or
-was never public answers `SPOT_NOT_FOUND` on detail, photo, verify and claim, like
-an unknown id; a spot that was public and has ended keeps `SPOT_NOT_CLAIMABLE`,
+that is hidden from a caller,
+was never public or was withdrawn answers `SPOT_NOT_FOUND` on detail, photo, verify and claim,
+like an unknown id; a spot that was public and has ended otherwise keeps `SPOT_NOT_CLAIMABLE`,
 `SPOT_EXPIRED` or `SPOT_NOT_VERIFIABLE`. The driver who claimed a spot can still
 open it, as taken, with their parking record.
+
+Leaving within 5 minutes of a claim gives the spot back, whether the driver cancels
+the parking record or completes it: the spot is listed again and the rewards of the
+claim are reversed. The same driver cannot claim that spot again. An account claims
+at most 6 spots in any 60 minutes and 20 in any 24 hours, counted whatever became of
+them (`parkio.parking.claim.*`, owner decision 2026-12-24).
+
+The owner can withdraw a spot of their own while it waits for its review or is published and
+nobody has taken it (`POST /parking/spots/{id}/withdraw`, owner decision 2026-12-24). From then
+on only its owner and moderators see it and its photo, and a review that finishes later does not
+publish it. Points already given stay, nobody is told, and the photo stays used: sharing the place
+again needs a new one. A claim and a withdrawal at the same moment wait for each other, so exactly
+one of them succeeds.
 
 Who pays for a rejected spot (owner decision D-B2, 2026-12-10, refined the same day): the
 owner pays the documented penalty when a **human moderator rejects, through a case, a spot
@@ -195,6 +209,11 @@ first, then by id. Suspended accounts are left out, and nobody sees another pers
   still load, are listed and stay appealable.
 - A report case about a spot that ended while published (expired, filled, claimed) stays
   open and decidable, and shows that the spot has ended (D-B6).
+- A case about a spot decides about the spot; what a rejection costs its owner is fixed (D-B2,
+  above). To suspend that account, or to take more points or trust from it, an **administrator**
+  opens a case about the account, from the spot's case or review and with a reason; every such
+  step is recorded. The staff's answers about the spot never say whose account it is: only the
+  new case names it (PG-18, 2026-12-24).
 
 ### Spot review deadline
 

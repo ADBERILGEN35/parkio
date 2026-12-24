@@ -1,7 +1,7 @@
-import type { StyleProp, ViewStyle } from 'react-native';
+import { ActivityIndicator, type StyleProp, type ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PressableScale } from './PressableScale';
-import { shadows } from '@/theme/tokens';
+import { MIN_TOUCH_TARGET, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface IconButtonProps {
@@ -12,11 +12,13 @@ export interface IconButtonProps {
   /** `overlay`: on a camera image or photo, light icon on a dark disc whatever the theme. */
   variant?: 'surface' | 'glassless' | 'primary' | 'destructiveGhost' | 'overlay';
   disabled?: boolean;
+  /** The last press is still being answered: a waiting sign in place of the icon. */
+  busy?: boolean;
   elevated?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-/** Circular icon button (44pt touch target minimum). */
+/** Circular icon button; a smaller one takes presses around it, up to the 44 dp minimum. */
 export function IconButton({
   icon,
   onPress,
@@ -24,6 +26,7 @@ export function IconButton({
   size = 44,
   variant = 'surface',
   disabled,
+  busy,
   elevated,
   style,
 }: IconButtonProps) {
@@ -42,9 +45,10 @@ export function IconButton({
       scaleTo={0.9}
       onPress={onPress}
       disabled={disabled}
+      hitSlop={size < MIN_TOUCH_TARGET ? (MIN_TOUCH_TARGET - size) / 2 : undefined}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled: Boolean(disabled) }}
+      accessibilityState={{ disabled: Boolean(disabled), busy: Boolean(busy) }}
       style={[
         {
           width: size,
@@ -59,7 +63,11 @@ export function IconButton({
         style,
       ]}
     >
-      <MaterialCommunityIcons name={icon} size={Math.round(size * 0.5)} color={palette.fg} />
+      {busy ? (
+        <ActivityIndicator size="small" color={palette.fg} />
+      ) : (
+        <MaterialCommunityIcons name={icon} size={Math.round(size * 0.5)} color={palette.fg} />
+      )}
     </PressableScale>
   );
 }

@@ -77,7 +77,7 @@ Method:
 - indexes exist:
   - `idx_trust_ledger_subject_domain_evaluated`
   - `idx_trust_ledger_outcome`
-  - `idx_trust_snapshot_subject_domain`
+- `V67` drops `idx_trust_snapshot_subject_domain`: the unique constraint serves the same lookup
 - foreign key `fk_trust_ledger_outcome` exists
 - Flyway history reaches version `23`
 

@@ -222,7 +222,7 @@ Reimport required after changing policy for existing rows to refresh `display_na
 | `parkio.municipal.izelman.roadside-import-enabled` | `PARKIO_MUNICIPAL_IZELMAN_ROADSIDE_IMPORT_ENABLED` | false | Roadside CSV import |
 | `parkio.municipal.izelman.tariff-import-enabled` | `PARKIO_MUNICIPAL_IZELMAN_TARIFF_IMPORT_ENABLED` | false | Tariff CSV import |
 | `parkio.municipal.izelman.facility-publication-enabled` | `PARKIO_MUNICIPAL_IZELMAN_FACILITY_PUBLICATION_ENABLED` | false | Hide IZELMAN-attributed facilities from public discovery |
-| `parkio.municipal.izelman.roadside-publication-enabled` | `PARKIO_MUNICIPAL_IZELMAN_ROADSIDE_PUBLICATION_ENABLED` | false | Disable roadside nearby controller |
+| `parkio.municipal.izelman.roadside-publication-enabled` | `PARKIO_MUNICIPAL_IZELMAN_ROADSIDE_PUBLICATION_ENABLED` | false | Hide the streets: no roadside nearby controller, no street in public Explore, 404 for a street's detail |
 | `parkio.municipal.izelman.tariff-publication-enabled` | `PARKIO_MUNICIPAL_IZELMAN_TARIFF_PUBLICATION_ENABLED` | false | Do not expose tariffs as public current prices |
 | `parkio.municipal.izelman.scheduler-enabled` | `PARKIO_MUNICIPAL_IZELMAN_SCHEDULER_ENABLED` | false | No scheduled IZELMAN import |
 | `parkio.municipal.izelman.candidate-generation-enabled` | `PARKIO_MUNICIPAL_IZELMAN_CANDIDATE_GENERATION_ENABLED` | false | No automatic candidate linking |
@@ -243,7 +243,7 @@ Reimport required after changing policy for existing rows to refresh `display_na
 
 | Flag | Env | Default | Effect |
 |-----|------|---------|--------|
-| `parkio.municipal.discovery.duplicate-presentation-enabled` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` | `true` | Nearby-only presentation suppression (DATA-WP-12; kill-switch to `false` restores legacy nearby result set/order; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
+| `parkio.municipal.discovery.duplicate-presentation-enabled` | `PARKIO_MUNICIPAL_DISCOVERY_DUPLICATE_PRESENTATION_ENABLED` | `true` | One car park, one row in nearby, in the streets and in public Explore: the rule for OpenStreetMap rows and the reviewed list of İZELMAN rows (DATA-WP-12; kill-switch to `false` shows every row again in all three; on in the running deployment since DATA-WP-12A; the inactive `prod` profile pins false) |
 
 Independent of provenance publication, candidate generation, review API, linking, and
 İZELMAN publication. Detail lookup is never suppressed. Zero suppressions is valid;

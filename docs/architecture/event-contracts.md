@@ -603,12 +603,12 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 
 ## ParkingSpotClaimUndoneEvent
 
-- **Producer:** `parking-service`, once, when the claimer cancels the parking record of a claim
-  strictly before its undo window ends (`parkio.parking.claim.undo-window`, default `PT5M`, never
-  past the spot's expiry; `PT0S` turns it off) and the spot is listed again with its original
-  expiry. Not emitted when the cancel keeps the spot taken: its lifetime ended, a moderator's
-  rejection or the owner's suspension was recorded on it after the claim, or this user already
-  took back a claim on this spot once.
+- **Producer:** `parking-service`, once, when the claimer ends the parking record of a claim, by
+  cancel or by complete, strictly before its undo window ends
+  (`parkio.parking.claim.undo-window`, default `PT5M`, never past the spot's expiry; `PT0S` turns it
+  off) and the spot is listed again with its original expiry. Not emitted when the spot stays
+  taken: its lifetime ended, or a moderator's rejection or the owner's suspension was recorded on
+  it after the claim.
 - **Consumers** (each `ParkingEventsKafkaConsumer`): `gamification-service` (takes back the rewards of
   the claim it names); `moderation-service` (removes the end recorded for the claim);
   `notification-service` (one notice to the spot's owner, none to the claimer: see
@@ -627,10 +627,9 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `occurredAt` | timestamp (UTC) | yes | When the claim was taken back. |
 
 - **Version:** 1. **Compatibility:** append-only.
-- **"Once" lasts as long as the parking record:** the earlier undo is remembered in that record. A driver
-  who deletes the cancelled record and claims the same spot again can take that claim back too, so a
-  consumer can see this event more than once for one spot and claimer, each with its own `claimedAt`
-  (owner decision D-H3, changed 2026-12-23).
+- **Once per spot and claimer:** a driver who gave a spot back cannot claim it again, also after deleting
+  the parking record (owner decision 2026-12-24). Events from before that rule can name the same spot
+  and claimer more than once, each with its own `claimedAt`.
 
 ## ParkingSessionStartedEvent
 
@@ -700,7 +699,7 @@ ParkingSession lifecycle events use a separate aggregate/topic — see
 | `eventId` | UUID (string) | yes | Dedup key. |
 | `sessionId` | UUID (string) | yes | ACTIVE session id. |
 | `userId` | UUID (string) | yes | Session owner. |
-| `stage` | string (enum) | yes | `FIRST` (24h) or `SECOND` (48h). |
+| `stage` | string (enum) | yes | `FIRST` (24h) or `SECOND` (48h). When both are due only `SECOND` is emitted: a session can have a `SECOND` without a `FIRST`. |
 | `startedAt` | timestamp (UTC) | yes | Session start. |
 | `lastConfirmedAt` | timestamp (UTC) | no | Confirmation heartbeat. |
 | `occurredAt` | timestamp (UTC) | yes | When the reminder was requested. |
@@ -760,8 +759,15 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 - **Producer:** `parking-service`
 - **Expected consumers:** `notification-service`, `analytics-service` (planned);
   `moderation-service` (records the spot's end for staff: `spotEndReason` is the event's optional
-  `reason` when present, e.g. `OWNER_SUSPENDED`, else `EXPIRED`; the case stays open and decidable).
+  `reason` when present, e.g. `OWNER_SUSPENDED` or `WITHDRAWN_BY_OWNER`, else `EXPIRED`; the case
+  stays open and decidable. When `previousStatus` is `PENDING_VALIDATION` or `PENDING_REVIEW` the
+  spot was never published and takes no decision: the open cases of the spot and of its photos close
+  as `EXPIRED` with `reason` as their `expiryReason`, later decisions get `409 CASE_EXPIRED` and no new
+  case opens, whether the AI result comes before or after this event).
 - **Envelope:** `eventType=ParkingSpotExpired`.
+- **Semantics:** the spot's time ran out, or it was ended before its time for the `reason` given.
+  A spot its owner withdrew may never have been published: it then ends with this event and not
+  with `ParkingSpotReviewFailed`, which would tell the owner about a review that failed.
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
@@ -769,8 +775,9 @@ Operational producer rules: [`PARKING-SESSION-LIFECYCLE-EVENTS.md`](PARKING-SESS
 | `parkingSpotId` | UUID (string) | yes | The expired spot. |
 | `ownerUserId` | UUID (string) | yes | Spot owner. |
 | `status` | string (enum) | yes | Resulting status (`EXPIRED`). |
+| `previousStatus` | string (enum) | no | The status the spot had until then. Null or absent from an older parking-service: read it as a published spot. |
 | `occurredAt` | timestamp (UTC) | yes | Expiry time. |
-| `reason` | string | no | Null for an ordinary expiry. `OWNER_SUSPENDED`: the owner's account was suspended (`UserSuspended`) and the published spot was ended early; no penalty, and the owner is not to be notified about this ending. |
+| `reason` | string | no | Null for an ordinary expiry. `OWNER_SUSPENDED`: the owner's account was suspended (`UserSuspended`) and the published spot was ended early; no penalty, and the owner is not to be notified about this ending. `WITHDRAWN_BY_OWNER`: the owner took the spot back, published or still waiting for its review; points already given stay, and nobody is to be notified. An open string. |
 
 - **Version:** 1. **Compatibility:** append-only.
 
@@ -882,7 +889,8 @@ that belong to no decision are notices of their own, as before.
   `UserSuspended` and `UserRestored` that carry a case (the decision or the appeal tells them),
   auth-service's re-emission of an old suspension, and `PointsDeducted` / `TrustScoreUpdated`
   with `refund = true` that name no decision. The admin panel's suspension and restoration
-  (`origin = ADMIN_PANEL`, or no case) belong to no decision and are still told by those events.
+  (`origin = ADMIN_PANEL`, or no case) and auth-service's correction of a decision it refused (no
+  case) belong to no decision and are still told by those events.
 - **Account status, once per change:** a `UserSuspended`, a `UserRestored` or a `RESTORE_USER`
   decision tells nothing when the user's notice about the account's status (`accountSuspended`,
   `accountRestored`, or an appeal that restored the account) next before or next after the
@@ -1743,8 +1751,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 ## UserSuspendedEvent / UserRestoredEvent
 
 - **Producers:** `moderation-service`, for its case decisions, and `auth-service`, for the admin
-  panel's suspensions and restorations and for re-emitted suspensions (topic
-  `parkio.moderation.action`, `aggregateType=User`, auth-service `AuthUser`, `aggregateId=userId`).
+  panel's suspensions and restorations, for re-emitted suspensions and for the correction of a
+  decision it refused (topic `parkio.moderation.action`, `aggregateType=User`, auth-service
+  `AuthUser`, `aggregateId=userId`).
 - **Consumers:** `user-service` (profile account status; events arriving before the
   profile exists are parked in `pending_user_status_events` and applied at
   provisioning), `auth-service` (AuthUser status — suspension blocks login/refresh and
@@ -1752,8 +1761,9 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   resurrecting old tokens; a decision of moderation-service is also a row in the admin audit
   log, with `caseId`, `caseReason` and `moderatorId`; for a SUPER_ADMIN account it applies only
   an active SUPER_ADMIN's decision, and never one that suspends the last SUPER_ADMIN who can
-  sign in), `notification-service` (inform the user; a suspension also
-  deactivates the user's active device tokens registered no later than its `occurredAt`),
+  sign in; it corrects a decision it refuses, see below), `notification-service` (inform the user;
+  a suspension also deactivates the user's active device tokens registered no later than its
+  `occurredAt`),
   `gamification-service` (`ModerationActionsKafkaConsumer`, group `parkio.gamification`; keeps a
   suspended account off the public leaderboard in `leaderboard_exclusions` and brings it back on
   restore, without touching points or level; skips an erased user),
@@ -1790,6 +1800,16 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
   (`user_profiles.last_status_event_at` / `auth_users.status_changed_at` /
   `leaderboard_exclusions.changed_at`), so a stale
   out-of-order restore never overrides a newer suspension (and vice versa).
+- **Correction of a refused decision (auth-service):** no other consumer knows that the account is a
+  SUPER_ADMIN's, so they apply the decision auth-service refuses. In the transaction that refuses
+  it, auth-service sends the status the account keeps: `UserRestored` after a refused suspension
+  (nothing when the account is suspended or banned already), `UserSuspended` after a refused
+  restore. Its `occurredAt` is the refused event's plus one millisecond. Both events have the same
+  key and so the same partition, and a consumer that still reads them the other way round, because
+  the refused one was dead-lettered and sent again, ends with the same status; a decision made
+  since is later than the correction and wins over it. The correction names no case, no moderator
+  and no origin, like a re-emission. An older consumer applies it as any other restoration or
+  suspension; an older auth-service sends none, and the account stays locked out.
 - **Which suspension a restoration lifts (auth-service, D-A5):** auth-service keeps the `caseId` of
   the suspension in place (`auth_users.suspension_case_id`; none when the event names the all-zero
   id, and none for suspensions recorded before the column). A `UserRestored` naming the all-zero
@@ -1802,10 +1822,10 @@ ended the spot. The two consumers below join both events per `parkingSpotId`.
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
 | `eventId` | UUID (string) | yes | Dedup key. |
-| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). moderation-service: the decided case's id (the appealed case's for a restore after an accepted appeal), and the all-zero id for a moderator's `RESTORE_USER` decision, an explicit restore of the account (D-A5, see above). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration and a re-emission. |
+| `caseId` | UUID (string) | yes | The moderation case the decision came from (audit reference; payload carries no free-text `reason`). moderation-service: the decided case's id (the appealed case's for a restore after an accepted appeal), and the all-zero id for a moderator's `RESTORE_USER` decision, an explicit restore of the account (D-A5, see above). auth-service: a fresh random id for an admin-panel suspension (moderation-service records it as a decided case the user can appeal), the all-zero id for an admin-panel restoration, a re-emission and the correction of a refused decision. |
 | `userId` | UUID (string) | yes | The suspended/restored user (authUserId; partition key). |
-| `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know. |
-| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. |
+| `moderatorId` | UUID (string) or null | yes | The moderator or admin who decided. Null when auth-service re-emits a suspension whose decider it does not know, and on the correction of a refused decision. |
+| `occurredAt` | timestamp (UTC) | yes | When the decision was made — drives consumer-side ordering. A re-emission carries the suspension's own time, or `1970-01-01T00:00:00Z` for one recorded before status times were, so it never overrides a newer status. The correction of a refused decision: the refused event's time plus one millisecond. |
 | `origin` | string or null | no | `UserSuspended` only: `"ADMIN_PANEL"` on auth-service's admin-panel suspensions; null or absent otherwise. |
 | `caseReason` | string | no | Additive: the reason code of that case (`ModerationReason`, e.g. `ABUSE_REPORT`; for a restore after an accepted appeal, the reversed case's), so a consumer can record why without the free text. moderation-service sets it on every event it writes from this release; absent in older events and in auth-service's `ADMIN_PANEL` suspensions. Consumers ignore unknown fields. |
 

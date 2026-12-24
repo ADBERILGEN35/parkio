@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ADMIN_AUDIT_ACTIONS,
   AUTH_USER_STATUSES,
   type AdminAuditDetails,
   type AdminAuditEvent,
@@ -23,16 +24,7 @@ import {
 
 const authUserStatusSchema = z.enum(AUTH_USER_STATUSES);
 const adminRoleNameSchema = z.enum(['USER', 'MODERATOR', 'ADMIN', 'SUPER_ADMIN']);
-const adminAuditActionSchema = z.enum([
-  'ADMIN_USER_SUSPENDED',
-  'ADMIN_USER_REACTIVATED',
-  'ADMIN_USER_SESSIONS_REVOKED',
-  'ADMIN_USER_ROLE_GRANTED',
-  'ADMIN_USER_ROLE_REVOKED',
-  'ADMIN_VERIFICATION_RESENT',
-  'ADMIN_SESSION_REVOKED',
-  'ADMIN_BOOTSTRAP_SUPER_ADMIN',
-]);
+const adminAuditActionSchema = z.enum(ADMIN_AUDIT_ACTIONS);
 const adminAuditResultSchema = z.enum(['SUCCESS', 'FAILURE']);
 const revocationReasonSchema = z.enum([
   'ROTATED',

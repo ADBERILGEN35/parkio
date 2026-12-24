@@ -38,6 +38,12 @@ describe('ShareSourceSheet', () => {
     expect(onPick).toHaveBeenCalledWith('gallery');
   });
 
+  it('asks before the photo to keep faces and readable plates out of it (PG-15)', () => {
+    const { getByText } = renderSheet();
+    expect(getByText('İnsanların yüzü ve okunabilir plakalar fotoğrafta görünmesin.')).toBeTruthy();
+    expect(getByText(/EXIF/)).toBeTruthy();
+  });
+
   it('keeps camera/gallery buttons inside the sheet panel, not under the backdrop', () => {
     const { getByText, getByTestId, onClose, onPick } = renderSheet();
 

@@ -77,8 +77,8 @@ env:
   # postgis/postgis:16-3.4 in-container psql rejected it (CI run 35883781803).
   # Restore uses official postgres:16.10 psql, not the target image's older client.
   POSTGRES_IMAGE: postgres:16.10
-  POSTGIS_IMAGE: postgis/postgis:16-3.4
-  TARGET_IMAGE: postgis/postgis:16-3.4
+  POSTGIS_IMAGE: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
+  TARGET_IMAGE: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
   PARKIO_RESTORE_PSQL_IMAGE: postgres:16.10
   PARKIO_RESTORE_PSQL_NETWORK: rd-net
   PARKIO_RESTORE_PSQL_HOST: rd-postgres
@@ -95,14 +95,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -218,7 +218,7 @@ jobs:
       # has outbound access. The drill host proves egress denial with its probe step and that flag.
       - name: "U14 drill-host chain: fresh target from the drill host's pinned images"
         env:
-          U14_TARGET_IMAGE: postgis/postgis@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+          U14_TARGET_IMAGE: postgis/postgis@sha256:7c8b8ae51a120441fc62a8ff5a3109dd9d8f5f118394092b43d35615bc42bfbf
           U14_PSQL_IMAGE: postgres@sha256:21f6013073bc6b92830a2129570e2f5ec42a6c734b5a985a41e83aa58f54c3c1
         run: |
           set -euo pipefail

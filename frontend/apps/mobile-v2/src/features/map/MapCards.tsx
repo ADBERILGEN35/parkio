@@ -4,10 +4,15 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { PulseMotif } from '@/components/ui/PulseMotif';
-import { useT } from '@/i18n/LocaleProvider';
+import { useAnnounceOnIos } from '@/components/ui/announce';
+import { useLocale, useT } from '@/i18n/LocaleProvider';
+import { formatDistance } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** Inline location-permission card over the map (pen `x6vdz`). */
+/**
+ * Inline location-permission card over the map (pen `x6vdz`). While the system can still ask,
+ * its question is the only way on (App Store rule for a view shown before it).
+ */
 export function LocationPermissionCard({
   canAskAgain,
   onAllow,
@@ -37,18 +42,20 @@ export function LocationPermissionCard({
         {t('map.permission.body')}
       </AppText>
       <Button
-        label={canAskAgain ? t('common.allow') : t('map.permission.openSettings')}
+        label={canAskAgain ? t('common.next') : t('map.permission.openSettings')}
         size="md"
         style={styles.centerCta}
         onPress={canAskAgain ? onAllow : onOpenSettings}
       />
-      <Button
-        label={t('common.notNow')}
-        variant="ghost"
-        size="sm"
-        style={styles.centerCta}
-        onPress={onDismiss}
-      />
+      {canAskAgain ? null : (
+        <Button
+          label={t('common.notNow')}
+          variant="ghost"
+          size="sm"
+          style={styles.centerCta}
+          onPress={onDismiss}
+        />
+      )}
     </Glass>
   );
 }
@@ -190,12 +197,62 @@ export function MapRefreshFailedCard({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/**
+ * The spot whose sheet was open left the results by itself: somebody took it, or its time ran out.
+ * It stays until it is closed: a driver on the way there looks at the phone only now and then.
+ */
+export function SpotGoneCard({
+  nearestMeters,
+  onOpenNearest,
+  onDismiss,
+}: {
+  /** How far the nearest other spot is; null without one. */
+  nearestMeters: number | null;
+  onOpenNearest: () => void;
+  onDismiss: () => void;
+}) {
+  const theme = useTheme();
+  const t = useT();
+  const { locale } = useLocale();
+  const { colors } = theme;
+  const message = t('map.spotGone');
+  useAnnounceOnIos(message);
+  return (
+    <Glass radius={16} contentStyle={styles.noticeContent}>
+      <View
+        accessible
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        style={styles.noticeText}
+      >
+        <MaterialCommunityIcons name="map-marker-remove-outline" size={20} color={colors.tertiary} />
+        <AppText variant="bodySm" style={styles.noticeBody}>
+          {message}
+        </AppText>
+      </View>
+      <View style={[styles.noticeActions, styles.wrap]}>
+        {nearestMeters !== null ? (
+          <Button
+            label={t('map.spotGone.nearest', { distance: formatDistance(nearestMeters, locale) })}
+            size="sm"
+            variant="tonal"
+            wrapLabel
+            onPress={onOpenNearest}
+          />
+        ) : null}
+        <Button label={t('common.close')} size="sm" variant="ghost" onPress={onDismiss} />
+      </View>
+    </Glass>
+  );
+}
+
 const styles = StyleSheet.create({
   cardContent: { padding: 18, gap: 8, alignItems: 'center' },
   noticeContent: { paddingVertical: 10, paddingHorizontal: 14, gap: 8 },
   noticeText: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   noticeBody: { flex: 1 },
   noticeActions: { flexDirection: 'row', gap: 8 },
+  wrap: { flexWrap: 'wrap' },
   // Non-block buttons self-align flex-start; recenter inside the card column.
   centerCta: { alignSelf: 'center' },
   iconWrap: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },

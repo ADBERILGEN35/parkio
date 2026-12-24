@@ -85,8 +85,8 @@ describe('email link screens', () => {
 
   /** The server sends a reset email only when the account can reset, and does not say which it was. */
   it.each([
-    ['tr', tr, /^Hesap varsa, /],
-    ['en', en, /^If an account exists, /],
+    ['tr', tr, /^Bu adresle bir hesap varsa /],
+    ['en', en, /^If this address has an account, /],
   ])('forgot password does not claim that a link was sent (%s)', (_locale, texts, condition) => {
     expect(texts['auth.forgot.sentTitle']).not.toMatch(/gönderildi|\bsent\b/i);
     expect(texts['auth.forgot.sentBody']).toMatch(condition);

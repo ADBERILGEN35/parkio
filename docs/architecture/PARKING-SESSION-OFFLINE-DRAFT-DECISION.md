@@ -7,6 +7,8 @@
 **Scope:** Decision and architecture only — no AsyncStorage drafts, offline queues, background sync, UI, or production code are introduced by this document.  
 **Baseline evidence:** Sprint 01 audit + mobile-v2 S1-P0-01…04 behavior + S1-P0-05 deletion/privacy ADR.
 
+**Additions of 2026-12-24**, at the end of this document: a read-only copy of the running record on the phone, and the place just left as the pin of a share.
+
 ---
 
 ## 1. Status
@@ -175,7 +177,7 @@ Start online-only; optional durable terminal intents without coords; no auto-rep
 
 **Hard rules:**
 
-1. Never persist precise ParkingSession start coordinates on device.
+1. Never persist precise ParkingSession start coordinates on device. Two exceptions (additions of 2026-12-24): the read-only copy of the running record, and the pin of a share that the driver starts with the place just left.
 2. Never auto-replay start/complete/cancel after reconnect, restart, or background.
 3. Never treat React Query cache or share drafts as a ParkingSession mutation queue.
 4. After process death, active-session lookup is authoritative; user must explicitly retry if still needed.
@@ -387,7 +389,7 @@ Allowed future telemetry: operation type, online/offline boolean, ambiguous vs o
 ## 24. Testable invariants
 
 1. Clearly offline start never submits and never schedules later auto-submit.
-2. Precise start coordinates are never written to jsonStore/SecureStore/AsyncStorage/SQLite.
+2. Precise start coordinates are never written to jsonStore/SecureStore/AsyncStorage/SQLite, except in the read-only copy of the running record in SecureStore and as the pin of a share draft that starts with the place just left, on the web in `sessionStorage` (additions of 2026-12-24).
 3. Ambiguous retry of the same logical attempt reuses the same idempotency key (and fingerprint body for start).
 4. Complete/cancel never execute against a different `sessionId` than the bound target.
 5. Logout/user switch removes pending attempt state and session query cache.
@@ -465,10 +467,73 @@ Future work may claim this policy is **enforced** only when:
 
 ---
 
+## Addition (2026-12-24): a read-only copy of the running record
+
+**Decision.** mobile-v2 keeps one read-only copy of the running record on the phone and shows it when
+the server cannot be reached. The product owner reopened the row "Active restore" of section 8 for
+this, and nothing else: mutations stay online-only, with no queue, no replay and no stored key.
+
+**Why.** The app knew where the car is only after an answer of the server. A driver who opened it in a
+garage without a network, after the system had ended it, saw no car at all, just when it was needed.
+
+| Question | Decision |
+|---|---|
+| What | Position, start, the name of the place when the app knows one, the id of the record and of the account. No fee, no history, no request key |
+| Where | SecureStore (`parkio.parkedCar.v1`): Android Keystore, or iOS Keychain with `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. Neither a backup nor a move takes it to another phone |
+| Written | After every answer that shows a running record: a read, a start, a claim |
+| Removed | When the record ends, when the server says that there is none, at sign-out, when the session ends, when another account signs in, and when the app starts without a session |
+| Shown | Only to its own account, only while the server has not answered since the app started and cannot be reached, and always as "Last known information, offline": on the page that waits for the session, on the map and in the bar of the other tabs |
+| Actions | Opening the place in the maps app. No end, no cancel, no new start beside it |
+| Logs, events, error reports | Never the position or the name of the place |
+
+**What it changes above.** Hard rule 1 and invariant 2 have this exception, and in sections 15, 16 and
+28 the copy is the only stored start position besides that of the next addition; there is still no draft
+of a record. On a shared phone (section 19) the copy goes with its account and is never shown to another
+one. Section 12 holds as written: the copy is the last answer of the server, never taken for the state of
+the record, and the next answer replaces or removes it.
+
+**Accepted cost.** The record may have ended elsewhere while the phone was offline. The words say that
+the information is old, and the first answer of the server corrects it.
+
+Code, in `frontend/apps/mobile-v2/src/features/parking`: `parkedCarCopy.ts`, `ParkedCarCopySync.tsx`,
+`LastKnownParkedCar.tsx`.
+
+---
+
+## Addition (2026-12-24): the place just left as the pin of a share
+
+**Decision.** After "Ayrıldım" the map of mobile-v2 offers to share the place just left, with its position
+filled in. The map of the web app does the same after "Parktan ayrılıyorum". Decided on the product owner's
+authority. The record has ended and is not touched; nothing is queued or replayed.
+
+**Why.** "As a driver leaving a spot, I want to share it quickly" (`docs/startup/02-problem.md`) had no
+screen, although the app knows at that moment where the place is.
+
+| Question | Decision |
+|---|---|
+| What | The position of the record that has just ended and the time of "Ayrıldım" (web: "Parktan ayrılıyorum") |
+| Offered | Only when the server says that the record ended as `COMPLETED`, for five minutes after "Ayrıldım" |
+| Where | In memory. In the share draft (`jsonStore`) only after the driver has started a share with it and added a photo or words. Android's cloud backup is off for the app; an iPhone's own backup can take the draft along, like every share draft. Web: in the memory of the tab. In the share draft (`sessionStorage` of the tab) only when the server ends the session while the share form is open |
+| Removed from memory | With "Kapat", after the five minutes (when its share sheet is open: with that sheet), with the next record, when the share starts, at sign-out, when the session ends, and when another account signs in. Web: the same, but with the photo of the share instead of its start, and when the tab closes |
+| Removed from the draft | With the share when it is published or cancelled, at sign-out, when another account signs in, at the first start of the app more than 24 hours after the last change, together with a photo that is too old to publish, and by a photo that comes more than 30 minutes after "Ayrıldım". When only the session ends, the draft stays for the same account, like every share draft. Web: when the share form opens again, at sign-out, when another account signs in, when the tab closes, and by such a late photo |
+| Seen by others | Only when the driver publishes the share, like every shared spot |
+| Logs, events, error reports | Never the position. Web: neither do the address and the history of the page |
+
+**What it changes above.** Hard rule 1 and invariant 2 have this second exception, and in sections 15, 16
+and 28 this pin is the second stored start position. The draft that holds it stays one of the share
+product: it holds no id of the record and starts, ends or changes none.
+
+Code, in `frontend/apps/mobile-v2/src/features/share`: `placeJustLeftStore.ts`, `PlaceJustLeftCard.tsx`,
+`state/shareDraftStore.ts`. In `frontend/apps/web/src`: `data/parking/placeJustLeft.ts`,
+`components/parking/PlaceJustLeft.tsx`, `pages/UploadPageDraft.ts`.
+
+---
+
 ## Document control
 
 | Field | Value |
 |---|---|
+| Additions | 2026-12-24: read-only copy of the running record; the place just left as the pin of a share |
 | Authors | Sprint 01 S1-P0-06 decision task |
 | Approvers needed to reopen drafts | Product, Privacy/Security |
 | Supersedes | Generic WP-07 offline deferral for ParkingSession scope |

@@ -46,7 +46,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: hosted-beta-deploy
@@ -61,6 +60,10 @@ jobs:
     if: ${{ github.event.inputs.action == 'build' || github.event.inputs.action == 'deploy' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # packages: write for the push to GHCR. The deploy and the rollback run on the beta host.
+    permissions:
+      contents: read
+      packages: write
     outputs:
       git_sha: ${{ steps.meta.outputs.git_sha }}
       image_tag: ${{ steps.meta.outputs.image_tag }}

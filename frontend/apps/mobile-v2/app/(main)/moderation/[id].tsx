@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { isParkioApiError } from '@parkio/api-client';
 import {
@@ -24,9 +24,11 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TextArea } from '@/components/ui/TextArea';
 import { spotTitle } from '@/components/spots/spotChips';
+import { spotStatusLabel } from '@/components/spots/spotStatusLabel';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { moderationKeys } from '@/data/keys';
 import { spotDetailQueryOptions } from '@/data/query-options/parking';
+import { useSessionMutation } from '@/data/useSessionMutation';
 import { MODERATION_NOTE_MAX_LENGTH, caseActionsFor } from '@/features/moderation/caseActions';
 import { describeResolutionError } from '@/features/moderation/moderationError';
 import { CaseReportsSection } from '@/features/moderation/StaffReports';
@@ -51,12 +53,22 @@ const ACTION_ICONS: Record<ModerationAction, React.ComponentProps<typeof Materia
 };
 
 /** How a spot ended, as parking-service reports it (D-B6); another value reads as a plain ended spot. */
-const SPOT_END_REASONS = ['EXPIRED', 'FILLED', 'CLAIMED', 'OWNER_SUSPENDED', 'OWNER_ERASED'] as const;
+const SPOT_END_REASONS = [
+  'EXPIRED',
+  'FILLED',
+  'CLAIMED',
+  'OWNER_SUSPENDED',
+  'OWNER_ERASED',
+  'WITHDRAWN_BY_OWNER',
+] as const;
 type SpotEndReason = (typeof SPOT_END_REASONS)[number];
 
 function isSpotEndReason(value: string | null | undefined): value is SpotEndReason {
   return (SPOT_END_REASONS as readonly (string | null | undefined)[]).includes(value);
 }
+
+/** High enough for an upright photo, the usual one from a phone. */
+const EVIDENCE_HEIGHT = 360;
 
 /** Case detail: evidence, snapshot, role-gated resolution (brief §12.10). */
 export default function ModerationCaseScreen() {
@@ -97,7 +109,7 @@ export default function ModerationCaseScreen() {
   });
   const photo = useSpotPhoto(isSpotTarget && spotQuery.data ? moderationCase!.targetId : null);
 
-  const assign = useMutation({
+  const assign = useSessionMutation({
     mutationFn: () => moderationApi.assignModerationCase(caseId),
     onSuccess: (updated) => {
       queryClient.setQueryData(moderationKeys.caseDetail(caseId), updated);
@@ -114,7 +126,7 @@ export default function ModerationCaseScreen() {
     },
   });
 
-  const resolve = useMutation({
+  const resolve = useSessionMutation({
     mutationFn: (action: ModerationAction) =>
       moderationApi.resolveModerationCase(caseId, {
         action,
@@ -231,12 +243,16 @@ export default function ModerationCaseScreen() {
                 </AppText>
                 {spotQuery.data ? (
                   <>
-                    <View style={[styles.photoWrap, { backgroundColor: colors.surfaceContainer2 }]}>
+                    <View
+                      style={[styles.photoWrap, { backgroundColor: colors.surfaceContainer2 }]}
+                      testID="case-evidence-frame"
+                    >
                       {photo.data && !imageFailed ? (
                         <Image
                           source={{ uri: photo.data }}
                           style={styles.photo}
-                          resizeMode="cover"
+                          // The whole photo: the decision is about all of it (MB-23).
+                          resizeMode="contain"
                           testID="case-evidence-photo"
                           onLoad={() => setImageLoaded(true)}
                           onError={() => setImageFailed(true)}
@@ -262,12 +278,12 @@ export default function ModerationCaseScreen() {
                           )}
                         </View>
                       ) : (
-                        <Skeleton height={160} radius={14} />
+                        <Skeleton height={EVIDENCE_HEIGHT} radius={14} />
                       )}
                     </View>
                     <AppText variant="bodyMd">{spotTitle(spotQuery.data, t)}</AppText>
                     <View style={styles.metaRow}>
-                      <Chip label={t(`status.${spotQuery.data.status}`)} size="sm" />
+                      <Chip label={spotStatusLabel(spotQuery.data, t)} size="sm" />
                       <Chip label={t(`legal.${spotQuery.data.legalStatus}`)} size="sm" />
                     </View>
                     {spotQuery.data.description ? (
@@ -401,7 +417,7 @@ const styles = StyleSheet.create({
   reason: { flex: 1 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   photoWrap: {
-    height: 160,
+    height: EVIDENCE_HEIGHT,
     borderRadius: 14,
     overflow: 'hidden',
     alignItems: 'center',

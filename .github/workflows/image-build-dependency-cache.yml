@@ -5,11 +5,11 @@
 # Each Dockerfile bind-mounts the build context `gradle-ro-dep-cache` read-only, and Gradle reads it as
 # its read-only dependency cache (GRADLE_RO_DEP_CACHE). Security CI's container scans restore Backend CI's
 # entry, which only api saves, and pass it (scripts/ci/gradle_ro_dep_cache.py). The jobs that start a stack
-# (runtime validation, chaos validation, performance smoke, the recovery drill) restore it for one Gradle run
-# on the runner, which builds the jars of all their images. The images that get published, the candidate
-# builds and release.yml's, use neither: they resolve every dependency themselves. The jobs that ran Gradle on
-# setup-java's `cache: gradle`, which saved from pull requests, restore the backend jobs' api entries into
-# their Gradle home instead (#653).
+# (runtime validation, chaos validation, performance smoke, the recovery drill, the web app against the real
+# services) restore it for one Gradle run on the runner, which builds the jars of all their images. The images
+# that get published, the candidate builds and release.yml's, use neither: they resolve every dependency
+# themselves. The jobs that ran Gradle on setup-java's `cache: gradle`, which saved from pull requests, restore
+# the backend jobs' api entries into their Gradle home instead (#653).
 # The same context carries the Gradle distribution, which each image build otherwise downloads from
 # services.gradle.org. gradle/image-build.sh, which every Dockerfile runs, tries a failed download again;
 # that part also serves the images that get published.
@@ -36,6 +36,7 @@ on:
       - "services/*/Dockerfile"
       - ".dockerignore"
       - "gradle/image-build.sh"
+      - "gradle/maven-central-mirror*"
       - "gradle/wrapper/gradle-wrapper.properties"
       - "scripts/ci/gradle_ro_dep_cache.py"
       - "scripts/ci/test_gradle_ro_dep_cache.py"

@@ -187,8 +187,8 @@ it is healthy:
 
 `docker start` uses the container as it is. Do not run `up` here: it could replace containers when a setting has changed.
 
-**The gateway starts again and again:** look at `parkio-postgres-gateway` first. That database holds only the waiting list,
-but the gateway does not start without it.
+**The waiting list answers 503:** look at `parkio-postgres-gateway`. The gateway runs without that database and looks for it
+every 30 seconds.
 
 **4. From outside.**
 

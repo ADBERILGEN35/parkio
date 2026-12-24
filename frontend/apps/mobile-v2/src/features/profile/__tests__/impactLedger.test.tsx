@@ -100,7 +100,7 @@ describe('refund rows in the points history', () => {
 
     expect(await screen.findByLabelText(/^Ceza: sahte içerik, Ceza iade edildi · .+, 25 puan kazanıldı$/)).toBeTruthy();
     expect(screen.getByLabelText(/^Ceza: spam, .+, 15 puan düşüldü$/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Ceza: riskli paylaşım, .+, 0 puan$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Ceza: reddedilen paylaşım, .+, 0 puan$/)).toBeTruthy();
     expect(await screen.findByLabelText('20 sonuç')).toBeTruthy();
     expect(screen.getByLabelText('40 günlük görüntüleme')).toBeTruthy();
     expect(screen.getByLabelText(/ yarıçap$/)).toBeTruthy();

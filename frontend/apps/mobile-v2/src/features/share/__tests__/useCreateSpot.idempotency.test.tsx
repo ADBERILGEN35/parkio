@@ -206,4 +206,25 @@ describe('useCreateSpot when the draft changes while the request runs', () => {
 
     expect(useShareDraftStore.getState().photo?.uri).toBe('file://second.jpg');
   });
+
+  it('has no failure to tell about a draft that was given up', async () => {
+    startDraft();
+    let fail: (error: Error) => void = () => undefined;
+    createParkingSpot.mockReset();
+    createParkingSpot.mockReturnValue(new Promise<Spot>((_answer, reject) => (fail = reject)));
+    const hook = renderCreateSpot();
+    let running: Promise<Spot | null> = Promise.resolve(null);
+    act(() => {
+      running = hook.result.current.publish();
+    });
+
+    // By the person, or by their sign-out.
+    await act(async () => {
+      await useShareDraftStore.getState().cancelAndClear();
+    });
+    await act(async () => {
+      fail(new NetworkError());
+      expect(await running).toBeNull();
+    });
+  });
 });

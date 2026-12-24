@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Pull pinned MinIO image (private ghcr.io package)
+      - name: Pull pinned MinIO image
         run: |
           set -euo pipefail
           MINIO_IMAGE="$(grep -E '^MINIO_IMAGE=' docker/.env.example | head -n1 | cut -d= -f2- | tr -d '"')"

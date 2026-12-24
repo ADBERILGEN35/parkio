@@ -3,8 +3,8 @@ import { renderWithProviders } from '@/test/renderWithProviders';
 import AboutScreen from '../../../../app/(main)/profile/about';
 
 jest.mock('expo-application', () => ({
-  nativeApplicationVersion: '0.1.2-backnav',
-  nativeBuildVersion: '3',
+  nativeApplicationVersion: '1.4.2',
+  nativeBuildVersion: '17',
 }));
 
 jest.mock('expo-constants', () => ({
@@ -21,7 +21,7 @@ describe('About screen', () => {
   it('shows the installed version and build, not the app.json version', () => {
     renderWithProviders(<AboutScreen />);
 
-    expect(screen.getByText(/0\.1\.2-backnav \(3\)/)).toBeTruthy();
+    expect(screen.getByText(/1\.4\.2 \(17\)/)).toBeTruthy();
     expect(screen.queryByText(/0\.1\.0/)).toBeNull();
   });
 

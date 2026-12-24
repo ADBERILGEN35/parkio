@@ -2,6 +2,7 @@ import type { SpotRejection } from '@parkio/types';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { DecisionBadge, DecisionCard } from '@/features/moderation/decision';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 
 const AI: SpotRejection = {
@@ -43,7 +44,10 @@ function signInAs(roles: string[]) {
 }
 
 describe('DecisionCard', () => {
-  afterEach(() => act(() => useAuthStore.getState().clearSession()));
+  afterEach(async () => {
+    act(() => useAuthStore.getState().clearSession());
+    await writeJson('locale', 'tr');
+  });
 
   it('hides when rejection is absent', () => {
     renderWithProviders(<DecisionCard rejection={null} />);
@@ -53,9 +57,9 @@ describe('DecisionCard', () => {
   it('renders AI decision with localized reason', () => {
     renderWithProviders(<DecisionCard rejection={AI} status="REJECTED" />);
 
-    expect(screen.getByText('AI kararı')).toBeTruthy();
+    expect(screen.getByText('Otomatik kontrol sonucu')).toBeTruthy();
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
-      /park yeri veya yol bağlamıyla/i,
+      'Fotoğraf bir park yeriyle ya da yolla ilgili görünmüyor.',
     );
     expect(screen.getByTestId('decision-metadata')).toBeTruthy();
   });
@@ -82,6 +86,19 @@ describe('DecisionCard', () => {
     expect(screen.getByTestId('moderator-note')).toHaveTextContent(/User uploaded a screenshot/);
   });
 
+  it('shows no note in English when the moderator wrote none', async () => {
+    await writeJson('locale', 'en');
+    renderWithProviders(
+      <DecisionCard
+        rejection={{ ...MODERATOR, message: 'Kayıt bir moderatör tarafından reddedildi.', moderatorNote: null }}
+        status="REJECTED"
+      />,
+    );
+
+    expect(await screen.findByText('The submission was rejected by a moderator.')).toBeTruthy();
+    expect(screen.queryByTestId('moderator-note')).toBeNull();
+  });
+
   it('renders migration as non-AI system policy close', () => {
     renderWithProviders(<DecisionCard rejection={MIGRATION} status="REJECTED" />);
 
@@ -89,7 +106,7 @@ describe('DecisionCard', () => {
     expect(screen.getByTestId('decision-subtitle')).toHaveTextContent(
       /Görüntü kalitesi nedeniyle reddedilmedi/i,
     );
-    expect(screen.queryByText('AI kararı')).toBeNull();
+    expect(screen.queryByText('Otomatik kontrol sonucu')).toBeNull();
   });
 
   const UNKNOWN: SpotRejection = {
@@ -108,7 +125,7 @@ describe('DecisionCard', () => {
       renderWithProviders(<DecisionCard rejection={{ ...UNKNOWN, code }} />);
 
     expect(screen.getByTestId('spot-rejection-message')).toHaveTextContent(
-      'Kayıt doğrulama politikası kapsamında reddedildi.',
+      'Paylaşımınız kontrolden geçmedi.',
     );
       expect(screen.queryByText(/Compat fallback|FUTURE_UNKNOWN_CODE/)).toBeNull();
     },

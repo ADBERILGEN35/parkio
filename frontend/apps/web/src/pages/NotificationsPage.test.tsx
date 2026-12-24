@@ -7,6 +7,7 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AppShell } from '@/components/shell/AppShell';
 import { notificationsKeys } from '@/data/keys';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
 import { createWebQueryClient } from '@/providers/query-client';
@@ -328,13 +329,39 @@ describe('NotificationsPage', () => {
 
     expect(await screen.findByText('Your shared spot was rejected')).toBeInTheDocument();
     expect(
-      screen.getByText(/rejected by a moderator\. Reason: The submission was rejected due to a legality/),
+      screen.getByText(/rejected by a moderator\. Reason: The spot was not published because parking there looks prohibited/),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open My spots' }));
 
     expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
     // Following the row counts as reading it.
     await waitFor(() => expect(rows[0]?.status).toBe('READ'));
+  });
+
+  it('says nothing about a failed mark-as-read on the page that a row leads to', async () => {
+    const showError = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    useNotificationHandlers([
+      {
+        ...makeNotifications()[0]!,
+        type: 'SYSTEM',
+        metadata: { messageKey: 'spotRejected', source: 'MODERATOR', deeplink: '/my-spots' },
+      },
+    ]);
+    server.use(
+      http.patch(`${API_BASE}/notifications/:id/read`, () =>
+        HttpResponse.json(apiErrorBody('INTERNAL_ERROR', 'Backend text.'), { status: 500 }),
+      ),
+    );
+    const { queryClient } = renderNotifications();
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Open My spots' }));
+    expect(screen.getByText('my-spots:/my-spots')).toBeInTheDocument();
+
+    // Set after the failure's own handler has run.
+    await waitFor(() =>
+      expect(queryClient.getMutationCache().getAll().map((mutation) => mutation.state.status)).toEqual(['error']),
+    );
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it('says that a share is live with what it earned, and opens the spot from it', async () => {
@@ -448,7 +475,9 @@ describe('NotificationsPage', () => {
     const user = userEvent.setup();
 
     expect(
-      await screen.findByText('The parking spot you shared was rejected by a moderator. 10 points were deducted for it.'),
+      await screen.findByText(
+        'The parking spot you shared was rejected by a moderator. 10 points were deducted for it. You can see the reason in My reports and appeal the decision there.',
+      ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open My spots' }));
 
@@ -529,8 +558,8 @@ describe('NotificationsPage', () => {
     renderNotifications();
     const user = userEvent.setup();
 
-    const withCase = (await screen.findByText(/resolved\. 15 points were deducted\./)).closest('li')!;
-    const withoutCase = screen.getByText(/resolved\. 5 points were deducted\./).closest('li')!;
+    const withCase = (await screen.findByText(/^15 points were deducted\. You can see the decision/)).closest('li')!;
+    const withoutCase = screen.getByText(/^5 points were deducted\. You can see the decision/).closest('li')!;
     expect(within(withCase).getAllByRole('button', { name: 'View the decision' })).toHaveLength(1);
     expect(within(withoutCase).getAllByRole('button', { name: 'View the decision' })).toHaveLength(1);
 
@@ -795,7 +824,7 @@ describe('NotificationsPage and the nav badge', () => {
     await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
 
     expect(await screen.findByText(/An unexpected error occurred/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mark all as read' })).not.toHaveAttribute('aria-disabled');
     expect(within(desktopHeader()).getByText('2')).toBeInTheDocument();
   });
 });

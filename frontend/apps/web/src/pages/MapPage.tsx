@@ -33,7 +33,6 @@ import {
   useRef,
   useState,
   type FocusEvent,
-  type MouseEvent,
 } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -43,7 +42,7 @@ import { useAuthStore } from '@/auth/store';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { BottomSheet, type SheetState } from '@/components/map/BottomSheet';
 import { useCollapsedPeek } from '@/components/map/collapsedPeek';
-import { DiscoveryResults } from '@/components/map/DiscoveryResults';
+import { DiscoveryResults, WIDER_SEARCH_METERS } from '@/components/map/DiscoveryResults';
 import { MapLayerVisibilityControls } from '@/components/map/MapLayerVisibilityControls';
 import { MunicipalFacilityResults } from '@/components/map/MunicipalFacilityResults';
 import {
@@ -66,6 +65,7 @@ import {
   ActiveParkingSessionErrorCard,
 } from '@/components/parking/ActiveParkingSessionCard';
 import { ParkHereStartControl } from '@/components/parking/ParkHereStartControl';
+import { ParkHereAtFacilityButton } from '@/features/parked-car';
 import { frontendConfig } from '@/config/env';
 import { useMyPreferencesQuery, useMySmartReturnQuery, useMyVehicleQuery } from '@/data/hooks/useMeQueries';
 import { parkingKeys } from '@/data/keys';
@@ -75,15 +75,17 @@ import {
   useNearbySpotsQuery,
 } from '@/data/hooks/useParkingQueries';
 import { useActiveParkingSessionQuery, useParkingSessionLifecycleConfigQuery } from '@/data/hooks/useParkingSessionQueries';
-import { hasMunicipalSource } from '@/lib/carParkKind';
+import { carParkName, carParkSelectedText } from '@/lib/carParkKind';
 import { withFailedStylesheets } from '@/lib/chunkReload';
 import { fieldErrorMessage } from '@/lib/fieldErrorMessage';
 import { focusIsLost } from '@/lib/focusIsLost';
 import { sentenceStart } from '@/lib/sentenceStart';
 import { type GeocodeResult } from '@/lib/geocoding';
 import { remInPx } from '@/lib/remInPx';
+import { dismissInfo, showInfo } from '@/lib/toast';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
+import { usePreviewFocus } from '@/lib/usePreviewFocus';
 import { useVisibleMapCenter } from '@/lib/useVisibleMapCenter';
 import {
   availableMunicipalFacilityTypes,
@@ -93,6 +95,7 @@ import {
   defaultSort,
   filterMunicipalFacilities,
   filterSpots,
+  formatDistance,
   haversineMeters,
   sortSpots,
   withDistance,
@@ -127,7 +130,7 @@ import {
 } from '@/lib/municipalDiscoveryRadius';
 import {
   ROADSIDE_MAX_RADIUS_METERS,
-  isIzelmanRoadsideFacility,
+  hasFacilityPage,
   roadsideRequestAllowed,
   toMunicipalFacilityFromRoadside,
   useRoadsidePublication,
@@ -361,6 +364,11 @@ const AMBIGUOUS_RADIUS = 'ambiguous-separator';
 const SMART_RETURN_DEFAULT_DISTANCE_METERS = 1_000;
 /** The number of a question that something newer has replaced from the start. */
 const QUESTION_OUTDATED = -1;
+/** The server's radius for a spot search that names none. */
+const SERVER_DEFAULT_RADIUS_METERS = 1_000;
+/** Where the keyboard goes from a closed card whose marker or row is out of reach. */
+const firstResultControl = (page: HTMLElement) =>
+  page.querySelector<HTMLElement>('[data-map-results] button');
 /** The form's rules for the fields a search away from the typed coordinates still takes. */
 const OPTIONAL_SEARCH_FIELDS = nearbySearchSchema.pick({ radius: true, limit: true });
 
@@ -895,6 +903,11 @@ function MapView({
     // The end, however the browser counts a reversed scroller's position: a value past it is clamped.
     if (cardScroller && selectedCardKey !== null) cardScroller.scrollTop = cardScroller.scrollHeight;
   }, [cardScroller, selectedCardKey, sheetState]);
+  // The card that comes when a record ends starts at its head too: by itself the stack would stay where it
+  // was scrolled to for the question on the record's card.
+  useLayoutEffect(() => {
+    if (cardScroller && selectedCardKey === null) cardScroller.scrollTop = 0;
+  }, [cardScroller, recordRuns, selectedCardKey]);
 
   // How far the page's panels reach into the map. The map centres what it shows in the rest, so the
   // place searched is not under the sheet, and keeps its controls there. While hardly any of the map
@@ -968,60 +981,15 @@ function MapView({
     [isDesktop],
   );
 
-  const pageRef = useRef<HTMLDivElement>(null);
-  const previewRef = useRef<HTMLDivElement>(null);
-  // The control the current click came from, when it was pressed with the keyboard or by a screen
-  // reader (such a click has no `detail`), and the one the open preview was chosen with.
-  const keyboardPressRef = useRef<HTMLElement | null>(null);
-  const previewTriggerRef = useRef<HTMLElement | null>(null);
-  const [previewFocusRequest, setPreviewFocusRequest] = useState(0);
-  const rememberKeyboardPress = (event: MouseEvent) => {
-    keyboardPressRef.current =
-      event.detail === 0 ? (event.target as Element).closest<HTMLElement>('button, a') : null;
-  };
-  /** A place chosen with the keyboard: its preview is next, not every marker or result after it. */
-  const moveFocusToPreview = useCallback(() => {
-    previewTriggerRef.current = keyboardPressRef.current;
-    if (keyboardPressRef.current) setPreviewFocusRequest((request) => request + 1);
-  }, []);
-  useLayoutEffect(() => {
-    const card = previewFocusRequest > 0 && previewRef.current?.querySelector<HTMLElement>('[role="group"]');
-    if (!card) return;
-    card.tabIndex = -1;
-    card.focus({ preventScroll: true });
-  }, [previewFocusRequest]);
-  /**
-   * Closes the preview. A keyboard focus inside it goes back to where the place was chosen, or to the
-   * results' first control when that is out of reach (the list in a collapsed sheet).
-   */
-  const closePreview = useCallback(
-    (byKeyboard = keyboardPressRef.current !== null) => {
-      if (byKeyboard && previewRef.current?.contains(document.activeElement)) {
-        const trigger = previewTriggerRef.current;
-        const reachable = trigger?.isConnected && !trigger.closest('[inert]');
-        const target = reachable
-          ? trigger
-          : pageRef.current?.querySelector<HTMLElement>('[data-map-results] button');
-        target?.focus({ preventScroll: true });
-      }
-      selectSpot(null);
-      selectMunicipalFacility(null);
-    },
-    [selectMunicipalFacility, selectSpot],
-  );
-  useEffect(() => {
-    if (selectedCardKey === null) return;
-    // On the window, after every other handler: an Escape that closed a menu or a dialog is used up.
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as Element;
-      if (event.key !== 'Escape' || event.defaultPrevented || !previewRef.current) return;
-      if (target !== document.body && !pageRef.current?.contains(target)) return;
-      if (target.closest('input, textarea, select, [role="dialog"], [role="alertdialog"]')) return;
-      closePreview(true);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closePreview, selectedCardKey]);
+  const clearSelection = useCallback(() => {
+    selectSpot(null);
+    selectMunicipalFacility(null);
+  }, [selectMunicipalFacility, selectSpot]);
+  const { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
+    cardKey: selectedCardKey,
+    onClose: clearSelection,
+    fallback: firstResultControl,
+  });
   /** The keyboard focus reached the map while a panel covers it: the panel makes room. */
   const showMapToKeyboard = (event: FocusEvent) => {
     // The map's notices are drawn in the page's top overlay, but their events come here too.
@@ -1210,15 +1178,18 @@ function MapView({
   // page clock still takes expired spots out of it.
   const spotAnswerSettled = search.data !== undefined && !search.isPlaceholderData;
   // The search a selected spot was last seen in. When it leaves that search's answers, it expired
-  // or was taken, and the page says so; after a new search it just is not there.
+  // or was taken, and the page says so, with the nearest other one; after a new search it just is
+  // not there.
   const selectedSpotSeenInRef = useRef<NearbySearchParams | null>(null);
   useEffect(() => {
     if (selectedSpot && spotAnswerSettled) selectedSpotSeenInRef.current = spotSearchParams;
   }, [selectedSpot, spotAnswerSettled, spotSearchParams]);
-  const [selectedSpotGoneNotice, setSelectedSpotGoneNotice] = useState<string | null>(null);
+  // The message goes when another place is chosen, and with the page: its button acts on this map.
+  const placeChosen = selectedPlace !== null;
   useEffect(() => {
-    if (selectedId !== null) setSelectedSpotGoneNotice(null);
-  }, [selectedId]);
+    if (placeChosen) dismissInfo(t('selectedSpotGone'));
+  }, [placeChosen, t]);
+  useEffect(() => () => dismissInfo(t('selectedSpotGone')), [t]);
   useEffect(() => {
     if (selectedId === null) return;
     if (!spotAnswerSettled) return;
@@ -1229,11 +1200,41 @@ function MapView({
       setSelectionOrigin(null);
       if (namedByUrl && !isDesktop) setSheetState('half');
       if (selectedSpotSeenInRef.current !== null && selectedSpotSeenInRef.current === spotSearchParams) {
-        setSelectedSpotGoneNotice(t('selectedSpotGone'));
+        const nearest = sortSpots(visibleSpots, 'nearest').find((spot) => !spot.viewerOwnsSpot);
+        showInfo(
+          t('selectedSpotGone'),
+          nearest && nearest.distanceMeters !== null
+            ? {
+                description: t('preview.nearestOther', { distance: formatDistance(nearest.distanceMeters) }),
+                action: {
+                  label: t('common:actions.show'),
+                  onClick: (event) => {
+                    // The page itself notes only the presses inside it, and the toast lies outside.
+                    rememberKeyboardPress(event);
+                    selectSpot(nearest.id);
+                    showResultOnMap(nearest);
+                    moveFocusToPreview();
+                  },
+                },
+              }
+            : undefined,
+        );
       }
       selectedSpotSeenInRef.current = null;
     }
-  }, [isDesktop, selectedId, spotAnswerSettled, spotSearchParams, spotsWithDistance, t]);
+  }, [
+    isDesktop,
+    moveFocusToPreview,
+    rememberKeyboardPress,
+    selectSpot,
+    selectedId,
+    showResultOnMap,
+    spotAnswerSettled,
+    spotSearchParams,
+    spotsWithDistance,
+    t,
+    visibleSpots,
+  ]);
 
   // Spot filters/sort reset when the search center/params change (existing behaviour).
   // Layer visibility is independent and intentionally preserved across re-searches.
@@ -1405,6 +1406,17 @@ function MapView({
     runSearch({ lat: result.lat, lng: result.lng, ...optional });
   };
 
+  /** From a place without car park data to a city that has it. */
+  const showCoveredCity = () => {
+    const optional = currentOptionalSearchFields();
+    if (!optional) return;
+    applyCoords(DEFAULT_MAP_CENTER.lat, DEFAULT_MAP_CENTER.lng);
+    setMapZoom(DEFAULT_MAP_ZOOM);
+    setRecenterRequest((request) => request + 1);
+    setCenterSource({ kind: 'default' });
+    runSearch({ ...DEFAULT_MAP_CENTER, ...optional });
+  };
+
   /**
    * WMAP-18: a favourite car park or a recommended place that the current results do not hold.
    * The map moves there and searches around it, and the place is selected at once: a selection
@@ -1431,10 +1443,7 @@ function MapView({
         // The picker offers a car park once its details have loaded: they say where it is.
         const facility = queryClient.getQueryData<MunicipalFacility>(parkingKeys.municipalFacility(facilityId));
         if (facility) {
-          const label =
-            facility.displayName?.trim() ||
-            facility.addressText?.trim() ||
-            t(hasMunicipalSource(facility) ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
+          const label = carParkName(facility, t);
           if (!searchAroundPlace({ latitude: facility.latitude, longitude: facility.longitude, label })) return;
           if (!municipalLayerVisible) handleMunicipalLayerVisibleChange(true);
         }
@@ -1739,7 +1748,11 @@ function MapView({
     if (focusIsLost()) smartReturnNoticeRef.current.focus({ preventScroll: true });
   });
 
-  const locate = () => runGeolocation({ initial: false });
+  const locating = geoStatus === 'locating';
+  // Its buttons are `aria-disabled` meanwhile, not `disabled`: the pressed one would drop the keyboard to the page.
+  const locate = () => {
+    if (!locating) runGeolocation({ initial: false });
+  };
 
   const mapCommunitySpots = communityLayerVisible ? visibleSpots : [];
   const mapMunicipalFacilities =
@@ -1804,12 +1817,7 @@ function MapView({
   );
   const selectedMapAnnouncement = useMemo(() => {
     if (selectionOrigin === 'map' && selectedMunicipalFacility) {
-      const municipal = hasMunicipalSource(selectedMunicipalFacility);
-      const name =
-        selectedMunicipalFacility.displayName?.trim() ||
-        selectedMunicipalFacility.addressText?.trim() ||
-        t(municipal ? 'municipal.unnamedFacility' : 'assistant.titleFallback.offStreet');
-      return t(municipal ? 'mapSelection.municipal' : 'mapSelection.carPark', { name });
+      return carParkSelectedText(selectedMunicipalFacility, t);
     }
     if (selectionOrigin === 'map' && selectedSpot) {
       const address =
@@ -1857,6 +1865,7 @@ function MapView({
         params={municipalParams}
         radiusMeters={municipalRadiusMeters}
         onRadiusMetersChange={handleMunicipalRadiusMetersChange}
+        onShowCoveredCity={showCoveredCity}
         facilities={visibleMunicipalFacilities}
         totalCount={municipalFacilities.length}
         resultsCapped={municipalFacilityResultsCapped}
@@ -1875,6 +1884,7 @@ function MapView({
         selectionFromMap={selectionOrigin === 'map'}
         freshnessClock={municipalFreshnessClock}
         showRefreshFailedNotice={isDesktop}
+        announceCount={isDesktop}
       />
     ) : null;
   const communityResults = communityLayerVisible ? (
@@ -1902,6 +1912,15 @@ function MapView({
       siblingInventoryHasResults={discoveryChrome.communityEmptySubordinate && !communityFirst}
       nowMs={nowMs}
       showRefreshFailedNotice={isDesktop}
+      announceCount={isDesktop}
+      onSearchWider={
+        params && (params.radius ?? SERVER_DEFAULT_RADIUS_METERS) < WIDER_SEARCH_METERS
+          ? () => {
+              setValue('radius', WIDER_SEARCH_METERS);
+              runSearch({ ...params, radius: WIDER_SEARCH_METERS });
+            }
+          : undefined
+      }
     />
   ) : null;
 
@@ -1972,7 +1991,7 @@ function MapView({
         type="button"
         data-testid="map-search-this-area"
         onClick={searchThisArea}
-        className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 motion-safe:active:scale-95"
+        className="pointer-events-auto inline-flex h-11 shrink-0 items-center gap-xs self-center rounded-full bg-surface-container-lowest px-md text-label-md font-semibold text-on-surface shadow-lg transition-colors hover:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-safe:active:scale-95"
       >
         <Icon name="travel_explore" className="text-[1.125rem] leading-none text-primary" />
         {t('searchThisArea')}
@@ -2008,10 +2027,7 @@ function MapView({
   };
   const advancedForm = (
     <form onSubmit={onSubmit}>
-      <fieldset
-        disabled={searchLoading}
-        className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0"
-      >
+      <fieldset className="m-0 flex min-w-0 flex-col gap-sm border-0 p-0">
         <div className="grid grid-cols-2 gap-sm tight:grid-cols-1">
           <Input
             label={t('latitude')}
@@ -2031,6 +2047,8 @@ function MapView({
             label={t('radius')}
             // The schema and parking-service take any number above 0 up to the maximum, 0.5 too.
             inputMode="decimal"
+            // What parking-service takes for an empty field.
+            placeholder="1000"
             error={fieldErrorMessage(t, errors.radius, {
               label: t('radius'),
               kind: 'number',
@@ -2050,6 +2068,7 @@ function MapView({
           <Input
             label={t('limit')}
             inputMode="numeric"
+            placeholder="10"
             error={fieldErrorMessage(t, errors.limit, {
               label: t('limit'),
               kind: 'number',
@@ -2059,7 +2078,7 @@ function MapView({
             {...register('limit')}
           />
         </div>
-        <Button type="submit" disabled={searchLoading} className="w-full">
+        <Button type="submit" busy={searchLoading} className="w-full">
           <Icon name="travel_explore" className="text-[1rem] leading-none" />
           {searchLoading ? t('searching') : t('searchNearby')}
         </Button>
@@ -2077,10 +2096,6 @@ function MapView({
     >
       {/* The page's heading: visible in the desktop search panel, for screen readers only on phones. */}
       {isDesktop ? null : <h1 className="sr-only">{t('title')}</h1>}
-      {/* Says when the selected spot leaves the results by itself: its preview just disappears. */}
-      <p className="sr-only" role="status" aria-live="polite" data-testid="map-selection-gone">
-        {selectedSpotGoneNotice}
-      </p>
       {/* Floating search overlay */}
       {isDesktop ? (
         <div className="pointer-events-none absolute inset-x-0 top-md z-[1100] flex justify-start px-md pl-lg">
@@ -2197,8 +2212,9 @@ function MapView({
             <button
               type="button"
               onClick={locate}
-              disabled={geoStatus === 'locating'}
-              className="mt-sm inline-flex items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
+              aria-disabled={locating}
+              aria-busy={locating}
+              className="mt-sm inline-flex items-center gap-xs rounded-full bg-surface-container px-md py-xs text-label-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high aria-disabled:opacity-60"
             >
               <Icon name="my_location" className="text-[1rem] leading-none" />
               {geoStatus === 'locating' ? t('locating') : t('useMyLocation')}
@@ -2268,8 +2284,9 @@ function MapView({
                   type="button"
                   aria-label={t('locateAria')}
                   onClick={locate}
-                  disabled={geoStatus === 'locating'}
-                  className="flex h-touch w-touch shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                  aria-disabled={locating}
+                  aria-busy={locating}
+                  className="flex h-touch w-touch shrink-0 items-center justify-center rounded-full bg-surface-container text-primary transition-colors hover:bg-surface-container-high focus:outline-none focus-visible:ring-2 focus-visible:ring-primary aria-disabled:opacity-60"
                 >
                   <Icon name={geoStatus === 'locating' ? 'progress_activity' : 'my_location'} className="text-[min(1.25rem,28px)] leading-none" />
                 </button>
@@ -2525,7 +2542,7 @@ function MapView({
               // A place's card below takes the room: "I parked" keeps one row, so its title and the
               // place's actions both stay in view under a toast or the search panel (WEBX-07, WMAP-27, LK-3).
               // So it does on a short screen, where the cards share a few rows with the map.
-              <ParkHereStartControl compact={selectedCardKey !== null || (!isDesktop && shortScreen)} />
+              <ParkHereStartControl placeOpen={selectedCardKey !== null} compact={!isDesktop && shortScreen} />
             ) : null}
             {showSpotPreview || showMunicipalPreview ? (
               <div ref={previewRef}>
@@ -2537,10 +2554,21 @@ function MapView({
                     facility={selectedMunicipalFacility}
                     distanceMeters={selectedMunicipalDistance}
                     onClose={() => closePreview()}
-                    parkHereEnabled={
-                      !activeSession && !isIzelmanRoadsideFacility(selectedMunicipalFacility)
+                    parkHere={
+                      isAuthenticated &&
+                      !activeSession &&
+                      hasFacilityPage(selectedMunicipalFacility) ? (
+                        <ParkHereAtFacilityButton
+                          facilityId={selectedMunicipalFacility.id}
+                          latitude={selectedMunicipalFacility.latitude}
+                          longitude={selectedMunicipalFacility.longitude}
+                          displayLabel={carParkName(selectedMunicipalFacility, t)}
+                          className="mt-md"
+                          originSurface="municipal_preview"
+                        />
+                      ) : null
                     }
-                    showViewDetails={!isIzelmanRoadsideFacility(selectedMunicipalFacility)}
+                    showViewDetails={hasFacilityPage(selectedMunicipalFacility)}
                     freshnessClock={municipalFreshnessClock}
                   />
                 ) : null}
@@ -2609,7 +2637,8 @@ function MapView({
           state={sheetState}
           onStateChange={handleSheetStateChange}
           ariaLabel={t('sheet.searchResultsAria')}
-          handleAriaLabel={t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}
+          // The words that stand on the grip come first: a reader who sees them says them to press it.
+          handleAriaLabel={`${summaryText}. ${t('sheet.handleAria', { state: t(`sheet.state.${sheetState}`) })}`}
           peekFooter={<div ref={setAttributionTarget} data-testid="map-attribution" className="text-[0.6875rem]" />}
           topInset={sheetTopInset}
           contentBeside={sheetBesideMap}
@@ -2621,7 +2650,6 @@ function MapView({
               data-testid="map-sheet-summary"
               aria-live="polite"
               aria-atomic="true"
-              aria-label={t('sheet.summaryLiveRegionAria')}
             >
               {summaryText}
             </span>

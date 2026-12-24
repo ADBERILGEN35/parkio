@@ -1,37 +1,139 @@
+import { useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { DEFAULT_MAP_CENTER } from '@parkio/geo';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { Skeleton } from '@/components/ui/Skeleton';
 import type { LocationState } from '@/features/map/hooks';
 import { useT, type Translator } from '@/i18n/LocaleProvider';
+import { useToast } from '@/providers/ToastProvider';
 import { useTheme } from '@/theme/ThemeProvider';
+import { ParkHerePinPicker, type MapView, type MarkedPlace } from './ParkHerePinPicker';
+import { useLastKnownParkedCar } from './parkedCarCopy';
 import { useActiveParkingSession } from './useActiveParkingSession';
-import { useStartParkingSession, type StartParkingPhase } from './useStartParkingSession';
+import { useParkHereAtTarget } from './useParkHereAtTarget';
+import {
+  useStartParkingSession,
+  type StartParkingPhase,
+  type StartParkingSessionControls,
+} from './useStartParkingSession';
+
+/** The phone cannot say where the car is, but the driver can (D-P18). */
+const DRIVER_CAN_MARK: ReadonlySet<StartParkingPhase> = new Set<StartParkingPhase>([
+  'permissionDeniedAsk',
+  'permissionDeniedSettings',
+  'preciseLocationOff',
+  'locationFailed',
+  'locationTimeout',
+  'locationInaccurate',
+]);
 
 /**
  * Map chrome strip for manual “Park ettim” (S1-P0-03).
  * Hidden while an ACTIVE session is known; reuses Glass/Button density from Smart Return.
  */
-export function ParkHereStartControl({ location }: { location: LocationState }) {
+export function ParkHereStartControl({
+  location,
+  mapView = DEFAULT_MAP_CENTER,
+}: {
+  location: LocationState;
+  mapView?: MapView;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const active = useActiveParkingSession();
+  const lastKnown = useLastKnownParkedCar(active);
+  const startControls = useStartParkingSession(location);
+  const marked = useParkHereAtTarget();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [markError, setMarkError] = useState<string | null>(null);
+
+  // Each try fails for a reason of its own: what the last save said is over.
+  const start = async () => {
+    setMarkError(null);
+    await startControls.start();
+  };
+
+  const retry = async () => {
+    setMarkError(null);
+    await startControls.retry();
+  };
+
+  const saveMarkedPlace = async ({ lat, lng, name }: MarkedPlace) => {
+    setMarkError(null);
+    const { status } = await marked.start({
+      latitude: lat,
+      longitude: lng,
+      placeName: name,
+      originSurface: 'map_location',
+    });
+    if (status === 'busy') return;
+    if (status === 'offline' || status === 'error') {
+      // Said in the picker, or on the card when the picker was closed meanwhile.
+      setMarkError(
+        t(status === 'offline' ? 'parkingSession.start.offlineBody' : 'parkedCar.parkHere.failed'),
+      );
+      return;
+    }
+    setPickerOpen(false);
+    startControls.reset();
+    if (status === 'success') toast.show(t('parkedCar.parkHere.success'), 'success');
+    else toast.show(t('parkedCar.parkHere.alreadyActive'), 'neutral');
+  };
+
+  // Do not compete with a restored/created ACTIVE session. Wait for active restore before offering
+  // start (avoids flash + false dual CTA). A restore paused offline would hide the control, and its
+  // offline message, until the connection returns; not when the phone knows of a running record.
+  const hidden =
+    Boolean(active.data) ||
+    lastKnown !== null ||
+    (active.isPending && active.fetchStatus !== 'paused');
+
+  return (
+    <>
+      {hidden ? null : (
+        <StartCard
+          controls={{ ...startControls, start, retry }}
+          marking={marked.busy}
+          markError={markError}
+          onMark={() => {
+            setMarkError(null);
+            setPickerOpen(true);
+          }}
+        />
+      )}
+      <ParkHerePinPicker
+        visible={pickerOpen}
+        rough={startControls.roughPlace}
+        mapView={mapView}
+        saving={marked.busy}
+        error={markError}
+        onSave={(place) => void saveMarkedPlace(place)}
+        onClose={() => setPickerOpen(false)}
+      />
+    </>
+  );
+}
+
+function StartCard({
+  controls,
+  marking,
+  markError,
+  onMark,
+}: {
+  controls: StartParkingSessionControls;
+  /** The place marked on the map is on its way to the server. */
+  marking: boolean;
+  markError: string | null;
+  onMark: () => void;
+}) {
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
-  const active = useActiveParkingSession();
-  const startControls = useStartParkingSession(location);
-
-  // Do not compete with a restored/created ACTIVE session.
-  if (active.data) {
-    return null;
-  }
-  // Wait for active restore before offering start (avoids flash + false dual CTA). A restore
-  // paused offline would hide the control, and its offline message, until the connection returns.
-  if (active.isPending && active.fetchStatus !== 'paused') {
-    return null;
-  }
-
-  const { phase, busy, start, retry, reset } = startControls;
+  const { busy, start, retry, reset } = controls;
+  const phase = marking ? 'submitting' : controls.phase;
 
   if (phase === 'idle') {
     return (
@@ -102,8 +204,8 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
             {failure.title}
           </AppText>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
-            {failure.body}
+          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+            {markError ?? failure.body}
           </AppText>
         </View>
         {phase === 'permissionDeniedSettings' ? (
@@ -126,7 +228,7 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
           />
         ) : phase === 'permissionDeniedAsk' ? (
           <Button
-            label={t('common.allow')}
+            label={t('common.next')}
             size="sm"
             variant="tonal"
             loading={busy}
@@ -142,6 +244,18 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
           />
         )}
       </View>
+      {DRIVER_CAN_MARK.has(phase) ? (
+        <Button
+          label={t('parkingSession.start.markOnMap')}
+          icon="map-marker-outline"
+          size="sm"
+          variant="ghost"
+          block
+          wrapLabel
+          onPress={onMark}
+          style={styles.mark}
+        />
+      ) : null}
     </Glass>
   );
 }
@@ -258,4 +372,5 @@ const styles = StyleSheet.create({
   labels: { flex: 1, gap: 1 },
   title: { fontFamily: 'Inter_600SemiBold' },
   leadSkeleton: { marginTop: 4, width: '70%' },
+  mark: { marginHorizontal: 12, marginBottom: 8 },
 });

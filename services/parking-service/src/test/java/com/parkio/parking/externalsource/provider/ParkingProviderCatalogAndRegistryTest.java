@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.parkio.parking.externalsource.MunicipalParkingSourceAdapter;
+import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import com.parkio.parking.infrastructure.fake.FakeTestMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.ispark.IsparkMunicipalParkingAdapter;
 import com.parkio.parking.infrastructure.izum.IzumMunicipalParkingAdapter;
@@ -52,6 +53,15 @@ class ParkingProviderCatalogAndRegistryTest {
         assertThat(kayseri.supports(ProviderCapability.LIVE_OCCUPANCY)).isFalse();
         assertThat(kayseri.reconciliationMode()).isEqualTo(ReconciliationMode.UPSERT_ONLY);
         assertThat(kayseri.productionEligible()).isTrue();
+
+        for (String key : IzelmanSourceKeys.ALL) {
+            ParkingDataSourceDescriptor izelman = ParkingProviderCatalog.require(key);
+            assertThat(izelman.providerId()).isEqualTo(ParkingDataProviderId.IZELMAN);
+            assertThat(izelman.supports(ProviderCapability.LIVE_OCCUPANCY)).isFalse();
+            // Both texts are sent with every published row of the public answer.
+            assertThat(izelman.displayName()).isEqualTo("Izmir Buyuksehir Belediyesi / IZELMAN");
+            assertThat(izelman.attribution()).isEqualTo("İzmir Metropolitan Municipality / İZELMAN A.Ş.");
+        }
 
         ParkingDataSourceDescriptor osm = ParkingProviderCatalog.require("osm-geofabrik-turkey");
         assertThat(osm.providerId()).isEqualTo(ParkingDataProviderId.OPENSTREETMAP);

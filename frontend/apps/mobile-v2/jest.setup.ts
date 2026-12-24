@@ -9,6 +9,10 @@ import { configure } from '@testing-library/react-native';
 // that — which surfaced as "element is still mounted" failures that never
 // reproduce in isolation. Only the polling budget changes; every assertion and
 // its final outcome stay identical.
+//
+// A wait for something to go checks `.not.toBeOnTheScreen()`. A failing `expect(element).toBeNull()`
+// prints the element with everything React keeps around it: almost two seconds for each look, more
+// on a busy runner, in which nothing else runs.
 configure({ asyncUtilTimeout: 15_000 });
 
 // expo-secure-store hits the native keystore — replace with an in-memory map.

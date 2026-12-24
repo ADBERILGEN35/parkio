@@ -2,6 +2,11 @@
 
 This runbook is for operators with shell access to the Parkio host. Recovery tools are intentionally private; there are no public HTTP recovery endpoints.
 
+**An alert led you here?** `OutboxDeadletterAgeHigh`, `OutboxDeadletterGrowing`, `OutboxRedriveStillDeadlettered`:
+[Outbox Inspection](#outbox-inspection) shows what was put aside. `KafkaDltGrowing`:
+[Running the Kafka tool on the production host](#running-the-kafka-tool-on-the-production-host). Read the
+[rules](#decision-rules) before you send anything again.
+
 ## Current Model
 
 - **Outbox dead-lettering:** relayable rows live in each producer service database. After `parkio.kafka.relay.max-attempts`, relays set `dead_lettered = true` and stop claiming the row. The original `event_id`, payload, aggregate metadata and trace/correlation metadata stay unchanged.

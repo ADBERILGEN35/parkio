@@ -1,5 +1,6 @@
 import { type LeaderboardEntry } from '@parkio/types';
 import {
+  Button,
   EmptyState,
   Icon,
   LeaderboardSkeleton,
@@ -9,11 +10,12 @@ import {
   cn,
 } from '@parkio/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
 import { LeaderboardRow, initialsFor, useAnonymousLabel } from '@/components/product/LeaderboardRow';
+import { moveLostFocus } from '@/components/routeFocus';
 import { gamificationKeys } from '@/data/keys';
 import { formatNumber } from '@/lib/format';
 
@@ -89,6 +91,13 @@ export function LeaderboardPage() {
   const canShowMore =
     limitStep < LIMIT_STEPS.length - 1 && !query.isPlaceholderData && entries.length >= limit;
   const loadingMore = query.isPlaceholderData;
+  const offersMore = canShowMore || loadingMore || moreFailed;
+
+  // "Show more" goes away with the last rows: the keyboard goes on from the line that says how many are shown.
+  const shownCountRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (limitStep > 0 && !offersMore && shownCountRef.current) moveLostFocus(shownCountRef.current);
+  }, [limitStep, offersMore]);
 
   const myEntry = entries.find((entry) => isOwnEntry(entry, myUserId)) ?? null;
   const podium = entries.slice(0, 3);
@@ -133,22 +142,21 @@ export function LeaderboardPage() {
 
           <div className="flex flex-col items-center gap-sm">
             {moreFailed ? <FriendlyApiErrorMessage error={query.error} /> : null}
-            {canShowMore || loadingMore || moreFailed ? (
-              <button
-                type="button"
+            {offersMore ? (
+              <Button
+                variant="secondary"
                 onClick={() =>
                   moreFailed
                     ? void query.refetch()
                     : setLimitStep((step) => Math.min(step + 1, LIMIT_STEPS.length - 1))
                 }
-                disabled={query.isFetching}
-                className="inline-flex items-center gap-xs rounded-full bg-surface-container px-lg py-sm text-label-md font-semibold text-on-surface transition-colors hover:bg-surface-container-high disabled:opacity-60"
+                busy={query.isFetching}
               >
                 <Icon name="expand_more" className="text-[1.125rem] leading-none" />
                 {loadingMore ? t('leaderboard.loading') : t('leaderboard.showMore')}
-              </button>
+              </Button>
             ) : null}
-            <p className="m-0 text-label-sm text-on-surface-variant">
+            <p ref={shownCountRef} className="m-0 text-label-sm text-on-surface-variant">
               {t('leaderboard.showingTop', { limit: entries.length })}
             </p>
           </div>

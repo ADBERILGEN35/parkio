@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createCorrelationId } from '@parkio/api-client';
+import { SUPPORT_CONTACT_EMAIL } from '@parkio/types';
 import { Button, LoadingState } from '@parkio/ui';
 import { ErrorMessage } from '@/components/ErrorMessage';
 import i18n from 'i18next';
@@ -104,7 +105,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           {this.state.traceId ? (
             <div className="mt-lg">
               <ErrorMessage
-                message={i18n.t('common:errorBoundary.shareTrace')}
+                message={i18n.t('common:errorBoundary.shareTrace', { email: SUPPORT_CONTACT_EMAIL })}
                 traceId={this.state.traceId}
               />
             </div>

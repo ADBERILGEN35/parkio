@@ -1,6 +1,7 @@
 import {
   formatMunicipalDataSourcesLine,
   municipalAvailabilityCopyKey,
+  municipalClosedNow,
   municipalDataSourceLabels,
   municipalFreshnessCopyKey,
   municipalOccupancyPresentationKind,
@@ -44,7 +45,16 @@ export interface MunicipalFacilityPresentation {
   occupiedSpaces: number | null;
   capacityTotal: number | null;
   lastUpdatedAt: string | null;
-  /** Access restriction to show before the user chooses the facility (#683); null when absent. */
+  /** Day (`YYYY-MM-DD`) of the city's list that all of this comes from; null when it is read live. */
+  sourceListDate: string | null;
+  /** What the city says about hours and paying; not "24 saat açık" while it calls the car park closed. */
+  terms: Required<Pick<MunicipalFacility, 'openingHours' | 'openAroundTheClock' | 'paid' | 'firstFreeMinutes'>>;
+  /** The city calls it closed, on a reading that still holds (DQ-1). */
+  closedNow: boolean;
+  /**
+   * Access restriction to show before the user chooses the facility (#683); null when absent, and while the car park
+   * is closed: "Herkese açık" beside "Şu anda kapalı" reads as if it were open.
+   */
   accessClassification: MunicipalAccessClassification | null;
 }
 
@@ -104,6 +114,7 @@ export function presentMunicipalFacility(
   clock?: MunicipalFreshnessClock,
 ): MunicipalFacilityPresentation {
   const occupancyKind = municipalOccupancyPresentationKind(facility, clock);
+  const closedNow = municipalClosedNow(facility, clock);
   return {
     sourceLabels: municipalDataSourceLabels(facility),
     sourceLine: formatMunicipalDataSourcesLine(facility),
@@ -120,6 +131,14 @@ export function presentMunicipalFacility(
     occupiedSpaces: facility.occupiedSpaces,
     capacityTotal: facility.capacityTotal,
     lastUpdatedAt: facility.lastUpdatedAt,
-    accessClassification: facility.accessClassification ?? null,
+    sourceListDate: facility.sourceListDate ?? null,
+    terms: {
+      openingHours: facility.openingHours ?? null,
+      openAroundTheClock: closedNow ? null : (facility.openAroundTheClock ?? null),
+      paid: facility.paid ?? null,
+      firstFreeMinutes: facility.firstFreeMinutes ?? null,
+    },
+    closedNow,
+    accessClassification: closedNow ? null : (facility.accessClassification ?? null),
   };
 }

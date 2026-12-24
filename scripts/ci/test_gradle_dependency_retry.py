@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Tests the Gradle download retry budget that gradle.properties sets (#608).
+"""Tests how Gradle downloads: the retry budget that gradle.properties sets (#608), and where it asks first in CI.
 
 Each test starts a local Maven repository that answers chosen requests with an HTTP error, then runs
 the wrapper's Gradle version, with this repository's gradle.properties, on a probe build that resolves
 one artifact from it. Every run gets a fresh Gradle user home, so nothing comes from a cache, except in
 ReadOnlyDependencyCacheTest: there the run reads the read-only dependency cache that the service image
-builds read (#638), staged by scripts/ci/gradle_ro_dep_cache.py.
+builds read (#638), staged by scripts/ci/gradle_ro_dep_cache.py. MavenCentralMirrorTest runs a build with
+gradle/maven-central-mirror.init.gradle.kts, which CI's jobs use.
 
     python3 scripts/ci/test_gradle_dependency_retry.py
 """
@@ -281,6 +282,83 @@ class ReadOnlyDependencyCacheTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout[-3000:])
         self.assertTrue(re.search(r"Could not find org\.example:missing:1\.0", result.stdout), result.stdout[-3000:])
         self.assertEqual(self.repository.statuses(f"{GROUP_PATH}/missing/1.0/missing-1.0.pom"), [404])
+
+
+@unittest.skipUnless(os.name == "posix", "runs the Unix Gradle launcher")
+class MavenCentralMirrorTest(unittest.TestCase):
+    """gradle/maven-central-mirror.init.gradle.kts, with a local server in the place of Google's copy.
+
+    The build has each place of this repository's build that declares repositories: a project, the settings (for a
+    project that declares none) and buildSrc."""
+
+    INIT_SCRIPT = ROOT / "gradle" / "maven-central-mirror.init.gradle.kts"
+    PLUGINS_FROM = '''gradle.settingsEvaluated { println("plugins of " + rootProject.name + " from " + pluginManagement.repositories.map { it.name }) }\n'''
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gradle = wrapper_gradle()
+
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp(prefix="gradle-mirror-"))
+        self.addCleanup(shutil.rmtree, self.work, True)
+
+    def repository(self, *names: str) -> FaultRepository:
+        """A running repository that has these libraries."""
+        root = self.work / f"repository-{len(list(self.work.iterdir()))}"
+        for name in names:
+            directory = root / GROUP_PATH / name / "1.0"
+            directory.mkdir(parents=True)
+            (directory / f"{name}-1.0.pom").write_text(POM.format(name=name), encoding="utf-8")
+            with zipfile.ZipFile(directory / f"{name}-1.0.jar", "w") as jar:
+                jar.writestr("probe.txt", f"{name}\n")
+        repository = FaultRepository(root, {}).__enter__()
+        self.addCleanup(repository.__exit__, None, None, None)
+        return repository
+
+    @staticmethod
+    def libraries(repository: FaultRepository) -> set:
+        """{(library, status)} of the requests that reached the repository."""
+        return {(path.split("/")[3], status) for path, status in repository.requests}
+
+    def test_the_copy_is_asked_first_and_the_declared_repositories_for_what_it_lacks(self):
+        copy = self.repository("in-project", "in-settings", "in-build-src")
+        central = self.repository("in-project", "in-settings", "in-build-src", "only-central")
+        declared = f'maven {{ url = uri("{central.url}"); isAllowInsecureProtocol = true }}'
+        probe = ('val probe by configurations.creating\ndependencies { probe("org.example:%s:1.0") }\n'
+                 'tasks.register("resolveProbe") { val files = probe; doLast { files.files.forEach { println("resolved " + it.name) } } }\n')
+        project = self.work / "project"
+        for name, text in {
+                "settings.gradle.kts": (f'rootProject.name = "probe"\ninclude("plain")\n{self.PLUGINS_FROM}'
+                                        f"dependencyResolutionManagement {{ repositories {{ {declared} }} }}\n"),
+                "build.gradle.kts": f'repositories {{ {declared} }}\n{probe % "in-project"}'
+                                    'dependencies { probe("org.example:only-central:1.0") }\n',
+                "plain/build.gradle.kts": probe % "in-settings",
+                "buildSrc/settings.gradle.kts": f'rootProject.name = "buildSrc"\n{self.PLUGINS_FROM}',
+                "buildSrc/build.gradle.kts": f'repositories {{ {declared} }}\n'
+                                             'dependencies { "implementation"("org.example:in-build-src:1.0") }\n'}.items():
+            (project / name).parent.mkdir(parents=True, exist_ok=True)
+            (project / name).write_text(text, encoding="utf-8")
+        shutil.copyfile(ROOT / "gradle.properties", project / "gradle.properties")
+        script = self.INIT_SCRIPT.read_text(encoding="utf-8")
+        for old, new in (("https://maven-central.storage-download.googleapis.com/maven2/", f"{copy.url}/"),
+                         ("setUrl(copyOfMavenCentral)", "setUrl(copyOfMavenCentral); isAllowInsecureProtocol = true")):
+            self.assertEqual(script.count(old), 1)
+            script = script.replace(old, new)
+        home = self.work / "gradle-home"
+        (home / "init.d").mkdir(parents=True)
+        (home / "init.d" / self.INIT_SCRIPT.name).write_text(script, encoding="utf-8")
+
+        result = subprocess.run([self.gradle, "-p", str(project), "-g", str(home), "--no-daemon", "--console=plain",
+                                 "resolveProbe"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+        self.assertEqual(result.returncode, 0, result.stdout[-3000:])
+        for name in ("in-project", "only-central", "in-settings"):
+            self.assertIn(f"resolved {name}-1.0.jar", result.stdout)
+        self.assertEqual(self.libraries(copy), {("in-project", 200), ("in-settings", 200), ("in-build-src", 200),
+                                                ("only-central", 404)})
+        self.assertEqual(self.libraries(central), {("only-central", 200)})
+        # Neither build declares repositories for plugins: Gradle's default, the plugin portal, stays behind the copy.
+        for build in ("probe", "buildSrc"):
+            self.assertIn(f"plugins of {build} from [MavenCentralCopy, Gradle Central Plugin Repository]", result.stdout)
 
 
 if __name__ == "__main__":

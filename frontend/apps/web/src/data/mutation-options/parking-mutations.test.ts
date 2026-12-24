@@ -1,4 +1,4 @@
-import { ConflictError, NetworkError, TimeoutError } from '@parkio/api-client';
+import { ConflictError, NetworkError, ServerError, TimeoutError } from '@parkio/api-client';
 import type { CreateSpotRequest, ParkingSessionResponse, PublicSpot, Spot } from '@parkio/types';
 import { describe, expect, it, vi } from 'vitest';
 import type { ParkioSdk } from '@/app/sdk';
@@ -12,6 +12,7 @@ import {
   createCreateSpotMutationOptions,
   createReportSpotMutationOptions,
   createVerifySpotMutationOptions,
+  createWithdrawSpotMutationOptions,
 } from './parking';
 import { createCancelParkingSessionMutationOptions } from './parkingSession';
 
@@ -193,6 +194,51 @@ describe('parking mutation options', () => {
 
     expect(client.getQueryData<PublicSpot>(parkingKeys.spot(spotId))?.status).toBe('FILLED');
     expect(client.getQueryState(parkingKeys.activeSession())?.isInvalidated).toBe(true);
+  });
+
+  describe('withdrawing a spot', () => {
+    const own = { ...publicSpot, ownerUserId: 'o1', endReason: null } as Spot;
+    const taken = { ...own, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' } as Spot;
+    const body = apiErrorBody('SERVICE_UNAVAILABLE', 'Down');
+
+    function withdrawal(first: () => Promise<Spot>, own: () => Promise<Spot>, isStillSignedIn = () => true) {
+      const withdrawSpot = vi.fn(first);
+      const getMySpot = vi.fn(own);
+      const sdk = { parkingApi: { withdrawSpot, getMySpot } } as unknown as ParkioSdk;
+      const { mutationFn } = createWithdrawSpotMutationOptions(sdk, createTestQueryClient(), spotId, isStillSignedIn);
+      return { withdrawSpot, getMySpot, run: mutationFn };
+    }
+
+    it.each([
+      ['the connection broke', new NetworkError('offline')],
+      ['no answer came in time', new TimeoutError('timed out')],
+      ['the server failed', new ServerError(503, body)],
+    ])('asks the spot itself what happened when %s, and never sends it twice', async (_, lost) => {
+      const arrived = withdrawal(() => Promise.reject(lost), async () => taken);
+      await expect(arrived.run()).resolves.toEqual(taken);
+      expect(arrived.getMySpot).toHaveBeenCalledExactlyOnceWith(spotId);
+      expect(arrived.withdrawSpot).toHaveBeenCalledOnce();
+
+      const stillOpen = withdrawal(() => Promise.reject(lost), async () => own);
+      await expect(stillOpen.run()).rejects.toBe(lost);
+      expect(stillOpen.withdrawSpot).toHaveBeenCalledOnce();
+
+      // The first failure is the one to tell, not the one of asking.
+      const unreadable = withdrawal(() => Promise.reject(lost), () => Promise.reject(new NetworkError('again')));
+      await expect(unreadable.run()).rejects.toBe(lost);
+    });
+
+    it('takes a refusal as the answer, and asks nothing in another account’s name', async () => {
+      const refusal = new ConflictError(apiErrorBody('SPOT_NOT_WITHDRAWABLE', 'Over'));
+      const refused = withdrawal(() => Promise.reject(refusal), async () => taken);
+      await expect(refused.run()).rejects.toBe(refusal);
+      expect(refused.getMySpot).not.toHaveBeenCalled();
+
+      const lost = new NetworkError('offline');
+      const signedOut = withdrawal(() => Promise.reject(lost), async () => taken, () => false);
+      await expect(signedOut.run()).rejects.toBe(lost);
+      expect(signedOut.getMySpot).not.toHaveBeenCalled();
+    });
   });
 
   it('create invalidates my-spots and nearby roots', async () => {

@@ -27,17 +27,16 @@ Read what the last command lists, and the release notes in the pull requests:
 
 - **A migration:** the version before it must still work with the new tables. It runs beside them for a minute, and it is
   the way back.
-- **A new setting without a default:** it has to be in the env file of the machine before step 5.
+- **A new setting without a default:** it goes into the env file of the machine in step 5.
 - **A service that needs another one first:** note the order for step 7.
 - **Another image or setting of a database, Kafka, Redis or the proxy, and changes under `docker/prometheus`, `docker/caddy`
   or `docker/blackbox`:** step 8.
 
 **The web app against the real services.** The tests of step 2 give the web app made-up answers. This run starts all
-services with accounts of its own, and a browser signs in, uploads a photo, shares a spot and finds it (about 20 minutes).
-It takes the newest commit of `api`, so start it while that is `$new`:
+services with accounts of its own, and a browser signs in, uploads a photo, shares a spot and finds it (about 10 minutes):
 
 ```bash
-gh workflow run frontend-real-e2e.yml -R "$R" --ref api -f mode=local
+gh workflow run frontend-real-e2e.yml -R "$R" --ref api -f source_sha="$new"
 ```
 
 The images are not approved (step 3) before this run is green.
@@ -91,6 +90,9 @@ scripts of this folder.
 
 ```bash
 sudo -i
+```
+
+```bash
 cd /opt/parkio && umask 022
 pins=<merge commit of step 4>
 owner="$(stat -c %U .git)"                             # git runs as the owner of the checkout, never as root
@@ -98,7 +100,7 @@ g() { sudo -u "$owner" git -C /opt/parkio "$@"; }
 g fetch -q --no-tags origin api && g merge-base --is-ancestor "$pins" FETCH_HEAD && echo "on api" || echo "STOP: not on api"
 g status --short; df -h /                              # at least 6 GB free
 back="/opt/parkio.pre-${pins:0:12}"                    # the way back for this step
-[ -e "$back" ] || { cp -aT /opt/parkio "$back.part" && mv "$back.part" "$back"; }
+[ -e "$back" ] || { cp -aT /opt/parkio "$back.part" && mv "$back.part" "$back"; } || echo "STOP: no way back"
 export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta
 w=scripts/parkio-prod-compose.sh
 before="/root/hashes-before-${pins:0:12}.txt"          # step 6 compares with it
@@ -120,7 +122,8 @@ systemctl start $units; sleep 20; systemctl is-active $units                    
 
 - Some folders belong to root, `docker/prometheus` for one. They are handed over **before** the checkout: otherwise git leaves
   their old files in place, moves to the new commit all the same and ends with exit 0. A second checkout then changes nothing.
-- A new setting goes into `docker/.env.azure-hosted-beta` by hand before the preflight. The file stays `600 root:root`.
+- A new setting goes into `docker/.env.azure-hosted-beta` by hand **between the two blocks**: after the list, or step 6 does
+  not name the container that needs it, and before the preflight. The file stays `600 root:root`.
 - From now on every start of Prometheus loads the alert rules of this commit, a restart of the machine too. They change what
   the team's channel receives. Is the owner's yes for them still missing, note that nobody may start it before (step 8).
 - Something is wrong: `rsync -ac --delete "/opt/parkio.pre-${pins:0:12}/" /opt/parkio/`, then start the three units again.
@@ -145,7 +148,8 @@ done
 
 - Fetch **all** images before the first start. The wrapper refuses every `up` while one of them is missing.
 - `changes:` stands before each service that step 5 has changed: the ten services and `web`. Is there another name, read
-  [step 8](#8-everything-else-only-when-it-changed) now: a database, Redis and Kafka come before the services.
+  [step 8](#8-everything-else-only-when-it-changed) now: a database, Redis and Kafka come before the services. The two helpers
+  and the silences at the start of step 7 come before that.
 - The databases, ClamAV, Alertmanager and others were made from older files than these. The list leaves them out on purpose:
   that alone is no reason to make them again.
 - Check a new setting in the model, one name at a time and never a secret:
@@ -217,8 +221,11 @@ first add the longer one of the [restart page](host-restart-runbook.md#before), 
 database, Redis and Kafka go before the services: what depends on them fails for that minute, and events wait in their
 outbox. Not this way:
 
-- **A database with another version of PostGIS, or another main version of PostgreSQL.** The new program would start on data
-  that are not up to date. That needs a copy, a comparison and a page of its own.
+- **The parking database with another version of PostGIS:** [parking-database-upgrade-runbook.md](parking-database-upgrade-runbook.md),
+  at a time of its own. A plain `up` would start the new program on data that are not up to date. The same holds for another
+  main version of PostgreSQL in any database, which needs a page of its own first.
+- Another version of the virus scanner or of another image that Parkio does not build:
+  [infrastructure-images.md](infrastructure-images.md#on-the-host), with a silence for what their start causes.
 - **`prometheus` and `alertmanager`:** only with the owner's yes. They decide what the team's channel receives. Alertmanager was
   started from another folder (`/opt/parkio-release`); a new container takes the settings of this one.
 - MinIO: [minio-upgrade-runbook.md](minio-upgrade-runbook.md). The proxy: [edge-proxy-upgrade.md](edge-proxy-upgrade.md), after
@@ -261,7 +268,7 @@ answers 403.
 
 - `q 'up == 0'` prints nothing; `docker ps -a --filter name=parkio` shows every container up, except `parkio-minio-setup`.
 - Sign in to the app, look at the map and open a photo.
-- `am silence query`, then `am silence expire <id>` for the first of the two. The one for the disk ends by itself.
+- `am silence query`, then `am silence expire <id>` for the one with the comment `release`. The longer ones end by themselves.
 - Write the release into the list in [docs/releases/README.md](../releases/README.md), with what you left out in step 8. The
   next release does not list it again.
 - The next morning: the backup of the night is there ([host-restart-runbook.md](host-restart-runbook.md#before), step 1).

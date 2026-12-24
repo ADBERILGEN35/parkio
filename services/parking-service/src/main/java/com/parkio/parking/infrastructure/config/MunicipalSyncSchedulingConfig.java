@@ -16,9 +16,9 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  * A source still never overlaps itself: each job runs with a fixed delay, which counts from the end of
  * its previous run, and the run lease skips a sync while another one of the same source is running.
  *
- * <p>The occupancy retention job gets a scheduler of its own, with one thread: a run deletes up to
- * {@code max-batches-per-run} batches and can take minutes, which on the shared thread would hold up the
- * outbox relay, spot expiry and the moderation time-out job, and on this pool a feed.
+ * <p>The occupancy retention job gets a scheduler of its own, with one thread: a run deletes until nothing
+ * is left, for up to {@code max-run} (30 minutes), which on the shared thread would hold up the outbox
+ * relay, spot expiry and the moderation time-out job, and on this pool a feed.
  *
  * <p>The beans are not default candidates. Only the jobs that name them run on them, and Spring Boot
  * still creates its default scheduler, because its bean conditions ignore beans that are not default

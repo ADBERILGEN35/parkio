@@ -72,6 +72,7 @@ describe('the province of a place', () => {
 
 /** VM-N3: the provider sent "Alsancak Gar" five times, two neighbourhoods alternating. */
 describe('placeRows', () => {
+  const rowsOf = <T extends Parameters<typeof placeRows>[0][number]>(places: T[]) => placeRows(places, 'Otopark');
   const hit = (id: string, secondary: string, lat: number, displayName = `Alsancak Gar, ${secondary}`) => ({
     id,
     primary: 'Alsancak Gar',
@@ -82,7 +83,7 @@ describe('placeRows', () => {
   });
 
   it('merges hits that read the same and lie together, keeping the first', () => {
-    const rows = placeRows([
+    const rows = rowsOf([
       hit('a', 'Mimar Sinan Mahallesi, İzmir', 38.4385),
       hit('b', 'Alsancak Mahallesi, İzmir', 38.4387),
       hit('c', 'Mimar Sinan Mahallesi, İzmir', 38.4386),
@@ -97,7 +98,7 @@ describe('placeRows', () => {
   });
 
   it('keeps hits that read the same but lie apart, each with its full address', () => {
-    const rows = placeRows([
+    const rows = rowsOf([
       hit('a', 'İzmir', 38.4385, 'Alsancak Gar, Mimar Sinan Mahallesi, Konak, İzmir'),
       hit('b', 'İzmir', 38.4785, 'Alsancak Gar, Bostanlı Mahallesi, Karşıyaka, İzmir'),
     ]);
@@ -108,7 +109,7 @@ describe('placeRows', () => {
   });
 
   it('keeps the same name in two provinces as two rows with their own line', () => {
-    const rows = placeRows([
+    const rows = rowsOf([
       { ...hit('a', 'Merkez', 38.4385), province: 'Manisa' },
       { ...hit('b', 'Merkez', 39.6484), province: 'Balıkesir' },
     ]);
@@ -116,10 +117,34 @@ describe('placeRows', () => {
   });
 
   it('leaves a list without repeats as it is', () => {
-    const rows = placeRows([hit('a', 'Konak, İzmir', 38.4385), { ...hit('b', 'Konak, İzmir', 38.4385), primary: 'Kordon' }]);
+    const rows = rowsOf([hit('a', 'Konak, İzmir', 38.4385), { ...hit('b', 'Konak, İzmir', 38.4385), primary: 'Kordon' }]);
     expect(rows.map((row) => [row.place.id, row.line])).toEqual([
       ['a', 'Konak, İzmir'],
       ['b', 'Konak, İzmir'],
     ]);
+  });
+
+  it('says of a car park that it is one, and reads any other kind as a place', () => {
+    const carPark = { ...hit('a', 'İzmir', 38.4585), primary: 'Bostanlı Katlı', kind: 'CAR_PARK' };
+    const places = [
+      carPark,
+      { ...carPark, id: 'b', secondary: '' },
+      { ...hit('c', 'İzmir', 38.4385), kind: 'PIER' },
+      { ...hit('d', 'Konak, İzmir', 38.4385), kind: null },
+    ];
+    expect(rowsOf(places).map((row) => row.line)).toEqual(['Otopark · İzmir', 'Otopark', 'İzmir', 'Konak, İzmir']);
+  });
+
+  it('keeps the mark in front of the full address of two car parks of one name', () => {
+    const carPark = (id: string, lat: number, address: string) => ({
+      ...hit(id, 'İstanbul', lat, address),
+      primary: 'Meydan',
+      kind: 'CAR_PARK',
+    });
+    const rows = rowsOf([
+      carPark('a', 41.02, 'Meydan, Üsküdar, İstanbul'),
+      carPark('b', 40.99, 'Meydan, Kadıköy, İstanbul'),
+    ]);
+    expect(rows.map((row) => row.line)).toEqual(['Otopark · Üsküdar, İstanbul', 'Otopark · Kadıköy, İstanbul']);
   });
 });

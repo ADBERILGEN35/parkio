@@ -143,6 +143,20 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
     expect(usersApi.smartReturnLeftByCar).not.toHaveBeenCalled();
   });
 
+  // PG-12
+  it('says after the check that nothing was free, instead of announcing a reminder', async () => {
+    const { today } = await renderToday(
+      settings({
+        todayStatus: 'LEFT_BY_CAR',
+        todayExpectedReturnAt: todayAt(18, 30),
+        todayReturnCheckCompletedAt: todayAt(18, 15),
+      }),
+    );
+
+    expect(today().getByText('Evinizin çevresine baktık, boş yer yoktu (18:15).')).toBeTruthy();
+    expect(today().queryByText(/dk önce/)).toBeNull();
+  });
+
   it("cancels today's plan and offers to plan again", async () => {
     const { today } = await renderToday(
       settings({ todayStatus: 'LEFT_BY_CAR', todayExpectedReturnAt: todayAt(18, 30) }),

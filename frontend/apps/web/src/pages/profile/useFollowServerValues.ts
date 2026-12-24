@@ -17,20 +17,27 @@ function trimText(_key: string, value: unknown): unknown {
  * the new one, and only the fields the user changed since keep their text and stay dirty. Dirty state
  * is computed against the newest server values, so a saved field is clean again and a later save
  * never sends an old value back over a newer one. `normalize` maps typed text to what the server
- * stores (trimmed by default), so "Ada " saved as "Ada" counts as the saved value.
+ * stores (trimmed by default), so "Ada " saved as "Ada" counts as the saved value. `sent` is what the
+ * last save carried: the fields stay open while it runs, and one that the user has changed since keeps
+ * its value, also when that is the old one again.
  */
 export function useFollowServerValues<T extends FieldValues>(
   form: Pick<UseFormReturn<T>, 'getValues' | 'reset' | 'setValue'>,
   serverValues: T,
   normalize: (key: string, value: unknown) => unknown = trimText,
+  sent?: object,
 ): void {
   const { getValues, reset, setValue } = form;
   const previous = useRef(serverValues);
+  const answered = useRef(sent);
 
   useEffect(() => {
-    const before = previous.current;
+    if (previous.current === serverValues) return;
+    let before: Record<string, unknown> = previous.current;
     previous.current = serverValues;
-    if (before === serverValues) return;
+    // The first new values after a save are its answer.
+    if (sent !== answered.current) before = { ...before, ...sent };
+    answered.current = sent;
 
     const current = getValues() as Record<string, unknown>;
     // Messages already shown (a refused empty name) stay until the user edits the field.
@@ -47,5 +54,5 @@ export function useFollowServerValues<T extends FieldValues>(
       }
       setValue(key as Path<T>, mine as PathValue<T, Path<T>>, { shouldDirty: true });
     }
-  }, [getValues, normalize, reset, serverValues, setValue]);
+  }, [getValues, normalize, reset, sent, serverValues, setValue]);
 }

@@ -20,7 +20,7 @@ in `.github/ci-gate-policy.json`.
 | Job | What it does | What it proves |
 |---|---|---|
 | Resolve | checks the id, its ancestry in `api`, selects services | the candidate is a pinned api revision |
-| Build (one job per service, one for web) | checks out the exact commit, verifies a clean tree, and runs the composite action `.github/actions/candidate-image-build`: the pinned `docker/setup-buildx-action` and `docker/build-push-action` release.yml uses, the same Dockerfile and build arguments (`IMAGE_VERSION=candidate-<sha12>`, `IMAGE_REVISION`, `IMAGE_CREATED`; for web the release bake arguments from `scripts/ci/candidate-web-build-args.sh` and the `WEB_MAPTILER_KEY` secret, which lives on the `release` environment, so the `Candidate web image` job runs on that environment), `push: false`, `load: true`; records `docker image inspect`; scans with Security CI's container policy verbatim (Trivy 0.64.1, the source revision's `.trivyignore.yaml`, fixed-only report at HIGH/CRITICAL, gate 1 = CRITICAL fixed over every package type, gate 2 = HIGH/CRITICAL fixed over application libraries); saves the image as `image.tar.gz` with `SHA256SUMS` | release-equivalent bytes exist, with their identity (image id, labels, platform) and scan on record |
+| Build (one job per service, one for web) | checks out the exact commit, verifies a clean tree, and runs the composite action `.github/actions/candidate-image-build`: the pinned `docker/setup-buildx-action` and `docker/build-push-action` release.yml uses, the same Dockerfile and build arguments (`IMAGE_VERSION=candidate-<sha12>`, `IMAGE_REVISION`, `IMAGE_CREATED`; for web the release bake arguments from `scripts/ci/candidate-web-build-args.sh` and the `WEB_MAPTILER_KEY` secret, which lives on the `release` environment, so the `Candidate web image` job runs on that environment), `push: false`, `load: true`; records `docker image inspect`; saves the image as `image.tar.gz`; scans that file with Security CI's container policy verbatim (the Trivy image of `.github/actions/trivy-image`, the source revision's `.trivyignore.yaml`, fixed-only report at HIGH/CRITICAL, gate 1 = CRITICAL fixed over every package type, gate 2 = HIGH/CRITICAL fixed over application libraries); writes `SHA256SUMS` | release-equivalent bytes exist, with their identity (image id, labels, platform) and scan on record |
 | Full stack acceptance | loads every candidate, checks each loaded id against its record, starts the Compose stack from `docker-compose.images.yml` tags with `pull_policy: never` on the services, proves every container runs the recorded image id (`scripts/ci/compose_image_identity.py`), waits for all healthchecks, runs the runtime-validation checks (readiness per service, gateway JWKS, protected routes 401, direct service call 401 `GATEWAY_AUTH_REQUIRED`, traversal 400; `scripts/ci/candidate-stack-checks.sh`) | the candidate set boots and guards the ingress as the source-built stack does |
 | Auth+gateway artifact acceptance | the U03 disposable stack (`scripts/ci/candidate-acceptance/`, reused from the September release package where it passed 22/22): privileged-token revocation (a role removal and a revoke-all that the gateway relays end the admin's token at its next request), the configured epoch-cache bound for a change the gateway does not relay (the one-time super-admin bootstrap goes to auth-service directly: that account's earlier ordinary token is still accepted inside the bound, fixture `PT3S`, and refused after it), fail-closed epoch lookups (null, malformed, mismatch, empty, missing → 503), direct auth admin ingress without or with a wrong gateway secret → 401, ending one session (both access tokens of the account refused at the next request, only the ended session's refresh token dead) | the U03 rollout properties hold on these exact images |
 | Web suites | `scripts/web-candidate-evidence.sh` in prebuilt mode against the candidate web image: a11y-web (axe, keyboard walk, TR/EN) and cxf11-acceptance | the web candidate passes the same suites the source-built evidence runs |
@@ -49,6 +49,22 @@ What the acceptance does not prove: production configuration and data (synthetic
 accounts, `PT3S` fixtures), the MapTiler style (third-party hosts are blocked in the suites), and
 anything a live acceptance task names (U03/U04 rollout acceptance remains a live, separately
 authorized step after publication and pinning).
+
+## 1a. The web app against the real services: `Frontend Real Stack E2E` (`.github/workflows/frontend-real-e2e.yml`)
+
+The web suites above run against answers written for them. This run is the only one in which a browser uses
+the web app with the real services: it signs in and out, shares a spot with a photo that passes the virus
+scan, finds the spot again, opens the moderation and analytics pages, registers an account and verifies its
+address.
+
+Dispatch it on `api` with `mode` = `local` (default) and `source_sha` = the candidate's `source_sha`. It
+builds the service images from that commit in the runner, starts them with synthetic accounts, needs no
+secret and takes about ten minutes. The commit under test is in the run's name. The run rebuilds the images
+instead of loading the candidate's bytes, and serves the web app from the development server, not from the
+web image.
+
+**Condition for section 2:** the publication is approved only when this run is green for the same
+`source_sha`. No workflow checks it; the person who approves does.
 
 ## 2. Publish: `Candidate publish` (`.github/workflows/candidate-publish.yml`)
 

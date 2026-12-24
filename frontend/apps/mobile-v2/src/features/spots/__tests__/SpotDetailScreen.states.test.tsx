@@ -34,6 +34,7 @@ jest.mock('@tanstack/react-query', () => {
         return { data: undefined };
       }
       if (key.endsWith('/own')) return { data: undefined, refetch: jest.fn() };
+      if (key.endsWith('/vehicle')) return { data: undefined };
       if (key.includes('my-spots')) return { data: mockMySpots(), refetch: mockRefetchMySpots };
       if (key.includes('sessions/active')) return { data: null, isPending: false };
       if (key.includes('cases-about-me')) return { data: undefined };
@@ -234,6 +235,23 @@ describe('SpotDetailScreen load states', () => {
       expect(queryByText('Bu yer artık mevcut değil.')).toBeNull();
       expect(queryByText('Aktif')).toBeNull();
       expect(mockRefetchMySpots).toHaveBeenCalledTimes(1);
+    });
+
+    // MB-27: "14:32" for a spot of last week, as if it had been shared today.
+    it('gives the day of a spot that is not from today, and only the time of one that is', () => {
+      const answered = (at: string) => ({
+        ...failed(null),
+        isError: false,
+        error: null,
+        data: { ...shown, status: 'VERIFIED', createdAt: at, updatedAt: at },
+      });
+      mockSpotQuery.mockReturnValue(answered('2026-07-10T11:32:00Z'));
+      const view = renderWithProviders(<SpotDetailScreen />);
+      expect(view.getAllByText(/^10\.07\.2026\D+\d{2}:32$/)).toHaveLength(2);
+
+      mockSpotQuery.mockReturnValue(answered(new Date().toISOString()));
+      view.rerender(<SpotDetailScreen />);
+      expect(view.getAllByText(/^\d{2}:\d{2}$/)).toHaveLength(2);
     });
   });
 

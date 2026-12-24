@@ -112,8 +112,8 @@ event facts, not latest-state snapshots.
 | `parkio.aivalidation.result` | ai-validation | **6** | 7d | mediaId |
 | `parkio.privacy.erasure` | auth | 3 | **14d** | erasureRequestId; authUserId for a restore replay |
 
-Two topics have more than one writer: auth-service sends the admin panel's `UserSuspended` and `UserRestored`
-on `parkio.moderation.action`, and the eight participants of an account's erasure answer on
+Two topics have more than one writer: auth-service sends the admin panel's `UserSuspended` and `UserRestored`,
+and those that correct a decision it refused, on `parkio.moderation.action`, and the eight participants of an account's erasure answer on
 `parkio.privacy.erasure`. Only the owner creates the topic.
 
 **Hot topics** (6 partitions): `parking.spot`, `parking.session`, `media.media`, `gamification.score`,
@@ -433,13 +433,14 @@ are tagged `integration`, so they are opt-in:
   `./gradlew :services:parking-service:integrationTest`,
   `./gradlew :services:media-service:integrationTest`, etc.
 - Images currently match local Compose: Kafka `confluentinc/cp-kafka:7.7.1`,
-  PostGIS `postgis/postgis:16-3.4`, PostgreSQL `postgres:16-alpine`, and MinIO
+  PostGIS `postgis/postgis:16-3.7`, PostgreSQL `postgres:16-alpine`, and MinIO
   `ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b`.
 - **Docker handling:** without Docker, container suites are discovered and
   **skipped** (not failed) — convenient locally. CI passes
   `-Pparkio.integrationTest.requireDocker=true`, which makes the `integrationTest`
-  task **fail fast** if the daemon is unreachable, so a misconfigured runner can
-  never report a false-green by silently skipping every suite.
+  task **fail fast** if the daemon is unreachable, and fails a suite that finds no
+  Docker later in the run instead of skipping it, so neither a misconfigured runner
+  nor a daemon that goes away can report a false-green.
 - **CI:** these suites run in their own workflow
   (`.github/workflows/backend-integration.yml`) — on PRs that touch
   backend/build/docker paths, nightly, and on demand — not in the fast

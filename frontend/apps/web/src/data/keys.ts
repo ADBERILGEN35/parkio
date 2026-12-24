@@ -130,6 +130,9 @@ export const moderationKeys = {
   spotReviewQueue: () => [...moderationKeys.all, 'spot-review-queue'] as const,
   /** The reports behind a case (staff read). */
   caseReports: (caseId: string) => [...moderationKeys.all, 'case-reports', caseId] as const,
+  /** The steps between a case about a spot and the cases about its sharer (admin read). */
+  sharerCasesRoot: () => [...moderationKeys.all, 'sharer-cases'] as const,
+  sharerCases: (caseId: string) => [...moderationKeys.sharerCasesRoot(), caseId] as const,
   /** Reports that opened no case (staff read), by page. */
   reportsWithoutCase: (page: number) =>
     [...moderationKeys.all, 'reports-without-case', page] as const,
@@ -195,7 +198,8 @@ export const adminKeys = {
   userDetail: (id: string) => [...adminKeys.all, 'users', id] as const,
   audit: (page: number, result: string, correlationId: string) =>
     [...adminKeys.all, 'audit', page, result, correlationId] as const,
-  waitlistSummary: () => [...adminKeys.all, 'waitlist', 'summary'] as const,
+  waitlistRoot: () => [...adminKeys.all, 'waitlist'] as const,
+  waitlistSummary: () => [...adminKeys.waitlistRoot(), 'summary'] as const,
   waitlist: (status: string, createdFrom: string, createdTo: string, page: number) =>
-    [...adminKeys.all, 'waitlist', status, createdFrom, createdTo, page] as const,
+    [...adminKeys.waitlistRoot(), status, createdFrom, createdTo, page] as const,
 };

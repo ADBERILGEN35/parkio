@@ -13,7 +13,7 @@ or release artifacts (not a new database table). The steps of a production relea
 | Build identity | CI run URL / Gradle build scan |
 | Artifact identity | Docker image digest (if built) |
 | Java runtime | 21 (from Gradle toolchain) |
-| Migration range | e.g. V1–V64 (`services/parking-service/src/main/resources/db/migration/`) |
+| Migration range | first and last number in `services/parking-service/src/main/resources/db/migration/` |
 | Configuration version | Env overlay / hosted-beta manifest |
 | Feature-flag state | [kill-switch-catalogue.md](kill-switch-catalogue.md) |
 | Policy versions | e.g. `decision-shadow-v1`, `calibration-policy-v1` |

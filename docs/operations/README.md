@@ -48,6 +48,8 @@ Before any command that starts or makes a container: a root shell, the env file,
 | [hosted-beta-disk-cleanup.md](hosted-beta-disk-cleanup.md) | Room on the disk, without losing the way back |
 | [minio-upgrade-runbook.md](minio-upgrade-runbook.md), [minio-ghcr-amd64.md](minio-ghcr-amd64.md) | A new version of the photo store, and where its images come from |
 | [edge-proxy-upgrade.md](edge-proxy-upgrade.md) | A new version of the proxy (Caddy), and the way back |
+| [parking-database-upgrade-runbook.md](parking-database-upgrade-runbook.md) | New versions of PostgreSQL and PostGIS for the parking database, and the way back |
+| [infrastructure-images.md](infrastructure-images.md) | The images that Parkio does not build: the weekly report, and a new version of one |
 | [media-storage-account.md](media-storage-account.md) | The account of media-service in the photo store and its password |
 | [registry-pull-recovery.md](registry-pull-recovery.md) | Images that cannot be fetched, and copies of them |
 | [gmp-release-pins.md](gmp-release-pins.md) | The files that pin each image by its digest |

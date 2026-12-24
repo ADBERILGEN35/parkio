@@ -4,6 +4,7 @@ import {
   presentMunicipalFacility,
   type MunicipalFacilityPresentation,
 } from '@/features/municipal/presentMunicipalFacility';
+import { municipalOccupancyState, type MunicipalOccupancyState } from '@/features/municipal/occupancyState';
 
 /** Optional discovery-context distance passed via route params (meters). */
 export function parseOptionalDistanceMeters(raw: unknown): number | null {
@@ -43,7 +44,7 @@ export type MunicipalDetailFacilityTypeKey = 'onStreet' | 'offStreet';
 
 /**
  * Testable display-field policy for municipal facility detail.
- * Never invents hours/prices/contact; never exposes raw keys or coordinates.
+ * Never invents hours/contact, never names a price; never exposes raw keys or coordinates.
  */
 export interface MunicipalFacilityDetailFields {
   title: string;
@@ -51,14 +52,19 @@ export interface MunicipalFacilityDetailFields {
   facilityTypeKey: MunicipalDetailFacilityTypeKey | null;
   distanceMeters: number | null;
   occupancyKind: MunicipalFacilityPresentation['occupancyKind'];
+  occupancyState: MunicipalOccupancyState;
+  accessClassification: MunicipalFacilityPresentation['accessClassification'];
   /** True when live/aging metrics may be shown (availableSpaces is a real number, including 0). */
   showLiveMetrics: boolean;
   availableSpaces: number | null;
   occupiedSpaces: number | null;
+  /** Known without a reading too (DQ-8); null when nobody says it. */
   capacityTotal: number | null;
   addressText: string | null;
   operatorName: string | null;
   lastUpdatedAt: string | null;
+  sourceListDate: string | null;
+  terms: MunicipalFacilityPresentation['terms'];
   canOpenInMaps: boolean;
   latitude: number;
   longitude: number;
@@ -111,13 +117,17 @@ export function buildMunicipalFacilityDetailFields(
         ? options.distanceMeters
         : null,
     occupancyKind: presented.occupancyKind,
+    occupancyState: municipalOccupancyState(presented),
+    accessClassification: presented.accessClassification,
     showLiveMetrics,
     availableSpaces: showLiveMetrics ? presented.availableSpaces : null,
     occupiedSpaces: showLiveMetrics ? presented.occupiedSpaces : null,
-    capacityTotal: showLiveMetrics ? presented.capacityTotal : null,
+    capacityTotal: presented.capacityTotal || null,
     addressText,
     operatorName,
     lastUpdatedAt: meaningfulText(presented.lastUpdatedAt),
+    sourceListDate: presented.sourceListDate,
+    terms: presented.terms,
     canOpenInMaps,
     latitude: facility.latitude,
     longitude: facility.longitude,

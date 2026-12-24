@@ -5,19 +5,22 @@ import { importAgain } from '@/lib/importAgain';
 import { showErrorWithReload } from '@/lib/toast';
 
 /**
- * The parking parts of the map that most visits do not need: the running record's card, and the
- * question where the car is. Every visitor of the map downloads what the page imports statically
- * (`signedInMapGzip` in bundle-budget.json), so these load once they are needed.
+ * The parking parts of the map that most visits do not need: the running record's card, what its end
+ * offers, and the question where the car is. Every visitor of the map downloads what the page imports
+ * statically (`signedInMapGzip` in bundle-budget.json), so these load once they are needed.
  */
-type ParkingParts = Pick<typeof import('./parkingOnDemand'), 'ActiveParkingSessionDetails' | 'ParkHerePinDialog'>;
+type ParkingParts = Pick<
+  typeof import('./parkingOnDemand'),
+  'ActiveParkingSessionDetails' | 'ParkHerePinDialog' | 'PlaceJustLeft'
+>;
 
 let loaded: ParkingParts | null = null;
 let asked: Promise<ParkingParts> | null = null;
 
 function ask(): Promise<ParkingParts> {
   asked ??= importAgain<ParkingParts>(async () => {
-    const { ActiveParkingSessionDetails, ParkHerePinDialog } = await import('./parkingOnDemand');
-    return { ActiveParkingSessionDetails, ParkHerePinDialog };
+    const { ActiveParkingSessionDetails, ParkHerePinDialog, PlaceJustLeft } = await import('./parkingOnDemand');
+    return { ActiveParkingSessionDetails, ParkHerePinDialog, PlaceJustLeft };
   }).then((parts) => (loaded = parts));
   return asked.catch((error: unknown) => {
     asked = null;
