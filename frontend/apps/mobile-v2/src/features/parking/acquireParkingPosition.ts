@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import { isValidParkingDestination } from './parkingLocationLinks';
 
 /**
  * Device position for a manual parking start (#668). Mirrors web `acquireBrowserPosition`.
@@ -21,10 +22,19 @@ export const PARKING_FIX_TIMEOUT_MS = 15_000;
 
 export type ParkingFixFailure = 'denied' | 'approximate' | 'timeout' | 'inaccurate' | 'unavailable';
 
+/** A position too rough to save by itself: the driver can confirm or correct it on the map. */
+export interface RoughParkingFix {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+}
+
 export type ParkingFixResult =
   | { ok: true; latitude: number; longitude: number }
   | { ok: false; reason: 'denied'; canAskAgain: boolean }
-  | { ok: false; reason: Exclude<ParkingFixFailure, 'denied'> };
+  /** `rough` is null when the position says nothing about how wrong it can be. */
+  | { ok: false; reason: 'inaccurate'; rough: RoughParkingFix | null }
+  | { ok: false; reason: Exclude<ParkingFixFailure, 'denied' | 'inaccurate'> };
 
 // Android LocationUnauthorizedException, iOS DeniedForegroundLocationPermission.
 const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -47,6 +57,15 @@ function isAccurateEnough(fix: Location.LocationObject): boolean {
     accuracy >= 0 &&
     accuracy <= PARKING_FIX_MAX_ACCURACY_M
   );
+}
+
+function roughFix(fix: Location.LocationObject): RoughParkingFix | null {
+  const { latitude, longitude, accuracy } = fix.coords;
+  return isValidParkingDestination(latitude, longitude) &&
+    typeof accuracy === 'number' &&
+    accuracy > PARKING_FIX_MAX_ACCURACY_M
+    ? { latitude, longitude, accuracy }
+    : null;
 }
 
 /** True when a cached fix may be submitted without taking a new one. */
@@ -115,7 +134,7 @@ export async function acquireParkingPosition(): Promise<ParkingFixResult> {
       return { ok: false, reason: 'timeout' };
     }
     if (!isAccurateEnough(fix)) {
-      return { ok: false, reason: 'inaccurate' };
+      return { ok: false, reason: 'inaccurate', rough: roughFix(fix) };
     }
     return { ok: true, latitude: fix.coords.latitude, longitude: fix.coords.longitude };
   } catch (error) {

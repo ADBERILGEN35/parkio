@@ -1006,7 +1006,11 @@ export default function MapScreen() {
           />
         ) : null}
         <ActiveParkingSessionBanner />
-        <ParkHereStartControl key={parkHereUserId} location={location} />
+        <ParkHereStartControl
+          key={parkHereUserId}
+          location={location}
+          mapView={{ ...viewCenter, zoom: viewZoom }}
+        />
         {showPermissionCard ? (
           <LocationPermissionCard
             canAskAgain={location.canAskAgain}

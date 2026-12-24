@@ -37,6 +37,8 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   adjust + place search all set `addressText` / lat/lng / `manualLocationEdited`.
   A photo chosen more than 30 minutes ago is not published: it is dropped with its GPS fix,
   and the wizard asks for a new one (`isDraftPhotoTooOld`).
+- **Parked car:** "Park ettim" starts a record at the phone's position. When that is refused, missing,
+  late or too rough, the driver marks the car on a map instead (`ParkHerePinPicker`), online only.
 - **Push:** backend `data.route` payloads target v1 route names; `ROUTE_MAP` in
   `src/services/pushNotifications.ts` translates them to v2 routes and role-guards
   staff targets. It looks up own entries only, so a payload such as `constructor` falls
