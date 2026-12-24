@@ -163,7 +163,8 @@ class AlertingFilters(PathFilterTest):
     LINKS = {"scripts/alertmanager_slack_preview.py", "scripts/lib/deploy-common.sh", "scripts/lib/disk-space.sh",
              "scripts/lib/parking-session-smoke-config.cjs", "scripts/lib/prod-nonroot-volume-gate.sh",
              "scripts/lib/recovery_evidence_bundle.py", "scripts/ops/verify-real-e2e-accounts.sh",
-             "scripts/preflight-hosted-beta.sh", "scripts/test-alertmanager-slack-render.sh",
+             "scripts/preflight-hosted-beta.sh", "scripts/restore-drill.sh",
+             "scripts/test-alertmanager-slack-render.sh",
              "scripts/test_alertmanager_presentation.py"}
 
     def test_a_document_that_no_step_opens_starts_neither(self):
