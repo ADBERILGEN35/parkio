@@ -321,6 +321,10 @@ services:
       KAFKA_LOG_RETENTION_HOURS: ${KAFKA_LOG_RETENTION_HOURS:-168}
       KAFKA_LOG_RETENTION_BYTES: ${KAFKA_LOG_RETENTION_BYTES:-2147483648}
       KAFKA_LOG_SEGMENT_BYTES: ${KAFKA_LOG_SEGMENT_BYTES:-268435456}
+      # An outbox counts an event as sent once the broker has answered, and there is no second copy. So the
+      # broker writes each batch to the disk before it answers. By default the kernel does that some seconds
+      # later, and a hard stop of the machine in between loses the event.
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: "1"
   kafka-exporter:
     ports: !override ["127.0.0.1:${KAFKA_EXPORTER_PORT:-9308}:9308"]
     mem_limit: 128m
