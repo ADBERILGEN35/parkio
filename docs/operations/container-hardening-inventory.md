@@ -116,7 +116,7 @@ restart (`du` inside the container).
 | media-service | anonymous volume `/tmp` (disk) | — | Tomcat writes each multipart upload (up to 15 MB per request) to `/tmp` before the service reads it. As tmpfs, concurrent uploads would count against the 768 MB limit next to the heap. |
 | postgres-* (10) | `/var/run/postgresql` (1 MB), `/tmp` (16 MB) | 4 KB, 0 | socket, lock and pid files; `PGDATA` is the volume |
 | redis | `/tmp` (8 MB) | 0 | data in `/data` |
-| kafka | `/tmp` (16 MB), `/etc/kafka` (8 MB, 1777), `/var/log/kafka` (32 MB, 1777) | 32 KB, 16 KB, 28 KB | The entrypoint renders `/etc/kafka` from its templates. `KAFKA_GC_LOG_OPTS` keeps at most three 8 MB GC logs; the image default is ten of 100 MB. |
+| kafka | `/tmp` (16 MB), `/etc/kafka` (8 MB, 1777), `/var/log/kafka` (32 MB, 1777) | 32 KB, 16 KB, 28 KB | The entrypoint renders `/etc/kafka` from its templates. `KAFKA_GC_LOG_OPTS` keeps at most three 8 MB GC logs; the image default is ten of 100 MB. The health check empties it for its own JVM, which would otherwise move the broker's log away at every check. |
 | minio, minio-setup | `/tmp` (16 MB, 8 MB) | — | data in `/data`; mc keeps its config in `/tmp/.mc` |
 | alertmanager | `/tmp` (8 MB) | 4 KB | `render-config.sh` writes the runtime config there |
 | loki, tempo | `/tmp` (16 MB) | 0 | data in their volumes |
