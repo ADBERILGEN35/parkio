@@ -55,7 +55,7 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
         "parkio.auth.mail.daily-limit-per-address=5",
-        "parkio.auth.mail.hourly-limit=8",
+        "parkio.auth.mail.hourly-limit=12",  // 8 for registrations, 10 with what is asked for unverified addresses
         "parkio.auth.registration.client-hourly-limit=6",
         // No waiting times, so that only the limits hold a mail back.
         "parkio.auth.registration.notice-cooldown=PT0S",
@@ -215,7 +215,7 @@ class MailLimitsRedisIT {
         checkResetLink(link).andExpect(status().isNoContent());
     }
 
-    /** The hour's limit over all addresses holds back that mail too. It must not cost the owner the rest of the day. */
+    /** The hour's limits over all addresses hold back that mail too. It must not cost the owner the rest of the day. */
     @Test
     void whoLostTheLinksWhileNoMailCouldGoOutAsksForOneAfterwards() throws Exception {
         String email = accountWithFiveMails();
@@ -223,7 +223,7 @@ class MailLimitsRedisIT {
             register(newAddress(), PASSWORD, "203.0.113." + i).andExpect(status().isCreated());
         }
         register(email, OTHER_PASSWORD, "198.51.100.66").andExpect(status().isCreated());
-        assertThat(mails).as("mails to all addresses in an hour").hasSize(8);
+        assertThat(mails).as("mails of an hour once registrations send none").hasSize(8);
 
         redis.delete("auth:mail-count:v1:all");
         ask("forgot-password", email).andExpect(status().isOk());
@@ -232,24 +232,54 @@ class MailLimitsRedisIT {
         checkResetLink(mailsTo(email).getLast().token()).andExpect(status().isNoContent());
     }
 
+    /** Whoever makes up addresses can register them and then ask again for each. That must not cost the others a reset. */
     @Test
-    void aboveTheHourlyLimitNobodyIsMailedAndEveryAnswerStaysTheSame() throws Exception {
+    void whoHasAnAccountGetsAResetHoweverManyAddressesSomebodyMakesUp() throws Exception {
+        String owner = verifiedAccount();
+        List<String> madeUp = new ArrayList<>();
+        for (int i = 1; i <= 15; i++) {
+            madeUp.add(newAddress());
+            register(madeUp.getLast(), PASSWORD, "203.0.113." + i).andExpect(status().isCreated());
+        }
+        for (String email : madeUp) {
+            ask("resend-verification", email).andExpect(status().isAccepted());
+            ask("forgot-password", email).andExpect(status().isOk());
+        }
+
+        ask("forgot-password", owner).andExpect(status().isOk());
+
+        assertThat(mailsTo(owner)).as("the confirmation of the address and the reset").hasSize(2);
+        checkResetLink(mailsTo(owner).getLast().token()).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void aboveTheHourlyLimitsNobodyIsMailedAndEveryAnswerStaysTheSame() throws Exception {
+        String owner = verifiedAccount();
         String known = newAddress();
         register(known, PASSWORD, "203.0.113.1").andExpect(status().isCreated());
         for (int i = 2; i <= 8; i++) {
             register(newAddress(), PASSWORD, "203.0.113." + i).andExpect(status().isCreated());
         }
-        assertThat(mails).hasSize(8);
+        assertThat(mails).as("mails of an hour once registrations send none").hasSize(8);
+        for (int again = 1; again <= 3; again++) {
+            ask("resend-verification", known).andExpect(status().isAccepted());
+        }
+        assertThat(mails).as("once nobody without a verified address gets one").hasSize(10);
+        for (int again = 1; again <= 3; again++) {
+            ask("forgot-password", owner).andExpect(status().isOk());
+        }
+        assertThat(mails).as("mails to all addresses in an hour").hasSize(12);
 
         String late = newAddress();
         register(late, PASSWORD, "203.0.113.9").andExpect(status().isCreated());
-        for (String email : List.of(known, late, newAddress())) {
+        for (String email : List.of(owner, known, late, newAddress())) {
             ask("forgot-password", email).andExpect(status().isOk());
             ask("resend-verification", email).andExpect(status().isAccepted());
         }
 
-        assertThat(mails).as("mails to all addresses in an hour").hasSize(8);
-        verifyEmail(mailsTo(known).getFirst().token()).andExpect(status().isOk());
+        assertThat(mails).as("mails to all addresses in an hour").hasSize(12);
+        verifyEmail(mailsTo(known).getLast().token()).andExpect(status().isOk());
+        checkResetLink(mailsTo(owner).getLast().token()).andExpect(status().isNoContent());
     }
 
     @Test

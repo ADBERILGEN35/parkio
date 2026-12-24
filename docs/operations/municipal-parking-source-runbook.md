@@ -91,7 +91,9 @@ The `parkio.geocoding` and `resilience4j` rows belong to the address search, not
 OpenStreetMap server asks for a contact in the User-Agent and at most one request a second. Searches
 without an account share that second: at most one request per anonymous period, and never one for which a
 signed-in search is waiting. Keep the timeout at least as long as the refresh period and the anonymous
-period at least twice as long, or a signed-in search can be turned away. Every row
+period at least twice as long, or a signed-in search can be turned away. One account gets three requests
+at once and then every second one that the limit allows; that share follows the limit and has no setting
+of its own. Every row
 of this table is mapped by the overlay with the same default as application.yml
 (`ParkingComposeOverlayRunbookTableTest`), so a value set in the env file reaches the container.
 

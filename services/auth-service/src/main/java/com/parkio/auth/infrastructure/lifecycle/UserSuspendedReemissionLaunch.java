@@ -20,6 +20,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.scheduling.config.TaskManagementConfigUtils;
 
 /**
  * The one-shot re-emission of {@code UserSuspended} (docs/operations/ADMIN-PANEL.md, "Re-sending
@@ -79,21 +80,24 @@ public final class UserSuspendedReemissionLaunch {
             return new Outcome(EXIT_REFUSED, null, false, 0, false);
         }
         try (context) {
-            boolean webServer = context instanceof WebServerApplicationContext
-                    || context.getBeanNamesForType(WebServerFactory.class, true, false).length > 0;
-            int listeners = context.getBeanProvider(KafkaListenerEndpointRegistry.class)
-                    .stream().mapToInt(registry -> registry.getListenerContainers().size()).sum();
-            boolean scheduling = context.containsBean(
-                    "org.springframework.context.annotation.internalScheduledAnnotationProcessor");
-            if (webServer || listeners > 0 || scheduling) {
-                System.err.println("UserSuspended re-emission refused: the command context has a web server, a"
-                        + " Kafka listener or a scheduler");
-                return new Outcome(EXIT_REFUSED, null, webServer, listeners, scheduling);
-            }
-            UserSuspendedReemissionCommand.Report report =
-                    context.getBean(UserSuspendedReemissionCommand.class).run();
-            return new Outcome(report.exitCode(), report, false, 0, false);
+            return runIn(context);
         }
+    }
+
+    /** Runs the command, unless its context would be a second auth-service next to the running one. */
+    static Outcome runIn(ConfigurableApplicationContext context) {
+        boolean webServer = context instanceof WebServerApplicationContext
+                || context.getBeanNamesForType(WebServerFactory.class, true, false).length > 0;
+        int listeners = context.getBeanProvider(KafkaListenerEndpointRegistry.class)
+                .stream().mapToInt(registry -> registry.getListenerContainers().size()).sum();
+        boolean scheduling = context.containsBean(TaskManagementConfigUtils.SCHEDULED_ANNOTATION_PROCESSOR_BEAN_NAME);
+        if (webServer || listeners > 0 || scheduling) {
+            System.err.println("UserSuspended re-emission refused: the command context has a web server, a"
+                    + " Kafka listener or a scheduler");
+            return new Outcome(EXIT_REFUSED, null, webServer, listeners, scheduling);
+        }
+        UserSuspendedReemissionCommand.Report report = context.getBean(UserSuspendedReemissionCommand.class).run();
+        return new Outcome(report.exitCode(), report, false, 0, false);
     }
 
     /** What one run did, and what its context held. */

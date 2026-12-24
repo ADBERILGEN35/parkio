@@ -19,10 +19,10 @@ import org.springframework.stereotype.Component;
 /**
  * Redis-backed {@link GeocodingCache}, storing each result list as JSON.
  *
- * <p><b>Best-effort:</b> every Redis operation is guarded. A write that fails is a no-op, an entry that cannot be
- * understood is a miss, and a read that Redis does not answer is a {@link GeocodingCacheUnavailableException}, with
- * which the search goes on without the cache. So geocoding keeps working when Redis is down, just without caching,
- * and the parking-service health is never coupled to the cache.
+ * <p><b>Best-effort:</b> every Redis operation is guarded. An entry that cannot be understood is a miss, and a read
+ * or a write that Redis does not answer is a {@link GeocodingCacheUnavailableException}, with which the search goes
+ * on without the cache. So geocoding keeps working when Redis is down, just without caching, and the parking-service
+ * health is never coupled to the cache.
  *
  * <p>TTL: a long one for real hits (places are stable), a short one for empty results (so a too-soon or typo'd
  * query is retried quickly rather than pinned as "nothing here" for a day), and one in between for the hits of
@@ -72,10 +72,18 @@ public class RedisGeocodingCache implements GeocodingCache {
 
     @Override
     public void put(String key, List<GeocodeResult> results, GeocodeCaller caller) {
+        String json;
         try {
-            redis.opsForValue().set(key, objectMapper.writeValueAsString(results), ttl(results, caller));
-        } catch (Exception ex) {
-            log.debug("geocoding cache write failed ({}); ignoring", ex.getClass().getSimpleName());
+            json = objectMapper.writeValueAsString(results);
+        } catch (JsonProcessingException ex) {
+            log.debug("geocoding answer not written as JSON ({}); not cached", ex.getClass().getSimpleName());
+            return;
+        }
+        try {
+            redis.opsForValue().set(key, json, ttl(results, caller));
+        } catch (RuntimeException ex) {
+            log.debug("geocoding cache write failed ({}); going on without it", ex.getClass().getSimpleName());
+            throw new GeocodingCacheUnavailableException("The geocoding cache did not answer", ex);
         }
     }
 
@@ -83,6 +91,6 @@ public class RedisGeocodingCache implements GeocodingCache {
         if (results.isEmpty()) {
             return negativeTtl;
         }
-        return caller == GeocodeCaller.ANONYMOUS ? anonymousTtl : positiveTtl;
+        return caller.isAnonymous() ? anonymousTtl : positiveTtl;
     }
 }

@@ -1,5 +1,6 @@
 package com.parkio.parking.application.geocoding;
 
+import com.parkio.parking.application.port.AccountSearchShare;
 import com.parkio.parking.application.port.AnonymousSearchShare;
 import com.parkio.parking.application.port.GeocodingCache;
 import com.parkio.parking.application.port.GeocodingProvider;
@@ -7,6 +8,7 @@ import com.parkio.parking.infrastructure.config.GeocodingProperties;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
@@ -17,9 +19,9 @@ import org.springframework.stereotype.Service;
  * <p>Flow: validate → {@link CarParkNames own car parks} → cache lookup → (miss) provider call → cache store →
  * return, car parks first. The provider is not asked for the whole name of a car park, and asked once more when it
  * knows nothing and {@link KnownPlaces} tells what was meant. It allows one request
- * a second for all of Parkio, so on a miss a caller without an account needs a place in the {@link
- * AnonymousSearchShare} first; an answer from the cache costs nothing. A cache that does not answer is not asked
- * again by the same search.
+ * a second for all of Parkio, so on a miss each request needs a place in a share first: the account's own ({@link
+ * AccountSearchShare}), or the one of all callers without an account ({@link AnonymousSearchShare}). An answer from
+ * the cache costs nothing. A cache that does not answer is not asked again by the same search.
  * A {@link GeocodingUnavailableException} from the provider degrades to a result set without places, marked as
  * degraded and deliberately <em>not</em> cached (so an outage never poisons
  * the negative cache). The parking nearby-search path is unaffected: it takes
@@ -50,14 +52,18 @@ public class GeocodingService {
 
     private final GeocodingProvider provider;
     private final GeocodingCache cache;
+    private final AccountSearchShare accountShare;
     private final AnonymousSearchShare anonymousShare;
     private final CarParkNames carParkNames;
     private final String cacheKeyPrefix;
+    private final AtomicLong searches = new AtomicLong();
 
-    public GeocodingService(GeocodingProvider provider, GeocodingCache cache, AnonymousSearchShare anonymousShare,
-                            CarParkNames carParkNames, GeocodingProperties properties) {
+    public GeocodingService(GeocodingProvider provider, GeocodingCache cache, AccountSearchShare accountShare,
+                            AnonymousSearchShare anonymousShare, CarParkNames carParkNames,
+                            GeocodingProperties properties) {
         this.provider = provider;
         this.cache = cache;
+        this.accountShare = accountShare;
         this.anonymousShare = anonymousShare;
         this.carParkNames = carParkNames;
         this.cacheKeyPrefix = CACHE_KEY_VERSION
@@ -77,7 +83,7 @@ public class GeocodingService {
      * @param rawLimit optional cap; defaults to {@value #DEFAULT_LIMIT}, bounded 1–10
      * @param near     optional point to prefer (the visible map's centre); {@code null} searches
      *                 with no area preference
-     * @param caller   whether the caller has an account
+     * @param caller   the account that searches, or a caller without one
      * @return ordered candidates (possibly empty), marked degraded when the provider was not asked
      *         or did not answer
      * @throws IllegalArgumentException when the query length or limit is out of range
@@ -101,11 +107,12 @@ public class GeocodingService {
         }
         // Rounded once, so the cache entry holds exactly what the provider was asked for.
         GeocodeNear point = near == null ? null : near.rounded();
+        long number = searches.incrementAndGet();
         SearchCache remembered = new SearchCache();
-        GeocodeSearchOutcome places = places(query, limit, point, caller, remembered);
+        GeocodeSearchOutcome places = places(query, limit, point, caller, number, remembered);
         if (own.carParks().isEmpty()) {
             return places.degraded() || !places.results().isEmpty() ? places : KnownPlaces.meant(query)
-                    .map(meant -> places(meant, limit, point, caller, remembered)).orElse(places);
+                    .map(meant -> places(meant, limit, point, caller, number, remembered)).orElse(places);
         }
         return new GeocodeSearchOutcome(Stream.concat(own.carParks().stream(),
                 places.results().stream().filter(place -> !own.contains(place))).limit(limit).toList(),
@@ -113,14 +120,14 @@ public class GeocodingService {
     }
 
     private GeocodeSearchOutcome places(String query, int limit, GeocodeNear point, GeocodeCaller caller,
-                                        SearchCache remembered) {
+                                        long number, SearchCache remembered) {
         String key = cacheKey(query, limit, point);
         Optional<List<GeocodeResult>> cached = remembered.get(key);
         if (cached.isPresent()) {
             return GeocodeSearchOutcome.answered(cached.get());
         }
 
-        if (caller == GeocodeCaller.ANONYMOUS && !anonymousShare.take()) {
+        if (caller.isAnonymous() ? !anonymousShare.take() : !accountShare.take(caller.account(), number)) {
             return GeocodeSearchOutcome.unanswered();
         }
         List<GeocodeResult> results;
@@ -137,7 +144,7 @@ public class GeocodingService {
 
     /**
      * The cache as one search uses it. A Redis that takes the connection and never answers costs the full time limit
-     * at every call, so after a read that failed the search neither writes nor reads again.
+     * at every call, so after the first one that failed the search neither writes nor reads again.
      */
     private final class SearchCache {
 
@@ -156,8 +163,13 @@ public class GeocodingService {
         }
 
         private void put(String key, List<GeocodeResult> results, GeocodeCaller caller) {
-            if (!unavailable) {
+            if (unavailable) {
+                return;
+            }
+            try {
                 cache.put(key, results, caller);
+            } catch (GeocodingCacheUnavailableException ex) {
+                unavailable = true;
             }
         }
     }

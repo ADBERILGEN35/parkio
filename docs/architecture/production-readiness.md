@@ -508,9 +508,13 @@ logging also fails startup. Delivery is observable through
 auth-service limits its mails of all kinds together to 5 in 24 hours per address
 (`PARKIO_AUTH_MAIL_DAILY_LIMIT_PER_ADDRESS`) and to 60 an hour over all addresses
 (`PARKIO_AUTH_MAIL_HOURLY_LIMIT`), and registrations to 20 an hour per client address
-(`PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT`). `email_withheld_total` (tag `limit`:
-`address` or `all`) and `registration_client_limited_total` count what they refuse. The
-hourly limit must fit the plan of the mail provider: 60 an hour is more than a plan with
+(`PARKIO_AUTH_REGISTRATION_CLIENT_HOURLY_LIMIT`). Of the hour, registrations may use two
+thirds (40) and mails for unverified addresses five sixths (50), so that a flood of sign-ups
+leaves password resets their mails; the parts follow the limit. `email_withheld_total` (tag
+`limit`: `address`, `registrations`, `unverified` or `all`) and
+`registration_client_limited_total` count what they refuse.
+
+The hourly limit must fit the plan of the mail provider: 60 an hour is more than a plan with
 100 mails a day allows, so it slows a flood down but does not keep such a plan from
 running out. An address that has used up its five keeps a link that works
 (`services/auth-service/README.md`, "Limits of mails and registrations").
@@ -1019,7 +1023,7 @@ day. It runs every 5 minutes from 08:00 to 10:55 in `PARKIO_SMART_RETURN_SCHEDUL
 | `parkio.smart-return.scheduler.batch-size` | `PARKIO_SMART_RETURN_SCHEDULER_BATCH_SIZE` | `100` | Users per claim, for the prompt and the return checks; 1 to 500 |
 | `parkio.smart-return.scheduler.morning-prompt-max-batches` | `PARKIO_SMART_RETURN_MORNING_PROMPT_MAX_BATCHES` | `10` | Claims per morning run; 1 to 100 |
 | `parkio.smart-return.scheduler.morning-prompt-run-budget` | `PARKIO_SMART_RETURN_MORNING_PROMPT_RUN_BUDGET` | `60s` | Time after which a run claims no more; above 0 and at most 5m |
-| `parkio.smart-return.scheduler.return-check-max-late` | `PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE` | `60m` | How long after the planned return a return check still looks for spots; above 0 |
+| `parkio.smart-return.scheduler.return-check-max-late` | `PARKIO_SMART_RETURN_RETURN_CHECK_MAX_LATE` | `60m` | How long after the planned return a return check still looks for spots; above 0. Both apps say that a check "could not be made in time" by a fixed 60 minutes of their own (`SmartReturnCard.tsx`, `todayCheck.ts`): change those with it |
 
 notification-service refuses to start with a value out of these bounds. `docker/docker-compose.apps.yml`
 maps these variables from the host `.env` into the container, with the same defaults;

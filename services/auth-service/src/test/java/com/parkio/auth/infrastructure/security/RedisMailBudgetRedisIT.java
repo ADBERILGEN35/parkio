@@ -1,5 +1,8 @@
 package com.parkio.auth.infrastructure.security;
 
+import static com.parkio.auth.application.MailBudget.Asker.REGISTRATION;
+import static com.parkio.auth.application.MailBudget.Asker.UNVERIFIED;
+import static com.parkio.auth.application.MailBudget.Asker.VERIFIED;
 import static com.parkio.auth.application.MailBudget.Mail.LINK;
 import static com.parkio.auth.application.MailBudget.Mail.NOTICE;
 import static com.parkio.auth.application.MailBudget.Mail.ONLY_LINK;
@@ -23,6 +26,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.testcontainers.containers.GenericContainer;
@@ -71,17 +77,17 @@ class RedisMailBudgetRedisIT {
     @Test
     void theSixthMailToAnAddressWaitsUntilTheFirstIsADayOld() {
         RedisMailBudget budget = budget(5, 0);
-        budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
         elapse(keyOf(EMAIL), Duration.ofHours(23));
         for (int mail = 2; mail <= 5; mail++) {
-            budget.take(EMAIL, LINK);
+            budget.take(EMAIL, LINK, VERIFIED);
         }
 
         assertThat(refusal(budget, EMAIL)).isBetween(HOUR.minus(MARGIN), HOUR);
-        budget.take("someone.else@example.com", LINK);
+        budget.take("someone.else@example.com", LINK, VERIFIED);
 
         elapse(keyOf(EMAIL), HOUR);
-        budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
 
         assertThat(refusal(budget, EMAIL)).isBetween(Duration.ofHours(23).minus(MARGIN), Duration.ofHours(23));
         assertThat(redis.opsForZSet().zCard(keyOf(EMAIL))).as("a mail older than a day is forgotten").isEqualTo(5);
@@ -90,24 +96,49 @@ class RedisMailBudgetRedisIT {
     @Test
     void theLimitOverAllAddressesFreesItsPlacesWithinTheHour() {
         RedisMailBudget budget = budget(5, 2);
-        budget.take("first@example.com", LINK);
+        budget.take("first@example.com", LINK, VERIFIED);
         elapse(RedisMailBudget.ALL_ADDRESSES, Duration.ofMinutes(40));
-        budget.take("second@example.com", LINK);
+        budget.take("second@example.com", LINK, VERIFIED);
 
         assertThat(refusal(budget, "third@example.com")).isBetween(Duration.ofMinutes(19), Duration.ofMinutes(20));
 
         elapse(RedisMailBudget.ALL_ADDRESSES, Duration.ofMinutes(20));
-        budget.take("third@example.com", LINK);
+        budget.take("third@example.com", LINK, VERIFIED);
+    }
+
+    /**
+     * Whoever makes up addresses can register them and then ask again for each, so neither may use the hour's last
+     * mails. However low the limit is, every kind of mail can go out.
+     */
+    @ParameterizedTest
+    @CsvSource({"60, 40, 50", "8, 6, 7", "3, 2, 3", "1, 1, 1"})
+    void theLastMailsOfAnHourAreNotForAddressesThatNobodyHasVerified(int hourlyLimit, int registrations, int unverified) {
+        RedisMailBudget budget = budget(0, hourlyLimit);
+
+        assertThat(mailsOfTheHourOnceRefused(budget, REGISTRATION)).isEqualTo(registrations);
+        assertThat(mailsOfTheHourOnceRefused(budget, UNVERIFIED)).isEqualTo(unverified);
+        assertThat(mailsOfTheHourOnceRefused(budget, VERIFIED)).isEqualTo(hourlyLimit);
+
+        assertThat(withheld("registrations")).isEqualTo(1);
+        assertThat(withheld("unverified")).isEqualTo(1);
+        assertThat(withheld("all")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"VERIFIED", "ADMIN"})
+    void whoHasAVerifiedAddressAndAnAdministratorMayUseTheWholeHour(MailBudget.Asker asker) {
+        assertThat(mailsOfTheHourOnceRefused(budget(0, 60), asker)).isEqualTo(60);
+        assertThat(withheld("all")).isEqualTo(1);
     }
 
     /** A mail that one limit keeps back must not use up the other. */
     @Test
     void aWithheldMailCountsNowhere() {
         RedisMailBudget budget = budget(1, 2);
-        budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
         refusal(budget, EMAIL);
         refusal(budget, EMAIL);
-        budget.take("second@example.com", LINK);
+        budget.take("second@example.com", LINK, VERIFIED);
         refusal(budget, "third@example.com");
 
         assertThat(redis.opsForZSet().zCard(RedisMailBudget.ALL_ADDRESSES)).isEqualTo(2);
@@ -119,14 +150,14 @@ class RedisMailBudgetRedisIT {
     @Test
     void aMailThatDidNotGoOutMakesRoomInBothLimits() {
         RedisMailBudget budget = budget(2, 2);
-        budget.take(EMAIL, LINK);
-        MailBudget.Place place = budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
+        MailBudget.Place place = budget.take(EMAIL, LINK, VERIFIED);
         refusal(budget, EMAIL);
 
         place.giveBack();
         place.giveBack();
 
-        budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
         refusal(budget, EMAIL);
     }
 
@@ -134,16 +165,16 @@ class RedisMailBudgetRedisIT {
     @Test
     void aNoticeGoesOutTwiceADayAndNeverInTheLastPlace() {
         RedisMailBudget budget = budget(5, 0);
-        budget.take(EMAIL, NOTICE);
-        budget.take(EMAIL, NOTICE);
+        budget.take(EMAIL, NOTICE, VERIFIED);
+        budget.take(EMAIL, NOTICE, VERIFIED);
         assertThat(refusal(budget, EMAIL, NOTICE)).isBetween(DAY.minus(MARGIN), DAY);
 
         String other = "someone.else@example.com";
         for (int mail = 1; mail <= 4; mail++) {
-            budget.take(other, LINK);
+            budget.take(other, LINK, VERIFIED);
         }
         refusal(budget, other, NOTICE);
-        budget.take(other, LINK);
+        budget.take(other, LINK, VERIFIED);
     }
 
     @Test
@@ -151,21 +182,21 @@ class RedisMailBudgetRedisIT {
         RedisMailBudget budget = budget(1, 0);
 
         assertThat(refusal(budget, EMAIL, NOTICE)).isEqualTo(DAY);
-        budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
     }
 
     @Test
     void theOnlyLinkOfAnAddressGoesOutAboveItsLimitButNotAboveTheOneOverAll() {
         RedisMailBudget budget = budget(2, 5);
-        budget.take(EMAIL, LINK);
-        budget.take(EMAIL, LINK);
+        budget.take(EMAIL, LINK, VERIFIED);
+        budget.take(EMAIL, LINK, VERIFIED);
         refusal(budget, EMAIL);
 
-        budget.take(EMAIL, ONLY_LINK);
-        budget.take(EMAIL, ONLY_LINK);
+        budget.take(EMAIL, ONLY_LINK, VERIFIED);
+        budget.take(EMAIL, ONLY_LINK, VERIFIED);
         refusal(budget, EMAIL, ONLY_LINK);
 
-        budget.take("second@example.com", LINK);
+        budget.take("second@example.com", LINK, VERIFIED);
         refusal(budget, "third@example.com", ONLY_LINK);
         assertThat(withheld("address")).isEqualTo(2);
         assertThat(withheld("all")).isEqualTo(1);
@@ -175,27 +206,27 @@ class RedisMailBudgetRedisIT {
     @Test
     void aMailTellsHowLongTheNextOneHasToWait() {
         RedisMailBudget budget = budget(3, 60);
-        assertThat(budget.take(EMAIL, LINK).untilNextMail()).isZero();
+        assertThat(budget.take(EMAIL, LINK, VERIFIED).untilNextMail()).isZero();
         elapse(keyOf(EMAIL), Duration.ofHours(10));
-        assertThat(budget.take(EMAIL, LINK).untilNextMail()).isZero();
+        assertThat(budget.take(EMAIL, LINK, VERIFIED).untilNextMail()).isZero();
         elapse(keyOf(EMAIL), Duration.ofHours(5));
 
-        assertThat(budget.take(EMAIL, LINK).untilNextMail()).as("until the first one is a day old")
+        assertThat(budget.take(EMAIL, LINK, VERIFIED).untilNextMail()).as("until the first one is a day old")
                 .isBetween(Duration.ofHours(9).minus(MARGIN), Duration.ofHours(9));
-        assertThat(budget.take(EMAIL, ONLY_LINK).untilNextMail()).as("until two of the four are")
+        assertThat(budget.take(EMAIL, ONLY_LINK, VERIFIED).untilNextMail()).as("until two of the four are")
                 .isBetween(Duration.ofHours(19).minus(MARGIN), Duration.ofHours(19));
     }
 
     @Test
     void withoutALimitOfItsOwnAnAddressNeverWaits() {
-        assertThat(budget(0, 1).take(EMAIL, LINK).untilNextMail()).isZero();
+        assertThat(budget(0, 1).take(EMAIL, LINK, VERIFIED).untilNextMail()).isZero();
     }
 
     /** A limit lowered below what was sent already waits until enough of those mails are old. */
     @Test
     void aLoweredLimitWaitsForEnoughMailsToGrowOld() {
         for (int hours = 0; hours < 4; hours++) {
-            budget(5, 0).take(EMAIL, LINK);
+            budget(5, 0).take(EMAIL, LINK, VERIFIED);
             elapse(keyOf(EMAIL), HOUR);
         }
 
@@ -211,7 +242,7 @@ class RedisMailBudgetRedisIT {
             RedisMailBudget instance = instances.get(request % instances.size());
             requests.add(() -> {
                 try {
-                    instance.take(EMAIL, LINK);
+                    instance.take(EMAIL, LINK, VERIFIED);
                     return true;
                 } catch (MailBudgetSpentException spent) {
                     return false;
@@ -231,7 +262,7 @@ class RedisMailBudgetRedisIT {
 
     @Test
     void noKeyNamesTheAddressAndEveryKeyEnds() {
-        budget(5, 60).take(EMAIL, NOTICE);
+        budget(5, 60).take(EMAIL, NOTICE, VERIFIED);
 
         String notices = keyOf(EMAIL) + ":notices";
         Set<String> written = redis.keys("*");
@@ -257,9 +288,20 @@ class RedisMailBudgetRedisIT {
 
     private static Duration refusal(RedisMailBudget budget, String email, MailBudget.Mail mail) {
         MailBudgetSpentException spent =
-                catchThrowableOfType(MailBudgetSpentException.class, () -> budget.take(email, mail));
+                catchThrowableOfType(MailBudgetSpentException.class, () -> budget.take(email, mail, VERIFIED));
         assertThat(spent).as("a mail above the limit is refused").isNotNull();
         return spent.retryAfter();
+    }
+
+    /** Sends for one kind of asker until a mail is refused; how many mails of all kinds the hour has had by then. */
+    private static long mailsOfTheHourOnceRefused(RedisMailBudget budget, MailBudget.Asker asker) {
+        for (int mail = 0; mail <= 60; mail++) {
+            String address = asker + "." + mail + "@example.com";
+            if (catchThrowableOfType(MailBudgetSpentException.class, () -> budget.take(address, LINK, asker)) != null) {
+                return redis.opsForZSet().zCard(RedisMailBudget.ALL_ADDRESSES);
+            }
+        }
+        throw new AssertionError("No mail was refused.");
     }
 
     private double withheld(String limit) {

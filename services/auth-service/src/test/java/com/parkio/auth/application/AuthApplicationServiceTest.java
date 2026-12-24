@@ -1662,6 +1662,30 @@ class AuthApplicationServiceTest {
                 MailBudget.Mail.LINK, MailBudget.Mail.NOTICE);
     }
 
+    /** The hour's last mails are kept for whoever has a verified address, so the limits have to hear who asks. */
+    @Test
+    void theLimitsHearWhoAsksForAMail() {
+        service.register(new RegisterCommand("pending@example.com", VALID_PASSWORD));
+        service.resendVerification(new ResendVerificationCommand("pending@example.com"), Runnable::run);
+        service.forgotPassword(new ForgotPasswordCommand("pending@example.com"), Runnable::run);
+        service.resendVerificationForUser(authUsers.findByEmail("pending@example.com").orElseThrow());
+        service.register(new RegisterCommand("pending@example.com", NEW_PASSWORD));
+        // Another password has left the account without one, so asking again brings a reset link from here on.
+        service.resendVerification(new ResendVerificationCommand("pending@example.com"), Runnable::run);
+        service.resendVerificationForUser(authUsers.findByEmail("pending@example.com").orElseThrow());
+        assertThat(mailBudget.askers).containsExactly(
+                MailBudget.Asker.REGISTRATION, MailBudget.Asker.UNVERIFIED, MailBudget.Asker.UNVERIFIED,
+                MailBudget.Asker.ADMIN,
+                MailBudget.Asker.REGISTRATION, MailBudget.Asker.UNVERIFIED, MailBudget.Asker.ADMIN);
+
+        registerVerified("owner@example.com");
+        mailBudget.askers.clear();
+        service.register(new RegisterCommand("owner@example.com", NEW_PASSWORD));
+        service.forgotPassword(new ForgotPasswordCommand("owner@example.com"), Runnable::run);
+        assertThat(mailBudget.askers).as("somebody else's registration is nobody's reset")
+                .containsExactly(MailBudget.Asker.REGISTRATION, MailBudget.Asker.VERIFIED);
+    }
+
     /** Somebody else may have used up the mails of the address, so its limit holds back only what would be a second link. */
     @Test
     void theAddressLimitHoldsBackNoResetWhileNoLinkWorks() {
@@ -3757,13 +3781,15 @@ class AuthApplicationServiceTest {
         private final List<String> counted = new ArrayList<>();
         /** What each mail was to the limits, in the order in which they were asked. */
         private final List<Mail> asked = new ArrayList<>();
+        private final List<Asker> askers = new ArrayList<>();
         private boolean spent;
         private boolean spentForTheAddress;
         private Duration untilNextMail = Duration.ZERO;
 
         @Override
-        public Place take(String normalizedEmail, Mail mail) {
+        public Place take(String normalizedEmail, Mail mail, Asker asker) {
             asked.add(mail);
+            askers.add(asker);
             if (spent || spentForTheAddress && mail != Mail.ONLY_LINK) {
                 throw new MailBudgetSpentException(WAIT);
             }

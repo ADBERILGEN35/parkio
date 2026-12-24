@@ -84,7 +84,7 @@ Everything else requires a valid Bearer token.
 | Auth | `/auth/**`; `/account/**` | 5 | 10 |
 | Media upload | `/media/**` | 2 | 5 |
 | Parking | `/parking/**` | 10 | 20 |
-| Geocoding | `/geocoding/**` | 5 | 10 |
+| Geocoding | `/geocoding/**` (each account also has a share of the requests to the place provider: three at once, then one every two seconds; a search waits for its turn, and a newer one of the same account takes its place, which answers the older one with `degraded: true`, not with a `429`) | 5 | 10 |
 | Admin | `/admin/**` | 20 | 40 |
 | Places (saved, favourite, recent) | `/places/**` | 30 | 40 |
 | Default (users, gamification, notifications, moderation, AI validations, analytics) | rest | 30 | 60 |

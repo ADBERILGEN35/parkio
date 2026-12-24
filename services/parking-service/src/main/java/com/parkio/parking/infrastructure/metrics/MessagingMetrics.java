@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.metrics;
 
 import com.parkio.parking.infrastructure.persistence.jpa.OutboxEventJpaRepository;
+import com.parkio.platform.metrics.CachedCount;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
