@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, ScrollView, StyleSheet, View, type TextInput } from 'react-native';
 import { Redirect, Stack, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+// eslint-disable-next-line no-restricted-imports -- deleteAccount ends the session and checks whose it is
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useAnnounceOnIos } from '@/components/ui/announce';
 import { AppText } from '@/components/ui/AppText';

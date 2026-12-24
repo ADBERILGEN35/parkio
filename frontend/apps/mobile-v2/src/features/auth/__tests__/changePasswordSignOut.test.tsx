@@ -228,6 +228,101 @@ describe('change password and the sign-out window', () => {
   });
 });
 
+/** The change can take up to 30 seconds. Until its answer comes, somebody else can have signed in. */
+describe('change password and another account', () => {
+  const person = (id: string) => ({ id, email: `${id}@example.test`, roles: ['USER'] }) as never;
+
+  function anotherSignsIn() {
+    act(() => {
+      useAuthStore.getState().clearSession();
+      useAuthStore.getState().setSession(person('user-b'));
+    });
+  }
+
+  /** Holds a step until the test lets it go. */
+  function held(step: jest.Mock) {
+    let settle: { resolve: () => void; reject: (error: Error) => void };
+    step.mockImplementation(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = { resolve, reject };
+        }),
+    );
+    return {
+      ends: () => act(async () => settle.resolve()),
+      fails: (error: Error) => act(async () => settle.reject(error)),
+    };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCalls.length = 0;
+    mockHasPushRegistration.mockReturnValue(true);
+    mockUnregisterPushToken.mockImplementation(async () => undefined);
+    mockSignOut.mockImplementation(async () => {
+      mockCalls.push('signOut');
+    });
+    act(() => useAuthStore.getState().setSession(person('user-a')));
+  });
+
+  afterEach(() => act(() => useAuthStore.getState().clearSession()));
+
+  it('leaves them signed in when the password of the first was changed', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    anotherSignsIn();
+    await change.ends();
+
+    expect(mockCalls).toEqual([]);
+    expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
+  });
+
+  it('asks for no push registration of theirs when the change of the first failed', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    anotherSignsIn();
+    await change.fails(new NetworkError());
+
+    expect(mockCalls).toEqual([]);
+  });
+
+  it('never sends the passwords of the first under their session', async () => {
+    const release = held(mockUnregisterPushToken);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockUnregisterPushToken).toHaveBeenCalledTimes(1));
+
+    anotherSignsIn();
+    await release.ends();
+
+    expect(mockChangePassword).not.toHaveBeenCalled();
+    expect(mockCalls).toEqual([]);
+  });
+
+  // The change closes every session: another request can be refused before the answer is here.
+  it('still says that the password has changed when only the session has ended', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    act(() => useAuthStore.getState().clearSession('expired'));
+    await change.ends();
+
+    expect(mockCalls).toEqual([
+      'signOut',
+      `toast ${tr['profile.password.changed']}`,
+      'replace /(auth)/login',
+    ]);
+  });
+});
+
 describe('change password errors next to the field they are about', () => {
   const refusal = (code: string) =>
     new ValidationError(400, {
