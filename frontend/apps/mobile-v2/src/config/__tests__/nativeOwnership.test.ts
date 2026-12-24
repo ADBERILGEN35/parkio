@@ -72,7 +72,8 @@ describe('mobile-v2 native ownership', () => {
     const result = runOwnership();
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('[assert-native-ownership] PASS');
-    expect(result.stdout).toContain('versionName=0.1.2-backnav');
+    // Drivers see this name in the store and on About: numbers, without a working title after them.
+    expect(result.stdout).toMatch(/versionName=\d+\.\d+\.\d+(?![\w.-])/);
   });
 
   // The gallery uses the system photo picker, which needs no media permission; declaring one asks

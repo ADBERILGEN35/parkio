@@ -125,8 +125,11 @@ handed back to the browser (`app/+native-intent.tsx`).
 
 Store version (`versionCode` / `versionName` in Gradle) is owned by
 `android/`. `app.json` `version` is the JS/Expo identity and may differ
-(today `0.1.2-backnav` vs `0.1.0`). Do not "fix" that by deleting native
-files.
+(today `0.1.2` vs `0.1.0`). Do not "fix" that by deleting native
+files. Drivers read `versionName` in the store and on the About page: numbers
+only, no working title after them. The About page adds the stage and the
+environment in test builds; a store build (`EXPO_PUBLIC_APP_ENV=production`)
+shows the version and build alone.
 
 Do not delete `android/` to silence expo-doctor. Do not set
 `continue-on-error` on the Mobile-v2 doctor step.
