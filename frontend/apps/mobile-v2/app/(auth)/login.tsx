@@ -55,6 +55,16 @@ export default function LoginScreen() {
   // The keyboard's submit key is not disabled like the button, and two presses can land in one
   // frame: a second sign-in would open a second session.
   const inFlight = useRef(false);
+  const resendInFlight = useRef(false);
+  const [resending, setResending] = useState(false);
+  // An answer that comes after the person has left opens no page over the one they are on.
+  const pageOpen = useRef(false);
+  useEffect(() => {
+    pageOpen.current = true;
+    return () => {
+      pageOpen.current = false;
+    };
+  }, []);
   // The sign-in error is shown on the password field: focus goes there so that it is read out.
   const passwordRef = useRef<TextInput>(null);
   // Shown once: a session the server ended while the app was open (expired, revoked elsewhere). A
@@ -119,10 +129,13 @@ export default function LoginScreen() {
   };
 
   const resendVerification = async () => {
+    if (resendInFlight.current) return;
     const address = email.trim();
     rememberAuthEmail(address);
     // Inside the server's cooldown a request sends nothing: the check-email screen shows the wait.
     if (verificationResendWaitSeconds(address) === 0) {
+      resendInFlight.current = true;
+      setResending(true);
       try {
         await authApi.resendVerification({ email: address, locale });
         recordVerificationResend(address);
@@ -130,7 +143,11 @@ export default function LoginScreen() {
       } catch (raw) {
         toast.show(describeApiError(raw, t).message, 'error');
         return;
+      } finally {
+        resendInFlight.current = false;
+        setResending(false);
       }
+      if (!pageOpen.current) return;
     }
     router.push({ pathname: '/(auth)/check-email', params: { email: address } });
   };
@@ -170,6 +187,7 @@ export default function LoginScreen() {
           variant="tonal"
           size="md"
           wrapLabel
+          loading={resending}
           onPress={resendVerification}
         />
       )}

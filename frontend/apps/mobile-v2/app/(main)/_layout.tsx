@@ -35,6 +35,10 @@ export default function MainLayout() {
   if (authStatus === 'suspended' && pathname !== '/suspended') {
     return <Redirect href="/(main)/suspended" />;
   }
+  // A link to the wall must not tell an active person that the account is suspended.
+  if (authStatus === 'authenticated' && pathname === '/suspended') {
+    return <Redirect href="/(main)/(tabs)/map" />;
+  }
 
   return (
     <Stack

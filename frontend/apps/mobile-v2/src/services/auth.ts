@@ -160,8 +160,9 @@ export async function adoptSession(response: AuthResponse): Promise<void> {
 }
 
 /**
- * Each server call of a sign-out waits at most this long. The local sign-out never depends on
- * them, and the sign-out window (no "session ended" notice) closes when the sign-out ends.
+ * Logout-all is waited for at most this long: the person is told whether it worked. The local
+ * sign-out never depends on it, and the sign-out window (no "session ended" notice) closes when
+ * the sign-out ends.
  */
 export const SIGN_OUT_SERVER_CALL_LIMIT_MS = 8_000;
 
@@ -199,7 +200,8 @@ export interface SignOutResult {
  * 1. invalidate persistence generation + clear in-memory tokens
  * 2. cancel + remove SESSION_PRIVATE queries
  * 3. clear AuthGate intents + UI session (anonymous)
- * 4. best-effort server revoke of this device's refresh token (unless step 0 revoked it)
+ * 4. best-effort server revoke of this device's refresh token (unless step 0 revoked it); its
+ *    answer changes nothing, so nobody waits for it
  * 5. await durable SecureStore clear
  */
 export async function signOut(options?: { allDevices?: boolean }): Promise<SignOutResult> {
@@ -227,22 +229,28 @@ async function signOutSteps(options?: { allDevices?: boolean }): Promise<SignOut
   useAuthStore.getState().clearSession();
   clearPendingAuthGateIntent();
 
-  if (refreshToken) {
-    try {
-      await withinServerCallLimit(authApi.logout(refreshToken));
-    } catch (error) {
-      console.warn(
-        '[auth] server-side logout failed (local sign-out already applied)',
-        error instanceof Error ? error.name : 'error',
-      );
-    }
-  }
+  if (refreshToken) void revokeThisDevice(refreshToken);
 
   const result = await durable;
   if (!result.ok) {
     console.warn('[auth] durable clear reported', result.error.code);
   }
   return { allDevicesRevoked };
+}
+
+/**
+ * Not awaited by the sign-out: the start page shows at once, and a caller that went on only after a
+ * slow answer took the person out of the sign-in form opened meanwhile (MB-27).
+ */
+async function revokeThisDevice(refreshToken: string): Promise<void> {
+  try {
+    await authApi.logout(refreshToken);
+  } catch (error) {
+    console.warn(
+      '[auth] server-side logout failed (local sign-out already applied)',
+      error instanceof Error ? error.name : 'error',
+    );
+  }
 }
 
 async function revokeAllSessions(): Promise<boolean> {
