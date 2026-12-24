@@ -25,6 +25,7 @@ import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/disc
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
+import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
@@ -168,6 +169,7 @@ export function MunicipalFacilityDetailScreen() {
   const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
   const listMonth = formatMonth(fields?.sourceListDate ?? '', locale);
+  const terms = fields ? municipalTermsText(fields.terms, t) : { hours: null, price: null };
   const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
   const showNumbers = fields != null && (fields.showLiveMetrics || fields.capacityTotal != null);
 
@@ -369,11 +371,17 @@ export function MunicipalFacilityDetailScreen() {
             </Card>
           ) : null}
 
-          {fields.showFacilityInfoSection ? (
+          {fields.showFacilityInfoSection || terms.hours || terms.price ? (
             <Card style={styles.card}>
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
                 {t('map.municipal.detail.infoSection')}
               </AppText>
+              {terms.hours ? (
+                <InfoRow label={t('map.municipal.detail.hoursLabel')} value={terms.hours} colors={colors} />
+              ) : null}
+              {terms.price ? (
+                <InfoRow label={t('map.municipal.detail.priceLabel')} value={terms.price} colors={colors} />
+              ) : null}
               {fields.facilityTypeKey ? (
                 <InfoRow
                   label={t('map.municipal.detail.typeLabel')}

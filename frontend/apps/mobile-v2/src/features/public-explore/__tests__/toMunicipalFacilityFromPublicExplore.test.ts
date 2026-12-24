@@ -35,8 +35,15 @@ describe('toMunicipalFacilityFromPublicExplore', () => {
     });
   });
 
-  it('keeps the word of the city about now (DQ-1) and the day of its list (DQ-4)', () => {
-    const fromTheCity = { openState: 'CLOSED', sourceListDate: '2022-11-28' } as const;
+  it('keeps what the city says about now (DQ-1), the day of its list (DQ-4), hours and paying', () => {
+    const fromTheCity = {
+      openState: 'CLOSED',
+      sourceListDate: '2022-11-28',
+      openingHours: { opens: '07:00', closes: '23:00' },
+      openAroundTheClock: false,
+      paid: true,
+      firstFreeMinutes: 15,
+    } as const;
     expect(toMunicipalFacilityFromPublicExplore({ ...publicFacility, ...fromTheCity })).toMatchObject(fromTheCity);
 
     const fromAnOlderServer = toMunicipalFacilityFromPublicExplore(publicFacility);

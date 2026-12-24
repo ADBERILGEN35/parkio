@@ -393,6 +393,21 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getByText('Belediye listesi, Kasım 2022')).toBeTruthy();
   });
 
+  // Product question (a). Without a type and an operator the section has nothing else in it.
+  it('says when a car park is open and what the city says about paying', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility({ facilityType: 'UNKNOWN', openAroundTheClock: true, firstFreeMinutes: 15 }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByLabelText, getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    expect(getByText('TESİS BİLGİSİ')).toBeTruthy();
+    expect(getByLabelText('Çalışma saatleri: 24 saat açık')).toBeTruthy();
+    expect(getByLabelText('Ücret: İlk 15 dakika ücretsiz')).toBeTruthy();
+  });
+
   // DQ-1
   it.each([59, null])('says that a car park is closed in place of its access and occupancy (%s places)', (capacityTotal) => {
     mockUseQuery.mockReturnValue({

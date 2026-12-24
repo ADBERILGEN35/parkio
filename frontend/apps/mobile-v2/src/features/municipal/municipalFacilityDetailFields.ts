@@ -44,7 +44,7 @@ export type MunicipalDetailFacilityTypeKey = 'onStreet' | 'offStreet';
 
 /**
  * Testable display-field policy for municipal facility detail.
- * Never invents hours/prices/contact; never exposes raw keys or coordinates.
+ * Never invents hours/contact, never names a price; never exposes raw keys or coordinates.
  */
 export interface MunicipalFacilityDetailFields {
   title: string;
@@ -64,6 +64,7 @@ export interface MunicipalFacilityDetailFields {
   operatorName: string | null;
   lastUpdatedAt: string | null;
   sourceListDate: string | null;
+  terms: MunicipalFacilityPresentation['terms'];
   canOpenInMaps: boolean;
   latitude: number;
   longitude: number;
@@ -126,6 +127,7 @@ export function buildMunicipalFacilityDetailFields(
     operatorName,
     lastUpdatedAt: meaningfulText(presented.lastUpdatedAt),
     sourceListDate: presented.sourceListDate,
+    terms: presented.terms,
     canOpenInMaps,
     latitude: facility.latitude,
     longitude: facility.longitude,

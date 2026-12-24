@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
+import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { useParkHereAtTarget } from '@/features/parking/useParkHereAtTarget';
@@ -166,6 +167,7 @@ export function MunicipalFacilitySheet({
       ? formatMunicipalUpdatedAgo(ageMs, locale, t)
       : '';
   const listMonth = formatMonth(presented.sourceListDate ?? '', locale);
+  const terms = municipalTermsText(presented.terms, t);
   const showType =
     presented.facilityType === 'ON_STREET' || presented.facilityType === 'OFF_STREET';
   const isLiveMetrics =
@@ -304,20 +306,15 @@ export function MunicipalFacilitySheet({
           </AppText>
         ) : null}
 
+        <FactRow icon="clock-outline" text={terms.hours} />
+        <FactRow icon="cash" text={terms.price} />
         {listMonth ? (
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
             {t('map.municipal.listDate', { month: listMonth })}
           </AppText>
         ) : null}
 
-        {presented.addressText?.trim() ? (
-          <View style={styles.addressRow}>
-            <MaterialCommunityIcons name="map-marker-outline" size={16} color={colors.outline} />
-            <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
-              {presented.addressText.trim()}
-            </AppText>
-          </View>
-        ) : null}
+        <FactRow icon="map-marker-outline" text={presented.addressText?.trim()} />
 
         {parkHereEnabled ? (
           <Button
@@ -360,6 +357,26 @@ export function MunicipalFacilitySheet({
   );
 }
 
+/** One thing that is known about the car park; nothing where it is not known. */
+function FactRow({
+  icon,
+  text,
+}: {
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  text: string | null | undefined;
+}) {
+  const { colors } = useTheme();
+  if (!text) return null;
+  return (
+    <View style={styles.factRow}>
+      <MaterialCommunityIcons name={icon} size={16} color={colors.outline} />
+      <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 28, gap: 12 },
   peekRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -381,5 +398,5 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     gap: 4,
   },
-  addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  factRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
 });

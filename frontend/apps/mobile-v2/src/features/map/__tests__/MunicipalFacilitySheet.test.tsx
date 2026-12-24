@@ -410,6 +410,24 @@ describe('MunicipalFacilitySheet of a car park from a list of the city', () => {
   });
 });
 
+/** Product question (a). */
+it('says when a car park is open and what the city says about paying', () => {
+  const { getByText } = renderWithProviders(
+    <MunicipalFacilitySheet
+      facility={makeFacility({
+        openingHours: { opens: '07:00', closes: '21:00' },
+        openAroundTheClock: false,
+        paid: true,
+        firstFreeMinutes: 15,
+      })}
+      distanceMeters={null}
+      onClose={jest.fn()}
+    />,
+  );
+  expect(getByText('Her gün 07:00–21:00')).toBeTruthy();
+  expect(getByText('Ücretli · İlk 15 dakika ücretsiz')).toBeTruthy();
+});
+
 describe('MunicipalFacilitySheet and the Android Back button', () => {
   afterEach(() => jest.restoreAllMocks());
 

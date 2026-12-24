@@ -47,6 +47,8 @@ export interface MunicipalFacilityPresentation {
   lastUpdatedAt: string | null;
   /** Day (`YYYY-MM-DD`) of the city's list that all of this comes from; null when it is read live. */
   sourceListDate: string | null;
+  /** What the city says about hours and paying; not "24 saat açık" while it calls the car park closed. */
+  terms: Required<Pick<MunicipalFacility, 'openingHours' | 'openAroundTheClock' | 'paid' | 'firstFreeMinutes'>>;
   /** The city calls it closed, on a reading that still holds (DQ-1). */
   closedNow: boolean;
   /**
@@ -130,6 +132,12 @@ export function presentMunicipalFacility(
     capacityTotal: facility.capacityTotal,
     lastUpdatedAt: facility.lastUpdatedAt,
     sourceListDate: facility.sourceListDate ?? null,
+    terms: {
+      openingHours: facility.openingHours ?? null,
+      openAroundTheClock: closedNow ? null : (facility.openAroundTheClock ?? null),
+      paid: facility.paid ?? null,
+      firstFreeMinutes: facility.firstFreeMinutes ?? null,
+    },
     closedNow,
     accessClassification: closedNow ? null : (facility.accessClassification ?? null),
   };
