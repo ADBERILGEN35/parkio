@@ -18,12 +18,17 @@ public class WaitlistConfirmationQueueJob {
 
     private static final Logger log = LoggerFactory.getLogger(WaitlistConfirmationQueueJob.class);
 
+    private final WaitlistAvailability availability;
     private final WaitlistApplicationService waitlist;
     private final WaitlistInterestRepository interests;
     private final AtomicLong waiting = new AtomicLong();
 
     public WaitlistConfirmationQueueJob(
-            WaitlistApplicationService waitlist, WaitlistInterestRepository interests, MeterRegistry meterRegistry) {
+            WaitlistAvailability availability,
+            WaitlistApplicationService waitlist,
+            WaitlistInterestRepository interests,
+            MeterRegistry meterRegistry) {
+        this.availability = availability;
         this.waitlist = waitlist;
         this.interests = interests;
         Gauge.builder("parkio.waitlist.mail.queued", waiting, AtomicLong::get)
@@ -33,6 +38,9 @@ public class WaitlistConfirmationQueueJob {
 
     @Scheduled(fixedDelayString = "PT10M", initialDelayString = "PT10M")
     public void sendQueuedConfirmations() {
+        if (!availability.isAvailable()) {
+            return;
+        }
         try {
             int sent = waitlist.sendQueuedConfirmations();
             waiting.set(interests.countQueuedConfirmations());

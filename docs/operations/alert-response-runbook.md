@@ -21,6 +21,9 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 - Check recent deploy (`deploy-artifacts/current.json` git SHA vs `git rev-parse HEAD`).
 - `docker logs parkio-gateway-service-1 --since 30m`.
 - If OOM: check **Parkio - JVM** and host memory alerts.
+- The waiting list's database is not a reason. When `postgres-gateway` is away, stays silent, refuses the password or cannot be migrated, the gateway starts all the same (with a silent one about 35 seconds later): `/api/v1/waitlist/**` answers 503, the log says `The waitlist is not available` with the cause, and `parkio_waitlist_available` is 0. The gateway tries again every 30 seconds and logs `The waitlist is available now`. Its readiness says nothing about it, so look at one of the three after a release that migrates this database.
+- `docker compose up` waits for a healthy `postgres-gateway` before it starts the gateway. To start it without: `./scripts/parkio-prod-compose.sh up -d --no-build --no-deps gateway-service`.
+- Wrong keys of the waiting list do refuse the start: `parkio.waitlist.hash-secret-previous is required` or `parkio.waitlist.hash-token-secret is required`. Put the former key back; the order of a rotation is in [HOSTED-BETA-RUNBOOK.md](../../HOSTED-BETA-RUNBOOK.md).
 
 <a id="coreservicedown"></a>
 
