@@ -37,18 +37,24 @@ guess additional social profiles.
 Public Explore is live. Marketing CTAs must use:
 
 ```text
-CTA: Explore parking / Park alanı keşfet
+CTA: Open map / Haritayı aç
 Target: https://app.parkio.dev/explore
-Context: Account registration remains closed. · no account required for Explore.
-Secondary: Sign in → https://app.parkio.dev/
-Secondary (registration notify): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
+Context: the map needs no account; registration is closed right now.
+Secondary: Sign in → https://app.parkio.dev/login
+Secondary (waitlist): waitlist section → POST https://api.parkio.dev/api/v1/waitlist
 ```
 
 Turkish is the default document language for a fresh visit. Persist explicit language choice in
-`localStorage` key `parkio.marketing.locale`. Keep Explore as the primary acquisition CTA.
-The waitlist collects email only for “notify when registration opens” with double opt-in via
-gateway APIs (`/waitlist`, `/waitlist/confirm`, `/waitlist/withdraw`). Do not use create-account
-as the primary CTA.
+`localStorage` key `parkio.marketing.locale`. Keep the map as the primary acquisition CTA.
+The waitlist collects the full name and the email address, only to tell people when registration
+opens, with double opt-in via gateway APIs (`/waitlist`, `/waitlist/confirm`, `/waitlist/withdraw`).
+Do not use create-account as the primary CTA. The day registration opens, and the mail to the waitlist:
+[waitlist-registration-opens.md](../operations/waitlist-registration-opens.md).
+
+The texts stand in `web/marketing/i18n.js` in both languages, and the Turkish ones also in the HTML,
+for readers without JavaScript. `web/marketing/landing.texts.test.mjs` keeps the two the same and
+refuses inside words, city names and a second name for the waitlist. A changed shared asset needs a
+new `?v=` on all six pages.
 
 ## Manual deployment boundary
 
@@ -69,7 +75,9 @@ When 01E is authorized:
    `Content-Security-Policy` and `Strict-Transport-Security` with `web/marketing/.htaccess`;
    load both pages in a browser and confirm the console shows no CSP violation. Confirm that
    `http://parkio.dev/` redirects to HTTPS: browsers ignore HSTS sent over plain HTTP. Confirm
-   that `https://www.parkio.dev/privacy/?x=1` answers 301 to `https://parkio.dev/privacy/?x=1`.
+   that `https://www.parkio.dev/privacy/?x=1` answers 301 to `https://parkio.dev/privacy/?x=1`,
+   and that both pages answer `Cache-Control: no-cache`: otherwise browsers keep an old page for
+   days and load the scripts of the next upload into it.
 
 No credential, FTP secret, resolved environment file, or Hostinger token belongs in Git.
 
@@ -118,11 +126,11 @@ defaults to **false**. While disabled, `POST /api/v1/waitlist` and
 before any waitlist DB write or confirmation-email provider call. Direct HTTP
 clients cannot bypass this. Confirmation of already-issued tokens and
 withdrawal remain available. The property is bound at process start — changing
-it requires a **gateway restart** (not hot-switched).
+it requires a **recreated gateway** (not hot-switched, and a restart keeps the old value).
 
 In-flight requests that already passed the admissions check may still complete
 DB writes or provider calls after an operator decides to disable admissions;
-restart after setting `false` to ensure the process loads the new value.
+recreate the gateway after setting `false`, so that the process loads the new value.
 Withdrawal notice emails may still be attempted for successful withdrawals.
 
 Required order:
@@ -145,12 +153,12 @@ Required order:
    (`PARKIO_WAITLIST_RESEND_API_KEY`), so that auth-service's verification and password mails
    keep theirs; or the gateway first gets an hourly ceiling over all addresses (there is none yet).
 5. Authorized live email + persistence acceptance with a test address after
-   setting `PARKIO_WAITLIST_ADMISSIONS_ENABLED=true` and restarting.
+   setting `PARKIO_WAITLIST_ADMISSIONS_ENABLED=true` and recreating the gateway.
 6. Hostinger upload of `web/marketing/` from the exact approved SHA.
 
 Rollback / containment:
 
-- **Containment:** set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and restart gateway
+- **Containment:** set `PARKIO_WAITLIST_ADMISSIONS_ENABLED=false` and recreate the gateway
   (and/or hide the Hostinger form). Form hide alone does not stop direct API writes.
 - **Same-digest restart/redeploy:** restart or redeploy the accepted V2-compatible
   gateway digest (not the pre-V2 pin). Do not run destructive down-migrations;
@@ -162,7 +170,7 @@ Rollback / containment:
 
 
 The deterministic validator checks the required `.htaccess` directives statically, including
-a `script-src` without `'unsafe-inline'`, an HSTS header, the `www` → apex redirect, and no
+a `script-src` without `'unsafe-inline'`, an HSTS header, `no-cache` for HTML, the `www` → apex redirect, and no
 executable inline script, inline event handler or `javascript:` URL in any page (CL-F39.5).
 Its local Node server validates routes, content types, links, assets, crawler equivalence, and
 responsive rendering, and sends the `Header always set` directives of `.htaccess`, so the

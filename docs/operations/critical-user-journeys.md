@@ -67,7 +67,7 @@ Repository-backed journey map. Entry points reference gateway routes in
 
 | Journey | E2E automated | Integration | Manual smoke |
 |---------|---------------|-------------|--------------|
-| Auth | PARTIAL | auth-service tests | `scripts/smoke-hosted-beta.sh` |
+| Auth | PARTIAL | auth-service tests | `scripts/smoke-hosted-beta.sh --no-account`, then a sign-in in the app |
 | Parking CRUD/search | PARTIAL | `ParkingPostgisIntegrationTest` | runtime-validation CI |
 | Media upload | PARTIAL | media-service tests | device smoke docs |
 | Full chain | TESTED_LOCALLY_ONLY | Testcontainers | hosted-beta checklist |

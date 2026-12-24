@@ -94,7 +94,7 @@ Everything else requires a valid Bearer token.
 
 Path prefixes are counted apart, also where they share a tier (`/users/**` and `/gamification/**`, for example).
 
-Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limits' `429` carries it too: the time until that hour's count starts afresh.
+Handle `429` with backoff; debounce typeahead against the geocoding tier. The edge limiter's `429` (`RATE_LIMITED`) carries `Retry-After` in whole seconds, at least 1: the time the route's bucket needs to refill what the request asked for (requested tokens divided by the replenish rate, rounded up), next to the limiter's `X-RateLimit-*` headers. The waitlist limits' `429` carries it too: the time until that hour's count starts afresh. So do the `429`s of the photo upload's own limits per account (see Media): the time until the next upload is taken. The claim limit of an account (`CLAIM_LIMIT_REACHED`) is not a rate tier; its `Retry-After` is the time until the account may claim again, up to a day.
 
 ## 5. Error envelope & headers
 
@@ -105,12 +105,12 @@ Every gateway/domain error returns:
   "fieldErrors": [ { "field": "email", "message": "..." } ] }
 ```
 
-`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself: 503 when it cannot reach the service, 504 when the service does not answer in time, 500 for anything unexpected), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), `OWN_SPOT_DECISION` (403 — a moderator deciding on a spot they submitted), `PARKING_UNAVAILABLE` (503 — moderation-service could not check who submitted a spot), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
+`fieldErrors` is optional (validation failures only). Codes to handle: `MISSING_TOKEN`, `INVALID_TOKEN`, `INVALID_CREDENTIALS`, `ACCOUNT_NOT_VERIFIED` (403), `ACCOUNT_NOT_ACTIVE` (403 — suspended/banned), `FORBIDDEN`, `USER_STATUS_UNAVAILABLE` (503), `SERVICE_UNAVAILABLE` (any 5xx the gateway answers itself: 503 when it cannot reach the service, 504 when the service does not answer in time, 500 for anything unexpected), `MEDIA_NOT_READY` / `MEDIA_INFECTED` / `MEDIA_SCAN_UNAVAILABLE`, `ILLEGAL_SPOT_REJECTED` (422 when creating a spot with `legalStatus: 'ILLEGAL_OR_RISKY'`), `DUPLICATE_REPORT` / `DUPLICATE_APPEAL` / `CASE_NOT_APPEALABLE` / `INVALID_CASE_STATE` / `INVALID_APPEAL_STATE` (409), `OWN_SPOT_DECISION` (403 — a moderator deciding on a spot they submitted), `PARKING_UNAVAILABLE` (503 — moderation-service could not check who submitted a spot), `SPOT_ALREADY_GIVEN_BACK` (409 — the caller claimed this spot before and gave it back), `CLAIM_LIMIT_REACHED` (429 — the account claimed 6 spots within 60 minutes or 20 within 24 hours), `SPOT_NOT_WITHDRAWABLE` (409 — the caller's own spot was taken, rejected or failed its review), and `RATE_LIMITED` (429, including the edge rate limiter's answer on every route, which carries the standard body and `traceId`).
 
 Headers:
 
 - `x-correlation-id` — echoed on every response; clients may send their own for tracing (1–64 characters of `A-Z a-z 0-9 . _ : -`, such as a UUID; the gateway replaces anything else with a generated id); **always show/log it on errors** (the UI surfaces it as "trace id"). Every error body the gateway writes, its own 400/404/405/5xx included, carries it as `traceId`.
-- `Idempotency-Key` — required convention on high-risk writes (spot create, verify, claim, media upload): send a UUID per logical attempt; retries reuse the same key so the server deduplicates.
+- `Idempotency-Key` — required on high-risk writes: spot create, verify and claim, media upload, and the start, complete and cancel calls of a parking session (`/parking/sessions`). 8 to 128 characters; send a UUID per logical attempt, and the same key again on a retry, so that the server deduplicates. Without it `400 IDEMPOTENCY_KEY_REQUIRED`, with a wrong length `400 IDEMPOTENCY_KEY_INVALID`, and `409 IDEMPOTENCY_KEY_CONFLICT` when the key was used for another request.
 - `Cache-Control: private, no-store` — on every answer the gateway gives to an `/api/v1` request with a bearer token, errors included, unless the answer has a `Cache-Control` of its own.
 
 ## 6. Endpoint catalog
@@ -120,7 +120,7 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 ### Auth
 | Call | Endpoint | Body → Response |
 |---|---|---|
-| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` 12-100 characters, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`) |
+| Register | `POST /auth/register` 🍪 | `{email, password, locale?: 'tr'\|'en', displayName?, inviteToken?}` → `AuthResponse` (account starts `PENDING_VERIFICATION`); `password` as below, `displayName` 2-50, `inviteToken` while registration needs an invitation (`GET /auth/registration-mode`) |
 | Login | `POST /auth/login` 🍪 | `{email, password}` → `AuthResponse` |
 | Appeal session | `POST /auth/appeal-session` | `{email, password}` of a suspended account → `AuthResponse` with the access token only (no refresh token, cookie or CSRF token; 15 min; appeal routes only); an active account gets `409 ACCOUNT_NOT_SUSPENDED` |
 | Refresh | `POST /auth/refresh-token` 🍪 | web: no body (cookie) / token mode: `{refreshToken}` → `AuthResponse` (rotated) |
@@ -135,16 +135,20 @@ All paths are relative to the base URL (which already contains `/api/v1`). 🔑 
 | Delete account | `DELETE /account` | `{password}` → `202 {erasureRequestId, status}`; ends every session (leaves the browser's refresh cookie for `logout` to drop); a wrong password is `400 CURRENT_PASSWORD_INCORRECT`; `409 LAST_SUPER_ADMIN` for the last active SUPER_ADMIN; `409 CONFLICT` if the password was changed meanwhile; `403 ACCOUNT_ERASURE_DISABLED` while the server switch is off (the default) |
 | Deletion status | `GET /account/deletion-status` | → `{erasureRequestId, status}`, `status` is `NONE` when nothing was requested; `403 ACCOUNT_ERASURE_DISABLED` while the switch is off |
 
+A new password (register, reset, change) has at least 12 characters, at most 72 bytes in UTF-8 (a Turkish letter such as `ş` counts as two), an upper-case letter, a lower-case letter and a digit. Too many bytes answer `400 PASSWORD_TOO_LONG`, everything else, common passwords included, `400 WEAK_PASSWORD`.
+
 ### Parking
 | Call | Endpoint | Notes |
 |---|---|---|
 | Nearby search | `GET /parking/spots/nearby?lat&lng&radius&limit` | radius ≤ 50000 (default 1000 m), limit ≤ 50 (default 10); the same at every level → `PublicSpot[]` |
-| Spot detail | `GET /parking/spots/{spotId}` | → `PublicSpot`; `viewerOwnsSpot` says whether the caller owns the spot (also in the nearby, verify and claim answers); the driver whose record claimed a taken spot gets it with `parkingSessionId` and `claimUndoableUntil`, everyone else 404 |
+| Spot detail | `GET /parking/spots/{spotId}` | → `PublicSpot`; `viewerOwnsSpot` says whether the caller owns the spot (also in the nearby, verify and claim answers); the driver whose record claimed a taken spot gets it with `parkingSessionId` and `claimUndoableUntil`, everyone else 404; `endReason` is `WITHDRAWN_BY_OWNER` for a spot its owner withdrew (only the owner and moderators get that answer), else null |
 | Spot photo URL | `GET /parking/spots/{spotId}/media-access-url?variant=small` | → `{spotId, mediaId, accessUrl, expiresAt, variant}` — short-lived signed URL (~5 min); re-fetch when expired. `variant` is `original` (default) or `small` (for lists and thumbnails); the answer names the copy served, and a photo without a small copy answers `original`. Any other `variant` → 400 `INVALID_REQUEST` |
 | Create spot 🔑 | `POST /parking/spots` | `CreateSpotRequest` → `Spot`; 422 `MEDIA_NOT_READY` if photo not uploaded/clean yet; 422 `MEDIA_UNAVAILABLE` if there is no such photo of the caller (deleted, cleaned up): upload it again; 409 `MEDIA_ALREADY_USED` if a spot already uses the photo, unless that spot's review failed; 422 `ILLEGAL_SPOT_REJECTED` for illegal legalStatus |
 | Verify spot 🔑 | `POST /parking/spots/{spotId}/verify` | `{result: 'AVAILABLE'\|'FILLED'\|'INVALID'\|'ILLEGAL_OR_RISKY'\|'WRONG_VEHICLE_SIZE'}` → `PublicSpot` (owners cannot verify own spot; once per user) |
-| Claim spot 🔑 | `POST /parking/spots/{spotId}/claim` | body `null` → `PublicSpot` (terminal `FILLED`) |
-| My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters); `communityWarning` as in the public answer: `MAYBE_TAKEN` or `REPORTED_RISKY` while the spot is listed with one negative report, else null |
+| Claim spot 🔑 | `POST /parking/spots/{spotId}/claim` | body `null` → `PublicSpot` (`FILLED`) with the caller's new parking record `parkingSessionId` and `claimUndoableUntil` (5 minutes, never past the spot's expiry): ending the record before it gives the spot back. 409 `SPOT_NOT_CLAIMABLE` or `SPOT_EXPIRED` when it is taken or over; 409 `ACTIVE_PARKING_SESSION_EXISTS` while another record is open; 409 `SPOT_ALREADY_GIVEN_BACK` for a spot the caller gave back, for good; 429 `CLAIM_LIMIT_REACHED` with `Retry-After` for more than 6 claims in 60 minutes or 20 in 24 hours, whatever became of them |
+| End parking record 🔑 | `POST /parking/sessions/{sessionId}/complete` · `POST /parking/sessions/{sessionId}/cancel` | no body → the record (`COMPLETED` or `CANCELLED`). For the record of a claim, either one before `claimUndoableUntil` gives the spot back: `status` `CANCELLED` and `claimUndoResult` `SPOT_REOPENED`, or `SPOT_STAYS_TAKEN` when the spot was rejected or its owner suspended meanwhile; `claimUndoResult` is null for every other record that was completed |
+| My spots | `GET /parking/my-spots` · `GET /parking/my-spots/{spotId}` | → `Spot[]` / `Spot` (owner view with confidence/counters); `communityWarning` as in the public answer: `MAYBE_TAKEN` or `REPORTED_RISKY` while the spot is listed with one negative report, else null; `endReason` as in the spot detail |
+| Withdraw own spot | `POST /parking/spots/{spotId}/withdraw` | no body → `Spot` with `status` `EXPIRED`, `endReason` `WITHDRAWN_BY_OWNER` and as `expiresAt` the time of the withdrawal (null if it was never listed). For a spot that waits for its review or is listed and that nobody has taken; a repeat gets the same answer. Points already given stay; everyone else gets `SPOT_NOT_FOUND` for the spot and its photo from then on. 404 `SPOT_NOT_FOUND` for an unknown spot or somebody else's; 409 `SPOT_NOT_WITHDRAWABLE` once it was taken, rejected or failed its review; 409 `SPOT_EXPIRED` when its time has run out |
 
 ### Car parks
 | Call | Endpoint | Notes |
@@ -165,8 +169,8 @@ One car park is one row, although up to three sources describe it: a row of İZE
 ### Media
 | Call | Endpoint | Notes |
 |---|---|---|
-| Upload photo 🔑 | `POST /media/upload` | `multipart/form-data`, field name **`file`** → `{mediaId, status, contentType, fileSize}` (201; 200 with the owner's existing media when the same photo is uploaded again). The gateway waits up to 120 s for the answer; an upload waits up to 20 s for a free upload slot inside that. 400 `MALFORMED_REQUEST` (no `file` part, not multipart), 400 `EMPTY_FILE`, 413 `FILE_TOO_LARGE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 409 `DUPLICATE_MEDIA` (the same photo matches one of the owner's rejected files), 422 `INVALID_IMAGE` (cannot be decoded, or above 8000 px a side or 40 MP), 422 `IMAGE_TOO_SMALL` (the shorter side is below 480 px), 422 `MEDIA_INFECTED`, 422 `PROGRESSIVE_IMAGE_TOO_LARGE` (a JPEG stored in several scans that is too large to decode; a smaller or re-exported photo is accepted), 429 `MEDIA_QUOTA_EXCEEDED` (daily upload limit per account; `Retry-After` in seconds until a place comes free), 403 `ACCOUNT_ERASED` (the account was deleted while its token was still valid), 503 `MEDIA_SCAN_UNAVAILABLE`, 503 `SERVICE_UNAVAILABLE` (every upload slot busy or storage unreachable; `Retry-After`). Every media route answers an unknown path with 404 `NOT_FOUND` and a wrong method with 405 `METHOD_NOT_ALLOWED`. |
-| Photo URL (owner, moderator) | `GET /media/{mediaId}/access-url?variant=small` | → `{mediaId, accessUrl, expiresAt, variant}`. `variant` is `original` (default) or `small` (longest edge at most 512 px, for lists and previews); the answer names the copy served, and photos without a small copy answer `original`. An empty `variant=` means `original`. URLs handed out within the same minute are identical and stay valid at least 4 minutes; the object store serves the photo with `Cache-Control: private, max-age=<URL lifetime>`. Any other `variant` → 400 `MALFORMED_REQUEST`; someone else's photo → 404 `MEDIA_NOT_FOUND`. Spot photos reach clients through parking-service (`GET /parking/spots/{spotId}/media-access-url`), which forwards `variant` (its answers are in the Parking table); a missing `variant` in an answer means `original` |
+| Upload photo 🔑 | `POST /media/upload` | `multipart/form-data`, field name **`file`** → `{mediaId, status, contentType, fileSize, claimedRegion}` (`claimedRegion` is null unless the form names the free space with `claimedRegionX`, `claimedRegionY`, `claimedRegionWidth` and `claimedRegionHeight`, each a share of the picture from 0 to 1) (201; 200 with the owner's existing media when the same photo is uploaded again). The gateway waits up to 120 s for the answer; an upload waits up to 20 s for a free upload slot inside that. An account has one upload at a time: another one sent meanwhile is answered 503 `SERVICE_UNAVAILABLE` at once. 400 `MALFORMED_REQUEST` (no `file` part, not multipart), 400 `EMPTY_FILE`, 413 `FILE_TOO_LARGE`, 415 `UNSUPPORTED_MEDIA_TYPE`, 409 `DUPLICATE_MEDIA` (the same photo matches one of the owner's rejected files), 422 `INVALID_IMAGE` (cannot be decoded, or above 8000 px a side or 40 MP), 422 `IMAGE_TOO_SMALL` (the shorter side is below 480 px), 422 `MEDIA_INFECTED`, 422 `PROGRESSIVE_IMAGE_TOO_LARGE` (a JPEG stored in several scans that is too large to decode; a smaller or re-exported photo is accepted), 429 `MEDIA_QUOTA_EXCEEDED` (daily upload limit per account; `Retry-After` in seconds until a place comes free), 429 `RATE_LIMITED` (30 attempts per account in any hour, refused and repeated photos included; `Retry-After` in seconds until the next one, up to an hour), 403 `ACCOUNT_ERASED` (the account was deleted while its token was still valid), 503 `MEDIA_SCAN_UNAVAILABLE`, 503 `SERVICE_UNAVAILABLE` (every upload slot busy, the account's previous upload still in progress, or storage unreachable; `Retry-After`). Every media route answers an unknown path with 404 `NOT_FOUND` and a wrong method with 405 `METHOD_NOT_ALLOWED`. |
+| Photo URL (owner, moderator) | `GET /media/{mediaId}/access-url?variant=small` | → `{mediaId, accessUrl, expiresAt, variant}`. `variant` is `original` (default) or `small` (longest edge at most 512 px, for lists and previews); the answer names the copy served, and photos without a small copy answer `original`. An empty `variant=` means `original`. URLs handed out within the same minute are identical and stay valid at least 4 minutes; the object store serves the photo with `Cache-Control: private, max-age=<URL lifetime>`. The path in the URL is random for every photo and names neither its owner nor their other photos; a photo stored by an earlier version keeps its path, which contains the owner's id. Any other `variant` → 400 `MALFORMED_REQUEST`; someone else's photo → 404 `MEDIA_NOT_FOUND`. Spot photos reach clients through parking-service (`GET /parking/spots/{spotId}/media-access-url`), which forwards `variant` (its answers are in the Parking table); a missing `variant` in an answer means `original` |
 
 ### Users & Smart Return
 | Call | Endpoint |
@@ -182,7 +186,7 @@ One car park is one row, although up to three sources describe it: a row of İZE
 ### Notifications
 | Call | Endpoint |
 |---|---|
-| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
+| Inbox | `GET /notifications/me?limit&before&beforeId` → `AppNotification[]`, newest first by `createdAt`: when what it tells happened, so one that comes late stands at its own time, not on top. Without parameters the 50 most recent. `limit` 1-100 (default 50). For older ones send the last item's `createdAt` as `before` and its `id` as `beforeId`; one without the other is `400`. The body has no "more" mark: ask for one more than you show |
 | Unread count | `GET /notifications/me/unread-count` → `{count}`: all of the caller's notifications with a status other than `READ`, whichever inbox pages are loaded. Use it for a badge rather than counting the inbox; it drops after a mark-read |
 | Mark read | `PATCH /notifications/{id}/read` → `AppNotification` |
 | Mark all read | `PATCH /notifications/me/read-all` → `{markedRead}`: marks every unread notification of the caller `READ` in one request, the ones on inbox pages not loaded included, so the unread count reaches 0. Idempotent: a second call marks `0` |
@@ -201,14 +205,14 @@ One car park is one row, although up to three sources describe it: a row of İZE
 ### Geocoding
 | Call | Endpoint |
 |---|---|
-| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng, province?, kind?, facilityId?}], degraded}` (debounce — tight rate tier). At most three car parks of the cities come first, when every word of the text stands in their name (any case, with or without Turkish letters, one slip in a word of five letters or more): `kind: "CAR_PARK"` with the `facilityId` for `GET /parking/facilities/{facilityId}`; a place has neither. The name of a district or quarter alone finds places only. `degraded: true`: the place provider was not asked or did not answer, and `results` holds only the car parks found, if any. A text that finds nothing is looked up once more with the district or quarter it means ("Alsncak", "Taksim metro"). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. Pieces of railway lines are left out (stations stay); bus stops and fountains come last, and not at all beside a settlement of the same name and province. `primary` of a place without a name is the first part of its address, of a house its street and number. |
+| Place search | `GET /geocoding/search?q=<3–256 chars>&limit=<1–10>[&lat=<-90–90>&lng=<-180–180>]` → `{results: [{id, displayName, primary, secondary, lat, lng, province?, kind?, facilityId?}], degraded}` (debounce — tight rate tier). At most three car parks of the cities come first, when every word of the text stands in their name (any case, with or without Turkish letters, one slip in a word of five letters or more): `kind: "CAR_PARK"` with the `facilityId` for `GET /parking/facilities/{facilityId}`; a place has neither. The name of a district or quarter alone finds places only. `degraded: true`: the place provider was not asked or did not answer, and `results` holds only the car parks found, if any; the same search may work a moment later. A text that finds nothing is looked up once more with the district or quarter it means ("Alsncak", "Taksim metro"). Optional `lat`+`lng` (both or neither, plain decimals, else 400): prefer places within ~50 km of that point, usually the visible map's centre; places elsewhere still return. The server uses the point rounded to 1 decimal (~10 km); clients send it rounded the same way. Pieces of railway lines are left out (stations stay); bus stops and fountains come last, and not at all beside a settlement of the same name and province. `primary` of a place without a name is the first part of its address, of a house its street and number. |
 
 ### Moderation (user-facing)
 | Call | Endpoint |
 |---|---|
 | Report | `POST /moderation/reports` `{targetType: 'PARKING_SPOT'\|'USER'\|'MEDIA', targetId, reason, description?}` (409 `DUPLICATE_REPORT`) |
 | My reports | `GET /moderation/reports/me` → the newest 100, newest first; older ones are not listed |
-| Decisions about me | `GET /moderation/cases/me` → `[{id, reason, resolutionAction, resolvedAt, appealable, appealStatus}]`, newest first, at most 50 |
+| Decisions about me | `GET /moderation/cases/me` → `[{id, reason, resolutionAction, resolvedAt, appealable, appealStatus, targetType, spotId, appealDeadline}]`, newest first, at most 50; `spotId` is null for a decision about the account, `appealDeadline` null when there is no appeal |
 | Appeal | `POST /moderation/appeals` `{caseId, note?}` |
 
 ### Moderation (MODERATOR/ADMIN)
@@ -240,6 +244,7 @@ interface AuthResponse {
   accessTokenExpiresAt: string | null;   // ISO
   refreshTokenExpiresAt: string | null;
   refreshToken?: string | null;          // ONLY in token mode (X-Parkio-Client: mobile, no Origin or Referer)
+  csrfToken?: string;                    // ONLY for web clients, at login and refresh: send it as X-XSRF-TOKEN (§3)
   user: User;
 }
 
@@ -259,9 +264,22 @@ interface PublicSpot {
   legalStatus: LegalStatus;
   violationReasons: string[];
   status: ParkingStatus;
-  expiresAt: string; createdAt: string; updatedAt: string;   // expiresAt drives countdowns
+  expiresAt: string | null;              // null while pending, then it drives the countdown (§10, 4)
+  createdAt: string; updatedAt: string;
+  viewerOwnsSpot: boolean | null;        // whether the caller owns the spot
+  communityWarning: 'MAYBE_TAKEN'|'REPORTED_RISKY' | null;
+  rejection: SpotRejection | null;       // only for a rejected spot
+  endReason: string | null;              // 'WITHDRAWN_BY_OWNER' on an EXPIRED spot its owner took back; an open string
+  parkingSessionId: string | null;       // only for the driver whose record claimed the spot
+  claimUndoableUntil: string | null;     // ISO; until then cancelling that record re-opens the spot
 }
-interface Spot extends PublicSpot {      // owner-only extras
+interface SpotRejection {
+  code: string; message: string | null; source: string;
+  rejectedAt: string; rejectedBy: string | null;
+  policyVersion: string | null; moderatorNote: string | null;
+}
+// the owner's view: these extras, without the three fields that only the public answer has
+interface Spot extends Omit<PublicSpot, 'viewerOwnsSpot'|'parkingSessionId'|'claimUndoableUntil'> {
   ownerUserId: string; confidenceScore: number;
   verificationCount: number; filledReportCount: number;
 }
@@ -283,6 +301,7 @@ interface SmartReturnSettings {
   lastPromptDate: string | null;
   todayStatus: 'UNKNOWN'|'LEFT_BY_CAR'|'RETURN_CHECK_IN_PROGRESS'|'NOT_BY_CAR'|'CANCELLED';
   todayExpectedReturnAt: string | null;
+  // completed more than 60 min after the expected return, without a notification: too late to look for spots
   todayReturnCheckCompletedAt: string | null; todayNotificationSentAt: string | null;
   todayDate: string | null; // local day (YYYY-MM-DD) of today's answer or plan; null when not answered today
 }
@@ -293,7 +312,8 @@ interface AppNotification {
   channel: 'PUSH'|'EMAIL'|'IN_APP';
   title: string; body: string; metadata?: Record<string,string>;
   status: 'PENDING'|'SENT'|'FAILED'|'READ';
-  createdAt: string; readAt: string | null;
+  createdAt: string; // when what it tells happened; the list's order and cursor
+  readAt: string | null;
 }
 
 interface UnreadNotificationCountResponse {
@@ -308,7 +328,7 @@ interface GamificationAccessPolicy {
   userId: string; currentLevel: number; searchRadiusMeters: number; resultLimit: number;
   dailyViewLimit: number; verifiedSpotPriority: boolean; notificationPriority: boolean;
 }
-interface LeaderboardEntry { rank: number; userId: string; totalPoints: number; currentLevel: number }
+interface LeaderboardEntry { rank: number; userId: string; totalPoints: number; currentLevel: number; handle: string; isMe: boolean }
 ```
 
 (Vehicle profile note: the user-service vehicle enum is `MOTORCYCLE|SMALL_CAR|SEDAN|SUV|VAN|TRUCK` — it is a different enum from the spot's `suitableVehicleTypes`.)
@@ -333,6 +353,7 @@ export class ParkioApiError extends Error {
 
 const uuid = () => globalThis.crypto?.randomUUID?.() ??
   `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+// Exact paths: /auth/logout-all needs the access token, so its 401 refreshes like any other call.
 const REFRESH_EXEMPT = ['/auth/login', '/auth/register', '/auth/refresh-token', '/auth/logout'];
 
 export class ParkioClient {
@@ -363,7 +384,7 @@ export class ParkioClient {
     // help, and a resend would count the same password twice on the login throttle. Only the gateway's token
     // 401s (MISSING_TOKEN, INVALID_TOKEN, TOKEN_REVOKED) refresh. A wrong password on change-password or
     // account deletion is 400 CURRENT_PASSWORD_INCORRECT and never gets here.
-    if (res.status === 401 && !opts.retried && !REFRESH_EXEMPT.some(p => path.startsWith(p))
+    if (res.status === 401 && !opts.retried && !REFRESH_EXEMPT.includes(path)
         && (await res.clone().json().catch(() => null))?.code !== 'INVALID_CREDENTIALS') {
       await this.refresh();                              // single-flight
       return this.send(method, path, { ...opts, retried: true }); // same idemKey on retry
@@ -524,14 +545,14 @@ export class ParkioClient {
   // then VITE_API_BASE_URL=http://localhost:5173/api/v1 (the app does not start with a relative /api/v1)
   ```
   The proxy passes the browser's `Origin: http://localhost:5173` on, so the gateway answers `403` to every POST, PUT, PATCH and DELETE, sign-in and token refresh included. To work signed in, run the backend locally: its gateway allows `http://localhost:5173` with the `dev` profile and in the Compose stack, and `VITE_API_BASE_URL` defaults to `http://localhost:8080/api/v1`.
-- **Mobile** (`frontend/apps/mobile`): `EXPO_PUBLIC_API_BASE_URL=https://api.parkio.dev/api/v1` — this is already the production value in `eas.json`, and the release-artifact check asserts exactly this URL. Native apps have no CORS constraint.
+- **Mobile** (`frontend/apps/mobile-v2`): `EXPO_PUBLIC_API_BASE_URL=https://api.parkio.dev/api/v1` — this is already the production value in `eas.json`, and the release-artifact check asserts exactly this URL. Native apps have no CORS constraint.
 
 ## 10. Practical integration notes
 
-1. **No public demo account exists.** To get data flowing you must register a real account and complete email verification — which depends on the deployed email provider actually sending. If verification mail doesn't arrive in the hosted env, that's an operator/provider configuration issue (admins can resend or verify via the admin API).
+1. **No public demo account exists.** To get data flowing you must register a real account and complete email verification — which depends on the deployed email provider actually sending. If verification mail doesn't arrive in the hosted env, that's an operator/provider configuration issue (an administrator can send the mail again, `POST /admin/users/{id}/resend-verification`; nobody can verify an address for its owner).
 2. **A fresh account starts at Level 1:** that limits nothing on the server. No service applies the radius, result and daily view limits of a level; nearby search answers every level the same way. Both apps search the same distance at every level.
 3. **The İzmir default center** (`lat 38.4192, lng 27.1287`) is where beta spots will cluster; searching elsewhere will legitimately return empty.
-4. **Spot creation is asynchronous:** `POST /parking/spots` returns `PENDING_VALIDATION`; the Gemini gate flips it to `ACTIVE` / `PENDING_REVIEW` / `REJECTED` seconds later. Poll `GET /parking/my-spots/{id}` and design for every outcome, including the terminal `REVIEW_FAILED` (moderation never reached a verdict within its deadline, retries were exhausted, or the approval arrived after `maxPublishableAge` — show a retry/failure message, never an indefinite "pending").
+4. **Spot creation is asynchronous:** `POST /parking/spots` returns `PENDING_VALIDATION`; the photo check (`PARKIO_AI_VISION_PROVIDER`: `claude`, `gemini`, or `heuristic`, which sends every photo to a person) flips it to `ACTIVE` / `PENDING_REVIEW` / `REJECTED` seconds later. Poll `GET /parking/my-spots/{id}` and design for every outcome, including the terminal `REVIEW_FAILED` (moderation never reached a verdict within its deadline, retries were exhausted, or the approval arrived after `maxPublishableAge` — show a retry/failure message, never an indefinite "pending").
    **`expiresAt` is null while pending and is only a countdown once the spot is published.** Do not render a remaining-time value for `PENDING_VALIDATION` / `PENDING_REVIEW` or a null `expiresAt`. On a still-fresh approval the spot receives its full advertised window measured from the approval instant. Approvals past `max-publishable-age` (default 30m from creation) become `REVIEW_FAILED` rather than publishing a stale availability report.
    **Compatibility note:** `REVIEW_FAILED` is a new public enum value. Clients that deserialize `status` with a closed enum will need an update (or a tolerant fallback). First-party web/mobile clients and Zod contracts include it; external strict clients should treat unknown statuses as non-discoverable.
 5. **Photos expire:** `accessUrl` from `media-access-url` is short-lived (~5 min). Re-request instead of caching; non-owners can fetch it only while the spot is publicly visible.

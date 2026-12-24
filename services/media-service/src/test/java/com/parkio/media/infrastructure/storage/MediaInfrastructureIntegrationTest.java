@@ -3,11 +3,16 @@ package com.parkio.media.infrastructure.storage;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.parkio.media.application.AccountErasureHandler;
+import com.parkio.media.application.MediaApplicationService;
+import com.parkio.media.application.MediaVariant;
+import com.parkio.media.application.command.UploadMediaCommand;
 import com.parkio.media.application.event.UserErasureRequestedEvent;
 import com.parkio.media.application.port.MediaStoragePort.StoredObject;
+import com.parkio.media.application.result.MediaAccessUrl;
 import com.parkio.media.domain.MediaFile;
 import com.parkio.media.infrastructure.persistence.jpa.MediaFileJpaRepository;
 import com.parkio.media.infrastructure.persistence.mapper.MediaPersistenceMapper;
+import com.parkio.media.testsupport.TestImages;
 import io.minio.ListObjectsArgs;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
@@ -58,13 +63,13 @@ class MediaInfrastructureIntegrationTest {
     @Container
     static final GenericContainer<?> MINIO =
             new GenericContainer<>(DockerImageName.parse(
-                    // RELEASE.2024-09-13T20-26-02Z; same publisher digest as CI Compose.
-                    "ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c"))
+                    // RELEASE.2026-12-21T00-09-29Z; same publisher digest as CI Compose.
+                    "ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b"))
                     .withEnv("MINIO_ROOT_USER", ACCESS_KEY)
                     .withEnv("MINIO_ROOT_PASSWORD", SECRET_KEY)
                     .withCommand("server", "/data")
                     .withExposedPorts(9000)
-                    .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000));
+                    .waitingFor(Wait.forHttp("/minio/health/cluster").forPort(9000));
 
     @DynamicPropertySource
     static void configureInfrastructure(DynamicPropertyRegistry registry) {
@@ -101,6 +106,9 @@ class MediaInfrastructureIntegrationTest {
 
     @Autowired
     private MediaFileJpaRepository mediaFiles;
+
+    @Autowired
+    private MediaApplicationService media;
 
     /** The root account: prepares and inspects the store, never used by the service. */
     private static MinioClient minio;
@@ -207,6 +215,26 @@ class MediaInfrastructureIntegrationTest {
                 .isEqualTo(403);
 
         storage.delete(objectKey);
+    }
+
+    /**
+     * Whoever may see a spot gets its photo's address, so the address must not say whose photo it is.
+     * It is checked without being printed.
+     */
+    @Test
+    void theAddressOfAnUploadedPhotoDoesNotNameItsOwner() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID mediaId = media.upload(new UploadMediaCommand(owner, "image/jpeg", TestImages.photoJpeg(900, 600)))
+                .mediaId();
+
+        for (MediaVariant variant : MediaVariant.values()) {
+            MediaAccessUrl address = media.createAccessUrlForInternalCaller(mediaId, variant);
+
+            assertThat(address.variant()).isEqualTo(variant);
+            assertThat(get(address.url()).statusCode()).as("answer for the %s photo", variant).isEqualTo(200);
+            assertThat(address.url().contains(owner.toString())).as("the %s photo's address names its owner", variant)
+                    .isFalse();
+        }
     }
 
     private static HttpResponse<byte[]> get(String url) throws Exception {

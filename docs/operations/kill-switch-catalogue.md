@@ -165,6 +165,6 @@ the leave-on gate is DATA-WP-15A and is not started by this package.
 
 DATA-WP-05 adds the bounded ADMIN generation endpoint behind the existing
 `candidate-generation-enabled` switch; it adds no scheduler or new enablement
-flag. Disabling the switch removes the controller (HTTP 404) after restart.
+flag. Disabling the switch removes the controller (HTTP 404) once parking-service is recreated.
 Generation never applies links. All hosted-beta registry values remain `false`,
 and DATA-WP-05A is not started.

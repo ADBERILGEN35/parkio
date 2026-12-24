@@ -14,12 +14,8 @@ import com.parkio.media.domain.exception.MediaException;
 import com.parkio.media.infrastructure.storage.MinioMediaStorageAdapter;
 import com.parkio.media.testsupport.TestImages;
 import io.minio.BucketExistsArgs;
-import io.minio.ListObjectsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
-import io.minio.Result;
-import io.minio.messages.Item;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -70,13 +66,13 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
     @Container
     static final GenericContainer<?> MINIO =
             new GenericContainer<>(DockerImageName.parse(
-                    // RELEASE.2024-09-13T20-26-02Z; same publisher digest as CI Compose.
-                    "ghcr.io/adberilgen35/parkio/minio@sha256:efba309ba4dc89e48f37304db52a0b854c0e701ba944ca02205c4e292c1a756c"))
+                    // RELEASE.2026-12-21T00-09-29Z; same publisher digest as CI Compose.
+                    "ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b"))
                     .withEnv("MINIO_ROOT_USER", ACCESS_KEY)
                     .withEnv("MINIO_ROOT_PASSWORD", SECRET_KEY)
                     .withCommand("server", "/data")
                     .withExposedPorts(9000)
-                    .waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000));
+                    .waitingFor(Wait.forHttp("/minio/health/cluster").forPort(9000));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -104,12 +100,15 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
     @Autowired private MinioClient minio;
     @Autowired private JdbcTemplate jdbc;
     @MockitoSpyBean private MinioMediaStorageAdapter storage;
+    /** What this test's uploads stored. */
+    private BucketWatch stored;
 
     @BeforeEach
     void ensureBucketExists() throws Exception {
         if (!minio.bucketExists(BucketExistsArgs.builder().bucket(BUCKET).build())) {
             minio.makeBucket(MakeBucketArgs.builder().bucket(BUCKET).build());
         }
+        stored = BucketWatch.start(minio, BUCKET);
     }
 
     @Test
@@ -150,7 +149,7 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
 
         assertThat(again.mediaId()).isEqualTo(first.mediaId());
         assertThat(again.created()).isFalse();
-        assertThat(objectsOf(owner)).hasSize(1);
+        assertThat(stored.added()).hasSize(1);
         // The database itself refuses a second live row for this owner and checksum.
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO media_files (id, owner_user_id, bucket_name, object_key, content_type, file_size,
@@ -200,7 +199,7 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
                 .isOne();
-        assertThat(objectsOf(owner)).hasSize(1);
+        assertThat(stored.added()).hasSize(1);
     }
 
     /**
@@ -249,16 +248,7 @@ class MediaDuplicateChecksumScopePostgresMinioIT {
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_files WHERE owner_user_id = ?", Long.class, owner))
                 .isEqualTo(DAILY_LIMIT);
-        assertThat(objectsOf(owner)).hasSize(1);
-    }
-
-    private List<String> objectsOf(UUID owner) throws Exception {
-        List<String> objects = new ArrayList<>();
-        for (Result<Item> object : minio.listObjects(ListObjectsArgs.builder().bucket(BUCKET)
-                .prefix(MediaApplicationService.objectKeyPrefix(owner)).recursive(true).build())) {
-            objects.add(object.get().objectName());
-        }
-        return objects;
+        assertThat(stored.added()).hasSize(1);
     }
 
     private List<String> checksumsOf(UUID owner) {

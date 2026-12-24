@@ -125,8 +125,9 @@ export interface PublicSpot {
    */
   parkingSessionId?: string | null;
   /**
-   * Until when (an ISO-8601 instant, exclusive) cancelling that record takes the claim back and reopens
-   * the spot; only for the claimer, like `parkingSessionId`. Null when an undo can no longer reopen it.
+   * Until when (an ISO-8601 instant, exclusive) ending that record, by cancel or by complete, takes the
+   * claim back and reopens the spot; only for the claimer, like `parkingSessionId`. Null when an undo can
+   * no longer reopen it.
    */
   claimUndoableUntil?: string | null;
   /**
@@ -134,6 +135,23 @@ export interface PublicSpot {
    * without a user, absent from an older server (then find out as before). Never says who the owner is.
    */
   viewerOwnsSpot?: boolean | null;
+  /**
+   * Why an `EXPIRED` spot ended before its time; null for every other spot, absent from an older server.
+   * Only the owner and moderators get an answer about a withdrawn spot. An open string, so a newer server
+   * can add values: read it with {@link isWithdrawnByOwner} and treat a value this build does not know as
+   * an ordinary end.
+   */
+  endReason?: string | null;
+}
+
+/** Mirrors parking-service `SpotEndReason`. */
+export const SPOT_END_REASONS = ['WITHDRAWN_BY_OWNER'] as const;
+
+export type SpotEndReason = (typeof SPOT_END_REASONS)[number];
+
+/** Whether its owner took the spot back (`POST /parking/spots/{id}/withdraw`). */
+export function isWithdrawnByOwner(spot: Pick<PublicSpot, 'endReason'>): boolean {
+  return spot.endReason === 'WITHDRAWN_BY_OWNER';
 }
 
 /** Mirrors parking-service's community warning on a spot answer, public or in the owner's view. */
@@ -287,7 +305,7 @@ export interface StartParkingSessionRequest {
   estimatedFee?: ParkingMoney | null;
 }
 
-/** What cancelling a parking record that claimed a spot did to that spot. */
+/** What ending a parking record that claimed a spot, inside the undo window, did to that spot. */
 export const CLAIM_UNDO_RESULTS = ['SPOT_REOPENED', 'SPOT_STAYS_TAKEN'] as const;
 
 export type ClaimUndoResult = (typeof CLAIM_UNDO_RESULTS)[number];
@@ -309,12 +327,13 @@ export interface ParkingSessionResponse {
   /** The community spot this record was started by claiming; null or absent otherwise. */
   spotId?: string | null;
   /**
-   * While ACTIVE: until when (an ISO-8601 instant, exclusive) cancelling this record takes the claim
-   * back and reopens the spot; a past instant means the window has closed; null when it cannot.
+   * While ACTIVE: until when (an ISO-8601 instant, exclusive) ending this record, by cancel or by
+   * complete, takes the claim back and reopens the spot; a past instant means the window has closed; null
+   * when it cannot. A complete before it is answered `CANCELLED` with a `claimUndoResult`.
    */
   claimUndoableUntil?: string | null;
   /**
-   * For a cancelled record of a claim: whether cancelling reopened the spot; null for any other
+   * For a cancelled record of a claim: whether ending it reopened the spot; null for any other
    * record. A value this build does not know is read as null.
    */
   claimUndoResult?: ClaimUndoResult | null;

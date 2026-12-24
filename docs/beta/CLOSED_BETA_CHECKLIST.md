@@ -1,12 +1,8 @@
 # Parkio Closed Beta — Checklist
 
-Operational checklist for running the Parkio closed beta with 5–10 testers on a
-**local** stack. Full step-by-step commands live in
-[`docker/BETA_RUNBOOK.md`](../../docker/BETA_RUNBOOK.md); this page is the
-condensed go/no-go list.
-
-> This is a **local development** beta — not a hosted environment. Each tester runs
-> the full stack on their own machine, or a maintainer shares a screen / single host.
+> **History: the plan of June 2026 for 5–10 testers who each run the stack on their own machine.** Parkio runs at
+> https://app.parkio.dev today, with registration closed. For a local stack use
+> [`docker/BETA_RUNBOOK.md`](../../docker/BETA_RUNBOOK.md); this page is only the short list to it.
 
 ---
 
@@ -18,15 +14,15 @@ Do this once before inviting testers, on a clean checkout:
 - [ ] `docker/.env` created from `.env.example` and `PARKIO_JWT_PRIVATE_KEY_PEM` set
       (see runbook §2). `.env` is git-ignored — never commit it.
 - [ ] `.env` contains the `POSTGRES_AIVALIDATION_*` block (older copies predate it).
-- [ ] Infra boots healthy: `docker compose up -d` → `docker compose ps` all `healthy`.
-- [ ] Apps boot: `docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build`;
-      no container stuck `Restarting`.
+- [ ] Infra and apps boot healthy with the commands of runbook §3 (Docker Desktop needs
+      `--scale node-exporter=0`); no container stuck `Restarting`.
+- [ ] The test accounts exist (runbook §6): registration is closed by default.
 - [ ] Gateway health: `curl http://localhost:8080/actuator/health` → `{"status":"UP"}`.
 - [ ] JWKS via gateway: `curl http://localhost:8080/api/v1/auth/.well-known/jwks.json`
       returns a `keys` array.
 - [ ] MinIO bucket ready: `docker logs parkio-minio-setup` shows `bucket 'parkio-media' ready`.
 - [ ] Frontend runs: `cd frontend && pnpm install && pnpm dev` → <http://localhost:5173>.
-- [ ] Manual happy-path passes once (register → upload → create → photo → verify/claim).
+- [ ] Manual happy-path passes once (login → upload → create → approve → photo → verify/claim).
 - [ ] (Optional) `pnpm test`, `pnpm e2e`, `pnpm build` all green.
 - [ ] Decide how testers connect: each runs locally, or you share one host (note the
       `host.docker.internal` photo caveat below if remote).
@@ -50,17 +46,8 @@ Do this once before inviting testers, on a clean checkout:
 
 ## 4. Smoke checklist (each tester, ~20–30 min)
 
-1. [ ] Register a new account.
-2. [ ] Wait 1–5 s (async profile provisioning).
-3. [ ] Login.
-4. [ ] Profile / Impact Hub loads.
-5. [ ] Map loads; geolocation or manual coordinates.
-6. [ ] Upload a photo + create a spot (use a unique image).
-7. [ ] Spot detail opens and the photo renders.
-8. [ ] Nearby search finds the new spot.
-9. [ ] Second account: verify + claim the spot.
-10. [ ] Gamification points update.
-11. [ ] (If granted MODERATOR/ADMIN) `/moderation` and `/analytics` open.
+The steps are in the runbook, §4: sign in, look at profile and map, create a spot, approve it as the moderator,
+see its photo, then verify and claim it with a second account.
 
 ## 5. Known caveats (expected — not bugs)
 
@@ -71,7 +58,6 @@ Do this once before inviting testers, on a clean checkout:
 - **First build slow:** ~5–6 min (10 Java services compile in Docker).
 - **OpenStreetMap tiles** need internet.
 - **Fresh DB = empty map:** create a spot first.
-- **ai-validation-service** advisory data is empty until events flow; does not block the loop.
 
 ## 6. Rollback / cleanup
 

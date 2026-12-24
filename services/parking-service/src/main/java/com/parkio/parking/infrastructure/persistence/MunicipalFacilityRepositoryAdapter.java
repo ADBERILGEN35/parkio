@@ -11,10 +11,14 @@ import com.parkio.parking.externalsource.osm.OsmDisplayLabelPolicy;
 import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -49,12 +53,7 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
             UUID id = existing.get().id();
             boolean changed = !value.rawRecordHash().equals(existing.get().hash());
             List<OtherLink> others = otherActiveLinks(id, sourceId, value.externalId());
-            MunicipalAccessClassification access = value.accessClassification();
-            for (OtherLink other : others) {
-                if (MunicipalSourceIdentity.isOsm(other.sourceKey())) {
-                    access = CanonicalFieldPrecedencePolicy.preferAccess(access, OsmAccessMapper.map(other.accessTag()));
-                }
-            }
+            MunicipalAccessClassification access = access(value, others);
             if (others.stream().anyMatch(other -> CanonicalFieldPrecedencePolicy.rank(other.sourceKey())
                     > CanonicalFieldPrecedencePolicy.rank(other.importingSourceKey()))) {
                 // The car park keeps the values of the source that goes before. Only a stricter access is taken over
@@ -98,22 +97,105 @@ public class MunicipalFacilityRepositoryAdapter implements MunicipalFacilityRepo
         return new Upserted(id, true, true, true);
     }
 
-    private record OtherLink(String sourceKey, String accessTag, String importingSourceKey) {}
+    /** The values of a car park that an upsert writes. */
+    private record Shown(String operatorName, String facilityType, String displayName, String addressText,
+                         double latitude, double longitude, Integer capacityTotal, String access) {}
 
-    /** The other active source links of a car park, with the access an OSM one states. */
-    private List<OtherLink> otherActiveLinks(UUID facilityId, UUID sourceId, String externalId) {
-        return jdbc.sql("""
-                SELECT s.source_key,
-                       CASE WHEN left(btrim(l.source_metadata_json),1)='{'
-                            THEN l.source_metadata_json::json->'tags'->>'access' END,
-                       importing.source_key
+    private record LinkedCarPark(String externalId, Linked linked, Shown shown) {}
+
+    @Override
+    public Map<String, Linked> lockUnchanged(UUID sourceId, Collection<NormalizedMunicipalFacility> feed) {
+        // The links on their own first, and in id order, as a reviewed link accept takes them; what they lead to is
+        // read in statements that start after the wait. See upsert.
+        String locked = jdbc.sql("""
+                SELECT id FROM municipal_facility_source_links
+                WHERE source_id=:sourceId AND active=true
+                ORDER BY id
+                FOR UPDATE
+                """).param("sourceId", sourceId).query(String.class).list()
+                .stream().collect(Collectors.joining(",", "{", "}"));
+        List<LinkedCarPark> carParks = jdbc.sql("""
+                SELECT l.external_id, f.id, l.id, l.raw_record_hash, f.operator_name, f.facility_type, f.display_name,
+                       f.address_text, f.latitude, f.longitude, f.capacity_total, f.access_classification
                 FROM municipal_facility_source_links l
-                JOIN municipal_data_sources s ON s.id=l.source_id
-                JOIN municipal_data_sources importing ON importing.id=:sourceId
+                JOIN municipal_parking_facilities f ON f.id=l.facility_id AND f.active=true
+                WHERE l.id = ANY (CAST(:locked AS uuid[]))
+                """).param("locked", locked)
+                .query((rs, row) -> new LinkedCarPark(rs.getString(1),
+                        new Linked(rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4)),
+                        new Shown(rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getDouble(9),
+                                rs.getDouble(10), rs.getObject(11, Integer.class), rs.getString(12)))).list();
+        if (carParks.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<OtherLink>> others = otherActiveLinks(sourceId, locked);
+        Map<String, List<NormalizedMunicipalFacility>> records =
+                feed.stream().collect(Collectors.groupingBy(NormalizedMunicipalFacility::externalId));
+        Map<String, Linked> unchanged = new HashMap<>();
+        for (LinkedCarPark carPark : carParks) {
+            List<NormalizedMunicipalFacility> listed = records.getOrDefault(carPark.externalId(), List.of());
+            Linked linked = carPark.linked();
+            List<OtherLink> shared = others.getOrDefault(linked.facilityId(), List.of());
+            if (listed.size() != 1
+                    || shared.stream().anyMatch(other -> other.sourceKey().equals(other.importingSourceKey()))) {
+                continue;
+            }
+            NormalizedMunicipalFacility value = listed.getFirst();
+            Shown written = new Shown(value.operatorName(), value.facilityType().name(), value.displayName(),
+                    value.addressText(), value.latitude(), value.longitude(), value.capacityTotal(),
+                    access(value, shared).name());
+            if (written.equals(carPark.shown())) {
+                unchanged.put(carPark.externalId(), linked);
+            }
+        }
+        return unchanged;
+    }
+
+    private record OtherLink(UUID facilityId, String sourceKey, String accessTag, String importingSourceKey) {}
+
+    /** The access a write of {@code value} gives its car park: an OSM link of it has a say too. */
+    private static MunicipalAccessClassification access(NormalizedMunicipalFacility value, List<OtherLink> others) {
+        MunicipalAccessClassification access = value.accessClassification();
+        for (OtherLink other : others) {
+            if (MunicipalSourceIdentity.isOsm(other.sourceKey())) {
+                access = CanonicalFieldPrecedencePolicy.preferAccess(access, OsmAccessMapper.map(other.accessTag()));
+            }
+        }
+        return access;
+    }
+
+    /** A source link next to the importing source, with the access an OSM one states. */
+    private static final String OTHER_LINKS_SQL = """
+            SELECT l.facility_id, s.source_key,
+                   CASE WHEN left(btrim(l.source_metadata_json),1)='{'
+                        THEN l.source_metadata_json::json->'tags'->>'access' END,
+                   importing.source_key
+            FROM municipal_facility_source_links l
+            JOIN municipal_data_sources s ON s.id=l.source_id
+            JOIN municipal_data_sources importing ON importing.id=:sourceId
+            """;
+
+    private static OtherLink otherLink(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new OtherLink(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4));
+    }
+
+    /** The other active source links of a car park. */
+    private List<OtherLink> otherActiveLinks(UUID facilityId, UUID sourceId, String externalId) {
+        return jdbc.sql(OTHER_LINKS_SQL + """
                 WHERE l.facility_id=:facilityId AND l.active=true
                   AND NOT (l.source_id=:sourceId AND l.external_id=:externalId)
                 """).param("facilityId", facilityId).param("sourceId", sourceId).param("externalId", externalId)
-                .query((rs, row) -> new OtherLink(rs.getString(1), rs.getString(2), rs.getString(3))).list();
+                .query(MunicipalFacilityRepositoryAdapter::otherLink).list();
+    }
+
+    /** The same for the car parks that these links of the source lead to, by car park. */
+    private Map<UUID, List<OtherLink>> otherActiveLinks(UUID sourceId, String links) {
+        return jdbc.sql(OTHER_LINKS_SQL + """
+                JOIN municipal_facility_source_links own ON own.facility_id=l.facility_id AND own.id<>l.id
+                WHERE own.id = ANY (CAST(:links AS uuid[])) AND l.active=true
+                """).param("sourceId", sourceId).param("links", links)
+                .query(MunicipalFacilityRepositoryAdapter::otherLink).list()
+                .stream().collect(Collectors.groupingBy(OtherLink::facilityId));
     }
 
     @Override

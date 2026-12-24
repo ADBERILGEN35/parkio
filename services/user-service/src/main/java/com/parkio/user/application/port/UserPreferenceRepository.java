@@ -14,7 +14,8 @@ public interface UserPreferenceRepository {
 
     Optional<UserPreference> findByUserProfileId(UUID userProfileId);
 
-    List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, int limit);
+    /** In the order of the profile ids, behind {@code afterProfileId}; {@code null} begins at the front. */
+    List<UserPreference> claimDueSmartReturnPrompts(LocalDate promptDate, UUID afterProfileId, int limit);
 
     /**
      * Never a plan of a local day before {@code today}: an earlier day's plan is never checked (#717).

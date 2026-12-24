@@ -24,6 +24,7 @@ class MediaComposeDefaultsTest {
     @ParameterizedTest
     @CsvSource({
             "PARKIO_MEDIA_MIN_IMAGE_SHORT_EDGE, 480",
+            "PARKIO_MEDIA_UPLOAD_HOURLY_ATTEMPTS, 30",
             "PARKIO_MEDIA_UNATTACHED_CLEANUP_ENABLED, true",
             "PARKIO_MEDIA_UNATTACHED_CLEANUP_DRY_RUN, true",
             "PARKIO_MEDIA_UNATTACHED_CLEANUP_RETENTION, P3D",
