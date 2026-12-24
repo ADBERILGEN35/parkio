@@ -2,7 +2,9 @@ package com.parkio.parking.presentation;
 
 import com.parkio.parking.application.MunicipalTwins;
 import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
+import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
+import com.parkio.parking.externalsource.MunicipalOpeningHours;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.izelman.IzelmanSourceKeys;
 import java.time.Instant;
@@ -44,7 +46,8 @@ public class RoadsideParkingController {
         // The app draws these streets on the signed-in map, which always shows İZUM.
         Set<UUID> withheld = twins.reviewed(lat, lng, radiusMeters, Set.of(MunicipalSourceIdentity.IZUM)).streets();
         return jdbc.sql("SELECT s.id,s.display_name,s.district,s.neighborhood,s.address_or_description,"
-                        + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.source_content_at "
+                        + "s.latitude,s.longitude,s.capacity_total,s.source_age_classification,s.source_content_at,"
+                        + "s.opening_hours_json "
                         + "FROM municipal_roadside_segments s "
                         + "WHERE s.active=true AND s.publication_status='PUBLISHED' "
                         + "AND EXISTS ("
@@ -62,6 +65,7 @@ public class RoadsideParkingController {
                 .param("withheld", withheld)
                 .query((rs, row) -> {
                     java.sql.Timestamp contentAt = rs.getTimestamp("source_content_at");
+                    var hours = MunicipalHoursAndFeesPolicy.ofStreet(rs.getString("opening_hours_json"));
                     return new RoadsideView(
                         rs.getObject("id", UUID.class),
                         MunicipalDisplayNamePolicy.displayName(IzelmanSourceKeys.ROADSIDE, null,
@@ -72,7 +76,8 @@ public class RoadsideParkingController {
                         (Integer) rs.getObject("capacity_total"), null, rs.getString("source_age_classification"),
                         "Izmir Metropolitan Municipality / IZELMAN A.S.", true, null,
                         MunicipalListDatePolicy.listDate(IzelmanSourceKeys.ROADSIDE,
-                                contentAt == null ? null : contentAt.toInstant()));
+                                contentAt == null ? null : contentAt.toInstant()),
+                        hours.openingHours(), hours.aroundTheClock());
                 }).list();
     }
 
@@ -84,5 +89,5 @@ public class RoadsideParkingController {
             UUID id, String displayName, String district, String neighborhood, String address,
             double latitude, double longitude, Integer capacityTotal, Integer availableSpaces,
             String sourceAgeClassification, String attribution, boolean legalStatusUnknown, Instant updatedAt,
-            LocalDate sourceListDate) {}
+            LocalDate sourceListDate, MunicipalOpeningHours openingHours, Boolean openAroundTheClock) {}
 }

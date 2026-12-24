@@ -357,6 +357,29 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         assertThat(municipal.findById(punta)).isPresent();
     }
 
+    /** Two rows add "closed on Sundays" to their address: the city names a day with other hours. */
+    @Test
+    void everyRowOfTheCityListsTellsItsHours() {
+        assumeOfficialPresent();
+        for (String key : EXPECTED_RAW.keySet()) {
+            assertThat(importService.importConfigured(key, false).status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        }
+        List<FacilityView> carParks = jdbc.queryForList(
+                        "SELECT facility_id FROM municipal_facility_source_links WHERE active", UUID.class).stream()
+                .map(id -> municipal.findById(id).orElseThrow()).toList();
+
+        assertThat(carParks).hasSize(51).allSatisfy(row ->
+                assertThat(row.facts().hoursAndFees().aroundTheClock()).as(row.displayName()).isNotNull());
+        assertThat(carParks).filteredOn(row -> row.facts().hoursAndFees().openingHours() == null
+                        && !row.facts().hoursAndFees().aroundTheClock())
+                .extracting(FacilityView::displayName)
+                .containsExactlyInAnyOrder("Mimar Kemalettin Katlı", "Yenişehir Gıda Çarşısı");
+        assertThat(roadside.nearby(38.4320, 27.1200, 5_000, 50)).hasSize(48).allSatisfy(street -> {
+            assertThat(street.openingHours()).as(street.displayName()).isNotNull();
+            assertThat(street.openAroundTheClock()).isFalse();
+        });
+    }
+
     private PublicExploreQueryService.DiscoveryResult everything() {
         return explore.discover(new PublicExploreQueryService.DiscoveryQuery(38.4320, 27.1200, 5_000, 6));
     }

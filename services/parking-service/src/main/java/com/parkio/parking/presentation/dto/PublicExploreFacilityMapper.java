@@ -29,6 +29,10 @@ public final class PublicExploreFacilityMapper {
                         ? "UNKNOWN"
                         : view.accessClassification().name(),
                 view.facts().openState(),
-                view.facts().listDate());
+                view.facts().listDate(),
+                view.facts().hoursAndFees().openingHours(),
+                view.facts().hoursAndFees().aroundTheClock(),
+                view.facts().hoursAndFees().paid(),
+                view.facts().hoursAndFees().firstFreeMinutes());
     }
 }

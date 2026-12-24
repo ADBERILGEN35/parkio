@@ -3,6 +3,8 @@ package com.parkio.parking.application.port;
 import com.parkio.parking.externalsource.MunicipalAccessClassification;
 import com.parkio.parking.externalsource.MunicipalDisplayNamePolicy;
 import com.parkio.parking.externalsource.MunicipalFacilityType;
+import com.parkio.parking.externalsource.MunicipalHoursAndFees;
+import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
@@ -88,6 +90,13 @@ public interface MunicipalFacilityRepository {
         public LocalDate listDateOf(String sourceKey) {
             return sourceRecord != null && sourceRecord.sourceKey().equals(sourceKey)
                     ? MunicipalListDatePolicy.listDate(sourceKey, sourceRecord.contentAt()) : null;
+        }
+
+        /** Hours and words about paying, when the row is read from {@code sourceKey}. */
+        public MunicipalHoursAndFees hoursAndFeesOf(String sourceKey) {
+            return sourceRecord != null && sourceRecord.sourceKey().equals(sourceKey)
+                    ? MunicipalHoursAndFeesPolicy.stated(sourceKey, sourceRecord.metadataJson(), addressText)
+                    : MunicipalHoursAndFees.NONE;
         }
     }
 

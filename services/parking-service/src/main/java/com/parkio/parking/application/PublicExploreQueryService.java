@@ -283,7 +283,8 @@ public class PublicExploreQueryService {
                 facility.accessClassification() == null
                         ? MunicipalAccessClassification.UNKNOWN
                         : facility.accessClassification(),
-                new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishingKey)));
+                new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishingKey),
+                        facility.hoursAndFeesOf(publishingKey)));
     }
 
     static FacilityView projectRoadside(RoadsideDiscoveryQueryPort.RoadsideSegment segment) {
