@@ -32,9 +32,24 @@
 5. A sigstore/cosign-installer step names the cosign version of scripts/lib/cosign-pin.env in
    `cosign-release`. Without it the installer's own default signs and verifies, and a bump of the
    installer changes that version silently.
+6. No container gets the Docker socket. Whoever holds it is root on the runner, so a scanner could
+   change the image that the job saves or pushes after the scan. A scanner reads the file that
+   `docker save` wrote.
+7. Trivy comes from .github/actions/trivy-image, whose Dockerfile pins it by version and digest. That
+   file is the only one that Dependabot can move, so nothing else names the image. `docker pull` may,
+   because it starts nothing.
+8. In a workflow that a pull request triggers, no job or step reads a secret other than GITHUB_TOKEN,
+   and no job runs in a deployment environment. Dependabot's pull requests get such a secret empty, so
+   the job can only fail there, and the code of every other pull request could read it. A job or step
+   whose `if:` has the && term `github.event_name == '<another event>'`, or the guard of rule 4, may.
+9. A workflow with more than one job grants no write permission at its top. The jobs that run the build's
+   plugins and tests could use it too; the job that needs it names it.
+
+Rules 6 and 7 read every value of a workflow except names and comment lines in scripts. Scripts called
+from a step are not traced.
 
 The composite actions in this repository (.github/actions/**/action.yml and action.yaml) are held to
-rules 1, 2, 3 and 5 like a job, and a docker action there to rule 1 for its image. A step may use a
+every rule except 4, 8 and 9 like a job, and a docker action there to rule 1 for its image. A step may use a
 local action from .github/actions only, and a job a local workflow from .github/workflows only, because
 nothing checks one that lies elsewhere.
 
@@ -71,10 +86,17 @@ GRADLE_WRAPPER = re.compile(r"(?<![\w-])(?:[\w.$/{}-]*/)?(?:gradlew(?:\.bat)?|im
 CHMOD = re.compile(r"\bchmod\b[^;&|\n]*")
 GRADLE_PATH = re.compile(r"(?:^|[/\\])\.gradle(?:[/\\]|$)")
 COSIGN_INSTALLER = "sigstore/cosign-installer"
+DOCKER_SOCKET = re.compile(r"\bdocker\.sock\b")
+# The image's name on Docker Hub and on GHCR, but not GHCR's packages with the databases (trivy-db).
+TRIVY_IMAGE = re.compile(r"\baquasec(?:urity)?/trivy(?![\w-])", re.I)
+TRIVY_PIN = re.compile(r"^aquasec/trivy:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
+DOCKER_PULL = re.compile(r"\bdocker\s+(?:image\s+)?pull\b[^;&|\n]*")
 PULL_REQUEST_GUARD = "github.event_name != 'pull_request'"
 # The guard as and_terms() returns it: without blanks and in lower case (GitHub compares strings and
 # context names without regard to case), in either operand order.
 GUARD_TERMS = {"github.event_name!='pull_request'", "'pull_request'!=github.event_name"}
+OTHER_EVENT = re.compile(r"^(?:github\.event_name=='(?!pull_request)\w+'|'(?!pull_request)\w+'==github\.event_name)$")
+SECRET = re.compile(r"(?<![.\w])secrets\b(?!\s*\.\s*github_token\b)", re.I)
 
 
 def action_problem(uses: str, local: str = "./.github/actions/") -> str | None:
@@ -101,6 +123,63 @@ def cosign_problem(step: dict) -> str | None:
     named, pinned = inputs.get("cosign-release"), cosign_version()
     return None if named == pinned else (
         f"cosign-release is {named or 'not set'}, but scripts/lib/cosign-pin.env pins {pinned}")
+
+
+def trivy_pin_problem(dockerfile: str) -> str | None:
+    images = re.findall(r"^\s*FROM\s+(.*?)\s*$", dockerfile, re.M | re.I)
+    return None if len(images) == 1 and TRIVY_PIN.match(images[0]) else (
+        f"needs one FROM line, aquasec/trivy:<version>@sha256:<digest>, but has {images or 'none'}")
+
+
+def excludes_pull_requests(condition: object) -> bool:
+    terms = and_terms(condition)
+    return bool(GUARD_TERMS & terms) or any(OTHER_EVENT.match(term) for term in terms)
+
+
+def values(part: object) -> list[str]:
+    if isinstance(part, dict):
+        return [text for key, item in part.items() if key != "name" for text in values(item)]
+    if isinstance(part, list):
+        return [text for item in part for text in values(item)]
+    return [str(part)]
+
+
+def container_problems(part: dict, without: str = "") -> list[str]:
+    """Rules 6 and 7 for a workflow without its jobs, a job without its steps, or a step."""
+    lines = [line for text in values({key: item for key, item in part.items() if key != without})
+             for line in text.splitlines() if not line.lstrip().startswith("#")]
+    problems = []
+    if any(DOCKER_SOCKET.search(line) for line in lines):
+        problems.append("gives a container the Docker socket, which is root on the runner; a scanner reads the file "
+                        "that `docker save` wrote (trivy image --input)")
+    if any(TRIVY_IMAGE.search(DOCKER_PULL.sub("", line)) for line in lines):
+        problems.append("names the Trivy image; use ./.github/actions/trivy-image, which pins it by digest and sets "
+                        "TRIVY_IMAGE")
+    return problems
+
+
+def secret_problems(part: dict, without: str = "") -> list[str]:
+    """Rule 8 for the same three parts, where a pull request runs them."""
+    expressions = [match.group(1) for text in values({key: item for key, item in part.items() if key != without})
+                   for match in EXPRESSION.finditer(text)]
+    found = []
+    if any(SECRET.search(expression) for expression in expressions) or part.get("secrets") == "inherit":
+        found.append("reads a secret")
+    if part.get("environment"):
+        found.append("runs in a deployment environment")
+    return [f"{what} on pull requests: Dependabot's get none, and the code of the others could read it; use a "
+            "synthetic value, or keep it to another event with the && term github.event_name == 'workflow_dispatch'"
+            for what in found]
+
+
+def token_problem(workflow: dict) -> str | None:
+    granted, jobs = workflow.get("permissions"), len(workflow.get("jobs") or {})
+    if isinstance(granted, dict):
+        granted = ", ".join(f"{scope}: write" for scope, level in granted.items() if level == "write")
+    elif granted != "write-all":
+        granted = None
+    return f"gives all {jobs} jobs {granted}; name it in the `permissions:` of the job that needs it" \
+        if granted and jobs > 1 else None
 
 
 def script_problems(text: str) -> list[str]:
@@ -194,12 +273,21 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
     pull_requests = triggered_by_pull_requests(workflow)
     if isinstance(default_shell(workflow), str):
         problems.extend(f"{name}: defaults.run.shell: {problem}" for problem in script_problems(default_shell(workflow)))
+    problems.extend(f"{name}: {problem}" for problem in container_problems(workflow, without="jobs"))
+    if token_problem(workflow):
+        problems.append(f"{name}: {token_problem(workflow)}")
+    if pull_requests:
+        problems.extend(f"{name}: {problem}" for problem in secret_problems(workflow, without="jobs"))
     for job_id, job in (workflow.get("jobs") or {}).items():
         if not isinstance(job, dict):
             continue
+        on_pull_requests = pull_requests and not excludes_pull_requests(job.get("if"))
         if isinstance(default_shell(job), str):
             problems.extend(f"{name}: {job_id}: defaults.run.shell: {problem}"
                             for problem in script_problems(default_shell(job)))
+        problems.extend(f"{name}: {job_id}: {problem}" for problem in container_problems(job, without="steps"))
+        if on_pull_requests:
+            problems.extend(f"{name}: {job_id}: {problem}" for problem in secret_problems(job, without="steps"))
         if isinstance(job.get("uses"), str):
             problem = action_problem(job["uses"], local="./.github/workflows/")
             if problem:
@@ -220,6 +308,9 @@ def check_workflow(name: str, workflow: dict) -> list[str]:
             for key in ("run", "shell"):
                 if isinstance(step.get(key), str):
                     problems.extend(f"{label}: {key}: {problem}" for problem in script_problems(step[key]))
+            problems.extend(f"{label}: {problem}" for problem in container_problems(step))
+            if on_pull_requests and not excludes_pull_requests(step.get("if")):
+                problems.extend(f"{label}: {problem}" for problem in secret_problems(step))
             uses = step.get("uses")
             script = (step.get("with") or {}).get("script") if isinstance(step.get("with"), dict) else None
             if isinstance(uses, str) and uses.split("@")[0].strip().lower() == "actions/github-script" \
@@ -235,7 +326,8 @@ def check_action(name: str, action: dict) -> list[str]:
     if isinstance(image, str) and image.startswith("docker://"):
         problem = action_problem(image)
         problems = [f"{name}: runs.image: {problem}"] if problem else []
-    return problems + check_workflow(name, {"jobs": {"runs": {"steps": runs.get("steps")}}})
+    problems.extend(f"{name}: {problem}" for problem in container_problems(action, without="runs"))
+    return problems + check_workflow(name, {"jobs": {"runs": runs}})
 
 
 def main(argv: list[str]) -> int:
@@ -244,6 +336,10 @@ def main(argv: list[str]) -> int:
         path for pattern in ("workflows/*.yml", "workflows/*.yaml", "actions/**/action.yml", "actions/**/action.yaml")
         for path in github.glob(pattern))
     problems = []
+    if not argv:
+        pin = github / "actions" / "trivy-image" / "Dockerfile"
+        problem = trivy_pin_problem(pin.read_text(encoding="utf-8") if pin.is_file() else "")
+        problems = [f"trivy-image/Dockerfile: {problem}"] if problem else []
     actions = 0
     for path in paths:
         content = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -257,7 +353,8 @@ def main(argv: list[str]) -> int:
         return 1
     print(f"Workflow security check passed: {len(paths) - actions} workflow(s) and {actions} composite action(s); "
           "third-party actions pinned, no input or event field substituted into a script, Java set up before every "
-          "Gradle step, no Gradle cache saved on a pull request, cosign at its pinned version.")
+          "Gradle step, no Gradle cache saved on a pull request, cosign at its pinned version, no container with the "
+          "Docker socket, Trivy from its pin, no secret read on a pull request, write rights by job only.")
     return 0
 
 

@@ -22,6 +22,24 @@ Facility rows are official off-street inventory. Roadside rows are either `POINT
 Neither inventory type supplies occupancy and `availableSpaces` is always unknown.
 İZUM remains the only municipal live-occupancy source.
 
+The answers date these rows by the city's list: `sourceListDate` is the day of the source content time
+(`municipal_data_sources.source_content_at` for car parks, the segment's own `source_content_at` for streets),
+never the time of the import. A street has no reading time: `updatedAt` of `GET /parking/roadside/nearby` and
+`dataUpdatedAt` of a street in Public Explore are null.
+
+The two times of a row go out as `openingHours`, and as `openAroundTheClock: true` for 00:00 to 24:00. Two car
+parks add `PAZAR GÜNLERİ KAPALI` (closed on Sundays) in `EK_BILGI`: the city names a day with other hours, so the
+answers carry none for them. After a new list, look for other notes about days in that column.
+
+The lists have no column for who may use a car park. Every car park behind a barrier is for subscribers
+(`RESTRICTED`), and one car park of the other lists says so in `EK_BILGI`: Göztepe Katlı, `ABONE OTOPARKI`. The
+city's tariff list agrees: these two entries have a price by the month and none by the hour. `IzelmanAccessPolicy`
+reads the note at the import, and once more when a row is read, because rows from an earlier import say `PUBLIC`.
+All other car parks are `PUBLIC`. After a new list, look for other notes about who may use a car park, too.
+
+A published street has a detail like a car park: `GET /parking/facilities/{id}` answers for its id under the
+same conditions as the lists, so no row leads to "not found".
+
 Tariff bands preserve decimal amounts and source text. Without explicit validity
 evidence, a tariff is `UNKNOWN`; aged-out material is `HISTORICAL`. Neither may be
 presented as a current guaranteed price.
@@ -29,6 +47,12 @@ presented as a current guaranteed price.
 CSV parsing supports UTF-8, UTF-8 BOM, and Windows-1254, detects comma/semicolon from
 the header, and rejects formula-like cells. External IDs hash dataset key, normalized
 name, six-decimal coordinates, and district.
+
+The database keeps the name as the list writes it ("KONAK KATLI", "H"), because the ids are
+built from it and a corrected row finds its car park by it. Answers carry the name people read,
+made by `MunicipalDisplayNamePolicy` when a row is read: "Konak Katlı", "Mustafa Kemal Sahil
+Bulvarı, H bloğu". `src/test/resources/fixtures/municipal/izelman/display-names.txt` lists all
+99 names of the four lists beside each other; look through it after a new list.
 
 ## Flags and operator procedure
 

@@ -65,7 +65,7 @@ branch** by a portable manifest, and some by a signed attestation:
    step failed every image job of v1.0.0-rc4 and was skipped after that while this one was private.
    The next publishing release is the first proof. If the step fails then, the images are already
    pushed and signed, and no draft release is made.
-3. **SBOM files (off).** Three steps, one in `release.yml` and two in `supply-chain.yml`, would
+3. **SBOM files (off).** The job `attest-sboms`, in `release.yml` and in `supply-chain.yml`, would
    attest where the SBOM *files* were built. The repository variable `ATTESTATIONS_ENABLED` is not
    set, and no run of them is known. They stay off: nothing verifies them, they do not tie an SBOM to an
    image, and each push to `api` would add entries to the public Sigstore transparency log,
@@ -161,13 +161,16 @@ Rollback safety rests on **immutable, content-addressable image tags**:
 
 - All workflows: explicit least-privilege `permissions`, `timeout-minutes`, and
   `concurrency` (added to `backend-ci.yml` in this sprint).
-- Elevated scopes (`id-token`, `attestations`, `packages`, `contents: write`) are granted at
-  the **job** level only where consumed (SBOM/image/release jobs), never workflow-wide.
+- Elevated scopes (`id-token`, `attestations`, `packages`, `security-events`, `contents: write`) are
+  granted at the **job** level only where consumed, never workflow-wide
+  (`scripts/ci/check_workflow_security.py`, rule 9).
 - Gradle wrapper validation runs on every backend PR and in the release flow.
 - Third-party actions are pinned to full commit SHAs, GitHub's own (`actions/*`, `github/*`) to
   major-version tags, and both are **kept current by Dependabot** (`github-actions` ecosystem).
   `scripts/ci/check_workflow_security.py` checks the pins in the workflows and in the composite
   actions under `.github/actions`.
+- The Trivy image is pinned by digest in one Dockerfile, which Dependabot moves, and it scans saved image
+  files. It never gets the Docker socket (`workflow-security.md`).
 - The release `concurrency` group uses `cancel-in-progress: false` so a release is never
   interrupted mid-flight.
 

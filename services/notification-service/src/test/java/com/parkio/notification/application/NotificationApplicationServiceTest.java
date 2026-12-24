@@ -57,6 +57,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -64,9 +65,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
@@ -76,6 +83,7 @@ import org.springframework.transaction.support.TransactionOperations;
 class NotificationApplicationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-07T12:00:00Z");
+    private static final Duration MAX_AGE = Duration.ofMinutes(60);
     private static final String SHARED_DEVICE_TOKEN = "ExponentPushToken[shared-device]";
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -102,7 +110,7 @@ class NotificationApplicationServiceTest {
         ownerFence = new FakeOwnerFence();
         heldFacts = new FakeHeldDecisionFacts();
         NotificationDeliveryService delivery =
-                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock, true);
+                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, clock, true, MAX_AGE);
         service = new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences,
                 inbox, outbox, delivery, userLocales, ownerFence, heldFacts, new FakeNotificationLocks(), clock);
     }
@@ -246,7 +254,7 @@ class NotificationApplicationServiceTest {
                     return PushSendResult.sent("provider-1");
                 },
                 clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
-                TransactionOperations.withoutTransaction());
+                Duration.ofMinutes(5), TransactionOperations.withoutTransaction());
         worker.processPendingBatch();
 
         assertThat(sent).isEmpty();
@@ -319,7 +327,8 @@ class NotificationApplicationServiceTest {
     private NotificationApplicationService serviceAt(Instant at) {
         Clock later = Clock.fixed(at, ZoneOffset.UTC);
         return new NotificationApplicationService(notifications, deviceTokens, deviceTokens, preferences, inbox,
-                outbox, new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true),
+                outbox,
+                new NotificationDeliveryService(preferences, deviceTokens, deliveryAttempts, later, true, MAX_AGE),
                 userLocales, ownerFence, heldFacts, new FakeNotificationLocks(), later);
     }
 
@@ -447,7 +456,7 @@ class NotificationApplicationServiceTest {
                     return PushSendResult.sent("provider-" + sent.size());
                 },
                 clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, Duration.ofMinutes(60),
-                TransactionOperations.withoutTransaction());
+                Duration.ofMinutes(5), TransactionOperations.withoutTransaction());
 
         worker.processPendingBatch();
 
@@ -1461,8 +1470,12 @@ class NotificationApplicationServiceTest {
         }
 
         private ModerationCaseResolvedEvent caseDecision(UUID user, String action, Boolean appealable) {
+            return caseDecision(user, action, appealable, NOW);
+        }
+
+        private ModerationCaseResolvedEvent caseDecision(UUID user, String action, Boolean appealable, Instant at) {
             return new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), "USER", user, action,
-                    UUID.randomUUID(), NOW, appealable);
+                    UUID.randomUUID(), at, appealable);
         }
 
         private ParkingSpotRejectionAppliedEvent byModerator(UUID spotId, UUID owner) {
@@ -1624,7 +1637,35 @@ class NotificationApplicationServiceTest {
                 assertThat(n.body()).isEqualTo(
                         "The parking spot you shared was rejected by a moderator. You can see why in My spots.");
                 assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
-                        .doesNotContainKeys("points", "newScore", "appliedAfterEnd");
+                        .doesNotContainKeys("points", "newScore", "appliedAfterEnd", "wasPublished");
+            });
+        }
+
+        /**
+         * PG-11: a moderator took down a spot that was live. The notice says where the reason and the appeal are, and
+         * tells the apps by a key of its own, because the refusal of a share still in review cannot be appealed.
+         */
+        @Test
+        void theRemovalOfAPublishedSpotNamesTheAppeal() {
+            UUID removed = UUID.randomUUID();
+            UUID unknown = UUID.randomUUID();
+            userLocales.locale = NotificationLocale.EN;
+
+            service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), removed, "MODERATOR", "MANUAL_MODERATOR_REJECTION", NOW, false, true));
+            // As an older parking-service sends it, without the two fields.
+            service.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(),
+                    UUID.randomUUID(), unknown, "MODERATOR", "MANUAL_MODERATOR_REJECTION", NOW, null, null));
+
+            assertThat(onlyNoticeOf(removed)).satisfies(n -> {
+                assertThat(n.body()).isEqualTo("The parking spot you shared was rejected by a moderator."
+                        + " You can see the reason in My reports and appeal the decision there.");
+                assertThat(n.metadata()).containsEntry("messageKey", "spotRejected")
+                        .containsEntry("wasPublished", "true");
+            });
+            assertThat(onlyNoticeOf(unknown)).satisfies(n -> {
+                assertThat(n.body()).endsWith(" You can see why in My spots.");
+                assertThat(n.metadata()).doesNotContainKey("wasPublished");
             });
         }
 
@@ -1792,11 +1833,11 @@ class NotificationApplicationServiceTest {
             service.handleModerationCaseResolved(caseDecision(restoredFirst, "SUSPEND_USER", true));
 
             serviceAt(NOW.plusSeconds(60)).handleModerationCaseResolved(
-                    caseDecision(decisionFirst, "RESTORE_USER", false));
+                    caseDecision(decisionFirst, "RESTORE_USER", false, NOW.plusSeconds(60)));
             serviceAt(NOW.plusSeconds(61)).handleUserRestored(moderatorsRestore(decisionFirst));
             serviceAt(NOW.plusSeconds(60)).handleUserRestored(moderatorsRestore(restoredFirst));
             serviceAt(NOW.plusSeconds(61)).handleModerationCaseResolved(
-                    caseDecision(restoredFirst, "RESTORE_USER", false));
+                    caseDecision(restoredFirst, "RESTORE_USER", false, NOW.plusSeconds(60)));
 
             assertThat(notifications.findRecentByUserId(decisionFirst, 10)).as("the decision first")
                     .extracting(n -> n.metadata().get("messageKey"))
@@ -1830,9 +1871,11 @@ class NotificationApplicationServiceTest {
 
             service.handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
                     UUID.randomUUID(), NOW, "ADMIN_PANEL"));
-            serviceAt(NOW.plusSeconds(60)).handleModerationCaseResolved(caseDecision(user, "RESTORE_USER", false));
+            serviceAt(NOW.plusSeconds(60)).handleModerationCaseResolved(
+                    caseDecision(user, "RESTORE_USER", false, NOW.plusSeconds(60)));
             serviceAt(NOW.plusSeconds(61)).handleUserRestored(moderatorsRestore(user));
-            ModerationCaseResolvedEvent suspension = caseDecision(user, "SUSPEND_USER", true);
+            ModerationCaseResolvedEvent suspension =
+                    caseDecision(user, "SUSPEND_USER", true, NOW.plusSeconds(120));
             serviceAt(NOW.plusSeconds(120)).handleUserSuspended(new UserSuspendedEvent(UUID.randomUUID(),
                     suspension.caseId(), user, UUID.randomUUID(), NOW.plusSeconds(120), null));
             serviceAt(NOW.plusSeconds(121)).handleModerationCaseResolved(suspension);
@@ -2306,6 +2349,399 @@ class NotificationApplicationServiceTest {
         }
     }
 
+    /**
+     * notification-service was away for hours, or an operator redrives its dead letters: what the events tell is no
+     * news any more. Each notice says when it happened, so the list shows it at its place, and nobody is pushed.
+     */
+    @Nested
+    class EventsHandledLate {
+
+        static Stream<Arguments> announcements() {
+            return Stream.of(
+                    told("a level", (s, user, at) -> s.handleUserLevelChanged(
+                            new UserLevelChangedEvent(UUID.randomUUID(), user, 1, 2, 100, at))),
+                    told("points", (s, user, at) -> s.handlePointsEarned(
+                            earned(user, "PARKING_VERIFIED", null, at, null))),
+                    told("an upload reward without its publication", (s, user, at) -> s.handlePointsEarned(
+                            earned(user, "PARKING_UPLOAD", UUID.randomUUID(), at, null))),
+                    told("an upload reward that names no publication", (s, user, at) -> s.handlePointsEarned(
+                            earned(user, "PARKING_UPLOAD", null, at, null))),
+                    told("an upload reward whose publication told another user", (s, user, at) -> {
+                        ParkingSpotActivatedEvent publication = new ParkingSpotActivatedEvent(UUID.randomUUID(),
+                                UUID.randomUUID(), UUID.randomUUID(), at);
+                        s.handleParkingSpotActivated(publication);
+                        s.handlePointsEarned(earned(user, "PARKING_UPLOAD", publication.eventId(), at, null));
+                    }),
+                    told("a publication whose reward told another user", (s, user, at) -> {
+                        UUID publication = UUID.randomUUID();
+                        s.handlePointsEarned(earned(UUID.randomUUID(), "PARKING_UPLOAD", publication, at, null));
+                        s.handleParkingSpotActivated(
+                                new ParkingSpotActivatedEvent(publication, UUID.randomUUID(), user, at));
+                    }),
+                    told("points an appeal gives back", (s, user, at) -> s.handlePointsEarned(
+                            earned(user, "PENALTY_SPAM", UUID.randomUUID(), at, true))),
+                    told("points deducted", (s, user, at) -> s.handlePointsDeducted(
+                            deducted(user, "ADMIN_ADJUSTMENT", null, at))),
+                    told("points a rejected spot costs", (s, user, at) -> s.handlePointsDeducted(
+                            deducted(user, "PENALTY_ILLEGAL_RISK", UUID.randomUUID(), at))),
+                    told("points a decision on the account costs", (s, user, at) -> s.handlePointsDeducted(
+                            deducted(user, "PENALTY_SPAM", UUID.randomUUID(), at))),
+                    told("trust gained", (s, user, at) -> s.handleTrustScoreUpdated(
+                            trust(user, 50, 52, "SPOT_VERIFIED", at, null))),
+                    told("trust lost", (s, user, at) -> s.handleTrustScoreUpdated(
+                            trust(user, 52, 50, "SPOT_FILLED", at, null))),
+                    told("trust a rejected spot costs", (s, user, at) -> s.handleTrustScoreUpdated(
+                            trust(user, 80, 70, "TRUST_SPOT_REJECTED_OWNER", at, null))),
+                    told("trust a decision on the account costs", (s, user, at) -> s.handleTrustScoreUpdated(
+                            trust(user, 80, 70, "TRUST_MODERATION_PENALTY", at, null))),
+                    told("trust an appeal gives back", (s, user, at) -> s.handleTrustScoreUpdated(
+                            trust(user, 70, 80, "TRUST_MODERATION_PENALTY", at, true))),
+                    told("trust of an undone claim", (s, user, at) -> s.handleTrustScoreUpdated(
+                            trust(user, 52, 50, "TRUST_SPOT_CLAIMED_OWNER", at, true))),
+                    told("a rejection in the legacy event", (s, user, at) -> s.handleParkingSpotRejected(
+                            new ParkingSpotRejectedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                                    UUID.randomUUID(), "ILLEGAL_OR_RISKY", at))),
+                    told("an automatic rejection", (s, user, at) -> s.handleParkingSpotRejectionApplied(
+                            new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), UUID.randomUUID(), user, "AI",
+                                    "IMAGE_TOO_DARK", at, null, null))),
+                    told("a moderator's rejection", (s, user, at) -> s.handleParkingSpotRejectionApplied(
+                            new ParkingSpotRejectionAppliedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                                    "MODERATOR", "LEGALITY_CONCERN", at, null, true))),
+                    told("a publication", (s, user, at) -> s.handleParkingSpotActivated(
+                            new ParkingSpotActivatedEvent(UUID.randomUUID(), UUID.randomUUID(), user, at))),
+                    told("a failed review", (s, user, at) -> s.handleParkingSpotReviewFailed(
+                            new ParkingSpotReviewFailedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                                    "STALE_BEFORE_PUBLICATION", at))),
+                    told("an undone claim", (s, user, at) -> s.handleParkingSpotClaimUndone(
+                            new ParkingSpotClaimUndoneEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                                    UUID.randomUUID(), at.minusSeconds(120), at))),
+                    told("a parking session reminder", (s, user, at) -> s.handleParkingSessionReminderRequested(
+                            new ParkingSessionReminderRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), user,
+                                    "FIRST", at.minusSeconds(86_400), null, at))),
+                    told("the admin panel's suspension", (s, user, at) -> s.handleUserSuspended(suspended(user, at))),
+                    told("a restoration", (s, user, at) -> s.handleUserRestored(restored(user, at))),
+                    told("a moderator's suspension", (s, user, at) -> s.handleModerationCaseResolved(
+                            decision(user, "SUSPEND_USER", at))),
+                    told("a moderator's restoration", (s, user, at) -> s.handleModerationCaseResolved(
+                            decision(user, "RESTORE_USER", at))),
+                    told("a decision on the account", (s, user, at) -> s.handleModerationCaseResolved(
+                            decision(user, "DEDUCT_POINTS", at))),
+                    told("a reversed decision", (s, user, at) -> s.handleModerationDecisionReversed(
+                            new ModerationDecisionReversedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                                    UUID.randomUUID(), user, "USER", user, "SUSPEND_USER", at))),
+                    told("an appeal's outcome", (s, user, at) -> s.handleAppealResolved(
+                            new AppealResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), user,
+                                    false, at, false))),
+                    told("an outcome that names no appeal", (s, user, at) -> s.handleAppealResolved(
+                            new AppealResolvedEvent(UUID.randomUUID(), null, UUID.randomUUID(), user, false, at,
+                                    null))));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("announcements")
+        void aLateEventIsListedAtItsTimeAndNotPushed(String what, Announcement announcement) {
+            UUID user = UUID.randomUUID();
+            register(user, "ExponentPushToken[late-event]");
+            Instant twoHoursAgo = NOW.minus(Duration.ofHours(2));
+
+            announcement.handle(service, user, twoHoursAgo);
+
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement().satisfies(n -> {
+                assertThat(n.createdAt()).as("when it happened").isEqualTo(twoHoursAgo);
+                assertThat(n.status()).as("still unread").isEqualTo(NotificationStatus.SENT);
+            });
+            assertThat(deliveryAttempts.byId).as("no push").isEmpty();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("announcements")
+        void anEventInsideTheLimitIsPushed(String what, Announcement announcement) {
+            UUID user = UUID.randomUUID();
+            register(user, "ExponentPushToken[current-event]");
+            Instant atTheLimit = NOW.minus(MAX_AGE);
+
+            announcement.handle(service, user, atTheLimit);
+
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.createdAt()).isEqualTo(atTheLimit));
+            assertThat(deliveryAttempts.byId.values()).singleElement()
+                    .satisfies(a -> assertThat(a.status()).isEqualTo(DeliveryStatus.PENDING));
+        }
+
+        /** A producer that sends no time, or whose clock is ahead: the notice is of now, never of tomorrow. */
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("announcements")
+        void anEventFromTheFutureIsToldAsOfNow(String what, Announcement announcement) {
+            UUID user = UUID.randomUUID();
+            register(user, "ExponentPushToken[future-event]");
+
+            announcement.handle(service, user, NOW.plus(Duration.ofHours(3)));
+
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.createdAt()).isEqualTo(NOW));
+        }
+
+        /** No time, or the epoch, which auth-service sends for a time it does not know. */
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = "1970-01-01T00:00:00Z")
+        void anEventWithoutATimeIsToldAsOfNowAndPushed(Instant unknown) {
+            UUID user = UUID.randomUUID();
+            register(user, "ExponentPushToken[no-time]");
+
+            service.handleParkingSpotActivated(
+                    new ParkingSpotActivatedEvent(UUID.randomUUID(), UUID.randomUUID(), user, unknown));
+
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.createdAt()).isEqualTo(NOW));
+            assertThat(deliveryAttempts.byId).hasSize(1);
+        }
+
+        /** analytics counts the notices created per day by this event: that is still the day it was created. */
+        @Test
+        void theNoticesOwnEventKeepsTheTimeItWasCreated() {
+            service.handleParkingSpotActivated(new ParkingSpotActivatedEvent(UUID.randomUUID(), UUID.randomUUID(),
+                    UUID.randomUUID(), NOW.minus(Duration.ofDays(1))));
+
+            assertThat(outbox.events).singleElement()
+                    .satisfies(event -> assertThat(event.occurredAt()).isEqualTo(NOW));
+        }
+
+        /**
+         * gamification-service was away as well, so the reward is new and its publication hours old. Whichever of
+         * them is handled first, the one notice says when the spot was published, and no late "it is live" goes out.
+         */
+        @Test
+        void aNewRewardAndItsOldPublicationAreListedAtThePublicationAndNotPushedInEitherOrder() {
+            Instant published = NOW.minus(Duration.ofHours(5));
+            UUID publicationFirst = UUID.randomUUID();
+            UUID rewardFirst = UUID.randomUUID();
+            register(publicationFirst, "ExponentPushToken[publication-first]");
+            register(rewardFirst, "ExponentPushToken[reward-first]");
+            ParkingSpotActivatedEvent a =
+                    new ParkingSpotActivatedEvent(UUID.randomUUID(), UUID.randomUUID(), publicationFirst, published);
+            ParkingSpotActivatedEvent b =
+                    new ParkingSpotActivatedEvent(UUID.randomUUID(), UUID.randomUUID(), rewardFirst, published);
+
+            service.handleParkingSpotActivated(a);
+            service.handlePointsEarned(uploadReward(publicationFirst, 5, 5, a.eventId()));
+            service.handlePointsEarned(uploadReward(rewardFirst, 5, 5, b.eventId()));
+            service.handleParkingSpotActivated(b);
+
+            for (UUID owner : List.of(publicationFirst, rewardFirst)) {
+                assertThat(notifications.findRecentByUserId(owner, 10)).as("owner %s", owner).singleElement()
+                        .satisfies(n -> {
+                            assertThat(n.metadata()).containsEntry("messageKey", "spotPublished")
+                                    .containsEntry("points", "5");
+                            assertThat(n.createdAt()).isEqualTo(published);
+                        });
+            }
+            assertThat(pushed()).isEmpty();
+        }
+
+        /** The same for a decision whose penalty was taken hours later. */
+        @Test
+        void aNewPenaltyAndItsOldDecisionAreListedAtTheDecisionAndNotPushedInEitherOrder() {
+            Instant decided = NOW.minus(Duration.ofHours(5));
+            UUID decisionFirst = UUID.randomUUID();
+            UUID penaltyFirst = UUID.randomUUID();
+            register(decisionFirst, "ExponentPushToken[decision-first]");
+            register(penaltyFirst, "ExponentPushToken[penalty-first]");
+            ModerationCaseResolvedEvent a = decision(decisionFirst, "DEDUCT_POINTS", decided);
+            ModerationCaseResolvedEvent b = decision(penaltyFirst, "DEDUCT_POINTS", decided);
+
+            service.handleModerationCaseResolved(a);
+            service.handlePointsDeducted(deducted(decisionFirst, "PENALTY_SPAM", a.eventId(), NOW));
+            service.handlePointsDeducted(deducted(penaltyFirst, "PENALTY_SPAM", b.eventId(), NOW));
+            service.handleModerationCaseResolved(b);
+
+            for (UUID user : List.of(decisionFirst, penaltyFirst)) {
+                assertThat(notifications.findRecentByUserId(user, 10)).as("user %s", user).singleElement()
+                        .satisfies(n -> {
+                            assertThat(n.metadata()).containsEntry("messageKey", "moderationPenalty")
+                                    .containsEntry("points", "10");
+                            assertThat(n.createdAt()).isEqualTo(decided);
+                        });
+            }
+            assertThat(pushed()).isEmpty();
+        }
+
+        static Stream<Arguments> eventsOfOneNotice() {
+            UUID id = UUID.randomUUID();
+            return Stream.of(
+                    joined("a publication, its reward", (s, user, first, second) -> {
+                        s.handleParkingSpotActivated(new ParkingSpotActivatedEvent(id, UUID.randomUUID(), user, first));
+                        s.handlePointsEarned(earned(user, "PARKING_UPLOAD", id, second, null));
+                    }),
+                    joined("a reward, its publication", (s, user, first, second) -> {
+                        s.handlePointsEarned(earned(user, "PARKING_UPLOAD", id, first, null));
+                        s.handleParkingSpotActivated(new ParkingSpotActivatedEvent(id, UUID.randomUUID(), user, second));
+                    }),
+                    joined("a rejected spot, its cost", (s, user, first, second) -> {
+                        s.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(id, UUID.randomUUID(),
+                                user, "MODERATOR", "LEGALITY_CONCERN", first, null, true));
+                        s.handlePointsDeducted(deducted(user, "PENALTY_ILLEGAL_RISK", id, second));
+                    }),
+                    joined("the cost of a rejected spot, the rejection", (s, user, first, second) -> {
+                        s.handlePointsDeducted(deducted(user, "PENALTY_ILLEGAL_RISK", id, first));
+                        s.handleParkingSpotRejectionApplied(new ParkingSpotRejectionAppliedEvent(id, UUID.randomUUID(),
+                                user, "MODERATOR", "LEGALITY_CONCERN", second, null, true));
+                    }),
+                    joined("an undone claim, the points taken back", (s, user, first, second) -> {
+                        s.handleParkingSpotClaimUndone(new ParkingSpotClaimUndoneEvent(id, UUID.randomUUID(), user,
+                                UUID.randomUUID(), first.minusSeconds(120), first));
+                        s.handlePointsDeducted(new PointsDeductedEvent(UUID.randomUUID(), user, 10, "PARKING_CLAIMED",
+                                100, id, second, true));
+                    }));
+        }
+
+        /** The clocks of two producers differ, or one of them stood still: the earlier time counts in either order. */
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("eventsOfOneNotice")
+        void aNoticeOfTwoEventsHasTheEarlierTimeAlsoWhenThatComesSecond(String what, EventsOfOneNotice events) {
+            UUID user = UUID.randomUUID();
+            Instant earlier = NOW.minus(Duration.ofMinutes(7));
+
+            events.handle(service, user, NOW.minus(Duration.ofMinutes(5)), earlier);
+
+            assertThat(notifications.findRecentByUserId(user, 10)).singleElement()
+                    .satisfies(n -> assertThat(n.createdAt()).isEqualTo(earlier));
+        }
+
+        /**
+         * A suspension that comes after the restoration that ended it is told at its own time, below that
+         * restoration, so the list still ends with what the account is; the next suspension is news again.
+         */
+        @Test
+        void aSuspensionHandledAfterItsRestorationIsToldBelowItAndTheNextOneIsStillTold() {
+            UUID user = UUID.randomUUID();
+
+            service.handleUserRestored(restored(user, NOW.minus(Duration.ofHours(1))));
+            service.handleUserSuspended(suspended(user, NOW.minus(Duration.ofHours(3))));
+            assertThat(accountStatusNewestFirst(user)).containsExactly("accountRestored", "accountSuspended");
+
+            service.handleUserSuspended(suspended(user, NOW.minus(Duration.ofMinutes(5))));
+            assertThat(accountStatusNewestFirst(user))
+                    .containsExactly("accountSuspended", "accountRestored", "accountSuspended");
+        }
+
+        /** The same for a restoration that comes after the next suspension, which its case's decision tells. */
+        @Test
+        void aRestorationHandledAfterTheNextSuspensionIsToldBelowItAndTheNextOneIsStillTold() {
+            UUID user = UUID.randomUUID();
+
+            service.handleUserSuspended(suspended(user, NOW.minus(Duration.ofHours(4))));
+            service.handleModerationCaseResolved(decision(user, "SUSPEND_USER", NOW.minus(Duration.ofHours(2))));
+            service.handleUserRestored(restored(user, NOW.minus(Duration.ofHours(3))));
+            assertThat(accountStatusNewestFirst(user))
+                    .containsExactly("accountSuspended", "accountRestored", "accountSuspended");
+
+            service.handleUserRestored(restored(user, NOW.minus(Duration.ofMinutes(5))));
+            assertThat(accountStatusNewestFirst(user))
+                    .containsExactly("accountRestored", "accountSuspended", "accountRestored", "accountSuspended");
+        }
+
+        /** Both events of a moderator's restore, one of them handled only after the next suspension: told once. */
+        @Test
+        void theDecisionBehindAToldRestorationAddsNothingAlsoAfterTheNextSuspension() {
+            UUID user = UUID.randomUUID();
+            Instant restoredAt = NOW.minus(Duration.ofHours(2));
+            service.handleUserSuspended(suspended(user, NOW.minus(Duration.ofHours(3))));
+            service.handleUserRestored(restored(user, restoredAt));
+            service.handleUserSuspended(suspended(user, NOW.minus(Duration.ofHours(1))));
+
+            service.handleModerationCaseResolved(decision(user, "RESTORE_USER", restoredAt));
+
+            assertThat(accountStatusNewestFirst(user))
+                    .containsExactly("accountSuspended", "accountRestored", "accountSuspended");
+        }
+
+        /**
+         * The image before gave a notice the time at which it handled the event. Another event of the same change, like
+         * the one a moderator's restore sends beside its decision, then finds that notice after its own time.
+         */
+        @Test
+        void aStatusTheImageBeforeToldSecondsLaterIsNotToldAgain() {
+            UUID user = UUID.randomUUID();
+            Instant decided = NOW.minus(Duration.ofMinutes(10));
+            service.handleUserSuspended(suspended(user, decided.minus(Duration.ofHours(3))));
+            notifications.save(new Notification(UUID.randomUUID(), user, NotificationType.SYSTEM,
+                    NotificationChannel.IN_APP, "Hesabınız yeniden aktif", "Hesabınız yeniden aktif edildi.",
+                    Map.of("messageKey", "accountRestored"), NotificationStatus.SENT, decided.plusSeconds(2), null,
+                    null));
+
+            service.handleUserRestored(restored(user, decided));
+
+            assertThat(accountStatusNewestFirst(user)).containsExactly("accountRestored", "accountSuspended");
+        }
+
+        private List<String> accountStatusNewestFirst(UUID user) {
+            return notifications.byId.values().stream()
+                    .filter(n -> n.isOwnedBy(user))
+                    .sorted(Comparator.comparing(Notification::createdAt).reversed())
+                    .map(n -> n.metadata().get("messageKey"))
+                    .toList();
+        }
+
+        private List<PushMessage> pushed() {
+            List<PushMessage> sent = new ArrayList<>();
+            new PushDeliveryWorker(deliveryAttempts, deviceTokens, notifications, preferences,
+                    message -> {
+                        sent.add(message);
+                        return PushSendResult.sent("provider-" + sent.size());
+                    },
+                    clock, new SimpleMeterRegistry(), true, 100, 5, 30_000L, MAX_AGE,
+                    Duration.ofMinutes(5), TransactionOperations.withoutTransaction()).processPendingBatch();
+            return sent;
+        }
+
+        interface Announcement {
+            void handle(NotificationApplicationService service, UUID user, Instant occurredAt);
+        }
+
+        private static Arguments told(String what, Announcement announcement) {
+            return Arguments.of(what, announcement);
+        }
+
+        interface EventsOfOneNotice {
+            void handle(NotificationApplicationService service, UUID user, Instant first, Instant second);
+        }
+
+        private static Arguments joined(String what, EventsOfOneNotice events) {
+            return Arguments.of(what, events);
+        }
+
+        private static PointsEarnedEvent earned(UUID user, String sourceType, UUID related, Instant at,
+                                                Boolean refund) {
+            return new PointsEarnedEvent(UUID.randomUUID(), user, 10, sourceType, 100, related, at, refund);
+        }
+
+        private static PointsDeductedEvent deducted(UUID user, String sourceType, UUID related, Instant at) {
+            return new PointsDeductedEvent(UUID.randomUUID(), user, 10, sourceType, 100, related, at, null);
+        }
+
+        private static TrustScoreUpdatedEvent trust(UUID user, int from, int to, String reason, Instant at,
+                                                    Boolean refund) {
+            return new TrustScoreUpdatedEvent(UUID.randomUUID(), user, from, to, reason, UUID.randomUUID(), at,
+                    refund);
+        }
+
+        private static ModerationCaseResolvedEvent decision(UUID user, String action, Instant at) {
+            return new ModerationCaseResolvedEvent(UUID.randomUUID(), UUID.randomUUID(), "USER", user, action,
+                    UUID.randomUUID(), at, true);
+        }
+
+        private static UserSuspendedEvent suspended(UUID user, Instant at) {
+            return new UserSuspendedEvent(UUID.randomUUID(), UUID.randomUUID(), user, UUID.randomUUID(), at,
+                    UserSuspendedEvent.ORIGIN_ADMIN_PANEL);
+        }
+
+        private static UserRestoredEvent restored(UUID user, Instant at) {
+            return new UserRestoredEvent(UUID.randomUUID(), UserSuspendedEvent.NO_CASE, user, UUID.randomUUID(), at,
+                    null);
+        }
+    }
+
     private DeviceToken register(UUID userId, String token) {
         return service.registerDeviceToken(new RegisterDeviceTokenCommand(userId, token, DevicePlatform.ANDROID));
     }
@@ -2387,30 +2823,43 @@ class NotificationApplicationServiceTest {
 
         @Override
         public boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                                      Map<String, String> metadata) {
+                                      Map<String, String> metadata, Instant happenedAt) {
             Notification existing = byId.get(id);
             if (existing == null || !existing.userId().equals(userId)) {
                 return false;
             }
+            Instant createdAt = happenedAt.isBefore(existing.createdAt()) ? happenedAt : existing.createdAt();
             byId.put(id, new Notification(id, userId, type, existing.channel(), title, body, metadata,
-                    existing.status(), existing.createdAt(), existing.readAt(), existing.version()));
+                    existing.status(), createdAt, existing.readAt(), existing.version()));
             return true;
         }
 
         @Override
-        public Optional<Notification> findLatestAccountStatusNotice(UUID userId) {
-            Notification latest = null;
-            for (Notification notice : byId.values()) {
-                Map<String, String> metadata = notice.metadata();
-                boolean status = "accountSuspended".equals(metadata.get("messageKey"))
-                        || "accountRestored".equals(metadata.get("messageKey"))
-                        || "true".equals(metadata.get("accountRestored"));
-                if (notice.userId().equals(userId) && status
-                        && (latest == null || !notice.createdAt().isBefore(latest.createdAt()))) {
-                    latest = notice;
+        public Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at) {
+            Notification last = null;
+            for (Notification notice : accountStatusNotices(userId)) {
+                if (!notice.createdAt().isAfter(at)
+                        && (last == null || !notice.createdAt().isBefore(last.createdAt()))) {
+                    last = notice;
                 }
             }
-            return Optional.ofNullable(latest);
+            return Optional.ofNullable(last);
+        }
+
+        @Override
+        public Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at) {
+            return accountStatusNotices(userId).stream()
+                    .filter(notice -> notice.createdAt().isAfter(at))
+                    .min(Comparator.comparing(Notification::createdAt));
+        }
+
+        private List<Notification> accountStatusNotices(UUID userId) {
+            return byId.values().stream()
+                    .filter(notice -> notice.userId().equals(userId))
+                    .filter(notice -> "accountSuspended".equals(notice.metadata().get("messageKey"))
+                            || "accountRestored".equals(notice.metadata().get("messageKey"))
+                            || "true".equals(notice.metadata().get("accountRestored")))
+                    .toList();
         }
     }
 

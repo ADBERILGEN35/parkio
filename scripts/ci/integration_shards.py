@@ -27,7 +27,7 @@ neither the class nor its shard: the workflow's detect job then gives `--timing 
       modules check-integration-test-not-reused.sh checks.
   integration_shards.py record --gradle-log LOG --record DIR [--root .]
       Adds the integrationTest tasks the run executed to DIR/plan.json. Fails unless the run
-      executed exactly this shard's parts.
+      executed exactly this shard's parts, and at least one test of each task.
   integration_shards.py verify --shards JSON --records DIR
       Fails unless every shard of the matrix left its record, the shards together executed every
       part of the full set exactly once, and one shard ran the reuse check and passed it.
@@ -41,6 +41,8 @@ import os
 import re
 import sys
 from pathlib import Path
+
+import junit_summary
 
 TASK = "integrationTest"
 FULL = "all"
@@ -151,10 +153,20 @@ def ran_problems(selected: list[str], ran: dict[str, str]) -> list[str]:
     return problems
 
 
+def module(root: Path, task: str) -> Path:
+    return root.joinpath(*task.strip(":").split(":")[:-1])
+
+
 def result_classes(root: Path, task: str) -> list[str]:
     """The test classes a task left results of: build/test-results/integrationTest/TEST-<class>.xml."""
-    results = root.joinpath(*task.strip(":").split(":")[:-1], "build", "test-results", TASK)
+    results = module(root, task) / "build" / "test-results" / TASK
     return sorted(path.name[len("TEST-"):-len(".xml")] for path in results.glob("TEST-*.xml"))
+
+
+def untested(root: Path, tasks: list[str]) -> list[str]:
+    """Gradle passes a task whose tag or filter leaves no test, and one whose tests were all skipped."""
+    return [f"{task} executed, but none of its tests ran" for task in tasks
+            if not junit_summary.summarize(module(root, task), TASK)["ran"]]
 
 
 def timing_problems(selected: list[str], classes: list[str]) -> list[str]:
@@ -252,6 +264,7 @@ def command_record(args) -> int:
     ran = executed(Path(args.gradle_log).read_text(encoding="utf-8"))
     classes = result_classes(Path(args.root), TIMING_TASK)
     problems = ran_problems(record["selected"], ran) + timing_problems(record["selected"], classes)
+    problems += untested(Path(args.root), sorted({task_of(part) for part in record["selected"]} & set(ran)))
     if problems:
         raise ShardError("; ".join(problems))
     record["ran"] = ran

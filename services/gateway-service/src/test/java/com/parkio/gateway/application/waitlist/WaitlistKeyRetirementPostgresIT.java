@@ -8,6 +8,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -106,6 +107,7 @@ class WaitlistKeyRetirementPostgresIT {
                 hasher,
                 NO_LIMIT,
                 new NoopEmailSender(),
+                () -> Optional.of(() -> { }),
                 props,
                 new WaitlistOpsNotifier() {
                     public void subscriptionConfirmed(java.util.UUID interestId, Instant confirmedAt) {}
@@ -146,6 +148,7 @@ class WaitlistKeyRetirementPostgresIT {
                 hasher,
                 NO_LIMIT,
                 new NoopEmailSender(),
+                () -> Optional.of(() -> { }),
                 newOnly,
                 new WaitlistOpsNotifier() {
                     public void subscriptionConfirmed(java.util.UUID interestId, Instant confirmedAt) {}

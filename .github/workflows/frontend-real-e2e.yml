@@ -3,7 +3,7 @@ name: Frontend Real Stack E2E
 # (docs/releases/CANDIDATE-IMAGES.md, section 1a).
 run-name: Frontend Real Stack E2E (${{ inputs.mode == 'local' && (inputs.source_sha || github.sha) || 'hosted' }})
 
-# Manual-only. Two modes:
+# Dispatch only: GitHub starts schedules from master alone (scheduled-restore-drills.yml there). Two modes:
 #   * hosted — point the suite at an already-deployed frontend + gateway (staging/beta).
 #               Seeded accounts must already exist there (run scripts/seed-real-e2e.sh on
 #               the host, or supply pre-seeded credentials via the secrets below).

@@ -39,6 +39,7 @@ import com.parkio.parking.trust.TrustSubjectType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -357,6 +358,6 @@ class TrustShadowPolicyV2PostgresIT {
                 OutcomeConfidence.of(confidence),
                 reason,
                 false,
-                evaluatedAt);
+                Instant.now().truncatedTo(ChronoUnit.MICROS));
     }
 }

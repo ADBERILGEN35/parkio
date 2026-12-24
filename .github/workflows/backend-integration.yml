@@ -187,12 +187,13 @@ jobs:
           fi
           ./gradlew --no-daemon --console=plain "${tasks[@]}" -Pparkio.integrationTest.requireDocker=true --max-workers=1 | tee "$record/gradle.log"
 
-      # Fails unless Gradle executed exactly this shard's tasks, and of auth-service this shard's test
-      # classes; the summary checks the shards together.
+      # Fails unless Gradle executed exactly this shard's tasks, a test in each, and of auth-service this
+      # shard's test classes; the summary checks the shards together.
       - name: Record the integration tests this shard ran
         run: python3 scripts/ci/integration_shards.py record --gradle-log "$RUNNER_TEMP/integration-shard/gradle.log" --record "$RUNNER_TEMP/integration-shard"
 
-      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard that ran no tests fails there.
+      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard without tests fails there, and so
+      # do all shards together when they ran too few.
       - name: Integration test evidence
         run: python3 scripts/ci/junit_summary.py --label "Integration test" --task integrationTest
 

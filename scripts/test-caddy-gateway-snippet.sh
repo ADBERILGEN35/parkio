@@ -56,6 +56,7 @@ drift "a site-level directive on the web host" \
 drift "a named /api matcher inside the SPA handle" \
   "$STATE"' { print } W && $0 == "\thandle {" { print "\t\t@other path /API/v2/*" }'
 drift "the snippet without HSTS" '$0 !~ /^\t\tStrict-Transport-Security / || seen++'
+drift "the snippet that lets Via through" '$0 != "\t\t-Via" || seen++'
 # Review of #975 (indentation, comments, extra site blocks, weakened snippet lines).
 drift "A5: matcher and redir between the web handles, two-tab indented" \
   "$STATE"' { print } A && $0 == "\t}" { print "\t\t@auth path_regexp ^/[aA][pP][iI]/v1/auth/"; print "\t\tredir @auth https://{$PARKIO_DOMAIN}{uri}"; A = 0 }'

@@ -264,6 +264,32 @@ class Judge(unittest.TestCase):
         self.assertEqual(ci_gate.evidence_count(
             "Enum label coverage passed: 19 constants in 2 enums, each with a tr and an en label.",
             pattern["labelled enum constants"]), 19)
+        # The summary line of frontend/apps/web/scripts/validate-i18n-parity.mjs.
+        self.assertEqual(ci_gate.evidence_count(
+            "i18n parity OK: 2058 texts in each language", pattern["texts compared in both languages"]), 2058)
+
+    def test_a_handful_of_tests_is_no_evidence_for_the_repository_policy(self):
+        # What a wrong include, tag or --filter leaves of a job that stays green. In the web job the focused
+        # suites of the web app run before the whole one, and match its pattern.
+        few = {"unit tests": "Unit test evidence: 12 tests ran in 12 modules (0 failures, 0 errors; 0 skipped, not counted)",
+               "vitest tests": "      Tests  96 passed (96)\n      Tests  61 passed (61)\n      Tests  114 passed (114)",
+               "jest tests": "Tests:       11 passed, 11 total\nTests:       7 passed, 7 total"}
+        # The same lines of the runs on 2026-12-23.
+        full = {"unit tests": "Unit test evidence: 5947 tests ran in 12 modules (0 failures, 0 errors; 3 skipped, not counted)",
+                "vitest tests": "      Tests  1136 passed (1136)\n      Tests  3586 passed (3586)",
+                "jest tests": "Tests:       18 passed, 18 total\nTests:       2132 passed, 2132 total"}
+        rules = {rule["label"]: rule for rule in json.loads(ci_gate.POLICY.read_text(encoding="utf-8"))["evidence"]}
+        for label in few:
+            with self.subTest(label=label):
+                self.assertLess(ci_gate.evidence_count(few[label], rules[label]["pattern"]), rules[label]["min"])
+                self.assertGreater(ci_gate.evidence_count(full[label], rules[label]["pattern"]), rules[label]["min"])
+
+    def test_a_module_whose_unit_tests_all_stopped_running_is_noticed(self):
+        rule = next(rule for rule in json.loads(ci_gate.POLICY.read_text(encoding="utf-8"))["evidence"]
+                    if rule["label"] == "modules with unit tests")
+        line = "Unit test evidence: 5600 tests ran in {} modules (0 failures, 0 errors; 3 skipped, not counted)"
+        self.assertEqual(ci_gate.evidence_count(line.format(12), rule["pattern"]), rule["min"])
+        self.assertLess(ci_gate.evidence_count(line.format(11), rule["pattern"]), rule["min"])
 
     def test_evidence_ignores_ansi_colour_codes(self):
         self.assertEqual(ci_gate.evidence_count("\x1b[2m Tests \x1b[22m \x1b[1m\x1b[32m928 passed\x1b[39m", r"Tests\s+(\d+) passed"), 928)
@@ -591,7 +617,7 @@ class BackendIntegrationShards(unittest.TestCase):
         jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
                 for i, shard in enumerate(integration_shards.SHARDS)]
         line = "Integration test evidence: {} tests ran in 2 modules (0 failures, 0 errors; 0 skipped, not counted)"
-        logs = {entry["id"]: line.format(5) for entry in jobs}
+        logs = {entry["id"]: line.format(500) for entry in jobs}
         failures, report = self.judge(jobs, logs)
         self.assertEqual(failures, [])
         self.assertEqual(len(report), len(integration_shards.SHARDS))
@@ -601,6 +627,19 @@ class BackendIntegrationShards(unittest.TestCase):
                 failures, _ = self.judge(jobs, logs | {entry["id"]: line.format(0)})
                 self.assertEqual(len(failures), 1)
                 self.assertIn(f"(Testcontainers, {shard}): integration tests 0, below 1", failures[0])
+
+    def test_the_shards_together_need_far_more_than_one_test_each(self):
+        jobs = [job(10 + i, f"Integration tests (Testcontainers, {shard})")
+                for i, shard in enumerate(integration_shards.SHARDS)]
+        line = "Integration test evidence: {} tests ran in 2 modules (0 failures, 0 errors; 0 skipped, not counted)"
+        logs = {entry["id"]: line.format(count) for entry, count in zip(jobs, (502, 422, 5, 307))}  # on 2026-12-23
+        self.assertEqual(self.judge(jobs, logs)[0], [])
+        # The tests of auth, media and ai-validation are gone but for a few.
+        failures, _ = self.judge(jobs, logs | {11: line.format(6)})
+        self.assertEqual(failures, [f"backend-integration.yml / {self.JOB}: integration tests 820 in 4 jobs together, below 1000"])
+        # A shard that failed is the finding; the tests it did not report are none.
+        failures, _ = self.judge([*jobs[:1], job(11, jobs[1]["name"], "failure"), *jobs[2:]], logs)
+        self.assertEqual(failures, ["backend-integration.yml / Integration tests (Testcontainers, auth-media-ai): failure"])
 
     def test_an_out_of_scope_skip_is_allowed_and_a_failed_shard_is_not(self):
         failures, report = self.judge([job(1, self.JOB, "skipped")], {})

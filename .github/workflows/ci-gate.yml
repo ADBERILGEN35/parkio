@@ -58,6 +58,12 @@ jobs:
       - name: Scripts run by path are committed executable
         run: python3 scripts/ci/check_script_modes.py
 
+      # HEAD^1 is the base commit, so only the migrations that this pull request adds are read.
+      - name: New migrations do not hold a whole table without a limit
+        run: |
+          python3 -m unittest scripts/ci/test_check_migration_locks.py
+          python3 scripts/ci/check_migration_locks.py HEAD^1
+
       # HEAD is GitHub's merge of the pull request into its base, so HEAD^1 is the base commit. Only the
       # two gate files come from there. The workflows are those of the merge, read as data: they say
       # which checks this pull request runs.

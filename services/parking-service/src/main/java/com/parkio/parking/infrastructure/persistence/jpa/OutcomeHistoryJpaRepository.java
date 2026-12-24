@@ -38,25 +38,22 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
      * shared erased-user id ({@code erasedOwner}) and deletes the owner's shadow rows (owner
      * decision D-C1), so one synthetic reporter must not collect everyone's outcomes again.
      *
-     * Each claim starts at {@code evaluatedFrom}, the start of the period outcomes are kept for: the
-     * outcomes that already have their ledger row are read again at every tick, so without a bound a
-     * tick costs more the longer the service runs.
+     * Each claim starts at {@code evaluatedFrom}, the start of the period outcomes are kept for. The
+     * reward and fraud claims (both jobs are off by default) read the outcomes that already have their
+     * ledger row again at every tick, so a tick of theirs costs more the more outcomes the period has.
+     * The trust claim reads only what was stored since {@code createdFrom} and what failed before.
      */
 
     /**
+     * The conditions of what the trust job has to evaluate, for an outcome {@code oh} and its spot {@code ps}.
      * {@code evidenceOutcomes} lists, as {@code CLASSIFICATION/PRIMARY_REASON}, the outcomes that
-     * become trust evidence. The others never get the ledger row that takes a row out of this
-     * claim, so without the filter the oldest {@code limit} of them would fill every batch. For
-     * the same reason an outcome whose runs keep failing waits for its next attempt.
+     * become trust evidence. The others never get the ledger row that takes a row out of the
+     * claim, so without the filter the oldest {@code limit} of them would fill every batch.
      * {@code policyVersion} is the trust policy the job writes (D-C2): after a switch, outcomes with
      * only a ledger row of the other version are claimed again.
      */
-    @Query(
-            value = """
-                    SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
-                    FROM outcome_history oh
-                    JOIN parking_spots ps ON ps.id = oh.parking_spot_id
-                    WHERE oh.evaluated_at >= :evaluatedFrom
+    String AND_EVIDENCE_WITHOUT_TRUST_ROW = """
+                      AND oh.evaluated_at >= :evaluatedFrom
                       AND (oh.classification || '/' || oh.primary_reason) IN (:evidenceOutcomes)
                       AND ps.owner_user_id <> :erasedOwner
                       AND NOT EXISTS (
@@ -68,18 +65,75 @@ public interface OutcomeHistoryJpaRepository extends JpaRepository<OutcomeHistor
                           AND tl.trust_domain = 'PARKING_REPORT_ACCURACY'
                           AND tl.trust_policy_version = :policyVersion
                     )
+                    """;
+
+    /** Leaves out the outcomes a run of the trust job failed on: {@link #claimFailedReporterOutcomes} claims them. */
+    String AND_NOT_TRIED_YET = """
                       AND NOT EXISTS (
                         SELECT 1
                         FROM trust_shadow_outcome_attempts ta
                         WHERE ta.outcome_history_id = oh.id
-                          AND ta.next_attempt_at > now()
                     )
-                    ORDER BY oh.evaluated_at ASC, oh.id ASC
+                    """;
+
+    /**
+     * When the first outcome was stored, at or after {@code createdFrom}, that the trust job has not tried
+     * yet. Takes no lock and sees an outcome another transaction holds, which the claims skip.
+     */
+    @Query(
+            value = """
+                    SELECT oh.created_at
+                    FROM outcome_history oh
+                    JOIN parking_spots ps ON ps.id = oh.parking_spot_id
+                    WHERE oh.created_at >= :createdFrom
+                    """ + AND_NOT_TRIED_YET + AND_EVIDENCE_WITHOUT_TRUST_ROW + """
+                    ORDER BY oh.created_at ASC, oh.id ASC
+                    LIMIT 1
+                    """,
+            nativeQuery = true)
+    Optional<Instant> findFirstPendingReporterOutcome(
+            @Param("evidenceOutcomes") Collection<String> evidenceOutcomes,
+            @Param("policyVersion") String policyVersion,
+            @Param("erasedOwner") UUID erasedOwner,
+            @Param("evaluatedFrom") Instant evaluatedFrom,
+            @Param("createdFrom") Instant createdFrom);
+
+    /** The outcomes stored since {@code createdFrom} that the trust job has not tried yet, the oldest first. */
+    @Query(
+            value = """
+                    SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
+                    FROM outcome_history oh
+                    JOIN parking_spots ps ON ps.id = oh.parking_spot_id
+                    WHERE oh.created_at >= :createdFrom
+                    """ + AND_NOT_TRIED_YET + AND_EVIDENCE_WITHOUT_TRUST_ROW + """
+                    ORDER BY oh.created_at ASC, oh.id ASC
                     LIMIT :limit
                     FOR NO KEY UPDATE OF oh SKIP LOCKED
                     """,
             nativeQuery = true)
     List<ValidatedOutcomeForTrustRow> claimPendingReporterOutcomes(
+            @Param("evidenceOutcomes") Collection<String> evidenceOutcomes,
+            @Param("policyVersion") String policyVersion,
+            @Param("erasedOwner") UUID erasedOwner,
+            @Param("evaluatedFrom") Instant evaluatedFrom,
+            @Param("createdFrom") Instant createdFrom,
+            @Param("limit") int limit);
+
+    /** The outcomes the trust job failed on and whose next attempt is due, however long ago they were stored. */
+    @Query(
+            value = """
+                    SELECT oh.id AS id, oh.parking_spot_id AS parkingSpotId, ps.owner_user_id AS ownerUserId
+                    FROM trust_shadow_outcome_attempts ta
+                    JOIN outcome_history oh ON oh.id = ta.outcome_history_id
+                    JOIN parking_spots ps ON ps.id = oh.parking_spot_id
+                    WHERE ta.next_attempt_at <= now()
+                    """ + AND_EVIDENCE_WITHOUT_TRUST_ROW + """
+                    ORDER BY oh.evaluated_at ASC, oh.id ASC
+                    LIMIT :limit
+                    FOR NO KEY UPDATE OF oh SKIP LOCKED
+                    """,
+            nativeQuery = true)
+    List<ValidatedOutcomeForTrustRow> claimFailedReporterOutcomes(
             @Param("evidenceOutcomes") Collection<String> evidenceOutcomes,
             @Param("policyVersion") String policyVersion,
             @Param("erasedOwner") UUID erasedOwner,
