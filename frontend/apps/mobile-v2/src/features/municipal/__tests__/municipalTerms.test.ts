@@ -28,12 +28,12 @@ const daily = (opens: string, closes: string) => ({ openingHours: { opens, close
 /** Product question (a): the hours of a car park and whether it is paid, as the city gives them. */
 describe('what the city says about hours and paying', () => {
   it.each([
-    ['tr', daily('07:00', '21:00'), 'Her gün 07:00–21:00'],
-    ['en', daily('07:00', '21:00'), 'Every day 07:00–21:00'],
-    ['tr', daily('07:00', '01:00'), 'Her gün 07:00–01:00'],
+    ['tr', daily('07:00', '21:00'), '07:00–21:00'],
+    ['en', daily('07:00', '21:00'), '07:00–21:00'],
+    ['tr', daily('07:00', '01:00'), '07:00–01:00'],
     // Midnight is sent in two ways.
-    ['tr', daily('06:30', '00:00'), 'Her gün 06:30–24:00'],
-    ['tr', daily('06:30', '24:00'), 'Her gün 06:30–24:00'],
+    ['tr', daily('06:30', '00:00'), '06:30–24:00'],
+    ['tr', daily('06:30', '24:00'), '06:30–24:00'],
     ['tr', { openAroundTheClock: true }, '24 saat açık'],
     ['en', { openAroundTheClock: true }, 'Open 24 hours'],
     ['tr', { openAroundTheClock: false }, null],
@@ -61,6 +61,6 @@ describe('what the city says about hours and paying', () => {
 
   it('leaves "24 saat açık" out while the city calls the car park closed, but not its hours', () => {
     expect(said({ openState: 'CLOSED', openAroundTheClock: true }).hours).toBeNull();
-    expect(said({ openState: 'CLOSED', ...daily('08:00', '22:00') }).hours).toBe('Her gün 08:00–22:00');
+    expect(said({ openState: 'CLOSED', ...daily('08:00', '22:00') }).hours).toBe('08:00–22:00');
   });
 });

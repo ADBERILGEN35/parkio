@@ -474,7 +474,7 @@ describe('MunicipalFacilitySheet of a car park from a list of the city', () => {
 
 /** Product question (a). */
 it('says when a car park is open and what the city says about paying', () => {
-  const { getByText } = renderWithProviders(
+  const { getByLabelText, getByText } = renderWithProviders(
     <MunicipalFacilitySheet
       facility={makeFacility({
         openingHours: { opens: '07:00', closes: '21:00' },
@@ -486,7 +486,9 @@ it('says when a car park is open and what the city says about paying', () => {
       onClose={jest.fn()}
     />,
   );
-  expect(getByText('Her gün 07:00–21:00')).toBeTruthy();
+  expect(getByText('07:00–21:00')).toBeTruthy();
+  // Two bare times: the clock beside them says nothing to a screen reader.
+  expect(getByLabelText('Çalışma saatleri: 07:00–21:00')).toBeTruthy();
   expect(getByText('Ücretli · İlk 15 dakika ücretsiz')).toBeTruthy();
 });
 

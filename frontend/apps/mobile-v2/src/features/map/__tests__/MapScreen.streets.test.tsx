@@ -192,7 +192,7 @@ describe('MapScreen and the street car parks', () => {
     expect(screen.getByText('Synthetic street 7')).toBeOnTheScreen();
     expect(screen.getByText('ALSANCAK, KONAK')).toBeOnTheScreen();
     expect(screen.getByText('24 kapasite')).toBeOnTheScreen();
-    expect(screen.getByText('Her gün 08:00–20:00')).toBeOnTheScreen();
+    expect(screen.getByText('08:00–20:00')).toBeOnTheScreen();
     expect(screen.getByText('Belediye listesi, Kasım 2022')).toBeOnTheScreen();
     fireEvent.press(screen.getByRole('button', { name: tr['map.municipal.openDetail'] }));
     expect(mockPush).toHaveBeenCalledWith({

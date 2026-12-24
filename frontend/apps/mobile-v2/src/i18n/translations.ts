@@ -394,7 +394,6 @@ export const tr = {
     "Veriler düzenlenerek gösterilir. Parkio'nun bu kurumlarla bir bağı yoktur.",
   'map.municipal.listDate': 'Belediye listesi, {month}',
   // As the city gives them; no amount of money anywhere.
-  'map.municipal.hours.daily': 'Her gün {opens}–{closes}',
   'map.municipal.hours.aroundTheClock': '24 saat açık',
   'map.municipal.price.paid': 'Ücretli',
   'map.municipal.price.free': 'Belediyeye göre ücretsiz',
@@ -1740,7 +1739,6 @@ export const en: Record<TranslationKey, string> = {
     'The data shown here has been edited. Parkio is not affiliated with these institutions.',
   'map.municipal.listDate': 'City list, {month}',
   // As the city gives them; no amount of money anywhere.
-  'map.municipal.hours.daily': 'Every day {opens}–{closes}',
   'map.municipal.hours.aroundTheClock': 'Open 24 hours',
   'map.municipal.price.paid': 'Paid parking',
   'map.municipal.price.free': 'Free, according to the city',

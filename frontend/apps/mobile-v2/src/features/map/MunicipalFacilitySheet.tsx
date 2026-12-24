@@ -283,7 +283,11 @@ export function MunicipalFacilitySheet({
           </AppText>
         ) : null}
 
-        <FactRow icon="clock-outline" text={terms.hours} />
+        <FactRow
+          icon="clock-outline"
+          text={terms.hours}
+          a11yLabel={`${t('map.municipal.detail.hoursLabel')}: ${terms.hours}`}
+        />
         <FactRow icon="cash" text={terms.price} />
         {listMonth ? (
           <AppText variant="bodySm" color={colors.onSurfaceVariant}>
@@ -340,16 +344,23 @@ export function MunicipalFacilitySheet({
 function FactRow({
   icon,
   text,
+  a11yLabel,
 }: {
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
   text: string | null | undefined;
+  a11yLabel?: string;
 }) {
   const { colors } = useTheme();
   if (!text) return null;
   return (
     <View style={styles.factRow}>
       <MaterialCommunityIcons name={icon} size={16} color={colors.outline} />
-      <AppText variant="bodySm" color={colors.onSurfaceVariant} style={styles.metaText}>
+      <AppText
+        variant="bodySm"
+        color={colors.onSurfaceVariant}
+        style={styles.metaText}
+        accessibilityLabel={a11yLabel}
+      >
         {text}
       </AppText>
     </View>

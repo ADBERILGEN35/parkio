@@ -18,11 +18,9 @@ export function municipalTermsText(
     hours: openAroundTheClock
       ? t('map.municipal.hours.aroundTheClock')
       : openingHours
-        ? t('map.municipal.hours.daily', {
-            opens: openingHours.opens,
-            // Midnight is sent as 00:00 too, which reads as if it closed before it opens.
-            closes: openingHours.closes === '00:00' ? '24:00' : openingHours.closes,
-          })
+        ? // No "every day": most lists name no day. Midnight is sent as 00:00 too, which reads as if it
+          // closed before it opens.
+          `${openingHours.opens}–${openingHours.closes === '00:00' ? '24:00' : openingHours.closes}`
         : null,
     price: price.length > 0 ? price.join(' · ') : null,
   };
