@@ -28,6 +28,7 @@ import {
 } from '@parkio/validation';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
@@ -39,6 +40,7 @@ import { CommunityWarningNote } from '@/components/product/CommunityWarningNote'
 import { RejectionFollowUp } from '@/components/product/RejectionFollowUp';
 import { SpotDirectionsButton } from '@/components/product/SpotDirectionsButton';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
+import { WithdrawSpot } from '@/components/product/WithdrawSpot';
 import {
   useOwnSpotQuery,
   useSpotDetailQuery,
@@ -54,6 +56,7 @@ import { claimUndoTime } from '@/data/parking/claimUndo';
 import { mapParkingActionError, mapParkingReportError } from '@/data/parking/errors';
 import { isGivenBackRefusal, rememberGivenBack, useGivenBack } from '@/data/parking/givenBackSpot';
 import { isActiveParkingSessionConflict } from '@/data/parking/sessionErrors';
+import { isWithdrawn } from '@/data/parking/spotWithdrawal';
 import { parkingKeys } from '@/data/keys';
 import { refetchActiveParkingSession } from '@/data/parking/sessionCache';
 import '@/i18n/onDemandTexts';
@@ -193,6 +196,13 @@ function lifetimeText(spot: PublicSpot, now: number, t: (key: string) => string)
   return formatRemaining(spot.expiresAt, undefined, new Date(now));
 }
 
+/** The status in words. A spot that its owner took back is `EXPIRED` too, but did not run out of time. */
+function stateLabel(spot: PublicSpot, t: TFunction): string {
+  return isWithdrawn(spot)
+    ? t('onDemand:withdraw.state')
+    : spotDisplayStatusLabel(spot.status, spot.rejection, t);
+}
+
 const LEGAL_STATUS_TONES: Record<LegalStatus, BadgeTone> = {
   LEGAL: 'success',
   UNCERTAIN: 'warning',
@@ -250,7 +260,7 @@ function TrustStatusPanel({
   return (
     <Surface level="raised" className="rounded-3xl p-lg shadow-deep">
       <div className="flex flex-wrap items-center gap-sm">
-        <StatusBadge status={spot.status} label={spotDisplayStatusLabel(spot.status, spot.rejection, t)} />
+        <StatusBadge status={spot.status} label={stateLabel(spot, t)} />
         {freshness ? (
           <span
             className={cn(
@@ -767,7 +777,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
       {terminal && !claimedByViewer ? (
         <p className="m-0 mt-md rounded-2xl bg-surface-container-low px-md py-sm text-body-md text-on-surface-variant">
           {t('spotDetail.terminalStatus', {
-            status: spotDisplayStatusLabel(spot.status, spot.rejection, t),
+            status: stateLabel(spot, t),
           })}
         </p>
       ) : null}
@@ -787,7 +797,7 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
               {t('spotDetail.ownSpotTitle')}
             </p>
             <p className="m-0 mt-xs text-body-md text-on-surface-variant">
-              {t(PENDING_NOTES[spot.status] ?? 'spotDetail.ownSpotBody')}
+              {t(isWithdrawn(spot) ? 'onDemand:withdraw.ownNote' : (PENDING_NOTES[spot.status] ?? 'spotDetail.ownSpotBody'))}
             </p>
             <RejectionFollowUp spot={spot} />
           </div>
@@ -925,6 +935,8 @@ function PremiumActionCard({ spot, report }: { spot: PublicSpot; report: SpotRep
           </div>
         </>
       )}
+
+      {isOwnSpot ? <WithdrawSpot spot={spot} className="mt-md" focusAfter={() => headingRef.current} /> : null}
 
       {/* Report issue — not on the user's own spot */}
       {isOwnSpot === false ? <ReportForm report={report} ended={terminal} /> : null}

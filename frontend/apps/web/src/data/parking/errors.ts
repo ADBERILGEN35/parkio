@@ -46,3 +46,18 @@ export function mapParkingActionError(error: ParkioApiError): string | null {
   }
   return null;
 }
+
+/** What to do after a share could not be taken back; null falls back to FriendlyApiErrorMessage. */
+export function mapWithdrawalError(error: ParkioApiError): string | null {
+  switch (error.code) {
+    case 'SPOT_NOT_FOUND':
+      return i18n.t('onDemand:withdraw.gone');
+    case 'SPOT_EXPIRED':
+      return i18n.t('onDemand:withdraw.expired');
+    case 'SPOT_NOT_WITHDRAWABLE':
+      return i18n.t('onDemand:withdraw.changed');
+    default:
+      // Not this spot but the command is unknown: a server from before it answers while a release runs.
+      return error.status === 404 || error.status === 405 ? i18n.t('onDemand:withdraw.unavailable') : null;
+  }
+}

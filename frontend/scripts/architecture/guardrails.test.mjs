@@ -1583,6 +1583,17 @@ test('WP-05 rejects page-level parking mutation API calls and duplicate spot-cac
     findWp05CoreParkingViolations(
       `
         export function Bad() {
+          const { parkingApi } = useParkioSdk();
+          return parkingApi.withdrawSpot(id);
+        }
+      `,
+      'apps/web/src/components/product/WithdrawSpot.tsx',
+    ).some((v) => v.rule === 'wp05-page-parking-mutation-api'),
+  );
+  assert.ok(
+    findWp05CoreParkingViolations(
+      `
+        export function Bad() {
           const { moderationApi } = useParkioSdk();
           return moderationApi.createReport(body);
         }

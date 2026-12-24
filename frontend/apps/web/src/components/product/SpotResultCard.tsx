@@ -70,6 +70,8 @@ export interface SpotResultCardProps {
   mapSearch?: string;
   /** One line under the status for the owner, such as why a spot was not published. */
   note?: ReactNode;
+  /** The badge's words where the status alone does not say it, such as for a share taken back. */
+  statusLabel?: string;
 }
 
 function SpotResultCardImpl({
@@ -84,6 +86,7 @@ function SpotResultCardImpl({
   nowMs,
   mapSearch,
   note,
+  statusLabel,
 }: SpotResultCardProps) {
   const { t } = useTranslation(['map', 'parking', 'common']);
   const now = nowMs === undefined ? new Date() : new Date(nowMs);
@@ -131,7 +134,7 @@ function SpotResultCardImpl({
               {formatDistance(distanceMeters)}
             </span>
           ) : null}
-          <StatusBadge status={spot.status} label={spotStatusLabel(spot.status, t)} />
+          <StatusBadge status={spot.status} label={statusLabel ?? spotStatusLabel(spot.status, t)} />
         </div>
       </div>
 
