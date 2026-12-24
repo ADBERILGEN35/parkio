@@ -38,10 +38,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ":(glob)services/*/src/main/resources/db/migration/**/*.sql"
 HELP = """\
-Each of them reads or rewrites a whole table and keeps other transactions waiting meanwhile. Set a limit before it:
+Each of them holds a whole table while the service starts. Say in a comment how large the table is, or how long the
+statement takes, and limit the wait for the lock before the first statement that needs it:
+    -- parking_spots has about 3,000 rows; the build takes less than a second.
     SELECT set_config('lock_timeout', '5s', true);
-and name the table in a comment, with its size or the time the statement takes; V53 and V62 of parking-service are
-examples. Or take a form that reads nothing: NOT VALID, and VALIDATE CONSTRAINT in a later migration.
+V47 and V60 of parking-service are examples. Or take a form that holds the table only for a moment: NOT VALID, and
+VALIDATE CONSTRAINT in a later migration; an UPDATE in a migration of its own.
 """
 NO_PLACE = "does not belong in a migration"
 CONCURRENTLY_HELP = """\
@@ -93,12 +95,16 @@ VALIDATE = re.compile(rf"VALIDATE\s+CONSTRAINT\s+(?P<name>{NAME})", FLAGS)
 
 LIMIT = re.compile(r"""set_config\s*\(\s*'lock_timeout'\s*,\s*'([^']*)'|SET\s+(?:SESSION\s+|LOCAL\s+)?lock_timeout\s*"""
                    r"""(?:=|TO\b)\s*'?([\w.]+)|RESET\s+(?:lock_timeout|ALL)\b""", FLAGS)
+# The limit and its value in a comment: a time as well, but not the one that the statement takes.
+TIME = r"\d[\d.]*\s*(?:ms|s|secs?|seconds?|mins?|minutes?)\b"
+LIMIT_NOTE = re.compile(rf"(?:{TIME}\s+)?\block_timeout\b(?:[^\w.,;]+(?:of|is|set|to|at)\b)*(?:[^\w.,;]*{TIME})?",
+                        FLAGS)
 # What a comment can say about the size of a table, or about what reading it costs.
 SIZE = re.compile("|".join((
-    r"\b(?:empty|small|large|sizes?|few|hundreds?|thousands?|millions?|(?:milli)?seconds|minutes)\b",
-    r"\bone\s+row\b|\ba\s+row\s+(?:per|for)\b",
-    r"\d\s*(?:k\s+)?(?:\w+\s+){0,2}rows?\b",
-    r"\d\s*(?:days|hours|weeks|months|kB|MB|GB|ms|s|second)\b",
+    r"\b(?:empty|tiny|small|large|sizes?|few|handful|tens|dozens|hundreds?|thousands?|millions?)\b",
+    r"\bone\s+row\b|\ba\s+row\s+(?:per|for)\b|\b(?:(?:has|have|holds?)\s+no|zero)\s+(?:rows|data)\b",
+    r"\d\s*(?:k\s+)?(?:\w+\s+){0,2}(?:rows?|records?|entries)\b",
+    rf"{TIME}|\b(?:(?:milli)?seconds|minutes)\b|\d\s*(?:days|hours|weeks|months|kB|MB|GB)\b",
     r"\b(?:than|under|within|about|half)\s+a\s+second\b",
     r"\breads?\s+(?:\w+\s+){0,3}once\b",
     r"\bcatalog(?:ue)?\b|\breads?\s+no(?:thing|\s+rows?)\b|\b(?:not|without)\s+read(?:ing)?\b",
@@ -207,13 +213,9 @@ def limit_before(sql: str, code: str, place: int) -> bool:
 
 
 def names_size(notes: str, names: set[str]) -> bool:
-    """Whether a paragraph of the comments names the table (any of these names) together with a size or a time.
-
-    What is said about lock_timeout is left out: the limit is a time as well, but not that of the statement.
-    """
+    """Whether a paragraph of the comments names the table (any of these names) together with a size or a time."""
     wanted = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)", FLAGS)
-    paragraphs = (re.sub(r"[^.;]*\block_timeout\b[^.;]*", " ", " ".join(paragraph.split()), flags=FLAGS)
-                  for paragraph in re.split(r"\n\s*\n", notes))
+    paragraphs = (LIMIT_NOTE.sub(" ", " ".join(paragraph.split())) for paragraph in re.split(r"\n\s*\n", notes))
     return any(wanted.search(paragraph) and SIZE.search(paragraph) for paragraph in paragraphs)
 
 

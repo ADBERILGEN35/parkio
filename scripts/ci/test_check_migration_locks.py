@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -194,7 +195,8 @@ class TheLimit(unittest.TestCase):
     def test_it_has_to_stand_before_the_statement_that_takes_the_lock(self):
         # Measured with another session that read the table for 6 s: a limit of 1 s behind the first ALTER TABLE did not
         # shorten the wait.
-        for heavy in ("UPDATE spots SET b = 1;", "CREATE INDEX i ON spots (b);", "ALTER TABLE spots ALTER b SET NOT NULL;"):
+        for heavy in ("UPDATE spots SET b = 1;", "CREATE INDEX i ON spots (b);",
+                      "ALTER TABLE spots ALTER b SET NOT NULL;"):
             with self.subTest(heavy):
                 found = findings(SIZE, ALTER, LIMIT, heavy)
                 self.assertEqual(len(found), 1, found)
@@ -213,9 +215,39 @@ class TheSize(unittest.TestCase):
                         "-- The build on spots takes less than a second.",
                         "-- spots has a row per user.",
                         "-- Every row of spots is read once; lock_timeout (5 s) bounds the wait.",
-                        "-- The build on spots takes milliseconds."):
+                        "-- The build on spots takes milliseconds.",
+                        "-- spots: 40 MB.",
+                        "-- spots holds 112,000 records.",
+                        "-- spots is tiny.",
+                        "-- spots has dozens of rows.",
+                        "-- spots is new in V89 and has no data yet.",
+                        "-- spots: zero rows so far.",
+                        "-- The build on spots took 3 sec on a copy.",
+                        "-- spots: about 2 min on a copy."):
             with self.subTest(comment):
                 self.assertEqual(findings(comment, "\n", LIMIT, INDEX), [])
+
+    def test_the_size_may_stand_in_one_sentence_with_the_limit(self):
+        for comment in ("-- spots has about 3,000 rows, so lock_timeout 5s is plenty.",
+                        "-- lock_timeout = '5s' is enough, spots has 3,000 rows",
+                        "-- With 3,000 rows in spots the build is short and lock_timeout bounds the wait.",
+                        "-- The build on spots takes 2 s, lock_timeout 5s."):
+            with self.subTest(comment):
+                self.assertEqual(findings(comment, "\n", LIMIT, INDEX), [])
+        for comment in ("-- lock_timeout (5 s) bounds the wait for the lock on spots.",
+                        "-- spots: lock_timeout is 500 ms.",
+                        "-- A lock_timeout of 5 seconds for spots.",
+                        "-- SET LOCAL lock_timeout TO '2min' because of spots.",
+                        "-- The 5 s lock_timeout bounds the wait for spots."):
+            with self.subTest(comment):
+                self.assertEqual(len(findings(comment, "\n", LIMIT, INDEX)), 1)
+
+    def test_the_comment_that_the_message_and_the_page_show_counts(self):
+        page = (check.ROOT / "docs/operations/database-migration-policy.md").read_text(encoding="utf-8")
+        for text in (check.HELP, page):
+            example = re.search(r"^ *-- .*\n *SELECT set_config\('lock_timeout'.*;$", text, re.MULTILINE)
+            self.assertIsNotNone(example, text)
+            self.assertEqual(findings(example[0], "\nCREATE INDEX i ON parking_spots (owner_id);"), [])
 
     def test_a_statement_that_costs_nothing_may_say_so_instead(self):
         for comment, statement in (
@@ -236,8 +268,7 @@ class TheSize(unittest.TestCase):
                         "-- An index for spots.\n--\n-- The answer is read once.",
                         "-- The second index finds the 5 newest spots.",
                         "-- It takes a short lock on spots.",
-                        "-- Once a spot has an owner, spots is read by them.",
-                        "-- lock_timeout (5 s) bounds the wait for the lock on spots."):
+                        "-- Once a spot has an owner, spots is read by them."):
             with self.subTest(comment):
                 found = findings(comment, "\n", LIMIT, INDEX)
                 self.assertEqual(len(found), 1, found)
@@ -274,15 +305,19 @@ class WhatIsRead(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn(":4: CHECK on spots", found[0])
 
-    def test_the_good_examples_of_parking_service_pass(self):
-        names = ("V53__purge_and_gauge_indexes.sql", "V54__parking_spots_live_location_index.sql",
-                 "V62__index_ended_spots.sql")
-        for name in names:
-            with self.subTest(name):
-                text = (check.ROOT / path(name)).read_text(encoding="utf-8")
-                self.assertEqual(check.findings({path(name): text}), [])
+    def test_the_migrations_that_the_message_and_the_page_name_as_examples_pass(self):
+        page = (check.ROOT / "docs/operations/database-migration-policy.md").read_text(encoding="utf-8")
+        named = {(number, service) for text in (check.HELP, check.CONCURRENTLY_HELP, page)
+                 for numbers, service in re.findall(r"(V\d+(?:\s+and\s+V\d+)*)\s+of\s+(\w+)-service", text)
+                 for number in re.findall(r"V\d+", numbers)}
+        self.assertGreaterEqual(len(named), 3, named)
+        for number, service in named | {("V53", "parking"), ("V54", "parking"), ("V62", "parking")}:
+            with self.subTest(number, service=service):
+                [file] = (check.ROOT / FOLDER.format(service)).glob(f"{number}__*.sql")
+                text = file.read_text(encoding="utf-8")
+                self.assertEqual(check.findings({path(file.name, service): text}), [])
                 without_limit = text.replace("set_config('lock_timeout', '5s', true)", "1")
-                self.assertNotEqual(check.findings({path(name): without_limit}), [])
+                self.assertNotEqual(check.findings({path(file.name, service): without_limit}), [])
 
 
 class APullRequest(unittest.TestCase):

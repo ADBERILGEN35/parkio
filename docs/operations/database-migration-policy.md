@@ -13,12 +13,19 @@ Managed PostgreSQL: `parkio_parking` begins at V2 behind an explicit Flyway base
 A migration runs while people use the app. A statement that reads or rewrites a whole table keeps others from writing to
 it, some also from reading. While it waits for its lock, every later statement on that table waits behind it.
 
-- Set a limit first, also for a statement that needs its lock only for a moment, such as `DROP INDEX` or `ADD COLUMN`:
-  `SELECT set_config('lock_timeout', '5s', true);`. Without its lock the migration then fails, and the service tries again
-  at its next start.
+- Say in a comment how large the table is, or how long the statement takes, and limit the wait for the lock before the
+  first statement that needs it:
+
+  ```sql
+  -- parking_spots has about 3,000 rows; the build takes less than a second.
+  SELECT set_config('lock_timeout', '5s', true);
+  ```
+
+  Without its lock the migration then fails, and the service tries again at its next start. V47 and V60 of
+  parking-service are examples. Set the limit also for a statement that needs its lock only for a moment, such as
+  `DROP INDEX` or `ADD COLUMN`.
 - Fill a new column in a migration of its own. After an `ALTER TABLE` in the same migration an `UPDATE` or `DELETE` keeps
   the strongest lock on the table until the migration ends, and nobody can even read it.
-- Name the table in a comment, with its size or the time the statement takes. V53 and V62 of parking-service are examples.
 - Add a `CHECK` or `FOREIGN KEY` to an existing table as `NOT VALID` and run `VALIDATE CONSTRAINT` in a later migration.
   In the same migration the lock of the first statement stays during the check.
 - For `NOT NULL` on an existing column, do the same with `CHECK (column IS NOT NULL)`. `SET NOT NULL` in the migration
