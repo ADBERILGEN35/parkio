@@ -137,6 +137,7 @@ Docker starts everything at once and in no order: `depends_on` counts only when 
 
 - A container may say `unhealthy` after about 4 minutes and become healthy later. Nothing restarts it for that.
 - A service that asks its database too early ends and is started again. One or two restarts are normal, more is a loop.
+  Only `parkio-kafka-exporter` ends again and again until Kafka answers (23 times on 2026-12-24).
 - Until ClamAV is ready, a new photo gets the answer 503.
 
 Measured on this machine on 2026-11-23, when the groups were started one after the other: databases, Redis, MinIO and
@@ -234,4 +235,4 @@ After 10 minutes without an answer, in the Google Cloud console (not tried yet):
 
 | Date (UTC) | Reason | API away | Notes |
 |---|---|---|---|
-| none yet | | | the times above come from the first start on this machine |
+| 2026-12-24, 17:38 | kernel 7.0.0-1021-gcp and 32 waiting packages; in the evening, because the owner asked for it | 9 min 30 s | Counted from 17:38:58, when the services began to stop. The website was back after 1 min 15 s, the gateway after 7 min, the sign-in after 9 min 10 s, the car parks last. Ten services started beside each other on two processors: each needed between 4 min 46 s and 7 min 40 s, none had to start twice. Kafka said `unhealthy` until 17:49, when every address was back already: while the processors were busy, its check did not finish within its 10 seconds |
