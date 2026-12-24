@@ -7,8 +7,8 @@ import java.util.UUID;
 
 /** Reads the rows that describe a car park which another row describes too. */
 public interface MunicipalTwinRepository {
-    /** A row of İZELMAN's lists: a car park, or a street with parking places. */
-    record Twin(UUID id, boolean street) {}
+    /** A row of İZELMAN's lists, a car park or a street with parking places, and İZUM's row of the same place. */
+    record Twin(UUID id, boolean street, UUID servedId) {}
 
     /** The İZELMAN rows that the reviewed list pairs with an active İZUM car park inside the circle. */
     List<Twin> reviewedTwins(double lat, double lng, int radiusMeters);

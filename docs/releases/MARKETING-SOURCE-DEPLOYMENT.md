@@ -56,6 +56,11 @@ for readers without JavaScript. `web/marketing/landing.texts.test.mjs` keeps the
 refuses inside words, city names and a second name for the waitlist. A changed shared asset needs a
 new `?v=` on all six pages.
 
+The waitlist form and the buttons of the two pages from its emails work only with `waitlist.js`. Until
+it has run, the buttons are switched off and the fields have no `name`: a browser that sends the form
+itself would put name and address into the address of the page, its history and the log of the host. A
+`<noscript>` line says so in both languages.
+
 ## Manual deployment boundary
 
 When 01E is authorized:

@@ -57,9 +57,16 @@ public record MunicipalFacilityResponse(
     public static MunicipalFacilityResponse from(
             MunicipalFacilityQueryService.FacilityView view,
             RegistryPublicationService.Enrichment enrichment) {
+        return from(view.id(), view, enrichment);
+    }
+
+    public static MunicipalFacilityResponse from(
+            UUID id,
+            MunicipalFacilityQueryService.FacilityView view,
+            RegistryPublicationService.Enrichment enrichment) {
         boolean hasAvailability = view.availableSpaces() != null;
         return new MunicipalFacilityResponse(
-                view.id(),
+                id,
                 view.displayName(),
                 view.operatorName(),
                 view.facilityType(),

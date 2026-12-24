@@ -39,14 +39,14 @@ public class MunicipalTwinRepositoryAdapter implements MunicipalTwinRepository {
                   JOIN municipal_parking_facilities f ON f.id=l.facility_id AND f.active=true
                   WHERE ST_DWithin(f.location, ST_SetSRID(ST_MakePoint(:lng,:lat),4326)::geography, :radius)
                 )
-                SELECT l.facility_id AS id, false AS street
+                SELECT l.facility_id AS id, false AS street, served.id AS served_id
                 FROM served
                 JOIN municipal_data_sources list ON list.source_key=served.list_key AND list.active=true
                 JOIN municipal_facility_source_links l
                   ON l.source_id=list.id AND l.source_name=served.listed_name AND l.active=true
                 WHERE l.facility_id<>served.id
                 UNION ALL
-                SELECT street.id, true
+                SELECT street.id, true, served.id
                 FROM served
                 JOIN municipal_roadside_segments street
                   ON street.display_name=served.listed_name AND street.active=true
@@ -56,7 +56,8 @@ public class MunicipalTwinRepositoryAdapter implements MunicipalTwinRepository {
                 .param("izum", MunicipalSourceIdentity.IZUM)
                 .param("roadside", IzelmanSourceKeys.ROADSIDE)
                 .param("lat", lat).param("lng", lng).param("radius", radiusMeters)
-                .query((rs, row) -> new Twin(rs.getObject("id", UUID.class), rs.getBoolean("street")))
+                .query((rs, row) -> new Twin(rs.getObject("id", UUID.class), rs.getBoolean("street"),
+                        rs.getObject("served_id", UUID.class)))
                 .list();
     }
 

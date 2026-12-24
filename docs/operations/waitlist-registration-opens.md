@@ -55,5 +55,5 @@ If you want your details deleted from the list, answer this email or write to in
 
 The file has no personal link to leave the list, and none can be made from it: the gateway stores only the hash of the
 link. So the mail has to say that people can answer it or write to the address above. The link in the person's last
-confirmation mail works as well; it does not expire. Answer every request, and take the person off the list before the
-next part goes out.
+confirmation mail works as well; it does not expire. Answer every request, and take the person off the list
+([Taking a person off the waitlist](ADMIN-PANEL.md#taking-a-person-off-the-waitlist)) before the next part goes out.

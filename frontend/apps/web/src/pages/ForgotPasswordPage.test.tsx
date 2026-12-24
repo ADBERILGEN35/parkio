@@ -1,16 +1,26 @@
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
+import type { User } from '@parkio/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { ForgotPasswordPage } from './ForgotPasswordPage';
+
+const otherDriver: User = {
+  id: '0b8f6c3a-0000-4000-8000-0000000000e2',
+  email: 'second-driver@parkio.dev',
+  status: 'ACTIVE',
+  roles: ['USER'],
+};
 
 function renderPage() {
   return renderWithProviders(
     <Routes>
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/login" element={<div>Login stub</div>} />
     </Routes>,
     { initialEntries: ['/forgot-password'] },
   );
@@ -37,6 +47,40 @@ describe('ForgotPasswordPage', () => {
 
     expect(await screen.findByText('If an account exists, we sent password reset instructions.')).toBeInTheDocument();
     expect(requestedEmail).toBe('tester@parkio.dev');
+  });
+
+  it.each([
+    ['a success', 200, false, ['If an account exists, we sent password reset instructions.']],
+    ['a failure', 503, false, ['Email cannot be sent right now. Please try again later.']],
+    ['a success', 200, true, []],
+    ['a failure', 503, true, []],
+  ])('tells %s (%i) after the page was left to its sender, not to somebody who has signed in since (%s)', async (_what, status, signedInSince, told) => {
+    const says: string[] = [];
+    vi.spyOn(toast, 'showSuccess').mockImplementation((message) => void says.push(message));
+    vi.spyOn(toast, 'showError').mockImplementation((message) => void says.push(message));
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/auth/forgot-password`, async () => {
+        await held;
+        return status === 200
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json(apiErrorBody('EMAIL_DELIVERY_UNAVAILABLE', 'No.'), { status });
+      }),
+    );
+    const { runtime } = renderPage();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Email'), 'tester@parkio.dev');
+    await user.click(screen.getByRole('button', { name: /Send instructions/ }));
+
+    await act(async () => {
+      if (signedInSince) runtime.authStore.getState().setSession('other-access-token', otherDriver);
+      await runtime.router.navigate('/login');
+    });
+    answer();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(says).toEqual(told);
   });
 
   it('takes the success of an earlier attempt away when the next one fails', async () => {

@@ -1158,10 +1158,11 @@ public class ParkingApplicationService {
      * rest of the batch goes on (#816). One such row used to fail every run, so no spot expired
      * any more. A spot another worker holds is skipped silently.
      *
+     * @param unexpired what the batches of this run and the run before it could not expire
      * @return the number of spots that expired
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public int expireElapsedSpots(int batchSize) {
+    public int expireElapsedSpots(int batchSize, UnexpiredSpots unexpired) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be positive");
         }
@@ -1175,11 +1176,22 @@ public class ParkingApplicationService {
                         spotTransactions.execute(status -> expireClaimed(spotId, now)), "expired");
             } catch (RuntimeException exception) {
                 moderationMetrics.recordExpirySkipped();
-                log.warn("Spot expiry skipped spotId={}: the spot could not be expired and stays as it was; "
-                        + "the rest of the batch goes on", spotId, exception);
+                if (unexpired.add(spotId)) {
+                    warnOfUnexpired(spotId, exception, unexpired.failedLastRun(spotId));
+                }
             }
         }
         return expired;
+    }
+
+    private static void warnOfUnexpired(UUID spotId, RuntimeException exception, boolean again) {
+        String line = "Spot expiry skipped spotId={}: the spot could not be expired and stays as it was; "
+                + "the rest of the batch goes on";
+        if (again) {
+            log.warn(line + " ({}, as in the run before)", spotId, exception.getClass().getSimpleName());
+        } else {
+            log.warn(line, spotId, exception);
+        }
     }
 
     /** One spot of an expiry batch, inside its own transaction. */

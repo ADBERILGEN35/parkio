@@ -895,7 +895,7 @@ class ParkingApplicationServiceTest {
         ParkingSpot suspicious = buildSpot(owner, ParkingSpotStatus.SUSPICIOUS, past, LegalStatus.LEGAL);
         List.of(active, verified, suspicious).forEach(spots::save);
 
-        int expired = service.expireElapsedSpots(10);
+        int expired = service.expireElapsedSpots(10, new UnexpiredSpots());
 
         assertThat(expired).isEqualTo(3);
         assertThat(List.of(active, verified, suspicious))
@@ -923,7 +923,7 @@ class ParkingApplicationServiceTest {
         ParkingSpot active = buildSpot(owner, ParkingSpotStatus.ACTIVE, future, LegalStatus.LEGAL);
         List.of(expired, filled, rejected, active).forEach(spots::save);
 
-        assertThat(service.expireElapsedSpots(10)).isZero();
+        assertThat(service.expireElapsedSpots(10, new UnexpiredSpots())).isZero();
         assertThat(statusHistory.all).isEmpty();
         assertThat(outbox.events).isEmpty();
     }
@@ -948,7 +948,8 @@ class ParkingApplicationServiceTest {
         spots.failingSaves.add(failingWrite.id());
 
         int[] expired = new int[1];
-        List<ILoggingEvent> skipped = serviceLogEvents(() -> expired[0] = service.expireElapsedSpots(10))
+        List<ILoggingEvent> skipped = serviceLogEvents(
+                () -> expired[0] = service.expireElapsedSpots(10, new UnexpiredSpots()))
                 .stream()
                 .filter(event -> event.getMessage().startsWith("Spot expiry skipped"))
                 .toList();
@@ -973,13 +974,40 @@ class ParkingApplicationServiceTest {
         verify(transactionManager, times(2)).rollback(any());
     }
 
+    /** It is in every batch of every run, twice a minute or more. The metric counts each time. */
+    @Test
+    void aSpotThatCanNeverBeExpiredIsWarnedOfOnceARunAndWithItsStackTraceOnce() {
+        ParkingSpot broken = buildSpot(UUID.randomUUID(), ParkingSpotStatus.ACTIVE, NOW.minusSeconds(40),
+                LegalStatus.LEGAL);
+        spots.save(broken);
+        spots.unloadable.add(broken.id());
+        UnexpiredSpots unexpired = new UnexpiredSpots();
+
+        List<ILoggingEvent> warnings = new ArrayList<>();
+        for (int run = 1; run <= 3; run++) {
+            unexpired.startRun();
+            warnings.addAll(serviceLogEvents(() -> {
+                service.expireElapsedSpots(10, unexpired);
+                service.expireElapsedSpots(10, unexpired);
+            }));
+        }
+
+        assertThat(warnings).hasSize(3).allSatisfy(warning -> {
+            assertThat(warning.getLevel()).isEqualTo(Level.WARN);
+            assertThat(warning.getFormattedMessage()).startsWith("Spot expiry skipped spotId=" + broken.id());
+        });
+        assertThat(warnings).extracting(warning -> warning.getThrowableProxy() != null)
+                .containsExactly(true, false, false);
+        assertThat(moderationMetrics.expirySkipped).isEqualTo(6);
+    }
+
     @Test
     void aFailedExpiryBatchSelectionFailsTheRunInsteadOfSkippingSpots() {
         spots.save(buildSpot(UUID.randomUUID(), ParkingSpotStatus.ACTIVE, NOW.minusSeconds(10), LegalStatus.LEGAL));
         when(transactionManager.getTransaction(any()))
                 .thenThrow(new IllegalStateException("simulated database outage"));
 
-        assertThatThrownBy(() -> service.expireElapsedSpots(10))
+        assertThatThrownBy(() -> service.expireElapsedSpots(10, new UnexpiredSpots()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("simulated database outage");
         assertThat(moderationMetrics.expirySkipped).isZero();
@@ -1016,7 +1044,7 @@ class ParkingApplicationServiceTest {
         outbox.events.clear();
         clock.set(NOW.plus(Duration.ofMinutes(25)));
 
-        assertThat(service.expireElapsedSpots(10)).isZero();
+        assertThat(service.expireElapsedSpots(10, new UnexpiredSpots())).isZero();
         assertThat(spots.byId.values()).extracting(ParkingSpot::status)
                 .containsOnly(ParkingSpotStatus.PENDING_VALIDATION, ParkingSpotStatus.PENDING_REVIEW);
         assertThat(outbox.events).isEmpty();

@@ -5,10 +5,11 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * In-code TR/EN catalog for notification title/body. English strings match the
- * historical English DB templates and prose; Turkish matches the web/mobile
- * product i18n tone. Clients can re-render from {@code messageKey} + variables
- * stored in notification metadata.
+ * In-code TR/EN catalog for notification title/body, in the words the web and the
+ * phone app show for the same message key: a push shows these, and so does an app
+ * that cannot say a notice itself. A title has to fit one line of a phone (about
+ * 40 characters). Clients can re-render from {@code messageKey} + variables stored
+ * in notification metadata.
  */
 public final class LocalizedNotificationCatalog {
 
@@ -142,7 +143,9 @@ public final class LocalizedNotificationCatalog {
                 : "The parking spot you shared was rejected by a moderator.");
         body.append(afterEnd(locale, variables));
         if (variables.get("points") != null) {
-            body.append(tr ? " Bu nedenle {points} puan düşüldü." : " {points} points were deducted for it.");
+            body.append(tr ? " Bu nedenle {points} puan düşüldü."
+                    : onePoint(variables) ? " {points} point was deducted for it."
+                    : " {points} points were deducted for it.");
         }
         body.append(trustLowered(locale, variables));
         body.append(reasonAndAppeal(locale));
@@ -152,14 +155,36 @@ public final class LocalizedNotificationCatalog {
     /** A moderator's decision about the account that took points or trust names what it took (D-B8). */
     private static Template moderationPenaltyTemplate(NotificationLocale locale, Map<String, String> variables) {
         boolean tr = locale == NotificationLocale.TR;
-        StringBuilder body = new StringBuilder(tr
-                ? "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
-                : "A moderation case about your account was resolved.");
+        StringBuilder body = new StringBuilder();
         if (variables.get("points") != null) {
-            body.append(tr ? " {points} puan düşüldü." : " {points} points were deducted.");
+            body.append(tr ? "{points} puan düşüldü."
+                    : onePoint(variables) ? "{points} point was deducted." : "{points} points were deducted.");
         }
-        body.append(trustLowered(locale, variables));
-        return new Template(tr ? "Moderasyon kararı" : "Moderation decision", body.toString());
+        body.append(trustLowered(locale, variables)).append(' ').append(seeDecision(locale));
+        return new Template(tr ? "Moderasyon kararı" : "Moderation decision", body.toString().strip());
+    }
+
+    /**
+     * My reports shows a suspension by its case. The admin panel's suspension names none when it comes from an older
+     * image (C3), and then there is no decision to look up.
+     */
+    private static Template accountSuspendedTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean tr = locale == NotificationLocale.TR;
+        return new Template(tr ? "Hesabınız askıya alındı" : "Your account was suspended",
+                variables.get("caseId") != null ? seeDecision(locale)
+                        : tr ? "Hesabınız moderasyon tarafından askıya alındı."
+                        : "Your account has been suspended by moderation.");
+    }
+
+    private static String seeDecision(NotificationLocale locale) {
+        return locale == NotificationLocale.TR
+                ? "Kararı Raporlarım sayfasında görebilirsiniz."
+                : "You can see the decision in My reports.";
+    }
+
+    /** English has a form of its own for one point, Turkish has not. */
+    private static boolean onePoint(Map<String, String> variables) {
+        return "1".equals(variables.get("points"));
     }
 
     /** An accepted appeal names what it gave back (D-B8). */
@@ -194,7 +219,8 @@ public final class LocalizedNotificationCatalog {
     private static String givenBack(boolean tr, Map<String, String> variables) {
         StringBuilder sentences = new StringBuilder();
         if (variables.get("points") != null) {
-            sentences.append(tr ? " {points} puanınız iade edildi." : " {points} points were given back.");
+            sentences.append(tr ? " {points} puanınız iade edildi."
+                    : onePoint(variables) ? " {points} point was given back." : " {points} points were given back.");
         }
         if (variables.get("newScore") != null) {
             sentences.append(tr
@@ -213,6 +239,7 @@ public final class LocalizedNotificationCatalog {
         if (variables.get("points") != null) {
             body.append(tr
                     ? " Bu alım için kazandığınız {points} puan geri alındı."
+                    : onePoint(variables) ? " The {points} point you earned for that claim was taken back."
                     : " The {points} points you earned for that claim were taken back.");
         }
         body.append(trustLowered(locale, variables));
@@ -235,6 +262,15 @@ public final class LocalizedNotificationCatalog {
                 : "The parking spot you shared was published.");
     }
 
+    private static Template trustChangedTemplate(NotificationLocale locale, Map<String, String> variables) {
+        boolean increased = "increased".equals(variables.get("direction"));
+        return locale == NotificationLocale.TR
+                ? new Template(increased ? "Güven puanınız yükseldi" : "Güven puanınız düştü",
+                        "Güven puanınız {previousScore} değerinden {newScore} değerine {directionLabel}.")
+                : new Template(increased ? "Trust score up" : "Trust score down",
+                        "Your trust score {directionLabel} from {previousScore} to {newScore}.");
+    }
+
     private static Template templateFor(String messageKey, NotificationLocale locale, Map<String, String> variables) {
         return switch (messageKey) {
             case "levelUp" -> locale == NotificationLocale.TR
@@ -242,14 +278,16 @@ public final class LocalizedNotificationCatalog {
                     : new Template("Level up!", "Congratulations — you reached level {level}.");
             case "pointEarned" -> locale == NotificationLocale.TR
                     ? new Template("Puan kazandınız", "{points} puan kazandınız. Toplam: {totalPoints}.")
-                    : new Template("You earned points", "You earned {points} points. Total: {totalPoints}.");
+                    : new Template("You earned points", "Points earned: {points}. Total: {totalPoints}.");
             case "smartReturnPrompt" -> locale == NotificationLocale.TR
                     ? new Template(
                             "Bugün araç kullanacak mısınız?",
-                            "Dönmeden önce park kontrolü isteyip istemediğinizi Parkio'ya bildirin.")
+                            "Araçla çıkıyorsanız dönüş saatinizi seçin; o saatten kısa süre önce evinizin çevresine"
+                                    + " bakalım.")
                     : new Template(
                             "Are you driving today?",
-                            "Tell Parkio if you want a parking check before you return.");
+                            "If you are, choose when you will be back; we'll look around your home shortly before"
+                                    + " that.");
             case "smartReturnAvailable" -> locale == NotificationLocale.TR
                     ? new Template(
                             "Park yeri müsait olabilir",
@@ -258,15 +296,9 @@ public final class LocalizedNotificationCatalog {
                             "Parking may be available",
                             "Parking near your saved home area may be available now.");
             case "pointsDeducted" -> locale == NotificationLocale.TR
-                    ? new Template("Dikkat", "{points} puan kaybettiniz (ceza).")
-                    : new Template("Heads up", "You lost {points} points (penalty).");
-            case "trustChanged" -> locale == NotificationLocale.TR
-                    ? new Template(
-                            "Dikkat",
-                            "Güven puanınız {previousScore} değerinden {newScore} değerine {directionLabel}.")
-                    : new Template(
-                            "Heads up",
-                            "Your trust score {directionLabel} from {previousScore} to {newScore}.");
+                    ? new Template("Puanınız düştü", "{points} puan düşüldü. Nedeni puan geçmişinizde yazar.")
+                    : new Template("You lost points", "Points deducted: {points}. Your point history shows why.");
+            case "trustChanged" -> trustChangedTemplate(locale, variables);
             case "trustIncreased" -> locale == NotificationLocale.TR
                     ? new Template(
                             "Güven puanınız yükseldi",
@@ -297,25 +329,19 @@ public final class LocalizedNotificationCatalog {
                     : new Template(
                             "Heads up",
                             "Your parking spot was rejected as illegal or risky.");
-            case "accountSuspended" -> locale == NotificationLocale.TR
-                    ? new Template("Uyarı", "Hesabınız moderasyon tarafından askıya alındı.")
-                    : new Template("Heads up", "Your account has been suspended by moderation.");
+            case "accountSuspended" -> accountSuspendedTemplate(locale, variables);
             case "spotRejectedByModerator" -> locale == NotificationLocale.TR
                     ? new Template("Uyarı", "Park yeriniz bir moderatör tarafından reddedildi.")
                     : new Template("Heads up", "Your parking spot was rejected by a moderator.");
             case "accountRestored" -> locale == NotificationLocale.TR
-                    ? new Template("Güncelleme", "Hesabınız yeniden etkinleştirildi.")
-                    : new Template("Update", "Your account has been restored.");
+                    ? new Template("Hesabınız yeniden açık", "Hesabınız yeniden etkinleştirildi.")
+                    : new Template("Your account is open again", "Your account has been restored.");
             case "appealResolved" -> locale == NotificationLocale.TR
                     ? new Template("İtiraz güncellemesi", "İtirazınız {outcomeLabel}.")
                     : new Template("Appeal update", "Your appeal was {outcomeLabel}.");
             case "moderationCaseResolved" -> locale == NotificationLocale.TR
-                    ? new Template(
-                            "Güncelleme",
-                            "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı.")
-                    : new Template(
-                            "Update",
-                            "A moderation case about your account was resolved.");
+                    ? new Template("Hesabınızla ilgili inceleme bitti", seeDecision(locale))
+                    : new Template("The review of your account is over", seeDecision(locale));
             case "nearbyParking" -> locale == NotificationLocale.TR
                     ? new Template("Yakında park yeri", "Yakınınızda yeni bir park yeri paylaşıldı.")
                     : new Template("Nearby parking", "A new parking spot was shared near you.");

@@ -985,7 +985,7 @@ function MapView({
     selectSpot(null);
     selectMunicipalFacility(null);
   }, [selectMunicipalFacility, selectSpot]);
-  const { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
+  const { pageRef, attachPreview, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
     cardKey: selectedCardKey,
     onClose: clearSelection,
     fallback: firstResultControl,
@@ -1637,7 +1637,8 @@ function MapView({
             initial,
           });
         },
-        { enableHighAccuracy: false, timeout: 10_000 },
+        // On the way back to the map the position of a moment ago does; who presses the button asks anew.
+        { enableHighAccuracy: false, timeout: 10_000, maximumAge: initial ? 30_000 : 0 },
       );
     },
     [currentOptionalSearchFields, restoredSelection, runSearch, searchWithoutPosition, setValue, t],
@@ -2545,7 +2546,7 @@ function MapView({
               <ParkHereStartControl placeOpen={selectedCardKey !== null} compact={!isDesktop && shortScreen} />
             ) : null}
             {showSpotPreview || showMunicipalPreview ? (
-              <div ref={previewRef}>
+              <div ref={attachPreview}>
                 {selectedSpot ? (
                   <SelectedSpotPreview spot={selectedSpot} onClose={() => closePreview()} />
                 ) : null}

@@ -329,9 +329,13 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
 
         UUID bostanli = carParks.stream().filter(row -> row.displayName().equals("Bostanlı Katlı"))
                 .findFirst().orElseThrow().id();
-        assertThat(municipal.findById(bostanli)).isPresent();
+        // Whoever saved the row of the list opens the car park that is shown now.
+        assertThat(municipal.findById(bostanli)).get().extracting(FacilityView::displayName)
+                .isEqualTo("Bostanlı Katlı Otopark");
         // İZUM leaves the car park out of its answers: the row of the list is the only one again.
         jdbc.update("UPDATE municipal_facility_source_links SET active=false WHERE external_id='CPS-TR-IZM-N2-01'");
+        assertThat(municipal.findById(bostanli)).get().extracting(FacilityView::displayName)
+                .isEqualTo("Bostanlı Katlı");
         assertThat(ids(municipal.nearby(38.4320, 27.1200, 5_000, 100), FacilityView::id)).contains(bostanli);
         assertThat(everything().municipalTotalInScope()).isEqualTo(listed - 9 + 8);
     }

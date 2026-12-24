@@ -139,7 +139,7 @@ describe('a share that starts with the place just left (question (b))', () => {
     await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
     await user.click(screen.getByText('Looks legal'));
     await next();
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0]![0]).toMatchObject({

@@ -1,3 +1,4 @@
+import { isParkioApiError } from '@parkio/api-client';
 import type { MunicipalFacility } from '@parkio/types';
 import { cn, Icon, MapSearchSkeleton } from '@parkio/ui';
 import { haversineMeters, isValidLatLng } from '@parkio/geo';
@@ -203,12 +204,13 @@ export function PublicExplorePage() {
       PUBLIC_EXPLORE_RADIUS_METERS,
       PUBLIC_EXPLORE_LIMIT,
     ],
-    queryFn: ({ signal }) =>
+    queryFn: ({ client, queryKey, signal }) =>
       publicExploreApi.list({
         lat: discoveryOrigin.lat,
         lng: discoveryOrigin.lng,
         radiusMeters: PUBLIC_EXPLORE_RADIUS_METERS,
         limit: PUBLIC_EXPLORE_LIMIT,
+        again: client.getQueryData(queryKey) !== undefined,
         signal,
       }),
     enabled: frontendConfig.features.publicExplore,
@@ -238,7 +240,7 @@ export function PublicExplorePage() {
   if (selectedId !== null && selected === null && query.data !== undefined) setSelectedId(null);
   const clearSelection = useCallback(() => setSelectedId(null), []);
   const resultsTop = useCallback(() => summaryRef.current ?? emptyStatusRef.current ?? listFallbackRef.current, []);
-  const { pageRef, previewRef, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
+  const { pageRef, previewRef, attachPreview, rememberKeyboardPress, moveFocusToPreview, closePreview } = usePreviewFocus({
     cardKey: selected?.id ?? null,
     onClose: clearSelection,
     fallback: resultsTop,
@@ -310,6 +312,9 @@ export function PublicExplorePage() {
    * focused Retry button with it, for as long as the retry runs.
    */
   const queryFailed = query.errorUpdatedAt > query.dataUpdatedAt;
+  // Whether the last failure was an answer: the query forgets its error while a retry runs.
+  const [serverRefused, setServerRefused] = useState(false);
+  if (query.error && serverRefused !== isParkioApiError(query.error)) setServerRefused(!serverRefused);
   // A failed refresh keeps the answer before it: the list stays, and the alert says it may be old.
   const showListFallback = mapUnavailable && query.data !== undefined;
   const listFallbackEmpty = showListFallback && municipalFacilities.length === 0;
@@ -566,7 +571,7 @@ export function PublicExplorePage() {
                         {t('explore:unavailableTitle')}
                       </h2>
                       <p className="m-0 mt-xs text-body-sm text-on-surface-variant">
-                        {t('explore:queryErrorBody')}
+                        {t(serverRefused ? 'explore:queryErrorServer' : 'explore:queryErrorBody')}
                       </p>
                     </>
                   ) : (
@@ -836,7 +841,7 @@ export function PublicExplorePage() {
 
             {selected ? (
               // No higher than the page: in a low window the card scrolls, so that its title and close button stay in reach.
-              <div ref={previewRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col p-md pb-[max(1rem,env(safe-area-inset-bottom))] tight:max-h-[70%] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:max-h-[calc(100%-32px)] md:w-[23.75rem] md:p-0">
+              <div ref={attachPreview} className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex max-h-full flex-col p-md pb-[max(1rem,env(safe-area-inset-bottom))] tight:max-h-[70%] md:inset-x-auto md:bottom-md md:left-md md:right-auto md:max-h-[calc(100%-32px)] md:w-[23.75rem] md:p-0">
                 <SelectedMunicipalFacilityPreview
                   className="thin-scrollbar overflow-y-auto overscroll-contain"
                   facility={selected}

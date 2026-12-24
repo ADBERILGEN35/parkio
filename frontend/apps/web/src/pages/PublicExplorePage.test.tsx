@@ -489,13 +489,19 @@ describe('PublicExplorePage', () => {
 
   describe('choosing a car park with the keyboard (AY-6)', () => {
     async function explore() {
+      let facilities: unknown[] = [facility, farFacility];
       server.use(
         http.get(`${API_BASE}/public/explore/facilities`, () =>
-          HttpResponse.json(discoveryResponse({ facilities: [facility, farFacility], municipalTotalInScope: 2 })),
+          HttpResponse.json(discoveryResponse({ facilities, municipalTotalInScope: facilities.length })),
         ),
       );
-      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
-      return { user: userEvent.setup(), markers: await screen.findAllByTestId('municipal-facility-marker') };
+      const { queryClient } = renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const refreshTo = async (next: unknown[]) => {
+        facilities = next;
+        await act(() => queryClient.refetchQueries({ queryKey: ['public-explore'] }));
+      };
+      const markers = await screen.findAllByTestId('municipal-facility-marker');
+      return { user: userEvent.setup(), markers, refreshTo };
     }
     const card = () => screen.queryByTestId('selected-municipal-facility-preview');
 
@@ -538,6 +544,29 @@ describe('PublicExplorePage', () => {
       await user.keyboard('{Escape}');
       expect(card()).not.toBeInTheDocument();
       expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus();
+    });
+
+    it('goes to the number of car parks when the next answer takes the card away', async () => {
+      const { user, markers, refreshTo } = await explore();
+      act(() => markers[0].focus());
+      await user.keyboard('{Enter}');
+      expect(card()).toHaveFocus();
+
+      await refreshTo([farFacility]);
+
+      await waitFor(() => expect(card()).not.toBeInTheDocument());
+      expect(screen.getByTestId('public-explore-discovery-summary')).toHaveFocus();
+    });
+
+    it('stays in the search field when the next answer takes the card away', async () => {
+      const { user, markers, refreshTo } = await explore();
+      await user.click(markers[0]);
+      await user.click(screen.getByRole('combobox'));
+
+      await refreshTo([farFacility]);
+
+      await waitFor(() => expect(card()).not.toBeInTheDocument());
+      expect(screen.getByRole('combobox')).toHaveFocus();
     });
 
     it('leaves the focus alone after a click, and says which car park was chosen', async () => {
@@ -1522,6 +1551,49 @@ describe('PublicExplorePage', () => {
       );
     });
 
+    it.each([
+      ['blames no connection when the server answers with an error', () => HttpResponse.json({ code: 'UNAVAILABLE' }, { status: 503 }), "Our server can't answer right now. Try again in a moment."],
+      ['blames no connection when a proxy answers for the server', () => new HttpResponse(null, { status: 502 }), "Our server can't answer right now. Try again in a moment."],
+      ['asks to check the connection when no answer comes', () => HttpResponse.error(), "We couldn't load parking data. Check your connection and try again."],
+    ])('%s, also while the retry runs', async (_case, answer, advice) => {
+      let held = Promise.resolve();
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, async () => {
+          await held;
+          return answer();
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const alert = await screen.findByRole('alert', undefined, { timeout: 4000 });
+      expect(within(alert).getByRole('paragraph')).toHaveTextContent(new RegExp(`^${advice}$`));
+
+      let release!: () => void;
+      held = new Promise((resolve) => (release = resolve));
+      const retry = within(alert).getByRole('button', { name: 'Try again' });
+      await user.click(retry);
+      expect(retry).toHaveAttribute('aria-busy', 'true');
+      expect(within(alert).getByRole('paragraph')).toHaveTextContent(advice);
+      release();
+      await waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'), { timeout: 4000 });
+      expect(within(alert).getByRole('paragraph')).toHaveTextContent(advice);
+    });
+
+    it('says what fits the last failure when the next one is another', async () => {
+      let answer = () => HttpResponse.error();
+      server.use(http.get(`${API_BASE}/public/explore/facilities`, () => answer()));
+      const user = userEvent.setup();
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      const alert = await screen.findByRole('alert', undefined, { timeout: 4000 });
+      expect(alert).toHaveTextContent('Check your connection');
+
+      answer = () => new HttpResponse(null, { status: 503 });
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+
+      await waitFor(() => expect(alert).toHaveTextContent("Our server can't answer right now."), { timeout: 4000 });
+      expect(alert).not.toHaveTextContent('Check your connection');
+    });
+
     it('moves focus to the results and announces them when a retry succeeds', async () => {
       let available = false;
       server.use(
@@ -1818,7 +1890,7 @@ describe('PublicExplorePage', () => {
         );
         renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
         const alert = await screen.findByRole('alert', undefined, { timeout: 4000 });
-        expect(alert).toHaveTextContent('Otopark verileri yüklenemedi.');
+        expect(alert).toHaveTextContent('Sunucumuz şu anda yanıt veremiyor. Biraz sonra yeniden deneyin.');
         expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument();
       } finally {
         await withLocale('en');
@@ -1939,6 +2011,23 @@ describe('PublicExplorePage', () => {
       expect(summary).toHaveTextContent('1 parking facility');
       act(() => answer());
       await waitFor(() => expect(summary).toHaveTextContent('2 parking facilities'));
+    });
+
+    // The first request has to match the one that index.html sends early, and may take a stored answer.
+    it('asks past the browser cache from the second time on (PF-4)', async () => {
+      const asked: Array<string | null> = [];
+      server.use(
+        http.get(`${API_BASE}/public/explore/facilities`, ({ request }) => {
+          asked.push(request.headers.get('Cache-Control'));
+          return HttpResponse.json(discoveryResponse());
+        }),
+      );
+      renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+      await screen.findByTestId('public-explore-discovery-summary');
+
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+
+      await waitFor(() => expect(asked).toEqual([null, 'no-cache']));
     });
 
     it('does not say again that nothing is nearby', async () => {
