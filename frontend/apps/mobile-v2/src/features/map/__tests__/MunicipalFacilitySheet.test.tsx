@@ -1,13 +1,15 @@
 import type { MunicipalFacility } from '@parkio/types';
 import React from 'react';
 import { BackHandler } from 'react-native';
-import { fireEvent } from '@testing-library/react-native';
+import * as Linking from 'expo-linking';
+import { fireEvent, waitFor } from '@testing-library/react-native';
 import { writeJson } from '@/services/jsonStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { MunicipalFacilitySheet } from '../MunicipalFacilitySheet';
 
+const mockToast = jest.fn();
 jest.mock('@/providers/ToastProvider', () => ({
-  useToast: () => ({ show: jest.fn() }),
+  useToast: () => ({ show: mockToast }),
 }));
 
 jest.mock('expo-linking', () => ({
@@ -410,6 +412,53 @@ describe('MunicipalFacilitySheet of a street', () => {
     );
     // Cut to one line, the longer name would hide the distance.
     expect((await findByText(line)).props.numberOfLines).toBeUndefined();
+  });
+});
+
+/** DQ-13: the licences of the data ask for a credit, and no screen gave one. */
+describe('MunicipalFacilitySheet and the credits of its data', () => {
+  const TITLE = { name: 'Veri kaynakları ve lisanslar' };
+  const renderSheet = (overrides: Partial<MunicipalFacility> = {}) =>
+    renderWithProviders(
+      <MunicipalFacilitySheet facility={makeFacility(overrides)} distanceMeters={null} onClose={jest.fn()} />,
+    );
+
+  beforeEach(() => mockToast.mockClear());
+
+  it('names the licences on request, each with its page', async () => {
+    const { getByRole, getByText, queryByText } = renderSheet();
+    expect(queryByText(/CC BY 4\.0/)).toBeNull();
+
+    fireEvent.press(getByRole('button', { ...TITLE, expanded: false }));
+
+    expect(getByRole('button', { ...TITLE, expanded: true })).toBeTruthy();
+    expect(
+      getByText("Veriler düzenlenerek gösterilir. Parkio'nun bu kurumlarla bir bağı yoktur."),
+    ).toBeTruthy();
+    for (const [name, url] of [
+      ['İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)', 'https://acikveri.bizizmir.com/tr/license'],
+      ['İstanbul Büyükşehir Belediyesi Açık Veri Lisansı', 'https://data.ibb.gov.tr/license'],
+      ['© OpenStreetMap katkıda bulunanlar (ODbL)', 'https://www.openstreetmap.org/copyright'],
+    ] as const) {
+      fireEvent.press(getByRole('link', { name }));
+      await waitFor(() => expect(Linking.openURL).toHaveBeenLastCalledWith(url));
+    }
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('says so when nothing on the phone opens the page', async () => {
+    jest.mocked(Linking.openURL).mockRejectedValueOnce(new Error('no activity'));
+    const { getByRole } = renderSheet();
+    fireEvent.press(getByRole('button', TITLE));
+    fireEvent.press(getByRole('link', { name: /OpenStreetMap/ }));
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Bağlantı açılamadı. Lütfen daha sonra yeniden deneyin.', 'error'),
+    );
+  });
+
+  it('offers none where it names no source', () => {
+    const { queryByRole } = renderSheet({ sourceLabel: 'Synthetic', contributingSourceKeys: [] });
+    expect(queryByRole('button', TITLE)).toBeNull();
   });
 });
 

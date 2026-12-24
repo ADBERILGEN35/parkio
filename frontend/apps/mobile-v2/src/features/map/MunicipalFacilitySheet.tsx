@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
+import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
 import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
@@ -349,6 +350,8 @@ export function MunicipalFacilitySheet({
             accessibilityHint={t('map.municipal.detail.title')}
           />
         ) : null}
+
+        {sourceLine ? <DataSourceCredits /> : null}
       </BottomSheetScrollView>
     </BottomSheet>
   );

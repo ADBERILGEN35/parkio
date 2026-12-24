@@ -389,6 +389,12 @@ export const tr = {
   'map.municipal.availableOnly': '{available} boş yer',
   'map.municipal.capacityOnly': '{capacity} kapasite',
   'map.municipal.roadsideSource': 'yol kenarı',
+  'map.municipal.credits.title': 'Veri kaynakları ve lisanslar',
+  'map.municipal.credits.izmir': 'İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)',
+  'map.municipal.credits.istanbul': 'İstanbul Büyükşehir Belediyesi Açık Veri Lisansı',
+  'map.municipal.credits.openStreetMap': '© OpenStreetMap katkıda bulunanlar (ODbL)',
+  'map.municipal.credits.note':
+    "Veriler düzenlenerek gösterilir. Parkio'nun bu kurumlarla bir bağı yoktur.",
   'map.municipal.listDate': 'Belediye listesi, {month}',
   // As the city gives them; no amount of money anywhere.
   'map.municipal.hours.daily': 'Her gün {opens}–{closes}',
@@ -1729,6 +1735,12 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.availableOnly': '{available} open spaces',
   'map.municipal.capacityOnly': 'Capacity: {capacity}',
   'map.municipal.roadsideSource': 'street parking',
+  'map.municipal.credits.title': 'Data sources and licences',
+  'map.municipal.credits.izmir': 'İzmir Metropolitan Municipality Open Data Licence (CC BY 4.0)',
+  'map.municipal.credits.istanbul': 'İstanbul Metropolitan Municipality Open Data Licence',
+  'map.municipal.credits.openStreetMap': '© OpenStreetMap contributors (ODbL)',
+  'map.municipal.credits.note':
+    'The data shown here has been edited. Parkio is not affiliated with these institutions.',
   'map.municipal.listDate': 'City list, {month}',
   // As the city gives them; no amount of money anywhere.
   'map.municipal.hours.daily': 'Every day {opens}–{closes}',

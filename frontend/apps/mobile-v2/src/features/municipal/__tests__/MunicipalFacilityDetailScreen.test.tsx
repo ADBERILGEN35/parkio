@@ -406,6 +406,20 @@ describe('MunicipalFacilityDetailScreen', () => {
     expect(getAllByText('İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı)')).toHaveLength(2);
   });
 
+  // DQ-13
+  it('gives the credits of the data beside its source', () => {
+    mockUseQuery.mockReturnValue({
+      data: makeFacility(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    });
+    const { getByRole, getByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
+    fireEvent.press(getByRole('button', { name: 'Veri kaynakları ve lisanslar' }));
+    expect(getByText('İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)')).toBeTruthy();
+  });
+
   // Product question (a). Without a type and an operator the section has nothing else in it.
   it('says when a car park is open and what the city says about paying', () => {
     mockUseQuery.mockReturnValue({

@@ -25,6 +25,7 @@ import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/disc
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
+import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
 import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
@@ -413,6 +414,7 @@ export function MunicipalFacilityDetailScreen() {
               <AppText variant="bodyMd" color={colors.onSurface}>
                 {sourceLine}
               </AppText>
+              <DataSourceCredits />
             </Card>
           ) : null}
         </ScrollView>
