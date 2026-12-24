@@ -336,6 +336,25 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         assertThat(everything().municipalTotalInScope()).isEqualTo(listed - 9 + 8);
     }
 
+    /** Without either rule the car park would be in no list. */
+    @Test
+    void aRowOfTheCityListStaysWhereNoOtherRowTakesItsPlace() {
+        assumeOfficialPresent();
+        assertThat(importService.importConfigured(IzelmanSourceKeys.CLOSED, false).status())
+                .isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        // İZUM gives the car park a place 37 m further north, outside the smaller circle.
+        UUID served = insertServed("CPS-TR-IZM-M1-01", "Konak Katlı Otopark", "OFF_STREET", 38.415959, 27.129392);
+
+        List<FacilityView> smallCircle = municipal.nearby(38.4150, 27.1294, 90, 10);
+        assertThat(smallCircle).extracting(FacilityView::displayName).containsExactly("Konak Katlı");
+        assertThat(municipal.nearby(38.4150, 27.1294, 200, 10)).extracting(FacilityView::id).containsExactly(served);
+
+        // Both records belong to one car park.
+        UUID listed = smallCircle.getFirst().id();
+        jdbc.update("UPDATE municipal_facility_source_links SET facility_id=? WHERE facility_id=?", listed, served);
+        assertThat(municipal.nearby(38.4150, 27.1294, 200, 10)).extracting(FacilityView::id).containsExactly(listed);
+    }
+
     /** OpenStreetMap has the car parks of the city once more, with the municipality as their operator. */
     @Test
     void aCarParkOfTheCityListHidesItsRowOnTheMapInBothLists() {
@@ -421,8 +440,8 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         return rows.stream().map(id).collect(Collectors.toSet());
     }
 
-    private void insertServed(String externalId, String name, String type, double lat, double lng) {
-        insert(MunicipalSourceIdentity.IZUM, externalId, name, "İZELMAN A.Ş", type, lat, lng);
+    private UUID insertServed(String externalId, String name, String type, double lat, double lng) {
+        return insert(MunicipalSourceIdentity.IZUM, externalId, name, "İZELMAN A.Ş", type, lat, lng);
     }
 
     private UUID insert(

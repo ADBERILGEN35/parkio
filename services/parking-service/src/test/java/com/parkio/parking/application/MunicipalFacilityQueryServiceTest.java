@@ -561,6 +561,26 @@ class MunicipalFacilityQueryServiceTest {
                 readSecondsAgo, available, state, freshness);
     }
 
+    /** Nobody knows how old the city's word is then. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "istanbul-ispark-parks | {\"isOpen\":0}",
+        "istanbul-ispark-parks | {\"isOpen\":1}",
+        "izmir-izum-otoparklar | {\"status\":\"Closed\"}",
+        "izmir-izum-otoparklar | {\"status\":\"Opened\"}",
+    })
+    void aCarParkWithoutAReadingHasNoOpenState(String sourceKey, String metadata) {
+        var row = rowOf(Set.of(sourceKey), sourceKey, metadata);
+        var facilities = mock(MunicipalFacilityRepository.class);
+        when(facilities.findById(row.id())).thenReturn(Optional.of(row));
+        when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
+        var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class),
+                new MunicipalSourceProperties(), new IzelmanProperties());
+
+        assertThat(service.findById(row.id()).orElseThrow().facts().openState()).isNull();
+        assertThat(service.nearby(38.4, 27.1, 1000, 10).getFirst().facts().openState()).isNull();
+    }
+
     private void assertOpenState(
             String sourceKey, String metadata, long readSecondsAgo, boolean available,
             MunicipalOpenState state, MunicipalOccupancyFreshness freshness) {
