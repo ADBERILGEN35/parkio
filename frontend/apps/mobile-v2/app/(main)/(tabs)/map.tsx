@@ -705,6 +705,9 @@ export default function MapScreen() {
 
   const searchWider = () => {
     if (!effectiveSearchCenter) return;
+    // The driver stays with this place: a position that arrives later does not take the map away.
+    located.current = true;
+    pendingLocate.current = false;
     setWidenedArea(areaKey);
     moveCamera({ ...effectiveSearchCenter, zoom: WIDER_SEARCH_ZOOM });
   };
