@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.notification.application.event.UserErasureRequestedEvent;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,16 +53,15 @@ class AccountErasureIndexUsePostgresIT {
         assertThat(countOf("device_tokens", userId)).isEqualTo(2);
         assertThat(countOf("notification_delivery_attempts", userId)).isEqualTo(4);
 
-        // Counted inside the deletion's own transaction, where the statistics view shows only what it did. The
+        // Counted inside the deletion's own transaction, as the difference to its start: PostgreSQL hands the numbers
+        // of a connection on at most once a second, so the view can still hold those of the statements before. The
         // check of a deleted token's attempts runs in it too, for each token.
         List<String> readInFull = new TransactionTemplate(transactionManager).execute(status -> {
+            Map<String, Long> before = readsInFull();
             erasure.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), userId, Instant.now()));
-            return jdbc.queryForList("""
-                    SELECT relname FROM pg_stat_xact_user_tables
-                    WHERE seq_scan > 0
-                      AND relname IN ('device_tokens', 'held_decision_facts', 'notification_delivery_attempts',
-                                      'notification_preferences', 'notifications')
-                    ORDER BY relname""", String.class);
+            return readsInFull().entrySet().stream()
+                    .filter(table -> table.getValue() > before.get(table.getKey()))
+                    .map(Map.Entry::getKey).sorted().toList();
         });
 
         assertThat(readInFull).isEmpty();
@@ -68,6 +69,14 @@ class AccountErasureIndexUsePostgresIT {
         assertThat(countOf("notification_delivery_attempts", userId)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification_delivery_attempts", Long.class))
                 .isEqualTo(19_996);
+    }
+
+    private Map<String, Long> readsInFull() {
+        return jdbc.queryForList("""
+                SELECT relname AS name, seq_scan AS reads FROM pg_stat_xact_user_tables
+                WHERE relname IN ('device_tokens', 'held_decision_facts', 'notification_delivery_attempts',
+                                  'notification_preferences', 'notifications')""").stream()
+                .collect(Collectors.toMap(row -> (String) row.get("name"), row -> (Long) row.get("reads")));
     }
 
     private long countOf(String table, UUID userId) {

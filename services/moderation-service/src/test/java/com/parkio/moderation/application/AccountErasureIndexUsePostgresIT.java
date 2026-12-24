@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.parkio.moderation.application.event.UserErasureRequestedEvent;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,20 +56,29 @@ class AccountErasureIndexUsePostgresIT {
         assertThat(tablesReadInFullByTheDeletionOf("user7")).isEmpty();
     }
 
-    /** Counted inside the deletion's own transaction, where the statistics view shows only what it did. */
+    /**
+     * Counted inside the deletion's own transaction, as the difference to its start: PostgreSQL hands the numbers of a
+     * connection on at most once a second, so the view can still hold those of the statements before.
+     */
     private List<String> tablesReadInFullByTheDeletionOf(String user) {
         UUID userId = jdbc.queryForObject("SELECT md5(?)::uuid", UUID.class, user);
         return new TransactionTemplate(transactionManager).execute(status -> {
+            Map<String, Long> before = readsInFull();
             erasure.handle(new UserErasureRequestedEvent(UUID.randomUUID(), UUID.randomUUID(), userId, Instant.now()));
             assertThat(jdbc.queryForObject("SELECT count(*) FROM moderation_cases WHERE owner_user_id = ?",
                     Long.class, userId)).isZero();
-            return jdbc.queryForList("""
-                    SELECT relname FROM pg_stat_xact_user_tables
-                    WHERE seq_scan > 0
-                      AND relname IN ('appeals', 'moderation_cases', 'moderation_decisions', 'user_reports',
-                                      'user_violations')
-                    ORDER BY relname""", String.class);
+            return readsInFull().entrySet().stream()
+                    .filter(table -> table.getValue() > before.get(table.getKey()))
+                    .map(Map.Entry::getKey).sorted().toList();
         });
+    }
+
+    private Map<String, Long> readsInFull() {
+        return jdbc.queryForList("""
+                SELECT relname AS name, seq_scan AS reads FROM pg_stat_xact_user_tables
+                WHERE relname IN ('appeals', 'moderation_cases', 'moderation_decisions', 'user_reports',
+                                  'user_violations')""").stream()
+                .collect(Collectors.toMap(row -> (String) row.get("name"), row -> (Long) row.get("reads")));
     }
 
     /** Four moderators decide nearly everything, so most staff ids stand in thousands of rows. */
