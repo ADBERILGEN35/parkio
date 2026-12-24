@@ -38,7 +38,12 @@ FINISHED = ("docs/azure/*.md", "docs/audit/*.md", "docs/certification/*.md", "do
             "docs/releases/PUBLIC-EXPLORE-CUTOVER-INPUTS.md", "docs/architecture/production-readiness.md",
             "docs/architecture/wp-07-*.md", "docs/beta/parking-session-web-status.md", "docs/beta/CLOSED_BETA_CHECKLIST.md",
             "docs/beta/TESTER_INVITE_MESSAGE.md", "infra/README.md", "SECURITY_AND_QUALITY_AUDIT.md",
-            "PARKIO-DESIGN-PROGRESS.md", "PARKIO-PROJECT-DEFINITION.md")
+            "PARKIO-DESIGN-PROGRESS.md", "PARKIO-PROJECT-DEFINITION.md", "docs/design/*.md",
+            "docs/startup/13-landing-page-copy.md", "docs/brand/05-*.md", "docs/brand/07-*.md", "docs/brand/09-*.md",
+            "docs/brand/12-*.md", "docs/brand/15-*.md", "docs/mobile-*.md", "docs/beta/mobile-release.md",
+            "frontend/apps/mobile/README.md")
+# What people read first, or send to others.
+FRONT_PAGES = ("*.md", "docs/README.md", "docs/architecture/README.md", "docs/startup/*.md", "docs/brand/*.md")
 
 
 def read(path):
@@ -135,6 +140,14 @@ class OperatorDocumentsTest(unittest.TestCase):
         for path in [OPERATIONS / name for name in records] + [path for pattern in FINISHED for path in sorted(ROOT.glob(pattern))]:
             with self.subTest(document=path.relative_to(ROOT).as_posix()):
                 self.assertRegex(read(path)[:900], r"(?im)^> .*\bhistory\b")
+
+    def test_no_front_page_calls_the_running_product_undeployed(self):
+        for path in [path for pattern in FRONT_PAGES for path in sorted(ROOT.glob(pattern))]:
+            text = read(path)
+            if path.name != "CHANGELOG.md" and "kept as history" not in text[:900].lower():
+                with self.subTest(document=path.relative_to(ROOT).as_posix()):
+                    self.assertNotRegex(text, r"(?i)not yet deployed|not live yet|preparing for hosted beta|"
+                                              r"hosted-beta preparation|certified for hosted-beta")
 
     def test_every_incident_runbook_names_alerts_that_exist(self):
         known = alert_names()

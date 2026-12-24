@@ -48,7 +48,7 @@ service providers, is decided together with that text; do not answer "no data sh
 | Device or other IDs (push token) | App functionality (push delivery), through Expo and Google or Apple. Deactivated on logout |
 | Crash logs / diagnostics | No crash service. The last 20 app errors stay on the phone; a reduced error event is sent only through the optional analytics above |
 | Data encrypted in transit? | Yes (TLS on hosted environments) |
-| Can users request deletion? | By e-mail to info@parkio.dev. The app has no delete button yet; Google Play asks for one in the app and for a web address, so both are needed before the form is submitted |
+| Can users request deletion? | Yes: in the app (Profile → Delete account) and at https://app.parkio.dev/delete-account, from the first store build with #1103; by e-mail to info@parkio.dev for people who cannot sign in. The entry shows only while the server offers it (`PARKIO_ACCOUNT_ERASURE_ENABLED`) |
 
 ## Store assets checklist
 

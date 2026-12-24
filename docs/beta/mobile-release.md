@@ -1,5 +1,9 @@
 # Parkio Mobile — Internal Beta Release Guide (M5)
 
+> Kept as history: the retired app `frontend/apps/mobile`. The app of today is `frontend/apps/mobile-v2`: see its
+> [NATIVE-BUILD.md](../../frontend/apps/mobile-v2/NATIVE-BUILD.md) and
+> [mobile-release-policy.md](../operations/mobile-release-policy.md).
+
 How the Android beta artifacts are produced, what is wired, and what still needs
 project-owner credentials before Play Console Internal Testing.
 
@@ -10,7 +14,7 @@ Node 24, pnpm via corepack. The native project is generated — `android/` is
 gitignored; regenerate any time with:
 
 ```powershell
-cd C:\Users\ADBERILGEN\Documents\parkio\frontend\apps\mobile
+cd <repository>\frontend\apps\mobile
 node node_modules\expo\bin\cli prebuild --platform android --no-install
 ```
 
@@ -53,7 +57,7 @@ Running them needs `eas login` and a real `extra.eas.projectId` in `app.json`
 Before distributing any artifact, verify what was actually baked:
 
 ```powershell
-cd C:\Users\ADBERILGEN\Documents\parkio\frontend\apps\mobile
+cd <repository>\frontend\apps\mobile
 node scripts\verify-release-artifact.mjs <artifact.apk|.aab> production|hosted-beta|development-validation
 ```
 
