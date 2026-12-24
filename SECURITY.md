@@ -1,37 +1,36 @@
 # Security Policy
 
-Parkio is preparing for hosted beta. This policy explains how to report security
-issues and what parts of the repository are currently supported.
+Parkio runs at <https://app.parkio.dev>. This policy explains how to report security
+issues and what is supported.
 
 ## Supported Versions
 
 | Version | Supported |
 |---------|-----------|
-| `v1.0.0-rc1` | Yes - hosted-beta release candidate |
-| `< 1.0.0-rc1` | No |
+| What runs at <https://app.parkio.dev>, and the branch `api` | Yes |
+| `v1.0.0-rc1` of July 2026 and older | No |
 
-Public production is not supported by this release line. See
-[Known Issues](docs/releases/KNOWN-ISSUES.md) for current production blockers.
+What ran in production, and since when: [docs/releases](docs/releases/README.md).
 
 ## Reporting a Vulnerability
 
 **Do not** open public GitHub issues for security vulnerabilities.
 
-Use GitHub private vulnerability reporting if it is enabled for the repository.
-If it is not enabled, contact the repository owner privately through their GitHub
-profile before sharing exploit details in a public channel.
+Report it on GitHub under **Security** → **Report a vulnerability**
+([direct link](https://github.com/ADBERILGEN35/parkio/security/advisories/new)). Only
+the maintainer sees such a report.
 
 Include:
 
 - A clear description of the issue and potential impact.
 - Steps to reproduce, including proof of concept when safe to share privately.
 - Affected component: gateway, auth, service, web, mobile, Docker, CI, or docs.
-- Whether the issue affects local development, hosted beta, or both.
+- Whether the issue affects local development, production, or both.
 - Any logs, screenshots, or traces with secrets and personal data redacted.
 
 The maintainer aims to acknowledge security reports within 5 business days.
-Remediation timelines depend on severity, exploitability, and whether a hosted
-beta deployment is affected. Parkio does not currently operate a paid bug bounty.
+Remediation timelines depend on severity, exploitability, and whether
+production is affected. Parkio does not currently operate a paid bug bounty.
 
 ## Security Architecture Summary
 
@@ -43,7 +42,7 @@ Parkio uses defense in depth across the application and operator surface:
   and session epoch invalidation.
 - **Services:** Defense-in-depth authorization checks inside controllers and
   application services.
-- **Media:** Presigned upload flow, ClamAV scanning, file type/size limits, and
+- **Media:** Uploads go through the gateway as multipart requests; ClamAV scanning, file type/size limits, and
   signed access URLs.
 - **Frontend:** HttpOnly refresh cookies for web, SecureStore for mobile,
   security headers, and no access tokens in localStorage.
@@ -54,7 +53,6 @@ Useful references:
 - [Security Guidelines](docs/ai-context/07-security-guidelines.md)
 - [Security Boundaries](docs/operations/security-boundaries.md)
 - [Supply Chain Security](docs/operations/supply-chain-security.md)
-- [Production Readiness](docs/architecture/production-readiness.md)
 
 ## Secret Handling
 

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/ADBERILGEN35/parkio/security/advisories/new
     about: Report vulnerabilities privately. Do not open public security issues.
   - name: Support guide
-    url: https://github.com/ADBERILGEN35/parkio/blob/main/SUPPORT.md
+    url: https://github.com/ADBERILGEN35/parkio/blob/master/SUPPORT.md
     about: Read support expectations and troubleshooting guidance.
