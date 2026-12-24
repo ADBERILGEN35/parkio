@@ -15,5 +15,3 @@
 | scan | Trivy `aquasec/trivy:0.64.1` (security-ci container scan: CRITICAL fixed (all packages) + HIGH/CRITICAL fixed (libraries); ignorefile .trivyignore.yaml): fixed CRITICAL 0, fixed HIGH 3; critical gate pass, library gate pass, gate pass |
 | rollback | `none`: forward fix only, because moderation-service asks this image's internal submitter check before every review-queue decision and every decision on a spot case that does not carry the owner's id (#823); with an earlier parking-service image alone, those decisions fail closed with 503 `PARKING_UNAVAILABLE`. The previous pin `ghcr.io/adberilgen35/parkio/parking-service@sha256:0f27d4be3146cbaa665a9605985a03e32e38b253c818b5d65254f42a47d81372` (source `3de537c352c4e34b295fa47cf631beccc1b7036c`, publish run 46973478030), which production runs now, is not a recovery target |
 | rollback_provenance | none: no rollback image |
-| merge | pending: the pin PR for this release (a source change; merging it starts no deployment) |
-| deploy | not deployed: deploying this pin is a separate, owner-authorized step |

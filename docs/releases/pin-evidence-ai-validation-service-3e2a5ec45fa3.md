@@ -15,5 +15,3 @@
 | scan | Trivy `aquasec/trivy:0.64.1` (security-ci container scan: CRITICAL fixed (all packages) + HIGH/CRITICAL fixed (libraries); ignorefile .trivyignore.yaml): fixed CRITICAL 0, fixed HIGH 3; critical gate pass, library gate pass, gate pass |
 | rollback | `ghcr.io/adberilgen35/parkio/ai-validation-service@sha256:2f34ba642099a7eb03d5036879d39dfa2cf4926482f5cd7a9e71f2719fd51e97`: the previous pin, which production runs now (source `3de537c352c4e34b295fa47cf631beccc1b7036c`, publish run 46973478030) |
 | rollback_provenance | the rollback image is the previous pin, attested and verified with `cosign verify-attestation` in publish run 46973478030 (`pin-evidence-ai-validation-service-3de537c352c4.md`) |
-| merge | pending: the pin PR for this release (a source change; merging it starts no deployment) |
-| deploy | not deployed: deploying this pin is a separate, owner-authorized step |

@@ -251,6 +251,12 @@ class OperatorDocumentsTest(unittest.TestCase):
         self.assertGreater(len(named), 25)
         self.assertEqual(set(), {secret for secret in named if f"`{secret}`" not in page})
 
+    def test_no_pin_record_says_what_is_still_to_come(self):
+        # Nobody goes back to a record after the release. What ran is in docs/releases/README.md.
+        for path in sorted((ROOT / "docs/releases").glob("pin-evidence-*.md")):
+            with self.subTest(record=path.name):
+                self.assertNotRegex(read(path), r"\| (?:merge \| pending|deploy \| not deployed: deploying)")
+
     def test_a_list_that_starts_the_databases_names_them_all(self):
         """The drills stop at the first database that is not there."""
         databases = set(re.findall(r"container_name: parkio-(postgres-[\w-]+)", read(ROOT / "docker/docker-compose.yml")))
