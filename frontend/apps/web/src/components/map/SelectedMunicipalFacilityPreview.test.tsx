@@ -18,7 +18,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('selected-municipal-facility-preview')).toBeInTheDocument();
     expect(screen.getByText('Konak Otopark')).toBeInTheDocument();
     expect(screen.getByText('OpenStreetMap')).toBeInTheDocument();
-    expect(screen.getByText('Static facility information')).toBeInTheDocument();
+    expect(screen.getByText('Free spaces not known')).toBeInTheDocument();
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
       'Live occupancy is not shared',
     );
@@ -223,7 +223,7 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('municipal-availability-copy')).toHaveTextContent(
       'The number of free spaces is not known right now',
     );
-    expect(screen.queryByText('Static facility information')).not.toBeInTheDocument();
+    expect(screen.queryByText('Free spaces not known')).not.toBeInTheDocument();
   });
   describe('aged live occupancy (#669)', () => {
     const observedAt = '2026-11-30T10:00:00Z';

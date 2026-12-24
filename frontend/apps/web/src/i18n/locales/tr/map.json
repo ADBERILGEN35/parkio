@@ -18,8 +18,8 @@
   "searchOptions": "Arama seçenekleri",
   "latitude": "Enlem",
   "longitude": "Boylam",
-  "radius": "Yarıçap (m, varsayılan 1000)",
-  "limit": "Limit (varsayılan 10)",
+  "radius": "Arama yarıçapı (metre)",
+  "limit": "En fazla sonuç sayısı",
   "advancedErrors": {
     "coordinate": "{{label}}: ondalık için nokta kullanarak bir sayı girin, örneğin 38.42.",
     "number": "{{label}}: bir sayı girin.",
@@ -166,7 +166,7 @@
   "municipal": {
     "inventoryLabel": "Belediye otoparkı",
     "sectionTitle": "Belediye otopark tesisleri",
-    "sectionSubtitle": "Resmi envanter — topluluk park yerlerinden ayrı",
+    "sectionSubtitle": "Belediyelerin ve açık haritanın otoparkları",
     "sectionAria": "Belediye otopark tesisleri",
     "unnamedFacility": "Belediye otopark tesisi",
     "markerAria": "{{kind}}: {{name}}, {{occupancy}}",
@@ -184,7 +184,7 @@
     "resultsOf": "{{visible}} / {{total}} tesis",
     "resultsCount_one": "{{count}} tesis",
     "resultsCount_other": "{{count}} tesis",
-    "resultsCapped": "En yakın {{limit}} tesis gösteriliyor — gösterilmeyen tesislere ulaşmak için arama yarıçapını değiştirin (veya Daralt). Harita yakınlaştırması tek başına aramayı değiştirmez.",
+    "resultsCapped": "En yakın {{limit}} otopark gösteriliyor. Diğerlerini görmek için onlara daha yakın bir yerde arayın.",
     "roadsideCapped": "En yakın {{limit}} cadde üzeri park alanı gösteriliyor. Diğerlerini görmek için onlara daha yakın bir yerde arayın.",
     "roadsideRadius": "Cadde üzeri park alanları yalnızca {{radius}} içinde gösterilir.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}, {{occupancy}}",
@@ -205,8 +205,8 @@
     "full": "Dolu",
     "occupancyStale": "Doluluk güncel değil",
     "occupancyUnknown": "Doluluk bilinmiyor",
-    "summaryBreakdown": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi",
-    "summaryBreakdownWithStale": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} yalnızca statik bilgi · {{staleLive}} canlı veri güncel değil",
+    "summaryBreakdown": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} canlı bilgi vermiyor",
+    "summaryBreakdownWithStale": "{{total}} tesis · {{live}} canlı doluluk · {{staticOnly}} canlı bilgi vermiyor · {{staleLive}} canlı veri güncel değil",
     "refreshFailed": "Belediye otoparkları yenilenemedi. Gösterilen doluluk güncel olmayabilir.",
     "provenanceOnly": "Kaynak bilgisi var",
     "viewFacilityDetails": "Tesis detayını gör",
@@ -228,7 +228,7 @@
     },
     "facilityType": {
       "onStreet": "Cadde üzeri",
-      "offStreet": "Cadde dışı",
+      "offStreet": "Otopark",
       "unknown": "Bilinmiyor"
     },
     "detail": {
@@ -260,7 +260,7 @@
       "live": "Canlı doluluk",
       "aging": "Canlı doluluk (eskiyor)",
       "staleLive": "Canlı veri geçici olarak güncel değil",
-      "static": "Statik tesis bilgisi",
+      "static": "Boş yer sayısı bilinmiyor",
       "invalid": "Canlı doluluk doğrulanamadı"
     }
   },

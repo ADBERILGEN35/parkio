@@ -2066,6 +2066,8 @@ function MapView({
             label={t('radius')}
             // The schema and parking-service take any number above 0 up to the maximum, 0.5 too.
             inputMode="decimal"
+            // What parking-service takes for an empty field.
+            placeholder="1000"
             error={fieldErrorMessage(t, errors.radius, {
               label: t('radius'),
               kind: 'number',
@@ -2085,6 +2087,7 @@ function MapView({
           <Input
             label={t('limit')}
             inputMode="numeric"
+            placeholder="10"
             error={fieldErrorMessage(t, errors.limit, {
               label: t('limit'),
               kind: 'number',

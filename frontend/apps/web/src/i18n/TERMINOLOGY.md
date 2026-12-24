@@ -91,6 +91,8 @@ Both apps address the user as **siz** (owner decision, 2026-11-30).
 |---|---|---|---|
 | Parking spot | Park yeri | Spot, parking spot | "Topluluk park yeri" when it must be told apart from a municipal facility. Not "park noktası". |
 | Municipal facility | Belediye otoparkı, belediye tesisi | Municipal facility | |
+| Kind of facility `OFF_STREET` | Otopark | Car park | Not "Cadde dışı" / "Off-street". `ON_STREET` is "Cadde üzeri" / "On-street". |
+| No live occupancy (a facility) | Boş yer sayısı bilinmiyor | Free spaces not known | Not "Statik tesis bilgisi" / "Static facility information". |
 | A share (the act, or the shared spot) | Paylaşım | Share | |
 | View spot | Park yerini görüntüle | View spot | |
 | Directions (to a spot) | Yol tarifi | Directions | Opens the place in an external map. Only for a live spot of another driver. |

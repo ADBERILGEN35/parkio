@@ -454,7 +454,7 @@ const TURKISH_FORM = {
   options: 'Arama seçenekleri',
   lat: 'Enlem',
   lng: 'Boylam',
-  radius: 'Yarıçap (m, varsayılan 1000)',
+  radius: 'Arama yarıçapı (metre)',
   search: 'Yakında ara',
 };
 
@@ -1873,6 +1873,15 @@ describe('MapPage', () => {
     expect(await screen.findByRole('link', { name: 'Stub Address 7' })).toBeInTheDocument();
   });
 
+  // What parking-service takes for a field that is left out.
+  it('shows in the empty fields what a search takes for them', async () => {
+    renderWithProviders(<MapPage />);
+    await openSearchOptions(userEvent.setup());
+
+    expect(screen.getByLabelText(ENGLISH_FORM.radius)).toHaveAttribute('placeholder', '1000');
+    expect(screen.getByLabelText('Limit (default 10)')).toHaveAttribute('placeholder', '10');
+  });
+
   it('explains refused advanced coordinates in the interface language', async () => {
     await withLocale('tr');
     try {
@@ -1882,7 +1891,7 @@ describe('MapPage', () => {
       await user.click(screen.getByRole('button', { name: 'Arama seçenekleri' }));
       await user.type(screen.getByLabelText('Enlem'), '38,4,2');
       await user.type(screen.getByLabelText('Boylam'), '190');
-      await user.type(screen.getByLabelText('Yarıçap (m, varsayılan 1000)'), '60000');
+      await user.type(screen.getByLabelText('Arama yarıçapı (metre)'), '60000');
       await user.click(screen.getByRole('button', { name: 'Yakında ara' }));
 
       expect(
@@ -1890,7 +1899,7 @@ describe('MapPage', () => {
       ).toBeInTheDocument();
       expect(screen.getByText('Boylam: en fazla 180 olabilir.')).toBeInTheDocument();
       expect(
-        screen.getByText("Yarıçap (m, varsayılan 1000): 0'dan büyük ve en fazla 50000 olmalı."),
+        screen.getByText("Arama yarıçapı (metre): 0'dan büyük ve en fazla 50000 olmalı."),
       ).toBeInTheDocument();
       expect(screen.queryByText(/Latitude|Longitude|Radius/)).not.toBeInTheDocument();
     } finally {
@@ -1992,7 +2001,7 @@ describe('MapPage', () => {
         await searchWithRadius('50.000', TURKISH_FORM);
         expect(
           await screen.findByText(
-            'Yarıçap (m, varsayılan 1000): metre olarak, nokta ya da virgülle ayırmadan yazın; örneğin 50000.',
+            'Arama yarıçapı (metre): metre olarak, nokta ya da virgülle ayırmadan yazın; örneğin 50000.',
           ),
         ).toBeInTheDocument();
       } finally {

@@ -166,7 +166,7 @@
   "municipal": {
     "inventoryLabel": "Municipal parking",
     "sectionTitle": "Municipal parking facilities",
-    "sectionSubtitle": "Official inventory — separate from community spots",
+    "sectionSubtitle": "Car parks from the cities and the open map",
     "sectionAria": "Municipal parking facilities",
     "unnamedFacility": "Municipal parking facility",
     "markerAria": "{{kind}}: {{name}}, {{occupancy}}",
@@ -184,7 +184,7 @@
     "resultsOf": "Facilities: {{visible}} of {{total}}",
     "resultsCount_one": "{{count}} facility",
     "resultsCount_other": "{{count}} facilities",
-    "resultsCapped": "Showing the nearest {{limit}} facilities — change the search radius (or Tighten search) to reach the ones not shown. Map zoom alone does not change the search.",
+    "resultsCapped": "Showing the nearest {{limit}} car parks. Search closer to the others to see them.",
     "roadsideCapped": "Showing the nearest {{limit}} roadside parking areas. Search closer to the others to see them.",
     "roadsideRadius": "Roadside parking areas are shown within {{radius}} only.",
     "resultAria": "{{inventory}}: {{name}}, {{distance}}, {{occupancy}}",
@@ -205,8 +205,8 @@
     "full": "Full",
     "occupancyStale": "Occupancy out of date",
     "occupancyUnknown": "Occupancy unknown",
-    "summaryBreakdown": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only",
-    "summaryBreakdownWithStale": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} static info only · {{staleLive}} live data out of date",
+    "summaryBreakdown": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} without live data",
+    "summaryBreakdownWithStale": "Facilities: {{total}} · {{live}} live occupancy · {{staticOnly}} without live data · {{staleLive}} live data out of date",
     "refreshFailed": "Couldn't refresh municipal parking. Occupancy shown may be out of date.",
     "provenanceOnly": "Has source information",
     "viewFacilityDetails": "View facility details",
@@ -228,7 +228,7 @@
     },
     "facilityType": {
       "onStreet": "On-street",
-      "offStreet": "Off-street",
+      "offStreet": "Car park",
       "unknown": "Unknown"
     },
     "detail": {
@@ -260,7 +260,7 @@
       "live": "Live occupancy",
       "aging": "Live occupancy (aging)",
       "staleLive": "Live data temporarily out of date",
-      "static": "Static facility information",
+      "static": "Free spaces not known",
       "invalid": "Live occupancy could not be validated"
     }
   },
