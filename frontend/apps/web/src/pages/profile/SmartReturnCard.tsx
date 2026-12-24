@@ -25,6 +25,7 @@ import {
   useCancelSmartReturnTodayMutation,
   useSmartReturnLeftByCarMutation,
   useSmartReturnNotByCarMutation,
+  useSmartReturnSettingsWaiting,
   useUpdateSmartReturnSettingsMutation,
 } from '@/data/hooks/useSmartReturnMutations';
 import { showError, showSuccess } from '@/lib/toast';
@@ -580,6 +581,7 @@ function SmartReturnSettingsForm({
   const { t } = useTranslation('settings');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const mutation = useUpdateSmartReturnSettingsMutation();
+  const waiting = useSmartReturnSettingsWaiting();
   const schema = useMemo(() => createSmartReturnSettingsSchema(t), [t]);
 
   const {
@@ -646,7 +648,6 @@ function SmartReturnSettingsForm({
 
   const turnOff = () => mutation.mutate({ enabled: false }, saveCallbacks);
 
-
   return (
     // A fieldset is as wide as its longest line unless it is told otherwise.
     <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
@@ -691,11 +692,11 @@ function SmartReturnSettingsForm({
       {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
 
       <div className="flex flex-col gap-sm sm:flex-row">
-        <Button type="button" onClick={onSubmit} busy={mutation.isPending} className="min-h-11 w-full sm:w-auto">
+        <Button type="button" onClick={onSubmit} busy={waiting} className="min-h-11 w-full sm:w-auto">
           {mutation.isPending ? t('smartReturn.saving') : submitLabel}
         </Button>
         {allowTurnOff ? (
-          <Button type="button" variant="ghost" onClick={turnOff} busy={mutation.isPending} className="min-h-11 w-full sm:w-auto">
+          <Button type="button" variant="ghost" onClick={turnOff} busy={waiting} className="min-h-11 w-full sm:w-auto">
             {t('smartReturn.turnOff')}
           </Button>
         ) : null}
@@ -712,6 +713,7 @@ function SmartReturnSettingsForm({
 function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
   const { t } = useTranslation('settings');
   const mutation = useUpdateSmartReturnSettingsMutation();
+  const waiting = useSmartReturnSettingsWaiting();
   const { isStillSignedIn } = useSignedInAccount();
   const [confirming, setConfirming] = useState(false);
   if (settings.homeLatitude === null || settings.homeLongitude === null) return null;
@@ -753,7 +755,7 @@ function DeleteHomeControl({ settings }: { settings: SmartReturnSettings }) {
         type="button"
         variant="ghost"
         onClick={() => setConfirming(true)}
-        busy={mutation.isPending}
+        busy={waiting}
         className="min-h-11 w-full text-error sm:w-auto"
       >
         {t('smartReturn.deleteHome')}

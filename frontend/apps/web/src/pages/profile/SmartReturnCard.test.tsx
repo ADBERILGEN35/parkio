@@ -278,6 +278,67 @@ describe('SmartReturnCard home area', () => {
     expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // Two changes under way at once: the server may handle the first one last, and a deleted home would be stored again
+  // after the page has said that it is gone.
+  describe('while another change of the settings is on its way', () => {
+    /** Leaves every change without an answer until `answer` is called. */
+    function useUnansweredSettings(settings: SmartReturnSettings) {
+      const sent: object[] = [];
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      useSmartReturnServer(settings);
+      server.use(
+        http.put(`${API_BASE}/users/me/smart-return/settings`, async ({ request }) => {
+          sent.push((await request.json()) as object);
+          await answered;
+          return HttpResponse.json(settings);
+        }),
+      );
+      renderCard();
+      return { sent, answer };
+    }
+    const button = (name: string) => screen.getByRole('button', { name });
+
+    it.each([
+      { view: 'the settings', settings: configured, open: 'Smart Return settings', save: 'Save changes' },
+      {
+        view: 'the setup',
+        settings: { ...configured, enabled: false },
+        open: 'Enable Smart Return',
+        save: 'Turn on Smart Return',
+      },
+    ])('offers no deletion of the home beside a save in $view', async ({ settings, open, save }) => {
+      const { sent, answer } = useUnansweredSettings(settings);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: open }));
+      await user.click(button(save));
+      await waitFor(() => expect(sent).toHaveLength(1));
+
+      await user.click(button('Delete saved home area'));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(button('Delete saved home area')).toHaveAttribute('aria-busy', 'true');
+
+      answer();
+      await waitFor(() => expect(button('Delete saved home area')).not.toHaveAttribute('aria-busy'));
+      await user.click(button('Delete saved home area'));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('sends no save beside a deletion of the home', async () => {
+      const { sent } = useUnansweredSettings(configured);
+      const user = await openSettings();
+      await user.click(button('Delete saved home area'));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+
+      await user.click(button('Save changes'));
+      await user.click(button('Turn off Smart Return'));
+
+      expect(button('Save changes')).toHaveAttribute('aria-busy', 'true');
+      expect(sent).toEqual([{ enabled: false, clearHome: true }]);
+    });
+  });
+
   it('cancels "Change" and keeps the saved area', async () => {
     useSmartReturnServer();
     renderCard();
