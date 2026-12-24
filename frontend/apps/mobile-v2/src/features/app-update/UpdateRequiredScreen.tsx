@@ -2,6 +2,7 @@ import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Application from 'expo-application';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/LocaleProvider';
@@ -59,7 +60,7 @@ export function UpdateRequiredScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, padding: 24 },
   center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  actions: { gap: 4 },
+  actions: { gap: 4, width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center' },
   iconBubble: {
     width: 72,
     height: 72,

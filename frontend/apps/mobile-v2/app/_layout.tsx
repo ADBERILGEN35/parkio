@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View, type AppStateStatus } from 'react-native';
 import { FloatingOfflinePill } from '@/components/feedback/FloatingOfflinePill';
+import { pageColumn } from '@/components/layout/pageColumn';
 import { AppProviders } from '@/providers/AppProviders';
 // Importing the api module wires the single-flight refresh handler exactly once.
 import '@/services/api';
@@ -58,6 +59,8 @@ export { RootErrorBoundary as ErrorBoundary } from '@/providers/AppErrorBoundary
 
 // Keep the native splash up until fonts + session restore settle.
 void SplashScreen.preventAutoHideAsync();
+
+const pageLayout = pageColumn(['(onboarding)', '(auth)', '(public)', '(main)']);
 
 export default function RootLayout() {
   return (
@@ -202,6 +205,7 @@ function RootNavigator() {
     <View style={styles.root} onTouchStart={noteAnalyticsInteraction}>
       <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />
       <Stack
+        screenLayout={pageLayout}
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: theme.colors.background },
