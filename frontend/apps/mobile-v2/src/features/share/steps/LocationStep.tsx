@@ -173,6 +173,9 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
     if (pinSource === 'address') {
       return { tone: colors.primaryInk, icon: 'map-marker-check-outline' as const, label: t('share.location.addressPicked') };
     }
+    if (pinSource === 'just-left') {
+      return { tone: colors.primaryInk, icon: 'car-outline' as const, label: t('share.location.justLeft') };
+    }
     return {
       tone: colors.secondary,
       icon: 'crosshairs-gps' as const,

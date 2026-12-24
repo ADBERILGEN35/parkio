@@ -94,8 +94,11 @@ export function isDraftPhotoTooOld(photo: DraftPhoto | null, graceMs = 0): boole
   return Number.isFinite(chosenAt) && Date.now() - chosenAt > PHOTO_MAX_AGE_MS + graceMs;
 }
 
-/** What placed the pin: the phone's fix, a drag of the map, or a picked address. */
-export type PinSource = 'gps' | 'manual' | 'address';
+/** What placed the pin: the phone's fix, a drag of the map, a picked address, or the parking that just ended. */
+export type PinSource = 'gps' | 'manual' | 'address' | 'just-left';
+
+/** The app put the pin there by itself, for the moment of the photo: no correction by hand. */
+const placedByApp = (source: PinSource | null | undefined) => source === 'gps' || source === 'just-left';
 
 export interface DraftLocation {
   latitude: number;
@@ -114,6 +117,8 @@ interface PersistedDraft {
   manualLocationEdited: boolean;
   /** Absent in drafts saved before it existed. */
   pinSource?: PinSource | null;
+  /** With the source 'just-left': when the driver left that place. */
+  leftAt?: number | null;
   addressText: string;
   /**
    * Where the picked suggestion that filled `addressText` lies; null for a typed address.
@@ -170,11 +175,12 @@ interface ShareDraftState extends Omit<PersistedDraft, 'savedAt'> {
   setMediaId: (mediaId: string | null) => void;
   /**
    * `source` defaults to 'manual' for a manual move and to 'gps' otherwise. `accuracy` is that of
-   * the fix that places the pin; without one the draft says nothing about its accuracy.
+   * the fix that places the pin; without one the draft says nothing about its accuracy. `leftAt`
+   * belongs to 'just-left'.
    */
   setLocation: (
     location: DraftLocation,
-    options?: { manual?: boolean; source?: PinSource; accuracy?: number | null },
+    options?: { manual?: boolean; source?: PinSource; accuracy?: number | null; leftAt?: number },
   ) => void;
   /** Typed address text: it describes the pin wherever the user puts it. */
   setAddressText: (addressText: string) => void;
@@ -214,6 +220,7 @@ const EMPTY: Omit<
   gpsAccuracy: null,
   manualLocationEdited: false,
   pinSource: null,
+  leftAt: null,
   addressText: '',
   addressPlace: null,
   description: '',
@@ -261,6 +268,7 @@ function persist(state: ShareDraftState): void {
     gpsAccuracy: state.gpsAccuracy,
     manualLocationEdited: state.manualLocationEdited,
     pinSource: state.pinSource,
+    leftAt: state.leftAt,
     addressText: state.addressText,
     addressPlace: state.addressPlace,
     description: state.description,
@@ -375,7 +383,7 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
     setStep: (step) => update({ step }),
 
     setPhoto: (photo) => {
-      const previous = get().photo;
+      const { photo: previous, pinSource, leftAt } = get();
       if (previous?.uri && previous.uri !== photo.uri) {
         deleteAppOwnedDraftPhoto(previous.uri);
       }
@@ -396,6 +404,10 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         uploadPhase: 'idle',
         uploadProgress: 0,
         uploadErrorCode: null,
+        // This pin was there before the photo: one taken much later shows another place.
+        ...(pinSource === 'just-left' && Date.now() - (leftAt ?? 0) > PHOTO_MAX_AGE_MS
+          ? { location: null, gpsAccuracy: null }
+          : {}),
       });
     },
 
@@ -453,8 +465,8 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         uploadProgress: 0,
         uploadErrorCode: null,
         step: 'photo',
-        // The phone's fix is as old as the photo; a pin placed by hand is the driver's own word.
-        ...(pinSource === 'gps' ? { location: null, gpsAccuracy: null } : {}),
+        // What the app placed is as old as the photo; a pin placed by hand is the driver's own word.
+        ...(placedByApp(pinSource) ? { location: null, gpsAccuracy: null } : {}),
       });
     },
 
@@ -497,9 +509,10 @@ export const useShareDraftStore = create<ShareDraftState>((set, get) => {
         ...(leavesAddressPlace(get().addressPlace, location) ? { addressText: '', addressPlace: null } : {}),
         location,
         // A pin put back on the phone's fix is no longer corrected by hand.
-        manualLocationEdited: options?.manual ? true : options?.source === 'gps' ? false : get().manualLocationEdited,
+        manualLocationEdited: options?.manual ? true : placedByApp(options?.source) ? false : get().manualLocationEdited,
         pinSource: options?.source ?? (options?.manual ? 'manual' : 'gps'),
         gpsAccuracy: options?.accuracy ?? null,
+        leftAt: options?.leftAt ?? null,
       }),
 
     setAddressText: (addressText) => update({ addressText, addressPlace: null }),

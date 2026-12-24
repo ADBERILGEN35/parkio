@@ -6,6 +6,7 @@ import type { AuthResponse, ParkingCandidate, PublicSpot, SmartReturnSettings } 
 import { meKeys } from '@/data/keys';
 import { RecommendationCard } from '@/features/smart-parking-assistant/RecommendationCard';
 import { useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
+import { SpotActions } from '@/features/spots/SpotActions';
 import { WithdrawSpotButton } from '@/features/spots/WithdrawSpotButton';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { QueryProvider } from '@/providers/QueryProvider';
@@ -292,20 +293,20 @@ describe('an answer to the first person, when the second is signed in', () => {
     });
   });
 
-  const ownSpot = {
+  const spot = {
     id: '0b8f6c3a-0000-4000-8000-000000000001',
     status: 'ACTIVE',
     endReason: null,
   } as unknown as PublicSpot;
 
   it.each<[string, GatewayReply]>([
-    ['it was withdrawn', { status: 200, data: { ...ownSpot, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' } }],
+    ['it was withdrawn', { status: 200, data: { ...spot, status: 'EXPIRED', endReason: 'WITHDRAWN_BY_OWNER' } }],
     ['a failure', refused],
   ])('says nothing about the spot that the first person took back: %s', async (_case, late) => {
     const withdrawal = lateAnswer();
-    const call = `POST /parking/spots/${ownSpot.id}/withdraw`;
+    const call = `POST /parking/spots/${spot.id}/withdraw`;
     serve({ [call]: withdrawal.route });
-    const OwnSpot = () => <WithdrawSpotButton spot={ownSpot} />;
+    const OwnSpot = () => <WithdrawSpotButton spot={spot} />;
     renderApp(<SignedIn page={OwnSpot} />);
     fireEvent.press(screen.getByRole('button', { name: 'Paylaşımı geri çek' }));
     fireEvent.press(screen.getByRole('button', { name: 'Geri çek' }));
@@ -315,6 +316,29 @@ describe('an answer to the first person, when the second is signed in', () => {
     await withdrawal.arrives(late);
 
     expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, GatewayReply]>([
+    ['it was taken', { status: 200, data: { ...spot, status: 'FILLED' } }],
+    ['it was given back before', { status: 409, data: gatewayErrorBody('SPOT_ALREADY_GIVEN_BACK') }],
+    ['a failure', refused],
+  ])('says nothing about the spot that the first person claimed, and still offers it: %s', async (_case, late) => {
+    const claim = lateAnswer();
+    const call = `POST /parking/spots/${spot.id}/claim`;
+    serve({ [call]: claim.route });
+    const OtherSpot = () => <SpotActions spotId={spot.id} variant="bar" viewerOwnsSpot={false} />;
+    renderApp(<SignedIn page={OtherSpot} />);
+    const claimButtons = () => screen.queryAllByRole('button', { name: 'Buraya park ettim' });
+    fireEvent.press(claimButtons()[0]);
+    // The question has the same words on its button.
+    fireEvent.press(claimButtons().at(-1)!);
+    await waitFor(() => expect(sent(call)).toHaveLength(1));
+
+    await changeAccount();
+    await claim.arrives(late);
+
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(claimButtons()).toHaveLength(1);
   });
 
   it('does not tell them that their car could not be saved', async () => {

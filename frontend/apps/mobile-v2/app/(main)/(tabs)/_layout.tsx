@@ -4,6 +4,7 @@ import { pageColumn } from '@/components/layout/pageColumn';
 import { AppTabBar } from '@/components/navigation/AppTabBar';
 import { ParkedCarBar, SHOW_PARKED_CAR_PARAM } from '@/features/parking/ParkedCarBar';
 import { ShareSourceSheet, type ShareSource } from '@/features/share/ShareSourceSheet';
+import { usePlaceJustLeftStore } from '@/features/share/placeJustLeftStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import {
   useShareSessionStore,
@@ -26,6 +27,18 @@ function returnHrefFromPath(pathname: string): ShareReturnHref | undefined {
   return undefined;
 }
 
+/**
+ * A share that starts from the card of the place just left has its pin there. A draft with a photo is about the place
+ * in that photo and keeps its own.
+ */
+function pinPlaceJustLeft(): void {
+  const { place, forget } = usePlaceJustLeftStore.getState();
+  const draft = useShareDraftStore.getState();
+  if (useShareSheetStore.getState().entry !== 'just-left' || !place || draft.photo) return;
+  draft.setLocation(place.at, { source: 'just-left', leftAt: place.leftAt });
+  forget();
+}
+
 export default function TabsLayout() {
   const router = useRouter();
   const pathname = usePathname();
@@ -41,6 +54,7 @@ export default function TabsLayout() {
     (source: ShareSource) => {
       debugLog(`[ShareSheet] onPick source=${source} -> navigate share wizard`);
       const entry = useShareSheetStore.getState().entry;
+      pinPlaceJustLeft();
       beginSession(entry, returnHrefFromPath(pathname));
       closeSheet();
       useShareDraftStore.getState().dismissResume();
@@ -60,6 +74,7 @@ export default function TabsLayout() {
       draft.dropOldPhoto();
     }
     const entry = useShareSheetStore.getState().entry;
+    pinPlaceJustLeft();
     beginSession(entry, returnHrefFromPath(pathname));
     closeSheet();
     draft.dismissResume();

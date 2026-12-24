@@ -105,6 +105,7 @@ import {
   useSmartParkingAssistant,
 } from '@/features/smart-parking-assistant';
 import { IconButton } from '@/components/ui/IconButton';
+import { PlaceJustLeftCard } from '@/features/share/PlaceJustLeftCard';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { apiErrorCode } from '@/lib/apiErrors';
@@ -1141,6 +1142,7 @@ export default function MapScreen() {
           />
         ) : null}
         <ActiveParkingSessionBanner />
+        <PlaceJustLeftCard onScreen={focused} />
         <ParkHereStartControl
           key={parkHereUserId}
           location={location}

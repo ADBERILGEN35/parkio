@@ -7,6 +7,7 @@ import type { AuthResponse, Destination, GeocodeResult } from '@parkio/types';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useRecentSearches } from '@/features/map/hooks';
 import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
+import { usePlaceJustLeftStore } from '@/features/share/placeJustLeftStore';
 import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import { useAssistantDestinationStore } from '@/features/smart-parking-assistant/assistantStore';
@@ -88,6 +89,7 @@ async function leaveUserAData() {
   await writeJson('sr-prompt-shown', '2026-11-30');
   useShareSheetStore.getState().open('tab-bar');
   useShareSessionStore.getState().begin('my-spots', '/(main)/(tabs)/my-spots');
+  usePlaceJustLeftStore.getState().offer({ latitude: 38.42, longitude: 27.13 }, Date.now());
 
   expect(await readJson('share-draft')).not.toBeNull();
   expect(await readJson('recent-searches')).toEqual([searchA]);
@@ -103,6 +105,7 @@ async function expectNoUserAData() {
   expect(useAssistantDestinationStore.getState().destination).toBeNull();
   expect(useShareSheetStore.getState().visible).toBe(false);
   expect(useShareSessionStore.getState().active).toBe(false);
+  expect(usePlaceJustLeftStore.getState().place).toBeNull();
   expect(await readJson('share-draft')).toBeNull();
   expect(await readJson('recent-searches')).toBeNull();
   expect(await readJson('sr-prompt-shown')).toBeNull();
