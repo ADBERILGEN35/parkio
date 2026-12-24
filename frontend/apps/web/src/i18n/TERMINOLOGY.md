@@ -162,6 +162,8 @@ The apps call this "Park yerinin türü" / "Kind of place", never "Park bağlam�
 | Row from a list of the city | Belediye listesi, Kasım 2022 | City list, November 2022 | The month of the list, never the time of our import. |
 | İZELMAN's streets (source) | İzmir Büyükşehir Belediyesi / İZELMAN (yol kenarı) | İzmir Büyükşehir Belediyesi / İZELMAN (street parking) | An institution keeps its Turkish name; only the note is translated. |
 | Credits of the data | Veri kaynakları ve lisanslar | Data sources and licences | Beside the source line of a car park. |
+| Opening hours | 07:00–23:00, 24 saat açık | 07:00–23:00, Open 24 hours | The two times alone: most lists name no day. "24 saat açık" is left out while the car park is closed. |
+| Payment | Ücretli, Belediyeye göre ücretsiz, İlk 15 dakika ücretsiz | Paid parking; Free, according to the city; First 15 min free | What the city says, never an amount. |
 
 ### Vehicle types
 

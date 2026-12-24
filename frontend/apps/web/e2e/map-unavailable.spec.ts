@@ -324,8 +324,11 @@ test.describe('public Explore in little room', () => {
               longitude: facility.longitude - index * 0.02,
               facilityType: 'OFF_STREET',
               operatorName: 'Test Operator',
-              // A source that the card names, and credits.
+              // The highest card: a source with credits, the hours and a payment.
               sourceLabel: 'Izmir Buyuksehir Belediyesi / IZUM',
+              openingHours: { opens: '08:00', closes: '22:00' },
+              paid: true,
+              firstFreeMinutes: 15,
               capacityTotal: 400,
               availableSpaces: 142,
               availabilityFreshness: 'LIVE',
@@ -357,6 +360,8 @@ test.describe('public Explore in little room', () => {
       };
 
       await choose(/East Garage/);
+      await expect(card).toContainText('08:00–22:00');
+      await expect(card).toContainText('First 15 min free');
       const close = card.getByRole('button', { name: 'Close preview' });
       await expect(close).toBeInViewport({ ratio: 1 });
       const credits = card.locator('details');

@@ -208,6 +208,16 @@
     "dataSource": "Data source",
     "dataSources": "Data sources",
     "operator": "Operator",
+    "hours": {
+      "label": "Opening hours",
+      "always": "Open 24 hours"
+    },
+    "fee": {
+      "label": "Payment",
+      "paid": "Paid parking",
+      "free": "Free, according to the city",
+      "firstMinutes": "First {{minutes}} min free"
+    },
     "availability": "Availability",
     "availabilityStatic": "Live occupancy is not shared",
     "availabilityStaleLive": "The number of free spaces is not known right now",
@@ -270,7 +280,9 @@
       "openInMapsA11y": "Open in maps: opens the facility's location in an external maps app, in a new tab",
       "openInMapsExternal": "Opens in a new tab",
       "locationUnavailable": "Location isn't available for this facility.",
-      "mapAria": "Map of municipal parking facility: {{name}}"
+      "mapAria": "Map of municipal parking facility: {{name}}",
+      "wrongData": "Is something wrong here? Write to us: {{email}}",
+      "wrongDataSubject": "Car park information: {{name}} ({{id}})"
     },
     "freshness": {
       "live": "Live occupancy",

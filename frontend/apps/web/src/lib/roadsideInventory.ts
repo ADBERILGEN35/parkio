@@ -80,6 +80,11 @@ export function isIzelmanRoadsideFacility(
   return facility.sourceLabel === IZELMAN_ROADSIDE_SOURCE_LABEL;
 }
 
+/** An older server answers 404 for a street. It is the one that sends no `sourceListDate`, not even null. */
+export function hasFacilityPage(facility: Pick<MunicipalFacility, 'sourceLabel' | 'sourceListDate'>): boolean {
+  return !isIzelmanRoadsideFacility(facility) || facility.sourceListDate !== undefined;
+}
+
 /**
  * Projects authenticated roadside nearby rows onto the municipal facility shape
  * for map markers / list reuse. Occupancy stays unavailable; access UNKNOWN.
@@ -115,5 +120,7 @@ export function toMunicipalFacilityFromRoadside(segment: RoadsideSegment): Munic
     availabilityObservationTimestamp: null,
     accessClassification: 'UNKNOWN',
     sourceListDate: segment.sourceListDate,
+    openingHours: segment.openingHours,
+    openAroundTheClock: segment.openAroundTheClock,
   };
 }

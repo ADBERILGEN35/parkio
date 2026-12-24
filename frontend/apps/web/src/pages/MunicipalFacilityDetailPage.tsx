@@ -1,5 +1,5 @@
 import { isParkioApiError } from '@parkio/api-client';
-import type { MunicipalFacility, MunicipalFacilityType } from '@parkio/types';
+import { SUPPORT_CONTACT_EMAIL, type MunicipalFacility, type MunicipalFacilityType } from '@parkio/types';
 import {
   municipalClosedNow,
   municipalOccupancyPresentationKind,
@@ -27,9 +27,11 @@ import { municipalOccupancyAgeLabel } from '@/lib/municipalOccupancyAge';
 import {
   municipalAvailabilityText,
   municipalClosedText,
+  municipalListText,
   municipalStatusText,
 } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
+import { municipalFeeText, municipalHoursText } from '@/lib/municipalTermsText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { useDiscoveryClock } from '@/lib/useDiscoveryClock';
 import { isValidRouteParameter } from '@/routing/route-manifest';
@@ -211,12 +213,20 @@ function FacilityOccupancySection({
   );
 }
 
-function FacilityInfoSection({ facility }: { facility: MunicipalFacility }) {
+function FacilityInfoSection({ facility, closed }: { facility: MunicipalFacility; closed: boolean }) {
   const { t } = useTranslation('map');
-  const operator = facility.operatorName?.trim();
-  if (!operator) {
+  const hours = municipalHoursText(facility, closed, t);
+  const fee = municipalFeeText(facility, t);
+  const rows = [
+    ['operator', t('municipal.operator'), facility.operatorName?.trim()],
+    ['hours', t('municipal.hours.label'), hours],
+    ['fee', t('municipal.fee.label'), fee],
+  ].filter(([, , says]) => says);
+  if (rows.length === 0) {
     return null;
   }
+  // Hours from a list are as old as the list.
+  const list = hours || fee ? municipalListText(facility, t) : null;
 
   return (
     <DetailSection
@@ -225,15 +235,19 @@ function FacilityInfoSection({ facility }: { facility: MunicipalFacility }) {
       headingId="municipal-facility-info-heading"
     >
       <dl className="m-0 flex flex-col gap-sm">
-        <div className="flex flex-col gap-xs sm:flex-row sm:gap-md">
-          <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">
-            {t('municipal.operator')}
-          </dt>
-          <dd className="m-0 min-w-0 text-body-md text-on-surface" data-testid="municipal-facility-operator">
-            {operator}
-          </dd>
-        </div>
+        {rows.map(([row, label, says]) => (
+          <div key={row} className="flex flex-col gap-xs sm:flex-row sm:gap-md">
+            <dt className="m-0 shrink-0 text-label-sm font-medium text-on-surface-variant sm:w-40">{label}</dt>
+            <dd
+              className="m-0 min-w-0 text-body-md text-on-surface"
+              data-testid={`municipal-facility-${row}`}
+            >
+              {says}
+            </dd>
+          </div>
+        ))}
       </dl>
+      {list ? <p className="m-0 mt-sm text-label-sm text-on-surface-variant">{list}</p> : null}
     </DetailSection>
   );
 }
@@ -352,8 +366,18 @@ function FacilityDetailBody({
         facilityTitle={title}
       />
 
-      <FacilityInfoSection facility={facility} />
+      <FacilityInfoSection facility={facility} closed={municipalClosedNow(facility, freshnessClock)} />
       <FacilitySourceSection facility={facility} />
+      <p className="m-0 px-md text-body-sm">
+        <a
+          href={`mailto:${SUPPORT_CONTACT_EMAIL}?subject=${encodeURIComponent(
+            t('municipal.detail.wrongDataSubject', { name: title, id: facility.id }),
+          )}`}
+          className="inline-block break-words py-1 font-semibold text-primary hover:underline"
+        >
+          {t('municipal.detail.wrongData', { email: SUPPORT_CONTACT_EMAIL })}
+        </a>
+      </p>
     </article>
   );
 }

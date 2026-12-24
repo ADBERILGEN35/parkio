@@ -208,6 +208,16 @@
     "dataSource": "Veri kaynağı",
     "dataSources": "Veri kaynakları",
     "operator": "İşletmeci",
+    "hours": {
+      "label": "Çalışma saatleri",
+      "always": "24 saat açık"
+    },
+    "fee": {
+      "label": "Ücret",
+      "paid": "Ücretli",
+      "free": "Belediyeye göre ücretsiz",
+      "firstMinutes": "İlk {{minutes}} dakika ücretsiz"
+    },
     "availability": "Müsaitlik",
     "availabilityStatic": "Canlı doluluk paylaşılmıyor",
     "availabilityStaleLive": "Güncel boş yer sayısı şu anda bilinmiyor",
@@ -270,7 +280,9 @@
       "openInMapsA11y": "Haritalarda aç: tesisin konumu harici harita uygulamasında, yeni sekmede açılır",
       "openInMapsExternal": "Yeni sekmede açılır",
       "locationUnavailable": "Bu tesis için konum kullanılamıyor.",
-      "mapAria": "Belediye otopark tesisi haritası: {{name}}"
+      "mapAria": "Belediye otopark tesisi haritası: {{name}}",
+      "wrongData": "Bilgiler yanlış mı? Bize yazın: {{email}}",
+      "wrongDataSubject": "Otopark bilgisi: {{name}} ({{id}})"
     },
     "freshness": {
       "live": "Canlı doluluk",

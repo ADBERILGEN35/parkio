@@ -789,9 +789,13 @@ describe('PublicExplorePage', () => {
     expect(screen.getAllByTestId('municipal-facility-marker')).toHaveLength(2);
   });
 
-  it('renders İZELMAN roadside markers with unknown access and AuthGates detail to /map', async () => {
+  it.each([
+    ['its page', { sourceListDate: '2022-11-25' }, '/facilities/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'],
+    ['the map, where an older server has no page for it', {}, '/map'],
+  ])('leads from an İZELMAN street through the sign-in to %s (PG-23)', async (_, added, target) => {
     const roadside = {
-      id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      ...added,
+      id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
       displayName: 'Alsancak roadside sample',
       operatorName: 'İZELMAN A.Ş.',
       facilityType: 'ON_STREET',
@@ -833,6 +837,10 @@ describe('PublicExplorePage', () => {
     expect(screen.getByTestId('auth-gate-dialog')).toHaveAttribute(
       'data-auth-gate-intent',
       'facilityDetail',
+    );
+    expect(screen.getByTestId('auth-gate-login')).toHaveAttribute(
+      'href',
+      `/login?return=${encodeURIComponent(target)}`,
     );
   });
 
@@ -883,6 +891,25 @@ describe('PublicExplorePage', () => {
     expect(screen.queryByText(/salt okunur|read-only/i)).not.toBeInTheDocument();
 
     expect(screen.getByTestId('community-spot-marker-count')).toHaveTextContent('0');
+  });
+
+  it('opens a car park on an outside map without asking a visitor to sign in (question c)', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    server.use(
+      http.get(`${API_BASE}/public/explore/facilities`, () => HttpResponse.json(discoveryResponse())),
+    );
+    renderWithProviders(<PublicExplorePage />, { initialEntries: ['/explore'] });
+    await userEvent.click(await screen.findByRole('button', { name: facility.displayName }));
+
+    await userEvent.click(await screen.findByTestId('municipal-facility-open-in-maps'));
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(`mlat=${facility.latitude}&mlon=${facility.longitude}`),
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(screen.queryByTestId('auth-gate-dialog')).not.toBeInTheDocument();
+    open.mockRestore();
   });
 
   it('does not show preview distance until geolocation succeeds', async () => {
