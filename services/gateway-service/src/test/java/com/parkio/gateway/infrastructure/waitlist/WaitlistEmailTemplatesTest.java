@@ -29,6 +29,7 @@ class WaitlistEmailTemplatesTest {
         assertThat(WaitlistEmailTemplates.renderHtml(copy))
                 .startsWith("<!DOCTYPE html><html lang=\"" + lang + "\"><head><meta charset=\"utf-8\"><title>"
                         + WaitlistEmailTemplates.escapeHtml(copy.subject()) + "</title></head><body ")
+                .as("many mail programs keep only what is inside the body").contains("<div lang=\"" + lang + "\" ")
                 .doesNotContain("text-transform")
                 .as("this grey has 3.23 : 1 on white, small text needs 4.5 : 1").doesNotContain("#8490a3");
     }

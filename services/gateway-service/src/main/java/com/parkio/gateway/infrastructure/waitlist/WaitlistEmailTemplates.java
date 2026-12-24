@@ -118,7 +118,9 @@ final class WaitlistEmailTemplates {
                 .append("\"><head><meta charset=\"utf-8\"><title>")
                 .append(escapeHtml(copy.subject()))
                 .append("</title></head><body style=\"margin:0;padding:0;background:#f4f7fb;\">");
-        html.append("<div style=\"font-family:Segoe UI,Helvetica,Arial,sans-serif;line-height:1.55;color:#0b1730;")
+        // Again on the content: many mail programs keep only what is inside the body.
+        html.append("<div lang=\"").append(copy.lang())
+                .append("\" style=\"font-family:Segoe UI,Helvetica,Arial,sans-serif;line-height:1.55;color:#0b1730;")
                 .append("max-width:560px;margin:0 auto;padding:28px 20px;background:#ffffff;\">");
         html.append("<div style=\"margin:0 0 20px\">")
                 .append("<img src=\"")
