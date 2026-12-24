@@ -159,6 +159,9 @@ public class LinkReviewApplicationService {
         if (reason == null || reason.isBlank() || reason.length() > 512) {
             throw new IllegalArgumentException("reason is required and must not exceed 512 characters");
         }
+        if (reason.indexOf('\u0000') >= 0) { // PostgreSQL cannot store it
+            throw new IllegalArgumentException("reason must not contain the character U+0000");
+        }
         return reason;
     }
 

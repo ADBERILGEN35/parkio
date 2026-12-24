@@ -4,7 +4,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isReportCaseClosed, type ModerationReport } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
+import { onePagePer } from '@/components/navigation/onePagePer';
 import { AppText } from '@/components/ui/AppText';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { Card } from '@/components/ui/Card';
@@ -28,12 +29,14 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 type Tab = 'sent' | 'penalties';
 
+export default onePagePer('caseId', ReportsScreen);
+
 /**
  * "Bildirimlerim & itirazlar" (brief §12.7): sent reports + the decisions about the user (#667):
  * about the account and about the spots the user shared (D-A3). A decision notification opens this
  * screen with `caseId`, which opens the appeal for that case while it can still be appealed.
  */
-export default function ReportsScreen() {
+function ReportsScreen() {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
@@ -60,8 +63,14 @@ export default function ReportsScreen() {
 
   const reports = useQuery(myReportsQueryOptions());
   const cases = useQuery(casesAboutMeQueryOptions());
-  const reportsState = queryScreenState(reports);
-  const casesState = queryScreenState(cases);
+  const { state: reportsState, failure: reportsFailure } = useQueryScreen(
+    reports,
+    tab === 'sent' ? tab : null,
+  );
+  const { state: casesState, failure: casesFailure } = useQueryScreen(
+    cases,
+    tab === 'penalties' ? tab : null,
+  );
 
   const requestedAppealable = cases.data?.some(
     (item) => item.id === requestedCaseId && item.appealable,
@@ -130,12 +139,7 @@ export default function ReportsScreen() {
               <Skeleton height={84} radius={16} />
             </View>
           ) : reportsState !== 'ready' ? (
-            <QueryFailureState
-              state={reportsState}
-              error={reports.error}
-              title={t('reports.sent.loadError')}
-              onRetry={() => void reports.refetch()}
-            />
+            <QueryFailureState {...reportsFailure} title={t('reports.sent.loadError')} />
           ) : (reports.data ?? []).length === 0 ? (
             <EmptyState title={t('reports.sent.empty')} />
           ) : (
@@ -171,12 +175,7 @@ export default function ReportsScreen() {
             <Skeleton height={84} radius={16} />
           </View>
         ) : casesState !== 'ready' ? (
-          <QueryFailureState
-            state={casesState}
-            error={cases.error}
-            title={t('reports.decisions.error')}
-            onRetry={() => void cases.refetch()}
-          />
+          <QueryFailureState {...casesFailure} title={t('reports.decisions.error')} />
         ) : (cases.data ?? []).length === 0 ? (
           <EmptyState title={t('reports.penalties.empty')} />
         ) : (

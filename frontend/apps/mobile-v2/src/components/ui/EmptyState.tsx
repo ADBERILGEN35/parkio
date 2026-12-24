@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
-import { AppText } from './AppText';
 import { Button } from './Button';
 import { PulseMotif } from './PulseMotif';
+import { SpokenText } from './Spoken';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface EmptyStateProps {
@@ -9,21 +9,42 @@ export interface EmptyStateProps {
   body?: string;
   ctaLabel?: string;
   onCtaPress?: () => void;
+  /** The whole page is this state: its title is the heading. */
+  heading?: boolean;
+  /** It takes the place of what was being read: its title is said, or its body for `'body'`. */
+  spoken?: boolean | 'body';
 }
 
 /** Pulse-motif empty state: one-line invitation + primary action (brief §7.15). */
-export function EmptyState({ title, body, ctaLabel, onCtaPress }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  body,
+  ctaLabel,
+  onCtaPress,
+  heading = false,
+  spoken = false,
+}: EmptyStateProps) {
   const theme = useTheme();
   return (
     <View style={styles.container}>
       <PulseMotif size={140} />
-      <AppText variant="titleMd" align="center">
+      <SpokenText
+        variant="titleMd"
+        align="center"
+        accessibilityRole={heading ? 'header' : undefined}
+        spoken={spoken === true}
+      >
         {title}
-      </AppText>
+      </SpokenText>
       {body ? (
-        <AppText variant="bodyMd" align="center" color={theme.colors.onSurfaceVariant}>
+        <SpokenText
+          variant="bodyMd"
+          align="center"
+          color={theme.colors.onSurfaceVariant}
+          spoken={spoken === 'body'}
+        >
           {body}
-        </AppText>
+        </SpokenText>
       ) : null}
       {ctaLabel && onCtaPress ? (
         <Button label={ctaLabel} onPress={onCtaPress} block={false} size="md" style={styles.cta} />

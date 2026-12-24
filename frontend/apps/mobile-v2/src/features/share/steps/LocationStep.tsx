@@ -7,8 +7,8 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { SpokenText } from '@/components/ui/Spoken';
 import { TextField } from '@/components/ui/TextField';
-import { useAnnounceOnIos } from '@/components/ui/announce';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useLocation, usePlaceSearch } from '@/features/map/hooks';
@@ -197,15 +197,16 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
     addressText.trim() && !addressPlace && !placedByHand ? t('share.location.pinNotMoved') : null;
   const searchNotice = (() => {
     const state = discoveryLoadState(places);
-    if (searchQuery.trim().length < 3 || showSuggestions || state === 'loading') {
+    if (searchQuery.trim().length < 3 || state === 'loading') {
       return null;
+    }
+    if (showSuggestions) {
+      return places.onlyCarParks ? t('map.search.onlyCarParks') : null;
     }
     return state === 'ready'
       ? t('share.location.addressNotFound')
       : `${t(discoveryFailureCopyKey(state, 'map.search.error'))} ${t('share.gps.byHand')}`;
   })();
-  useAnnounceOnIos(pinNotice);
-  useAnnounceOnIos(searchNotice);
 
   // The keyboard covers the lower half of the screen: keep the field and its suggestions above it.
   useEffect(() => {
@@ -224,25 +225,27 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
 
   return (
     <View style={styles.container}>
-      <AppText variant="titleMd">{t('share.location.title')}</AppText>
+      <AppText variant="titleMd" accessibilityRole="header">
+        {t('share.location.title')}
+      </AppText>
 
       {/* GPS gate */}
       <Card tone={1} padding={12}>
         <View style={styles.gpsRow}>
           <MaterialCommunityIcons name={accuracyState.icon} size={20} color={accuracyState.tone} />
           <View style={styles.gpsLabels}>
-            <AppText variant="bodySm" color={accuracyState.tone} accessibilityLiveRegion="polite">
+            <SpokenText variant="bodySm" color={accuracyState.tone} onlyChanges>
               {accuracyState.label}
-            </AppText>
+            </SpokenText>
             {'hint' in accuracyState && accuracyState.hint ? (
               <AppText variant="labelSm" color={colors.onSurfaceVariant}>
                 {accuracyState.hint}
               </AppText>
             ) : null}
             {location && locateFailed ? (
-              <AppText variant="labelSm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+              <SpokenText variant="labelSm" color={colors.onSurfaceVariant}>
                 {t('share.gps.unavailable')}
-              </AppText>
+              </SpokenText>
             ) : null}
           </View>
         </View>
@@ -309,14 +312,14 @@ export function LocationStep({ onRevealAddress }: LocationStepProps = {}) {
           maxLength={512}
         />
         {pinNotice ? (
-          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+          <SpokenText variant="bodySm" color={colors.onSurfaceVariant}>
             {pinNotice}
-          </AppText>
+          </SpokenText>
         ) : null}
         {searchNotice ? (
-          <AppText variant="bodySm" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+          <SpokenText variant="bodySm" color={colors.onSurfaceVariant}>
             {searchNotice}
-          </AppText>
+          </SpokenText>
         ) : null}
         {showSuggestions ? (
           <Card tone={1} padding={6}>

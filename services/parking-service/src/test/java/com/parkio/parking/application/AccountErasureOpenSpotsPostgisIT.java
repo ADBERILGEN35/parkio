@@ -176,7 +176,7 @@ class AccountErasureOpenSpotsPostgisIT {
         double timeoutSkipsBefore = counter("parkio.parking.moderation.timeout.job.skipped.count");
         double expirySkipsBefore = counter("parkio.parking.expiry.job.skipped.count");
 
-        assertThat(parking.expireElapsedSpots(100)).isEqualTo(1);
+        assertThat(parking.expireElapsedSpots(100, new UnexpiredSpots())).isEqualTo(1);
         assertThat(status(bystanderElapsed)).isEqualTo("EXPIRED");
 
         UUID searcher = UUID.randomUUID();
@@ -193,7 +193,7 @@ class AccountErasureOpenSpotsPostgisIT {
         assertThat(counter("parkio.parking.moderation.timeout.job.skipped.count")).isEqualTo(timeoutSkipsBefore);
         assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(expirySkipsBefore);
         // Nothing left to do on the next runs.
-        assertThat(parking.expireElapsedSpots(100)).isZero();
+        assertThat(parking.expireElapsedSpots(100, new UnexpiredSpots())).isZero();
         assertThat(parking.processModerationTimeouts(100)).isZero();
     }
 
@@ -332,7 +332,7 @@ class AccountErasureOpenSpotsPostgisIT {
         long versionBefore = version(elapsed);
         double skipsBefore = counter("parkio.parking.expiry.job.skipped.count");
 
-        assertThat(parking.expireElapsedSpots(100)).isEqualTo(1);
+        assertThat(parking.expireElapsedSpots(100, new UnexpiredSpots())).isEqualTo(1);
 
         assertThat(spots.findById(elapsed).orElseThrow().status()).isEqualTo(ParkingSpotStatus.EXPIRED);
         assertThat(history(elapsed)).containsExactly("VERIFIED->EXPIRED:OWNER_ERASED");
@@ -342,7 +342,7 @@ class AccountErasureOpenSpotsPostgisIT {
         assertThat(version(elapsed)).isEqualTo(versionBefore + 1);
         assertThat(status(running)).isEqualTo("ACTIVE");
         assertThat(outboxEventTypes()).isEmpty();
-        assertThat(parking.expireElapsedSpots(100)).isZero();
+        assertThat(parking.expireElapsedSpots(100, new UnexpiredSpots())).isZero();
         assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(skipsBefore);
     }
 
@@ -368,12 +368,12 @@ class AccountErasureOpenSpotsPostgisIT {
 
         failExpiryWritesOf(unwritable);
         try {
-            assertThat(parking.expireElapsedSpots(2)).isZero();
+            assertThat(parking.expireElapsedSpots(2, new UnexpiredSpots())).isZero();
             assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(skipsBefore + 2);
             assertThat(status(elapsed)).isEqualTo("VERIFIED");
             assertThat(status(elapsedLast)).isEqualTo("ACTIVE");
 
-            assertThat(parking.expireElapsedSpots(100)).isEqualTo(2);
+            assertThat(parking.expireElapsedSpots(100, new UnexpiredSpots())).isEqualTo(2);
             assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(skipsBefore + 4);
         } finally {
             jdbc.execute("DROP TRIGGER IF EXISTS it_fail_expiry ON parking_spots");

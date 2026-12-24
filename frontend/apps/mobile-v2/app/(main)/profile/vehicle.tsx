@@ -4,7 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { VEHICLE_TYPES, type VehicleProfile, type VehicleType } from '@parkio/types';
 import { canonicalPlate, isValidPlate, PLATE_MAX_LENGTH } from '@parkio/validation';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
@@ -48,7 +48,7 @@ export default function VehicleScreen() {
 
   const vehicle = useQuery(myVehicleQueryOptions());
   // Save replaces the whole vehicle, so the form needs the stored one first.
-  const screenState = queryScreenState(vehicle);
+  const { state: screenState, failure } = useQueryScreen(vehicle);
   const [type, setType] = useState<VehicleType | null>(null);
   const [plate, setPlate] = useState('');
   const [plateError, setPlateError] = useState<string | null>(null);
@@ -95,12 +95,7 @@ export default function VehicleScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.vehicle.title')} />
       {screenState === 'offline' || screenState === 'error' ? (
-        <QueryFailureState
-          state={screenState}
-          error={vehicle.error}
-          title={t('profile.vehicle.loadError')}
-          onRetry={() => void vehicle.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('profile.vehicle.loadError')} />
       ) : screenState === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />

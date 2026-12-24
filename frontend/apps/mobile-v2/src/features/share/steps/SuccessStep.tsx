@@ -6,6 +6,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PulseMotif } from '@/components/ui/PulseMotif';
+import { useReaderFocus } from '@/components/ui/announce';
 import { FreshnessRing } from '@/components/spots/FreshnessRing';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius, shadows } from '@/theme/tokens';
@@ -30,6 +31,7 @@ export function SuccessStep({ spot, onGoMySpots, onBackToMap }: SuccessStepProps
   const t = useT();
   const { colors } = theme;
   const pending = spot.status === 'PENDING_VALIDATION' || spot.status === 'PENDING_REVIEW';
+  const titleRef = useReaderFocus();
 
   return (
     <View style={styles.container}>
@@ -41,7 +43,7 @@ export function SuccessStep({ spot, onGoMySpots, onBackToMap }: SuccessStepProps
           style={styles.gradient}
         >
           <PulseMotif size={190} rings={3} color="#FFFFFF" core={false} style={styles.bannerPulse} />
-          <AppText variant="headlineMd" color="#FFFFFF">
+          <AppText ref={titleRef} accessible variant="headlineMd" color="#FFFFFF">
             {t('share.success.title')}
           </AppText>
           <AppText variant="bodyMd" color="rgba(255,255,255,0.85)">

@@ -1,5 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
-import { NetworkError, TimeoutError, UnauthorizedError, ValidationError } from '@parkio/api-client';
+import {
+  NetworkError,
+  TimeoutError,
+  toParkioError,
+  UnauthorizedError,
+  ValidationError,
+} from '@parkio/api-client';
 import { en, tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -136,7 +142,7 @@ describe('change password', () => {
   });
 
   // From the review of #697: with no registration to give back, a failed change (e.g. a mistyped
-  // current password) must not register: that can show the OS permission dialog again.
+  // current password) must not register.
   it('registers nothing after a failed change when no push token was registered', async () => {
     mockHasPushRegistration.mockReturnValue(false);
     failChange();
@@ -232,6 +238,13 @@ describe('change password and the sign-out window', () => {
 describe('change password and another account', () => {
   const person = (id: string) => ({ id, email: `${id}@example.test`, roles: ['USER'] }) as never;
 
+  const expired = {
+    code: 'UNAUTHORIZED',
+    message: 'Session ended',
+    traceId: 'trace-test',
+    timestamp: '2026-12-24T10:00:00Z',
+  };
+
   function anotherSignsIn() {
     act(() => {
       useAuthStore.getState().clearSession();
@@ -303,6 +316,42 @@ describe('change password and another account', () => {
 
     expect(mockChangePassword).not.toHaveBeenCalled();
     expect(mockCalls).toEqual([]);
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+  });
+
+  // The page went with the session and nothing was said: the driver could take the old password for the new one.
+  it.each([
+    ['during the first step', false],
+    ['before the change was refused', true],
+  ])('says that the session has ended when it does so %s, and leads to the sign-in', async (_when, sent) => {
+    const step = held(sent ? mockChangePassword : mockUnregisterPushToken);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(sent ? mockChangePassword : mockUnregisterPushToken).toHaveBeenCalledTimes(1));
+
+    // A refresh was refused. Inside this sign-out of the person's own the store notes no reason.
+    act(() => useAuthStore.getState().clearSession('expired'));
+    expect(useAuthStore.getState().sessionEndReason).toBeNull();
+    await (sent ? step.fails(new UnauthorizedError(expired)) : step.ends());
+
+    expect(mockChangePassword).toHaveBeenCalledTimes(sent ? 1 : 0);
+    expect(useAuthStore.getState().sessionEndReason).toBe('expired');
+    expect(mockCalls).toEqual(['replace /(auth)/login']);
+    expect(useAuthStore.getState().userSignOutsInProgress).toBe(0);
+  });
+
+  // Every session is closed after a change: "your session has ended" alone would hide that the password may be new.
+  it('says that the password may have changed when the session ended first and the answer is lost', async () => {
+    const change = held(mockChangePassword);
+    renderWithProviders(<ChangePasswordScreen />);
+    submit();
+    await waitFor(() => expect(mockChangePassword).toHaveBeenCalledTimes(1));
+
+    act(() => useAuthStore.getState().clearSession('expired'));
+    await change.fails(new NetworkError());
+
+    expect(useAuthStore.getState().sessionEndReason).toBe('passwordOutcomeUnknown');
+    expect(mockCalls).toEqual([]);
   });
 
   // The change closes every session: another request can be refused before the answer is here.
@@ -324,13 +373,13 @@ describe('change password and another account', () => {
 });
 
 describe('change password errors next to the field they are about', () => {
-  const refusal = (code: string) =>
-    new ValidationError(400, {
-      code,
-      message: 'English server text.',
-      traceId: 'trace-test',
-      timestamp: '2026-12-09T10:00:00Z',
-    });
+  const body = (code: string) => ({
+    code,
+    message: 'English server text.',
+    traceId: 'trace-test',
+    timestamp: '2026-12-09T10:00:00Z',
+  });
+  const refusal = (code: string) => new ValidationError(400, body(code));
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -373,6 +422,10 @@ describe('change password errors next to the field they are about', () => {
   it.each([
     ['the connection dropped', () => new NetworkError()],
     ['no answer came in time', () => new TimeoutError('timeout of 30000ms exceeded')],
+    ['the gateway got no answer in time', () => toParkioError(504, body('GATEWAY_TIMEOUT'))],
+    ['the gateway got a broken answer', () => toParkioError(502, undefined)],
+    ['the gateway lost the service', () => toParkioError(503, body('SERVICE_UNAVAILABLE'))],
+    ['a 503 does not say why', () => toParkioError(503, undefined)],
   ])('says that the password may have changed when %s, under neither field', async (_label, lost) => {
     mockChangePassword.mockRejectedValue(lost());
     renderWithProviders(<ChangePasswordScreen />);
@@ -384,6 +437,16 @@ describe('change password errors next to the field they are about', () => {
     expect(screen.queryByText(tr['common.error.timeout'])).toBeNull();
     expect(hint(tr['profile.password.current'])).toBeUndefined();
     expect(hint(tr['profile.password.new'])).toBeUndefined();
+  });
+
+  it('says no such thing when the change was turned away before it began', async () => {
+    mockChangePassword.mockRejectedValue(toParkioError(503, body('SESSION_EPOCH_UNAVAILABLE')));
+    renderWithProviders(<ChangePasswordScreen />);
+
+    submit();
+
+    expect(await screen.findByText(tr['apiError.SESSION_EPOCH_UNAVAILABLE'])).toBeOnTheScreen();
+    expect(screen.queryByText(/şifreniz değişmiş olabilir/)).toBeNull();
   });
 
   it('leaves that word for the sign-in page, which the next refused request opens', async () => {

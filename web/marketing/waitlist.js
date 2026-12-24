@@ -396,6 +396,8 @@
         setBusy(submitBtn, false, 'waitlist.submit');
       }
     });
+    // The page starts with the button switched off: nobody would answer a press before this point.
+    submitBtn.disabled = false;
   }
 
   function bindTokenAction(form, kind) {
@@ -429,6 +431,7 @@
         setBusy(button, false, idleKey);
       }
     });
+    button.disabled = false;
   }
 
   function init() {

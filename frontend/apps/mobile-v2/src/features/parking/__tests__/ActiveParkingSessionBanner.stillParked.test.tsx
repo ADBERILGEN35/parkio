@@ -137,7 +137,7 @@ describe('ActiveParkingSessionBanner still parked', () => {
       fireEvent.press(stillParked);
     });
 
-    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen());
     expect(screen.queryByText(CONFIRM_ERROR)).toBeNull();
   });
 

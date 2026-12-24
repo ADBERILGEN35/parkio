@@ -214,7 +214,7 @@ public class AuthApplicationService {
     private AdminAuditRecorder adminAudit;
 
     /** How many mails go out and how many registrations a client sends; no limits in tests built without Spring. */
-    private MailBudget mailBudget = (email, mail) -> MailBudget.Place.WITHOUT_LIMITS;
+    private MailBudget mailBudget = (email, mail, asker) -> MailBudget.Place.WITHOUT_LIMITS;
     private RegistrationClientLimiter registrationClients = client -> Optional.empty();
 
     @Autowired
@@ -416,7 +416,7 @@ public class AuthApplicationService {
         private boolean limitsAllow() {
             try {
                 releasingWhenNothingWentOut(() -> registrationMailLimiter.release(email),
-                        () -> place = mailBudget.take(email, mail));
+                        () -> place = mailBudget.take(email, mail, MailBudget.Asker.REGISTRATION));
                 return true;
             } catch (MailBudgetSpentException spent) {
                 return false;
@@ -829,7 +829,7 @@ public class AuthApplicationService {
         afterwards.execute(() -> releasingWhenNothingWentOut(() -> verificationResendLimiter.release(email),
                 () -> transactions
                         .execute(status -> authUsers.findByEmail(email).filter(AuthApplicationService::awaitsVerification))
-                        .ifPresent(this::sendThenStoreVerificationToken)));
+                        .ifPresent(user -> sendThenStoreVerificationToken(user, MailBudget.Asker.UNVERIFIED))));
     }
 
     /**
@@ -890,7 +890,7 @@ public class AuthApplicationService {
                     verificationResendLimiter.retryAfter(user.email()));
         }
         releasingWhenNothingWentOut(() -> verificationResendLimiter.release(user.email()), () -> {
-            if (!sendThenStoreVerificationToken(user)) {
+            if (!sendThenStoreVerificationToken(user, MailBudget.Asker.ADMIN)) {
                 // #994 review N6: a cleared account that cannot reset (its invite went to another registration).
                 // Nothing was sent, so the cooldown taken for it is given back (N2).
                 verificationResendLimiter.release(user.email());
@@ -923,20 +923,20 @@ public class AuthApplicationService {
      * call. A failed or withheld delivery therefore leaves the previous link valid, as when both ran in one
      * transaction. False when nothing was sent: an account without a password that cannot reset.
      */
-    private boolean sendThenStoreVerificationToken(AuthUser user) {
+    private boolean sendThenStoreVerificationToken(AuthUser user, MailBudget.Asker asker) {
         if (!user.hasUsablePassword()) {
             // D-D3 amendment (c): an account without a password gets the choose-a-password mail (a reset link),
             // never a verification link, under the same cooldown.
             if (!canReset(user)) {
                 return false;
             }
-            sendThenStoreResetToken(user, user.preferredLocale(), true);
+            sendThenStoreResetToken(user, user.preferredLocale(), true, asker);
             return true;
         }
         Instant now = clock.instant();
         String rawVerificationToken = tokenGenerator.generate();
         Instant expiresAt = now.plus(emailVerificationTtl);
-        MailBudget.Place place = mailBudget.take(user.email(), MailBudget.Mail.LINK);
+        MailBudget.Place place = mailBudget.take(user.email(), MailBudget.Mail.LINK, asker);
         releasingWhenNothingWentOut(place::giveBack, () -> emailVerificationSender.sendVerificationLink(
                 user.email(), rawVerificationToken, user.preferredLocale()));
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())
@@ -963,7 +963,8 @@ public class AuthApplicationService {
         afterwards.execute(() -> releasingWhenNothingWentOut(() -> passwordResetLimiter.release(email),
                 () -> transactions
                         .execute(status -> authUsers.findByEmail(email).filter(this::canReset))
-                        .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale(), false))));
+                        .ifPresent(user -> sendThenStoreResetToken(user, user.preferredLocale(), false,
+                                user.emailVerified() ? MailBudget.Asker.VERIFIED : MailBudget.Asker.UNVERIFIED))));
     }
 
     /**
@@ -995,13 +996,14 @@ public class AuthApplicationService {
      * Sent first and stored afterwards, like the verification link: a failed delivery keeps the earlier link. Without
      * a link that works the address's own mail limit holds nothing back: somebody else may have used it up.
      */
-    private void sendThenStoreResetToken(AuthUser user, EmailLocale locale, boolean finishRegistration) {
+    private void sendThenStoreResetToken(AuthUser user, EmailLocale locale, boolean finishRegistration,
+                                         MailBudget.Asker asker) {
         Instant now = clock.instant();
         String rawResetToken = tokenGenerator.generate();
         boolean hasALink = Boolean.TRUE.equals(
                 transactions.execute(status -> passwordResetTokens.hasActiveForUser(user.id(), now)));
         MailBudget.Place place = mailBudget.take(
-                user.email(), hasALink ? MailBudget.Mail.LINK : MailBudget.Mail.ONLY_LINK);
+                user.email(), hasALink ? MailBudget.Mail.LINK : MailBudget.Mail.ONLY_LINK, asker);
         releasingWhenNothingWentOut(place::giveBack,
                 () -> mailResetLink(user.email(), rawResetToken, locale, finishRegistration, place));
         transactions.executeWithoutResult(status -> authUsers.findById(user.id())

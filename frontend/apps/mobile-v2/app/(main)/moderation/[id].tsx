@@ -12,7 +12,8 @@ import {
   isPendingModeration,
   type ModerationAction,
 } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
+import { onePagePer } from '@/components/navigation/onePagePer';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -70,8 +71,10 @@ function isSpotEndReason(value: string | null | undefined): value is SpotEndReas
 /** High enough for an upright photo, the usual one from a phone. */
 const EVIDENCE_HEIGHT = 360;
 
+export default onePagePer('id', ModerationCaseScreen);
+
 /** Case detail: evidence, snapshot, role-gated resolution (brief §12.10). */
-export default function ModerationCaseScreen() {
+function ModerationCaseScreen() {
   const theme = useTheme();
   const t = useT();
   const { locale } = useLocale();
@@ -99,7 +102,7 @@ export default function ModerationCaseScreen() {
     enabled: staff && caseId.length > 0,
   });
   const moderationCase = caseQuery.data ?? null;
-  const caseState = queryScreenState(caseQuery);
+  const { state: caseState, failure: caseFailure } = useQueryScreen(caseQuery, caseId);
 
   const isSpotTarget = moderationCase?.targetType === 'PARKING_SPOT';
   const spotQuery = useQuery({
@@ -175,12 +178,7 @@ export default function ModerationCaseScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('mod.case.title')} />
       {caseState === 'offline' || caseState === 'error' ? (
-        <QueryFailureState
-          state={caseState}
-          error={caseQuery.error}
-          title={t('mod.case.loadError')}
-          onRetry={() => void caseQuery.refetch()}
-        />
+        <QueryFailureState {...caseFailure} title={t('mod.case.loadError')} />
       ) : caseState === 'loading' || !moderationCase ? (
         <View style={styles.loading}>
           <Skeleton height={100} radius={16} />
@@ -352,6 +350,7 @@ export default function ModerationCaseScreen() {
                   <TextArea
                     label={t('mod.case.noteLabel')}
                     placeholder={t('mod.case.notePlaceholder')}
+                    helper={t('mod.case.noteHint')}
                     value={note}
                     onChangeText={setNote}
                     maxLength={MODERATION_NOTE_MAX_LENGTH}

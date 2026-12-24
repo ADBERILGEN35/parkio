@@ -25,4 +25,21 @@ describe('ConfirmModal on a small screen', () => {
     expect(StyleSheet.flatten(scroll.props.style)).toMatchObject({ flexGrow: 0, flexShrink: 1 });
     expect(StyleSheet.flatten(screen.getByTestId('confirm-card').props.style)).toMatchObject({ maxHeight: '100%' });
   });
+
+  // AY-19: with a name of its own the card was a stop that said the title, and the title was the next one.
+  it('has its title as heading, and no second name on the card', () => {
+    renderWithProviders(
+      <ConfirmModal
+        visible
+        title="Synthetic question?"
+        body="A long explanation."
+        confirmLabel="Yes"
+        cancelLabel="No"
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(screen.getByRole('header')).toHaveTextContent('Synthetic question?');
+    expect(screen.queryAllByLabelText('Synthetic question?')).toHaveLength(0);
+  });
 });

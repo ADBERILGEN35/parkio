@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER } from '@parkio/geo';
@@ -6,6 +6,8 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Spoken, SpokenText } from '@/components/ui/Spoken';
+import { PageInFront, sentences } from '@/components/ui/announce';
 import type { LocationState } from '@/features/map/hooks';
 import { useT, type Translator } from '@/i18n/LocaleProvider';
 import { useToast } from '@/providers/ToastProvider';
@@ -47,8 +49,14 @@ export function ParkHereStartControl({
   const lastKnown = useLastKnownParkedCar(active);
   const startControls = useStartParkingSession(location);
   const marked = useParkHereAtTarget();
+  const inFront = useContext(PageInFront);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [markError, setMarkError] = useState<string | null>(null);
+  const pickerOpenRef = useRef(false);
+  const [markError, setMarkError] = useState<MarkError | null>(null);
+  const showPicker = (open: boolean) => {
+    pickerOpenRef.current = open;
+    setPickerOpen(open);
+  };
 
   // Each try fails for a reason of its own: what the last save said is over.
   const start = async () => {
@@ -72,12 +80,15 @@ export function ParkHereStartControl({
     if (status === 'busy') return;
     if (status === 'offline' || status === 'error') {
       // Said in the picker, or on the card when the picker was closed meanwhile.
-      setMarkError(
-        t(status === 'offline' ? 'parkingSession.start.offlineBody' : 'parkedCar.parkHere.failed'),
-      );
+      setMarkError({
+        text: t(
+          status === 'offline' ? 'parkingSession.start.offlineBody' : 'parkedCar.parkHere.failed',
+        ),
+        heard: pickerOpenRef.current,
+      });
       return;
     }
-    setPickerOpen(false);
+    showPicker(false);
     startControls.reset();
     if (status === 'success') toast.show(t('parkedCar.parkHere.success'), 'success');
     else toast.show(t('parkedCar.parkHere.alreadyActive'), 'neutral');
@@ -94,27 +105,35 @@ export function ParkHereStartControl({
   return (
     <>
       {hidden ? null : (
-        <StartCard
-          controls={{ ...startControls, start, retry }}
-          marking={marked.busy}
-          markError={markError}
-          onMark={() => {
-            setMarkError(null);
-            setPickerOpen(true);
-          }}
-        />
+        <PageInFront.Provider value={inFront && !pickerOpen}>
+          <StartCard
+            controls={{ ...startControls, start, retry }}
+            marking={marked.busy}
+            markError={markError}
+            onMark={() => {
+              setMarkError(null);
+              showPicker(true);
+            }}
+          />
+        </PageInFront.Provider>
       )}
       <ParkHerePinPicker
         visible={pickerOpen}
         rough={startControls.roughPlace}
         mapView={mapView}
         saving={marked.busy}
-        error={markError}
+        error={markError?.text ?? null}
         onSave={(place) => void saveMarkedPlace(place)}
-        onClose={() => setPickerOpen(false)}
+        onClose={() => showPicker(false)}
       />
     </>
   );
+}
+
+interface MarkError {
+  text: string;
+  /** The picker was open and has said it. */
+  heard: boolean;
 }
 
 function StartCard({
@@ -126,7 +145,7 @@ function StartCard({
   controls: StartParkingSessionControls;
   /** The place marked on the map is on its way to the server. */
   marking: boolean;
-  markError: string | null;
+  markError: MarkError | null;
   onMark: () => void;
 }) {
   const theme = useTheme();
@@ -168,15 +187,16 @@ function StartCard({
       <Glass radius={16}>
         <View
           style={styles.row}
+          accessible
           accessibilityRole="progressbar"
           accessibilityLabel={busyLabel(phase, t)}
           testID="park-here-busy"
         >
           <Skeleton width={34} height={34} radius={17} />
           <View style={styles.labels}>
-            <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
+            <SpokenText variant="bodySm" numberOfLines={1} style={styles.title}>
               {busyLabel(phase, t)}
-            </AppText>
+            </SpokenText>
             <Skeleton height={12} radius={4} style={styles.leadSkeleton} />
           </View>
         </View>
@@ -188,26 +208,26 @@ function StartCard({
   if (!failure) {
     return null;
   }
+  const reason = markError?.text ?? failure.body;
 
   return (
     <Glass radius={16}>
-      <View
-        style={styles.row}
-        accessibilityRole="summary"
-        accessibilityLabel={failure.title}
-        testID="park-here-error"
-      >
+      <View style={styles.row} testID="park-here-error">
         <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer2 }]}>
           <MaterialCommunityIcons name={failure.icon} size={18} color={colors.tertiary} />
         </View>
-        <View style={styles.labels}>
+        <Spoken
+          message={sentences(failure.title, reason)}
+          spoken={!markError?.heard}
+          style={styles.labels}
+        >
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
             {failure.title}
           </AppText>
           <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-            {markError ?? failure.body}
+            {reason}
           </AppText>
-        </View>
+        </Spoken>
         {phase === 'permissionDeniedSettings' ? (
           <Button
             label={t('map.permission.openSettings')}

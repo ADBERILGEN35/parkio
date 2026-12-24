@@ -803,6 +803,8 @@ resilience4j:
         # Outbound cap honoring Nominatim's ≤1 request/second policy. A short wait
         # smooths bursts; beyond it the call degrades rather than queueing threads.
         # The wait is as long as the period, so a search right after somebody else's gets the next second.
+        # One account gets three requests at once and then every second one (LimitedAccountSearchShare), whatever
+        # stands here, so that nobody's typing takes them all.
         register-health-indicator: false
         limit-for-period: ${PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD:1}
         limit-refresh-period: ${PARKIO_GEOCODING_RL_REFRESH_PERIOD:1s}

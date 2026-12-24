@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { fireEvent } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { PublicExploreSummary } from '../PublicExploreSummary';
 
 describe('PublicExploreSummary contextual copy', () => {
@@ -31,6 +32,22 @@ describe('PublicExploreSummary contextual copy', () => {
     );
     expect(getByText('Bu bölgede 5 belediye otoparkı')).toBeTruthy();
     expect(queryByText(/Konumunuza yakın/)).toBeNull();
+  });
+
+  // AY-16
+  it('says a new number once, and nothing when it comes back from behind the search', () => {
+    const said = listenOnIos();
+    const summary = (visibleCount: number, visible = true) => (
+      <PublicExploreSummary visible={visible} loading={false} error={null} visibleCount={visibleCount} origin="area" />
+    );
+    const view = renderWithProviders(summary(5));
+    view.rerender(summary(5));
+    view.rerender(summary(5, false));
+    view.rerender(summary(5));
+    expect(said()).toEqual(['Bu bölgede 5 belediye otoparkı']);
+    view.rerender(summary(7));
+    expect(said()).toEqual(['Bu bölgede 5 belediye otoparkı', 'Bu bölgede 7 belediye otoparkı']);
+    jest.restoreAllMocks();
   });
 
   it('F/G: community supporting line only when aggregate non-null', () => {

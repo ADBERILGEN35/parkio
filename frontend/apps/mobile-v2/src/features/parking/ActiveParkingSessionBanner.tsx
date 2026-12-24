@@ -12,6 +12,8 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Spoken, SpokenText } from '@/components/ui/Spoken';
+import { sentences } from '@/components/ui/announce';
 import { parkingKeys } from '@/data/keys';
 import {
   activeParkingSessionQueryOptions,
@@ -70,6 +72,13 @@ export function ActiveParkingSessionBanner() {
       // The record of a claim says whether ending it took the claim back, whichever button ended it.
       if (result.claimUndoResult === 'SPOT_REOPENED') {
         toast.show(t('parkingSession.cancel.spotReopened'), 'success');
+        if (result.spotId) {
+          // The server refuses another claim of it by this driver: offer none. Kept until sign-out,
+          // also while no page reads it.
+          const givenBack = parkingKeys.spotGivenBack(result.spotId);
+          queryClient.setQueryDefaults(givenBack, { gcTime: Infinity });
+          queryClient.setQueryData(givenBack, true);
+        }
       } else if (result.claimUndoResult === 'SPOT_STAYS_TAKEN') {
         toast.show(t('parkingSession.cancel.spotStaysTaken'), 'neutral');
       }
@@ -78,7 +87,7 @@ export function ActiveParkingSessionBanner() {
         offerPlace(result, leftAtRef.current);
       }
     },
-    [offerPlace, t, toast],
+    [offerPlace, queryClient, t, toast],
   );
   const terminal = useTerminalParkingSession(sessionId, { onEnded });
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -147,7 +156,7 @@ export function ActiveParkingSessionBanner() {
   if (query.isPending && query.fetchStatus === 'paused') {
     return (
       <Glass radius={16}>
-        <View style={styles.row} accessibilityRole="summary" accessibilityLabel={t('parkingSession.error')}>
+        <View style={styles.row}>
           <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer2 }]}>
             <MaterialCommunityIcons name="wifi-off" size={18} color={colors.tertiary} />
           </View>
@@ -184,24 +193,21 @@ export function ActiveParkingSessionBanner() {
 
   // A failed refresh keeps the record on screen, with its actions (MM-2); see the line in the card.
   if (query.isError && !query.data) {
+    const reason = describeApiError(query.error, t).message;
     return (
       <Glass radius={16}>
-        <View
-          style={styles.row}
-          accessibilityRole="summary"
-          accessibilityLabel={t('parkingSession.error')}
-        >
+        <View style={styles.row}>
           <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer2 }]}>
             <MaterialCommunityIcons name="car-off" size={18} color={colors.tertiary} />
           </View>
-          <View style={styles.labels}>
+          <Spoken message={sentences(t('parkingSession.error'), reason)} style={styles.labels}>
             <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
               {t('parkingSession.error')}
             </AppText>
             <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-              {describeApiError(query.error, t).message}
+              {reason}
             </AppText>
-          </View>
+          </Spoken>
           <Button
             label={t('common.retry')}
             size="sm"
@@ -242,12 +248,7 @@ export function ActiveParkingSessionBanner() {
 
   return (
     <Glass radius={16} key={`active-session:${userId ?? 'anon'}:${session.id}`}>
-      <View
-        style={styles.column}
-        accessibilityRole="summary"
-        accessibilityLabel={t('parkingSession.active.a11y', { time: elapsed })}
-        testID="active-parking-session"
-      >
+      <View style={styles.column} testID="active-parking-session">
         <View style={styles.row}>
           <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
             <MaterialCommunityIcons name="car-outline" size={18} color={colors.primaryInk} />
@@ -256,14 +257,16 @@ export function ActiveParkingSessionBanner() {
             <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
               {t('parkingSession.active.title')}
             </AppText>
-            <View
+            <AppText
+              variant="labelSm"
+              color={colors.onSurfaceVariant}
+              numberOfLines={1}
+              tabular
               accessibilityLabel={t('parkingSession.active.elapsedA11y', { duration: elapsed })}
               testID="active-parking-elapsed"
             >
-              <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1} tabular>
-                {t('parkingSession.active.elapsed', { duration: elapsed })}
-              </AppText>
-            </View>
+              {t('parkingSession.active.elapsed', { duration: elapsed })}
+            </AppText>
           </View>
           <Chip label={t('parkingSession.active.status')} selected size="sm" />
         </View>
@@ -284,14 +287,14 @@ export function ActiveParkingSessionBanner() {
 
         {query.isError ? (
           <View style={styles.statusRow} testID="active-parking-refresh-error">
-            <AppText
+            <SpokenText
               variant="labelSm"
               color={colors.onSurfaceVariant}
               numberOfLines={2}
               style={styles.flexGrow}
             >
               {t('parkingSession.error')}
-            </AppText>
+            </SpokenText>
             <Button
               label={t('common.retry')}
               size="sm"
@@ -305,9 +308,9 @@ export function ActiveParkingSessionBanner() {
 
         {status ? (
           <View style={styles.statusRow} testID="active-parking-terminal-status">
-            <AppText variant="labelSm" color={colors.onSurfaceVariant} style={styles.flexGrow}>
+            <SpokenText variant="labelSm" color={colors.onSurfaceVariant} style={styles.flexGrow}>
               {status.body}
-            </AppText>
+            </SpokenText>
             {(terminal.phase === 'ambiguousComplete' ||
               terminal.phase === 'ambiguousCancel' ||
               terminal.phase === 'rejected' ||

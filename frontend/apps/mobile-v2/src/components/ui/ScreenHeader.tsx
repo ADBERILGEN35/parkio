@@ -3,10 +3,14 @@ import { StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
+import { useTitleFocus } from './announce';
 import { useT } from '@/i18n/LocaleProvider';
 
 export interface ScreenHeaderProps {
+  /** Empty where the page has its title further down. */
   title: string;
+  /** The title stands in for a name that has not loaded: a screen reader is taken to the name. */
+  titleStandsIn?: boolean;
   /** Right-side accessory (chip, action). */
   trailing?: ReactNode;
   onBack?: () => void;
@@ -14,9 +18,16 @@ export interface ScreenHeaderProps {
 }
 
 /** Standard sub-screen header: back chevron + title + optional trailing. */
-export function ScreenHeader({ title, trailing, onBack, showBack = true }: ScreenHeaderProps) {
+export function ScreenHeader({
+  title,
+  titleStandsIn = false,
+  trailing,
+  onBack,
+  showBack = true,
+}: ScreenHeaderProps) {
   const router = useRouter();
   const t = useT();
+  const titleFocus = useTitleFocus();
   return (
     <View style={styles.row}>
       {showBack ? (
@@ -30,7 +41,13 @@ export function ScreenHeader({ title, trailing, onBack, showBack = true }: Scree
       ) : (
         <View style={styles.spacer} />
       )}
-      <AppText variant="titleLg" style={styles.title} numberOfLines={1} accessibilityRole="header">
+      <AppText
+        {...(title && !titleStandsIn ? titleFocus : null)}
+        variant="titleLg"
+        style={styles.title}
+        numberOfLines={1}
+        accessibilityRole={title ? 'header' : undefined}
+      >
         {title}
       </AppText>
       <View style={styles.trailing}>{trailing ?? <View style={styles.spacer} />}</View>

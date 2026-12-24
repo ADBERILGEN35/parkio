@@ -59,6 +59,10 @@ describe('SpotActions', () => {
   });
 
   describe('when the claim answer is lost', () => {
+    beforeEach(() => {
+      // An answer that a failed case did not use would go to the next one.
+      getActive.mockReset();
+    });
     afterEach(() => act(() => onlineManager.setOnline(true)));
 
     async function confirmClaim(onClaimed: jest.Mock) {
@@ -89,7 +93,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
@@ -101,12 +105,17 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(getActive).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       expect(onClaimed).not.toHaveBeenCalled();
     });
 
-    it('checks after a gateway that gave up on the service', async () => {
-      claimSpot.mockRejectedValue(new ServerError(504, apiBody('GATEWAY_TIMEOUT')));
+    it.each([
+      [502, 'UNKNOWN_ERROR'],
+      [503, 'SERVICE_UNAVAILABLE'],
+      [503, 'UNKNOWN_ERROR'],
+      [504, 'GATEWAY_TIMEOUT'],
+    ])('checks after a gateway that gave up on the service (%s %s)', async (status, code) => {
+      claimSpot.mockRejectedValue(new ServerError(status, apiBody(code)));
       getActive.mockResolvedValueOnce(null).mockResolvedValueOnce(session());
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
@@ -133,7 +142,7 @@ describe('SpotActions', () => {
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
       await waitFor(() => expect(claimSpot).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();
     });
@@ -168,11 +177,12 @@ describe('SpotActions', () => {
     });
 
     it('does not look for a new session after a refusal', async () => {
-      claimSpot.mockRejectedValue(new ServerError(503, apiBody('SERVICE_UNAVAILABLE')));
+      // The gateway turned it away before the service saw it.
+      claimSpot.mockRejectedValue(new ServerError(503, apiBody('USER_STATUS_UNAVAILABLE')));
       getActive.mockResolvedValue(null);
       const onClaimed = jest.fn();
       await confirmClaim(onClaimed);
-      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
       // Only the reading taken before the claim was sent.
       expect(getActive).toHaveBeenCalledTimes(1);
       expect(onClaimed).not.toHaveBeenCalled();

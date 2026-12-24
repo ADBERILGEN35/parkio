@@ -7,6 +7,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { Sheet } from '@/components/ui/Sheet';
+import { SpokenText } from '@/components/ui/Spoken';
 import { TextArea } from '@/components/ui/TextArea';
 import { parkingKeys, reportsKeys } from '@/data/keys';
 import { useSessionMutation } from '@/data/useSessionMutation';
@@ -23,7 +24,7 @@ const REPORT_NOTE_MAX_LENGTH = 1000;
  * The report of one spot: reason, optional note and the request. A screen that shows the spot holds
  * it above the parts that go when the spot ends, so that a note that is being written stays.
  */
-export function useSpotReport(spotId: string) {
+export function useSpotReport(spotId: string, onRefused?: (sentence: string) => void) {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -49,10 +50,10 @@ export function useSpotReport(spotId: string) {
       // answer on every try: say why and close instead of keeping a submit that cannot succeed.
       if (!isParkioApiError(error) || (error.status !== 403 && error.status !== 404)) return;
       // The catalogue's 403 sentence is about permissions in general; say it about this report.
-      toast.show(
-        error.status === 403 ? t('spot.report.forbidden') : describeApiError(error, t).message,
-        'error',
-      );
+      const sentence =
+        error.status === 403 ? t('spot.report.forbidden') : describeApiError(error, t).message;
+      toast.show(sentence, 'error');
+      onRefused?.(sentence);
       close();
       if (error.status === 404) {
         void queryClient.invalidateQueries({ queryKey: parkingKeys.spot(spotId) });
@@ -119,9 +120,9 @@ export function SpotReportSheets({ report }: { report: SpotReport }) {
           minHeight={88}
         />
         {report.error ? (
-          <AppText variant="bodySm" color={theme.colors.error} accessibilityLiveRegion="polite">
+          <SpokenText variant="bodySm" color={theme.colors.error}>
             {describeApiError(report.error, t).message}
-          </AppText>
+          </SpokenText>
         ) : null}
         <Button
           label={t('spot.report.submit')}

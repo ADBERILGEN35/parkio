@@ -10,12 +10,12 @@ import java.util.UUID;
 /**
  * Additive rejection detail returned only when a spot has structured rejection metadata.
  *
- * <p>{@code message} is a server-side fallback / audit snapshot (TR catalog text, or a
- * moderator-authored note when that is what was persisted). Clients should prefer
- * localized copy from {@code code} for known product reasons.
+ * <p>{@code message} is a server-side fallback / audit snapshot (TR catalog text, also when a
+ * moderator rejected). Clients should prefer localized copy from {@code code} for known product
+ * reasons.
  *
- * <p>{@code moderatorNote} is set only when {@code source=MODERATOR} and the persisted
- * text is an author note (not the catalog default).
+ * <p>{@code moderatorNote} is always {@code null} today: a moderator's words do not reach this
+ * service. The field stays for the clients that read it.
  *
  * <p>{@code rejectedBy} is the moderator's user id, which a public profile turns into a name. It is
  * {@code null} for the owner and for every other viewer who may not moderate.

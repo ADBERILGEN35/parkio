@@ -1,9 +1,13 @@
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { haversineMeters, type LatLng, type MunicipalFreshnessClock } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
+import { SpokenText } from '@/components/ui/Spoken';
+import { useReaderFocus } from '@/components/ui/announce';
 import { municipalOccupancyState, OCCUPANCY_STATE_KEYS } from '@/features/municipal/occupancyState';
 import { presentMunicipalFacility } from '@/features/municipal/presentMunicipalFacility';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
@@ -29,8 +33,13 @@ export interface MapListFallbackProps {
   onOpenFacility: (facility: MunicipalFacility, distanceMeters: number | null) => void;
   onOpenSpot: (spotId: string) => void;
   onRetryMap: () => void;
-  /** Space taken by the search overlay above the list. */
+  /** The person asked for the list; the map is in order. */
+  chosen?: boolean;
+  /** Space taken by the search overlay above the list, and by the buttons over its end. */
   topInset: number;
+  bottomInset?: number;
+  /** How far the list is scrolled: the overlay moves along, so that the rows get its room. */
+  scroll?: SharedValue<number>;
   /**
    * Where each layer's read stands (#683 review); null for a layer that is off. Only a search
    * that answered with nothing reads "no results".
@@ -44,12 +53,15 @@ export interface MapListFallbackProps {
   viewLimited?: boolean;
   municipalState: DiscoveryLoadState | null;
   onRetryLoad: () => void;
+  /** The cards above the list say the same of the reads, and of the view limit: said once is enough. */
+  stateSaid?: boolean;
+  viewLimitSaid?: boolean;
 }
 
 /**
- * Results as a list when the map cannot render (#683, MAP-11): for example without WebGL2,
- * which the map needs. Web keeps a result list beside its map; mobile shows this one in the
- * map's place, so discovery still works. Rows open the detail screens, which need no map.
+ * Results as a list by distance, in the map's place: when the person chooses it, and when the map
+ * cannot render (#683, MAP-11), for example without WebGL2, which it needs. Web keeps a result list
+ * beside its map. Rows open the detail screens, which need no map.
  */
 export function MapListFallback({
   facilities,
@@ -59,16 +71,27 @@ export function MapListFallback({
   onOpenFacility,
   onOpenSpot,
   onRetryMap,
+  chosen = false,
   topInset,
+  bottomInset = 32,
+  scroll,
   searched,
   communityState,
   viewLimited = false,
   municipalState,
   onRetryLoad,
+  stateSaid = false,
+  viewLimitSaid = false,
 }: MapListFallbackProps) {
   const t = useT();
   const { locale } = useLocale();
   const { colors } = useTheme();
+  const titleRef = useReaderFocus(chosen);
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scroll?.set(event.contentOffset.y);
+  });
+  // The overlay comes back to its place with the map.
+  useEffect(() => () => scroll?.set(0), [scroll]);
   // Minutes are enough for "time left" in a row; the map's rings tick, the list does not need to.
   const now = serverTimeAt(useNowTick(60_000));
 
@@ -100,25 +123,30 @@ export function MapListFallback({
   const hasResults = facilities.length > 0 || spots.length > 0;
 
   return (
-    <View
-      style={[styles.host, { backgroundColor: colors.background, paddingTop: topInset }]}
-      testID="map-list-fallback"
-    >
-      <ScrollView contentContainerStyle={styles.content}>
+    <View style={[styles.host, { backgroundColor: colors.background }]} testID="map-list-fallback">
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[styles.content, { paddingTop: topInset, paddingBottom: bottomInset }]}
+      >
         <View style={styles.header}>
-          <AppText variant="titleMd" accessibilityRole="header">
+          <AppText ref={titleRef} variant="titleMd" accessible accessibilityRole="header">
             {t('map.list.title')}
           </AppText>
-          <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-            {t('map.list.body')}
-          </AppText>
-          <Button
-            label={t('map.list.retryMap')}
-            variant="tonal"
-            size="sm"
-            icon="refresh"
-            onPress={onRetryMap}
-          />
+          {chosen ? null : (
+            <>
+              <SpokenText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('map.list.body')}
+              </SpokenText>
+              <Button
+                label={t('map.list.retryMap')}
+                variant="tonal"
+                size="sm"
+                icon="refresh"
+                onPress={onRetryMap}
+              />
+            </>
+          )}
         </View>
 
         {!searched ? (
@@ -126,10 +154,10 @@ export function MapListFallback({
             {t('map.list.idle')}
           </AppText>
         ) : failure ? (
-          <View style={styles.notice} accessibilityLiveRegion="polite">
-            <AppText variant="bodyMd" color={colors.onSurface}>
+          <View style={styles.notice}>
+            <SpokenText variant="bodyMd" color={colors.onSurface} spoken={!stateSaid}>
               {t(discoveryFailureCopyKey(failure, 'map.list.error'))}
-            </AppText>
+            </SpokenText>
             <Button
               label={t('map.state.retry')}
               variant="tonal"
@@ -139,24 +167,24 @@ export function MapListFallback({
             />
           </View>
         ) : !hasResults && loading ? (
-          <AppText variant="bodyMd" color={colors.onSurfaceVariant} accessibilityLiveRegion="polite">
+          <SpokenText variant="bodyMd" color={colors.onSurfaceVariant} spoken={!stateSaid}>
             {t('map.list.loading')}
-          </AppText>
+          </SpokenText>
         ) : !hasResults && !viewLimited ? (
-          <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
+          <SpokenText variant="bodyMd" color={colors.onSurfaceVariant} spoken={!stateSaid}>
             {t('map.list.empty')}
-          </AppText>
+          </SpokenText>
         ) : null}
 
         {searched && viewLimited ? (
-          <AppText
+          <SpokenText
             variant="bodyMd"
             color={colors.onSurface}
-            accessibilityLiveRegion="polite"
+            spoken={!viewLimitSaid}
             testID="map-list-view-limit"
           >
             {t('map.list.viewLimit')}
-          </AppText>
+          </SpokenText>
         ) : null}
 
         {facilities.length > 0 ? (
@@ -200,10 +228,8 @@ export function MapListFallback({
                 >
                   <MaterialCommunityIcons name="parking" size={20} color={colors.secondary} />
                   <View style={styles.rowLabels}>
-                    <AppText variant="bodyMd" numberOfLines={1}>
-                      {title}
-                    </AppText>
-                    <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
+                    <AppText variant="bodyMd">{title}</AppText>
+                    <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                       {subtitle}
                     </AppText>
                   </View>
@@ -247,10 +273,8 @@ export function MapListFallback({
                 >
                   <MaterialCommunityIcons name="map-marker-outline" size={20} color={colors.primaryInk} />
                   <View style={styles.rowLabels}>
-                    <AppText variant="bodyMd" numberOfLines={1}>
-                      {title}
-                    </AppText>
-                    <AppText variant="bodySm" color={colors.onSurfaceVariant} numberOfLines={1}>
+                    <AppText variant="bodyMd">{title}</AppText>
+                    <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                       {subtitle}
                     </AppText>
                   </View>
@@ -260,14 +284,14 @@ export function MapListFallback({
             })}
           </View>
         ) : null}
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   host: { ...StyleSheet.absoluteFill },
-  content: { paddingHorizontal: 16, paddingBottom: 32, gap: 16 },
+  content: { paddingHorizontal: 16, gap: 16 },
   header: { gap: 8, alignItems: 'flex-start' },
   notice: { gap: 8, alignItems: 'flex-start' },
   section: { gap: 8 },

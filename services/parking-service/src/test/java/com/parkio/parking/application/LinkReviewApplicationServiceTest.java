@@ -69,6 +69,15 @@ class LinkReviewApplicationServiceTest {
         verify(persistence).review(candidateId, 0, "REJECTED", "admin-1", "conflicting records", null, clock.instant());
     }
 
+    /** PostgreSQL cannot store it, so the statement would fail with a 500. */
+    @Test
+    void aReasonWithTheCharacterZeroIsRefused() {
+        when(persistence.findCandidate(candidateId)).thenReturn(Optional.of(candidate("[]", "PENDING")));
+
+        assertThatThrownBy(() -> service.reject(candidateId, 0, "wrong\0match", "admin-1"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("U+0000");
+    }
+
     @Test
     void reviewApiAloneDoesNotEnableReviewedLinkApplication() {
         properties.setReviewApiEnabled(true);

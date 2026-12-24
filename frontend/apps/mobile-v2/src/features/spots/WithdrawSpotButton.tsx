@@ -7,6 +7,7 @@ import { spotTitle } from '@/components/spots/spotChips';
 import { parkingKeys } from '@/data/keys';
 import { useSessionMutation } from '@/data/useSessionMutation';
 import { useT } from '@/i18n/LocaleProvider';
+import type { TranslationKey } from '@/i18n/translations';
 import { describeApiError } from '@/lib/apiErrors';
 import { useToast } from '@/providers/ToastProvider';
 import { parkingApi } from '@/services/api';
@@ -20,6 +21,14 @@ const LISTED: readonly ParkingStatus[] = ['ACTIVE', 'VERIFIED', 'SUSPICIOUS'];
  */
 export function canWithdraw(spot: Pick<PublicSpot, 'status' | 'endReason'>): boolean {
   return spot.endReason !== undefined && (WAITING.includes(spot.status) || LISTED.includes(spot.status));
+}
+
+/** What the withdrawal changes, by where the spot stands. */
+function effectKey({ status, communityWarning }: PublicSpot): TranslationKey {
+  if (WAITING.includes(status)) return 'spot.withdraw.confirmBodyPending';
+  // The server warns about a suspicious spot for as long as it is on the map; without a warning reports took it off.
+  if (status === 'SUSPICIOUS' && communityWarning === null) return 'spot.withdraw.confirmBodyUnlisted';
+  return 'spot.withdraw.confirmBody';
 }
 
 /** Takes one of the caller's own spots back, after a question (PG-2). */
@@ -47,10 +56,6 @@ export function WithdrawSpotButton({ spot, inList }: { spot: PublicSpot; inList?
       void queryClient.invalidateQueries({ queryKey: parkingKeys.nearbyRoot() });
     },
   });
-  const effect = t(
-    WAITING.includes(spot.status) ? 'spot.withdraw.confirmBodyPending' : 'spot.withdraw.confirmBody',
-  );
-
   return (
     <>
       <Button
@@ -67,7 +72,7 @@ export function WithdrawSpotButton({ spot, inList }: { spot: PublicSpot; inList?
       <ConfirmModal
         visible={asking}
         title={t('spot.withdraw.confirmTitle')}
-        body={`${effect} ${t('spot.withdraw.confirmEffect')}`}
+        body={`${t(effectKey(spot))} ${t('spot.withdraw.confirmEffect')}`}
         confirmLabel={t('spot.withdraw.confirmCta')}
         cancelLabel={t('common.cancel')}
         confirmVariant="destructive"

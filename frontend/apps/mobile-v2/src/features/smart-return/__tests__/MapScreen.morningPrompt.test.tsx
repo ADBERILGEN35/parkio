@@ -285,7 +285,7 @@ describe('MapScreen morning prompt (#682 SHARE-09)', () => {
     fireEvent.press(await view.findByText('Evet, araçla'));
 
     await waitFor(() => expect(shownMarks()).toEqual([['sr-prompt-shown', '2026-11-30']]));
-    await waitFor(() => expect(view.queryByText('Evet, araçla')).toBeNull());
+    await waitFor(() => expect(view.queryByText('Evet, araçla')).not.toBeOnTheScreen());
     expect(mockMutations.leftByCar.mutateAsync).toHaveBeenCalledWith('today 18:30');
   });
 });

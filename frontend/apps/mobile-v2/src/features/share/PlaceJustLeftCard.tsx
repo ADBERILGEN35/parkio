@@ -2,9 +2,10 @@ import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { AppText } from '@/components/ui/AppText';
-import { useAnnounceOnIos } from '@/components/ui/announce';
+import { PageInFront, sentences } from '@/components/ui/announce';
 import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
+import { Spoken } from '@/components/ui/Spoken';
 import { useNowTicker } from '@/features/parking/useNowTicker';
 import { useT } from '@/i18n/LocaleProvider';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -33,27 +34,32 @@ export function PlaceJustLeftCard({
     if (over && !sheetOpenForIt) forget();
   }, [forget, over, sheetOpenForIt]);
 
-  const shown = place !== null && !over;
+  if (place === null || over) return null;
   const title = t('share.justLeft.title');
   const body = t('share.justLeft.body');
-  useAnnounceOnIos(shown && onScreen ? `${title}. ${body}` : null);
-  if (!shown) return null;
 
   return (
     <Glass radius={16} contentStyle={styles.content}>
-      <View accessible accessibilityLiveRegion="polite" testID="place-just-left" style={styles.row}>
-        <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
-          <MaterialCommunityIcons name="camera-outline" size={18} color={colors.primaryInk} />
-        </View>
-        <View style={styles.labels}>
-          <AppText variant="bodySm" style={styles.title}>
-            {title}
-          </AppText>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
-            {body}
-          </AppText>
-        </View>
-      </View>
+      <PageInFront.Provider value={onScreen}>
+        <Spoken
+          key={place.leftAt}
+          message={sentences(title, body)}
+          testID="place-just-left"
+          style={styles.row}
+        >
+          <View style={[styles.iconBubble, { backgroundColor: colors.primaryFixed }]}>
+            <MaterialCommunityIcons name="camera-outline" size={18} color={colors.primaryInk} />
+          </View>
+          <View style={styles.labels}>
+            <AppText variant="bodySm" style={styles.title}>
+              {title}
+            </AppText>
+            <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+              {body}
+            </AppText>
+          </View>
+        </Spoken>
+      </PageInFront.Provider>
       <View style={styles.actions}>
         <Button
           label={t('share.justLeft.cta')}

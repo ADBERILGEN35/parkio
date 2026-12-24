@@ -1,13 +1,15 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ReactElement } from 'react';
+import { Fragment, type ReactElement } from 'react';
 import { StyleSheet, Text, type ViewStyle } from 'react-native';
 import { screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { Sheet } from '@/components/ui/Sheet';
+import { useAnnounceOnIos } from '@/components/ui/announce';
 import { tr } from '@/i18n/translations';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { lightTheme } from '@/theme/tokens';
 import MainLayout from '../../../../app/(main)/_layout';
 import TabsLayout from '../../../../app/(main)/(tabs)/_layout';
@@ -15,6 +17,7 @@ import ShareLayout from '../../../../app/(main)/share/_layout';
 import AuthLayout from '../../../../app/(auth)/_layout';
 import OnboardingLayout from '../../../../app/(onboarding)/_layout';
 import SlidesScreen from '../../../../app/(onboarding)/slides';
+import { pageColumn } from '../pageColumn';
 
 type ScreenLayout = (props: { route: { name: string }; children: ReactElement }) => ReactElement;
 
@@ -25,6 +28,7 @@ interface NavigatorProps {
 
 /** What the navigator under test was given. */
 const mockGiven = jest.fn<void, [NavigatorProps]>();
+const mockInFront = { current: true };
 
 jest.mock('expo-router', () => {
   function Navigator(props: NavigatorProps) {
@@ -39,6 +43,7 @@ jest.mock('expo-router', () => {
     Tabs: Navigator,
     Redirect: () => null,
     useFocusEffect: () => undefined,
+    useIsFocused: () => mockInFront.current,
     usePathname: () => '/',
     useRouter: () => ({ push: jest.fn() }),
   };
@@ -149,5 +154,36 @@ describe('the widest column of a page', () => {
     // (750 - 640) / 2 on either side, and the padding that a phone has.
     expect(panel.paddingHorizontal).toBe(55 + 20);
     expect(panel.maxWidth).toBeUndefined();
+  });
+});
+
+/** AY-16: iOS says an announcement over whatever page is open; the page it comes from may lie under that one. */
+describe('a page that lies under another one', () => {
+  function News({ text }: { text: string }) {
+    useAnnounceOnIos(text);
+    return null;
+  }
+
+  afterEach(() => {
+    mockInFront.current = true;
+    jest.restoreAllMocks();
+  });
+
+  it('says nothing until it is in front, also a page as wide as the screen', () => {
+    const said = listenOnIos();
+    const layout = pageColumn(['map']);
+    const pages = () => (
+      <>
+        {['map', 'reports'].map((name) => (
+          <Fragment key={name}>{layout({ route: { name }, children: <News text={name} /> })}</Fragment>
+        ))}
+      </>
+    );
+    mockInFront.current = false;
+    const { rerender } = renderWithProviders(pages());
+    expect(said()).toEqual([]);
+    mockInFront.current = true;
+    rerender(pages());
+    expect(said()).toEqual(['map', 'reports']);
   });
 });

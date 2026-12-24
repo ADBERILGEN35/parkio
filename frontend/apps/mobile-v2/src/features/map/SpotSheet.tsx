@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PublicSpot } from '@parkio/types';
 import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
+import { DragSheet, DragSheetScrollView, DragSheetTitle } from '@/components/ui/DragSheet';
 import { CountdownText } from '@/components/spots/CountdownText';
 import { SpotPhoto } from '@/components/spots/SpotPhoto';
 import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
@@ -19,7 +19,6 @@ import { useSavedVehicleType } from '@/features/spots/useSavedVehicleType';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
-import { radius as radiusTokens, shadows } from '@/theme/tokens';
 import { serverTimeAt } from '@/services/serverClock';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useCloseOnBack } from './useCloseOnBack';
@@ -112,15 +111,14 @@ function OpenSpotSheet({
   const warning = spotCommunityWarning(spot);
 
   return (
-    <BottomSheet
+    <DragSheet
+      title={spotTitle(spot, t)}
       style={styles.sheet}
       snapPoints={snapPoints}
       enablePanDownToClose
       onChange={handleChange}
-      backgroundStyle={[{ backgroundColor: colors.surface, borderRadius: radiusTokens.sheet }, shadows.ambientDeep]}
-      handleIndicatorStyle={{ backgroundColor: colors.outlineVariant, width: 36 }}
     >
-      <BottomSheetScrollView contentContainerStyle={styles.content}>
+      <DragSheetScrollView contentContainerStyle={styles.content}>
         {/* Peek block */}
         <View style={styles.peekRow}>
           <View style={[styles.thumbWrap, { backgroundColor: colors.surfaceContainer2 }]}>
@@ -140,9 +138,7 @@ function OpenSpotSheet({
             )}
           </View>
           <View style={styles.peekLabels}>
-            <AppText variant="titleMd" numberOfLines={2}>
-              {spotTitle(spot, t)}
-            </AppText>
+            <DragSheetTitle />
             <View style={styles.metaRow}>
               <MaterialCommunityIcons name={visual.icon} size={13} color={visual.fg} />
               <AppText
@@ -226,8 +222,8 @@ function OpenSpotSheet({
             onPress={() => onOpenDetail(spot.id)}
           />
         </View>
-      </BottomSheetScrollView>
-    </BottomSheet>
+      </DragSheetScrollView>
+    </DragSheet>
   );
 }
 

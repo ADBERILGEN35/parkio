@@ -12,8 +12,10 @@
 #                  plus their verification / status-history / view-log rows and what the
 #                  outcome, trust, fraud, reward and decision records hold about them;
 #                  the claims of those spots and the seed accounts' own claims, which
-#                  count towards the claim limits
+#                  count towards the claim limits (a database from before migration V66
+#                  has none; the script says so and deletes the rest)
 #   media        : media files owned by the seed accounts, plus their validation results
+#                  and the recorded writes of their photos to the storage
 #                  (NOTE: the photos in MinIO are not deleted here, and without their rows
 #                  nothing leads to them; deleting an account in the app removes its photos)
 #   moderation   : reports filed by the seed accounts
@@ -154,7 +156,12 @@ DELETE FROM decision_audit              WHERE parking_spot_id IN (SELECT id FROM
 DELETE FROM parking_spot_verifications  WHERE spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_status_history WHERE spot_id IN (SELECT id FROM _t);
 DELETE FROM parking_spot_view_logs      WHERE spot_id IN (SELECT id FROM _t);
+SELECT to_regclass('parking_spot_claims') IS NOT NULL AS has_claims \gset
+\if :has_claims
 DELETE FROM parking_spot_claims         WHERE spot_id IN (SELECT id FROM _t) OR user_id = ANY(:'ids'::uuid[]);
+\else
+\echo no claims to delete, this database is from before migration V66 and has no table parking_spot_claims
+\endif
 WITH d AS (DELETE FROM parking_spots WHERE id IN (SELECT id FROM _t) RETURNING 1)
 SELECT 'spots deleted=' || count(*) FROM d;
 COMMIT;
@@ -163,9 +170,10 @@ SQL
 PARKING_COUNT="SELECT count(*) FROM parking_spots WHERE owner_user_id = ANY(:'ids'::uuid[]) OR address_text LIKE :'prefix'"
 run_step "parking" "$PARKING_CONTAINER" "$PARKING_DB_USER" "$PARKING_DB" "$PARKING_COUNT" "$PARKING_DELETE"
 
-# --- media: files (+ validation results) owned by the seed accounts ---
+# --- media: files (+ validation results, recorded writes) owned by the seed accounts ---
 MEDIA_DELETE="$(cat <<'SQL'
 DELETE FROM media_validation_results WHERE media_id IN (SELECT id FROM media_files WHERE owner_user_id = ANY(:'ids'::uuid[]));
+DELETE FROM media_object_writes      WHERE owner_user_id = ANY(:'ids'::uuid[]);
 WITH d AS (DELETE FROM media_files WHERE owner_user_id = ANY(:'ids'::uuid[]) RETURNING 1)
 SELECT 'media files deleted=' || count(*) FROM d;
 SQL

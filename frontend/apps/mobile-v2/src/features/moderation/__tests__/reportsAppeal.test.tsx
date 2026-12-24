@@ -137,7 +137,7 @@ describe('#667 decisions about the user and their appeals', () => {
     expect(field.props.maxLength).toBe(1000);
     fireEvent.changeText(field, 'Fotoğraf o gün çekildi.');
     fireEvent.press(screen.getByTestId('sheet-backdrop'));
-    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).not.toBeOnTheScreen());
 
     fireEvent.press(screen.getByLabelText('İtiraz et'));
     expect(await screen.findByDisplayValue('Fotoğraf o gün çekildi.')).toBeTruthy();
@@ -164,7 +164,7 @@ describe('#667 decisions about the user and their appeals', () => {
     expect(screen.getByTestId('appeal-case-id')).toBeTruthy();
     expect(screen.getByText(tr['common.error.network'])).toBeTruthy();
     fireEvent.press(screen.getByTestId('sheet-backdrop'));
-    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('appeal-case-id')).not.toBeOnTheScreen());
   });
 
   it('shows the error of the decisions list with a retry, not an empty state', async () => {

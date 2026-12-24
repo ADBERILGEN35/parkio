@@ -1,5 +1,6 @@
 package com.parkio.user.infrastructure.metrics;
 
+import com.parkio.platform.metrics.CachedCount;
 import com.parkio.user.infrastructure.persistence.jpa.InboxEventJpaRepository;
 import com.parkio.user.infrastructure.persistence.jpa.OutboxEventJpaRepository;
 import io.micrometer.core.instrument.Gauge;

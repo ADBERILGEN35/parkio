@@ -91,7 +91,7 @@ describe('SpotDetailScreen load states', () => {
     mockSpotQuery.mockReturnValue(failed(new NotFoundError(body('SPOT_NOT_FOUND'))));
     const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
     expect(getByText('Bu yer artık mevcut değil.')).toBeTruthy();
-    expect(queryByText('Tekrar deneyin')).toBeNull();
+    expect(queryByText('Tekrar dene')).toBeNull();
   });
 
   it('says the spot could not be loaded on a server error, and retries', () => {
@@ -100,7 +100,7 @@ describe('SpotDetailScreen load states', () => {
     const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
     expect(getByText('Bu yer şu anda yüklenemedi.')).toBeTruthy();
     expect(queryByText('Bu yer artık mevcut değil.')).toBeNull();
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
@@ -108,7 +108,7 @@ describe('SpotDetailScreen load states', () => {
     mockSpotQuery.mockReturnValue(failed(new RateLimitError(body('RATE_LIMITED'))));
     const { getByText } = renderWithProviders(<SpotDetailScreen />);
     expect(getByText('Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.')).toBeTruthy();
-    expect(getByText('Tekrar deneyin')).toBeTruthy();
+    expect(getByText('Tekrar dene')).toBeTruthy();
   });
 
   it('says the device is offline when the server cannot be reached', () => {
@@ -137,7 +137,7 @@ describe('SpotDetailScreen load states', () => {
     mockSpotQuery.mockReturnValue(failed(new ValidationError(400, body('INVALID_PATH_ID'))));
     const { getByText, queryByText } = renderWithProviders(<SpotDetailScreen />);
     expect(getByText('Bu bağlantı geçersiz.')).toBeTruthy();
-    expect(queryByText('Tekrar deneyin')).toBeNull();
+    expect(queryByText('Tekrar dene')).toBeNull();
   });
 
   it('says the link is invalid for a missing id', () => {

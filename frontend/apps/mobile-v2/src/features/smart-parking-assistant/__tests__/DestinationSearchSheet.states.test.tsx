@@ -80,6 +80,29 @@ describe('DestinationSearchSheet search states', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('says when only the car parks were searched, and retries', () => {
+    const refetch = jest.fn();
+    const shown = 'Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.';
+    const data = [
+      { id: 'c1', primary: 'Alsancak Katlı', secondary: 'İzmir', kind: 'CAR_PARK', lat: 38.43, lng: 27.14 },
+    ];
+    mockPlaceSearch.mockReturnValue(search({ data, onlyCarParks: true, refetch }));
+    renderSheet();
+    expect(screen.getByText(shown)).toBeOnTheScreen();
+    expect(screen.getByText('Alsancak Katlı')).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Tekrar dene' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    const field = screen.getByTestId('assistant-destination-search');
+    mockPlaceSearch.mockReturnValue(search({ data, onlyCarParks: true, isFetching: true }));
+    fireEvent.changeText(field, 'alsanca');
+    expect(screen.queryByText(shown)).toBeNull();
+    // Without words the sheet lists the person's own places.
+    mockPlaceSearch.mockReturnValue(search({ data, onlyCarParks: true }));
+    fireEvent.changeText(field, '');
+    expect(screen.queryByText(shown)).toBeNull();
+  });
+
   it('asks for places near the map it was opened over', () => {
     mockPlaceSearch.mockReturnValue(search({ data: [] }));
     renderSheet();

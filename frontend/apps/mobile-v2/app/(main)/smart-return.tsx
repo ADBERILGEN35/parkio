@@ -3,7 +3,7 @@ import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { DEFAULT_MAP_CENTER, DEFAULT_PICKER_ZOOM, LOCATED_ZOOM, type LatLng } from '@parkio/geo';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -14,9 +14,10 @@ import { IconButton } from '@/components/ui/IconButton';
 import { KeyboardSpace } from '@/components/ui/KeyboardSpace';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Spoken, SpokenText } from '@/components/ui/Spoken';
 import { TextField } from '@/components/ui/TextField';
 import { Toggle } from '@/components/ui/Toggle';
-import { useAnnounceOnIos } from '@/components/ui/announce';
+import { sentences, useAnnounceOnIos } from '@/components/ui/announce';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
 import { useLocation } from '@/features/map/hooks';
 import { useGoToMyLocation } from '@/features/map/useGoToMyLocation';
@@ -42,6 +43,7 @@ export default function SmartReturnScreen() {
   const { colors } = theme;
 
   const settings = useSmartReturn();
+  const { state: settingsState, failure } = useQueryScreen(settings);
   const mutations = useSmartReturnMutations();
   // Uncommitted-edit pattern: null = "not touched", display falls back to the
   // server value — no hydration effect needed.
@@ -71,7 +73,6 @@ export default function SmartReturnScreen() {
   }
 
   const data = settings.data;
-  const settingsState = queryScreenState(settings);
   const hh = Math.floor(returnMinutes / 60) % 24;
   const mm = returnMinutes % 60;
   const timeLabel = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
@@ -153,12 +154,7 @@ export default function SmartReturnScreen() {
         trailing={appConfig.appEnv !== 'production' ? <Chip label={t('smartReturn.beta')} size="sm" /> : undefined}
       />
       {settingsState === 'offline' || settingsState === 'error' ? (
-        <QueryFailureState
-          state={settingsState}
-          error={settings.error}
-          title={t('smartReturn.loadError')}
-          onRetry={() => void settings.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('smartReturn.loadError')} />
       ) : settingsState === 'loading' || !data ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />
@@ -232,9 +228,9 @@ export default function SmartReturnScreen() {
             </AppText>
             <View style={styles.timeRow}>
               <IconButton icon="minus" size={38} variant="surface" elevated accessibilityLabel={t('smartReturn.stepEarlier', { minutes: 15 })} onPress={() => stepTime(-15)} />
-              <AppText variant="countdownLg" tabular>
+              <SpokenText variant="countdownLg" tabular onlyChanges>
                 {timeLabel}
-              </AppText>
+              </SpokenText>
               <IconButton icon="plus" size={38} variant="surface" elevated accessibilityLabel={t('smartReturn.stepLater', { minutes: 15 })} onPress={() => stepTime(15)} />
               <Button label={t('common.save')} size="sm" block={false} onPress={saveTime} />
             </View>
@@ -437,14 +433,14 @@ function HomePicker({
           </AppText>
           {locateFailed ? (
             // A toast would stay behind this modal window.
-            <View accessibilityLiveRegion="polite">
+            <Spoken message={sentences(t('share.gps.unavailable'), t('share.gps.byHand'))}>
               <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                 {t('share.gps.unavailable')}
               </AppText>
               <AppText variant="labelSm" color={colors.onSurfaceVariant}>
                 {t('share.gps.byHand')}
               </AppText>
-            </View>
+            </Spoken>
           ) : null}
           <TextField
             label={t('smartReturn.home')}

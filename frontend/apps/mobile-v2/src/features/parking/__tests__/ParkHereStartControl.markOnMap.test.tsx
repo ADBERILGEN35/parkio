@@ -8,6 +8,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import * as api from '@/services/api';
 import { useAuthStore } from '@/state/authStore';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { acquireParkingPosition, type ParkingFixResult } from '../acquireParkingPosition';
 import { keepParkedCarCopy, useParkedCarCopyStore } from '../parkedCarCopy';
 import { ParkHereStartControl } from '../ParkHereStartControl';
@@ -294,10 +295,15 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
           kind: 'CAR_PARK',
         },
       ],
+      degraded: true,
     });
     await parkWithoutPosition();
     fireEvent.changeText(screen.getByLabelText('Adres veya yer ara'), 'Bostanlı');
     expect(await screen.findByText('Otopark · İzmir')).toBeOnTheScreen();
+    // The place provider was busy: the server found only what it knows itself.
+    expect(
+      screen.getByText('Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.'),
+    ).toBeOnTheScreen();
   });
 
   it('takes no text that is too long for the search, and says what to check when nothing is found', async () => {
@@ -310,6 +316,25 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
   });
 
   describe('a save that fails', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    // AY-16: the map says it, and the card under it says the same words once the map is closed.
+    it('is said once, also when the map is closed after it', async () => {
+      const said = listenOnIos();
+      const failure = 'Park kaydedilemedi. Tekrar deneyin.';
+      startParkingSession.mockRejectedValueOnce(toParkioError(503, undefined));
+      await parkWithoutPosition();
+      swipeTo(CAR);
+      const before = said().length;
+      save();
+      expect(await screen.findByRole('alert')).toHaveTextContent(failure);
+      press('Geri');
+      expect(screen.queryByText('Arabanız nerede?')).not.toBeOnTheScreen();
+      expect(screen.getByText(failure)).toBeOnTheScreen();
+      // Nothing of the card behind the map either, which shows meanwhile that it is saving.
+      expect(said().slice(before)).toEqual([failure]);
+    });
+
     it('says so in the picker, and the next press asks for the same start once more', async () => {
       startParkingSession.mockRejectedValueOnce(new NetworkError());
       await parkWithoutPosition();
@@ -326,6 +351,7 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
     });
 
     it('is told on the card when the driver has closed the picker meanwhile', async () => {
+      const said = listenOnIos();
       let refuse: (error: Error) => void = () => undefined;
       startParkingSession.mockReturnValueOnce(
         new Promise((_resolve, reject) => {
@@ -343,6 +369,7 @@ describe('"Park ettim" without a usable position (D-P18)', () => {
 
       expect(await screen.findByText('Park kaydedilemedi. Tekrar deneyin.')).toBeOnTheScreen();
       expect(screen.getByRole('button', { name: 'Haritada işaretle' })).toBeOnTheScreen();
+      expect(said().at(-1)).toMatch(/Park kaydedilemedi\. Tekrar deneyin\.$/);
     });
 
     it('is over with the next "Park ettim", whose failure has words of its own', async () => {

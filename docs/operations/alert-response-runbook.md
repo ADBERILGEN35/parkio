@@ -43,6 +43,9 @@ On the production host no service, database, Redis or MinIO publishes a port, an
 
 ## Gateway5xx / GatewayHigh5xxRate
 
+- Look at `increase(parkio_media_limited_count_total{limit="parallel"}[15m])` first: a photo that an account sends
+  while another upload of its own is in progress is answered `503` at once, so one account that keeps doing that can
+  raise the rate alone, and then nothing is down.
 - Correlate with **CoreServiceDown** or **PostgresDown**.
 - Check downstream service logs for stack traces.
 - Verify Kafka and outbox dashboards if errors mention messaging.
@@ -227,7 +230,7 @@ Means: auth-service could not hand at least three letters to the e-mail provider
 2. Correct the key or the domain at the provider. A changed key in the env file needs a recreated container, a restart keeps the old one: `scripts/parkio-prod-compose.sh up -d --no-build --no-deps auth-service` in the shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host).
 3. Nothing is sent again by itself. People ask for a new letter in the app.
 
-A letter that a limit kept back is not among them: `email_withheld_total` counts it, and the log says `Mail withheld, its limit is reached`. `limit="address"`: one address had 5 letters in 24 hours, or two without a link; it has a link that works until the next letter can go out. `limit="all"`: 60 letters in an hour. On a busy day raise `PARKIO_AUTH_MAIL_HOURLY_LIMIT` as far as the provider's plan allows; with many addresses that nobody has asked for, look at the registrations (`registration_client_limited_total`, `Registration refused, its client sent too many`) first.
+A letter that a limit kept back is not among them: `email_withheld_total` counts it, and the log says `Mail withheld, its limit is reached`. `limit="address"`: one address had 5 letters in 24 hours, or two without a link; it has a link that works until the next letter can go out. The others are about the 60 letters of an hour. `limit="registrations"`: 40 are used up, so sign-ups get none; `limit="unverified"`: 50 are, so nobody gets one whose address is not confirmed; in both cases people with a confirmed address still get their password reset. `limit="all"`: all 60 are, and nobody gets one. On a busy day raise `PARKIO_AUTH_MAIL_HOURLY_LIMIT` as far as the provider's plan allows; with many addresses that nobody has asked for, look at the registrations (`registration_client_limited_total`, `Registration refused, its client sent too many`) first.
 
 The waitlist letters of the gateway have no counter of failures; look for `Waitlist confirmation delivery failed` in the log of gateway-service. Their number a day is limited too (`PARKIO_WAITLIST_MAIL_DAILY_LIMIT`, 40, from 00:00 UTC). `parkio_waitlist_mail_queued` shows the sign-ups that wait for their letter; while admissions are open, the gateway sends these letters every ten minutes, the longest waiting first:
 
@@ -239,6 +242,8 @@ The waitlist letters of the gateway have no counter of failures; look for `Waitl
 UPDATE waitlist_interest SET confirmation_queued_at = created_at
 WHERE status = 'PENDING' AND verification_sent_at IS NULL AND confirmation_queued_at IS NULL;
 ```
+
+This also queues the made-up addresses again that the statement below has taken out: run that one again afterwards.
 
 Made-up addresses in the queue hold up everybody who signs up after them: one client address can add 60 in an hour, more than a day's letters. Look for one that added many, and take its sign-ups out of the queue. A real person among them signs up again and gets the letter then:
 
@@ -528,7 +533,7 @@ docker logs parkio-parking-service-1 --since 1h 2>&1 | grep 'geocoding provider 
 ```
 
 - `Forbidden`: the provider blocks Parkio's User-Agent or the host address. Check `PARKIO_GEOCODING_USER_AGENT` names a contact the provider can reach; a block on the public server needs a request to its operators or another provider (an account with a geocoding provider, then `PARKIO_GEOCODING_BASE_URL`).
-- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server. Searches without an account get at most one of them per `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` (2 seconds).
+- `TooManyRequests`: the provider's rate limit. Parkio sends at most `PARKIO_GEOCODING_RL_LIMIT_FOR_PERIOD` requests per `PARKIO_GEOCODING_RL_REFRESH_PERIOD` (1 per second by default); do not raise them for the public server. Searches without an account get at most one of them per `PARKIO_GEOCODING_ANONYMOUS_RL_REFRESH_PERIOD` (2 seconds), and one account at most every second one after three at once.
 - A timeout or a 5xx: a provider outage. The breaker tries again every 30s and closes once searches succeed.
 - `CallNotPermittedException` only: the open breaker turns searches away; the cause is in the lines from before it opened.
 

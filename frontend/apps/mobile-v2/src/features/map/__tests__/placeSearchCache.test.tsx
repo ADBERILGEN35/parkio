@@ -165,4 +165,21 @@ describe.each([
     client.clear();
     expect(api).toHaveBeenCalledTimes(2);
   });
+
+  // While the provider is busy the server still names the car parks that it knows itself.
+  it('says when only car parks were searched, and does not keep that answer', async () => {
+    api.mockResolvedValue({ results: [place], degraded: true });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = renderHook(() => hook('alsancak'), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(first.result.current.data).toEqual([place]));
+    expect(first.result.current.onlyCarParks).toBe(true);
+    first.unmount();
+    api.mockResolvedValue({ results: [place], degraded: false });
+    const second = renderHook(() => hook('alsancak'), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(second.result.current.onlyCarParks).toBe(false));
+    expect(second.result.current.data).toEqual([place]);
+    second.unmount();
+    client.clear();
+    expect(api).toHaveBeenCalledTimes(2);
+  });
 });

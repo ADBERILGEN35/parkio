@@ -84,7 +84,7 @@ Everything else requires a valid Bearer token.
 | Auth | `/auth/**`; `/account/**` | 5 | 10 |
 | Media upload | `/media/**` | 2 | 5 |
 | Parking | `/parking/**` | 10 | 20 |
-| Geocoding | `/geocoding/**` | 5 | 10 |
+| Geocoding | `/geocoding/**` (each account also has a share of the requests to the place provider: three at once, then one every two seconds; a search waits for its turn, and a newer one of the same account takes its place, which answers the older one with `degraded: true`, not with a `429`) | 5 | 10 |
 | Admin | `/admin/**` | 20 | 40 |
 | Places (saved, favourite, recent) | `/places/**` | 30 | 40 |
 | Default (users, gamification, notifications, moderation, AI validations, analytics) | rest | 30 | 60 |
@@ -168,7 +168,7 @@ Hours and words about paying go out as the city gives them. `openingHours` (`{op
 
 `displayName` is written for people: İZELMAN's capitals become "Konak Katlı", a car park behind a barrier that the city lists as "H" is "Mustafa Kemal Sahil Bulvarı, H bloğu", and İZUM's running numbers ("14 Plevne Bul. …") are left out. Ids and `addressText` stay as the city gives them. `sourceLabel` is a key, not a text: translate it, and compare it after folding `İ` and `ı` to `I`.
 
-One car park is one row, although up to three sources describe it: a row of İZELMAN's lists is left out where İZUM serves the same car park or street live, and an OpenStreetMap row where the city describes the car park. This holds for the three lists; `municipalTotalInScope` and `municipalHiddenCount` count without the rows left out, and `GET /parking/facilities/{id}` answers for their ids.
+One car park is one row, although up to three sources describe it: a row of İZELMAN's lists is left out where İZUM serves the same car park or street live, and an OpenStreetMap row where the city describes the car park. This holds for the three lists; `municipalTotalInScope` and `municipalHiddenCount` count without the rows left out. `GET /parking/facilities/{id}` still answers for their ids. A saved car park of İZELMAN's lists that is left out comes with the values of İZUM's row, its live places among them, and `id` is the one that was asked for; when İZUM no longer serves the car park, the values of the list are back. Streets and OpenStreetMap rows keep their own values.
 
 ### Media
 | Call | Endpoint | Notes |

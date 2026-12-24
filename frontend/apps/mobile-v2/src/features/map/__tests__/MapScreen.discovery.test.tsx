@@ -2,9 +2,10 @@ import { NetworkError, RateLimitError, ServerError } from '@parkio/api-client';
 import { DEFAULT_MAP_CENTER } from '@parkio/geo';
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, BackHandler, StyleSheet } from 'react-native';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 
 const mockMunicipalDiscovery = jest.fn(() => true);
 const mockNearbyMunicipal = jest.fn();
@@ -316,7 +317,7 @@ describe('MapScreen discovery (#683)', () => {
       const { getByText, getByLabelText, queryByText } = renderWithProviders(<MapScreen />);
       await waitFor(() => expect(getByText('Belediye otoparkları yüklenemedi.')).toBeTruthy());
       expect(queryByText('Yakında belediye otoparkı bulunamadı')).toBeNull();
-      fireEvent.press(getByLabelText('Belediye otoparklarını tekrar deneyin'));
+      fireEvent.press(getByLabelText('Belediye otoparklarını tekrar dene'));
       expect(refetch).toHaveBeenCalledTimes(1);
     });
 
@@ -362,7 +363,7 @@ describe('MapScreen discovery (#683)', () => {
       const { getByText, getByLabelText, queryByText } = renderWithProviders(<MapScreen />);
       await waitFor(() => expect(getByText('Topluluk park yerleri yüklenemedi.')).toBeTruthy());
       expect(queryByText('Bu bölgede henüz güncel boş yer bildirimi yok.')).toBeNull();
-      fireEvent.press(getByLabelText('Topluluk park yerlerini tekrar deneyin'));
+      fireEvent.press(getByLabelText('Topluluk park yerlerini tekrar dene'));
       expect(refetch).toHaveBeenCalledTimes(1);
     });
 
@@ -548,7 +549,7 @@ describe('MapScreen discovery (#683)', () => {
 
     it('sends the markers and the camera again when the map comes back', async () => {
       const { getByText } = await showList();
-      fireEvent.press(getByText('Haritayı yeniden deneyin'));
+      fireEvent.press(getByText('Haritayı tekrar dene'));
       expect(mockRetryMap).toHaveBeenCalled();
       mockSetMunicipalFacilities.mockClear();
       mockJumpTo.mockClear();
@@ -559,6 +560,239 @@ describe('MapScreen discovery (#683)', () => {
       expect(mockJumpTo).toHaveBeenCalledWith(
         expect.objectContaining({ lat: 38.4237, lng: 27.1428 }),
       );
+    });
+  });
+
+  // Pins have no order that a screen reader could follow, and the list came only when the map had failed.
+  describe('AY-21: the places as a list for whoever asks for it', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const carPark = (id: string, displayName: string, more: Partial<MunicipalFacility> = {}) => ({
+      ...facility,
+      id: `70db58f2-4cca-4010-9315-fa46b30fba${id}`,
+      displayName,
+      ...more,
+    });
+
+    async function openList() {
+      const view = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(view.getByTestId('map-surface')).toBeTruthy());
+      fireEvent.press(view.getByRole('button', { name: 'Liste' }));
+      return { ...view, list: within(view.getByTestId('map-list-fallback')) };
+    }
+
+    it('opens it at one press, by distance, and gives the map back at another', async () => {
+      mockNearbyMunicipal.mockReturnValue(
+        healthy([
+          carPark('01', 'Uzak Otopark', { latitude: 38.4301 }),
+          carPark('02', 'Yakın Otopark', { latitude: 38.4238 }),
+        ]),
+      );
+      const move = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent');
+      move.mockClear();
+      const view = await openList();
+
+      expect(view.list.getAllByRole('button').map((row) => row.props.accessibilityLabel)).toEqual([
+        expect.stringMatching(/^Yakın Otopark, \d+ m · /),
+        expect.stringMatching(/^Uzak Otopark, \d+ m · /),
+        expect.stringMatching(/^Örnek Sokak, \d+ m · /),
+      ]);
+      expect(view.list.getByRole('header', { name: 'Yakındaki park yerleri' }).props.accessible).toBe(true);
+      expect(move.mock.calls).toEqual([[expect.anything(), 'focus']]);
+      // The map lies behind it, in order.
+      expect(mockMapSurfaceProps.current.covered).toBe(true);
+      expect(view.queryByText(/Harita bu cihazda gösterilemiyor/)).not.toBeOnTheScreen();
+
+      fireEvent.press(view.getByRole('button', { name: 'Harita' }));
+      expect(view.queryByTestId('map-list-fallback')).not.toBeOnTheScreen();
+      expect(mockMapSurfaceProps.current.covered).toBe(false);
+      expect(view.getByRole('button', { name: 'Liste' })).toBeOnTheScreen();
+    });
+
+    it('lists what the filters of the map let through, and leaves them at hand', async () => {
+      const readAt = new Date().toISOString();
+      mockNearbyMunicipal.mockReturnValue(
+        healthy([
+          facility,
+          carPark('03', 'Canlı Otopark', {
+            availableSpaces: 45,
+            occupiedSpaces: 55,
+            freshness: 'LIVE',
+            availabilityFreshness: 'LIVE',
+            availabilitySource: 'istanbul-ispark-parks',
+            lastUpdatedAt: readAt,
+            availabilityObservationTimestamp: readAt,
+          }),
+        ]),
+      );
+      useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, occupancy: 'live', hydrated: true });
+      const view = await openList();
+      expect(view.list.getByText('Canlı Otopark')).toBeOnTheScreen();
+      expect(view.list.queryByText('Kadıköy Otoparkı')).not.toBeOnTheScreen();
+      expect(view.getByRole('button', { name: /^Belediye filtreleri/ })).toBeOnTheScreen();
+    });
+
+    it('closes with Android Back before the app does', async () => {
+      const handlers: (() => boolean | null | undefined)[] = [];
+      jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+        handlers.push(handler);
+        return { remove: () => void handlers.splice(handlers.indexOf(handler), 1) };
+      });
+      const view = await openList();
+      let handled: boolean | null | undefined;
+      act(() => {
+        handled = handlers.at(-1)?.();
+      });
+      expect(handled).toBe(true);
+      expect(view.queryByTestId('map-list-fallback')).not.toBeOnTheScreen();
+    });
+
+    // On a small screen with large text the cards reach down to it, and it would lie on their words and buttons.
+    it('has its button among the cards where they leave it no room, but not for a screen reader', async () => {
+      const listeners = jest.spyOn(AccessibilityInfo, 'addEventListener');
+      const view = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(view.getByTestId('map-surface')).toBeTruthy());
+      const lay = (testID: string, y: number, height: number) =>
+        fireEvent(view.getByTestId(testID), 'layout', { nativeEvent: { layout: { x: 0, y, width: 300, height } } });
+      const listButton = () => view.queryByTestId('map-list-toggle');
+      const entry = () => within(view.getByTestId('map-top-overlay')).queryByRole('button', { name: 'Liste' });
+      const { top } = StyleSheet.flatten(view.getByTestId('map-top-overlay').props.style as never) as { top: number };
+
+      lay('map-locate-column', 400, 48);
+      lay('map-top-overlay', top, 400 - top);
+      expect(listButton()).toBeOnTheScreen();
+      // Very large text makes the button, and so the row, higher; the row stands on its lower edge.
+      lay('map-locate-column', 392, 56);
+      expect(listButton()).toBeOnTheScreen();
+      expect(entry()).not.toBeOnTheScreen();
+      lay('map-top-overlay', top, 401 - top);
+      expect(listButton()).not.toBeOnTheScreen();
+      expect(entry()).toBeOnTheScreen();
+      const buttons = within(view.getByTestId('map-locate-column'));
+      expect(buttons.getByLabelText('Konumuma git')).toBeOnTheScreen();
+
+      const heard = listeners.mock.calls as unknown as [string, (on: boolean) => void][];
+      const tell = (on: boolean) => heard.forEach(([event, hear]) => event === 'screenReaderChanged' && hear(on));
+      act(() => tell(true));
+      expect(listButton()).toBeOnTheScreen();
+      expect(entry()).not.toBeOnTheScreen();
+      act(() => tell(false));
+      expect(listButton()).not.toBeOnTheScreen();
+
+      fireEvent.press(entry()!);
+      expect(view.getByTestId('map-list-fallback')).toBeOnTheScreen();
+      expect(entry()).not.toBeOnTheScreen();
+      fireEvent.press(view.getByRole('button', { name: 'Harita' }));
+      expect(view.queryByTestId('map-list-fallback')).not.toBeOnTheScreen();
+      expect(entry()).toBeOnTheScreen();
+      act(() => (mockMapSurfaceProps.current.onSpotTap as (id: string) => void)(spot.id));
+      expect(entry()).not.toBeOnTheScreen();
+    });
+
+    it('shows no way to a map that cannot be drawn, and leaves a screen reader where it is', async () => {
+      const move = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent');
+      move.mockClear();
+      const view = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(view.getByTestId('map-surface')).toBeTruthy());
+      await act(async () => {
+        (mockMapSurfaceProps.current.onError as (code: string) => void)('webgl-unavailable');
+      });
+      expect(view.getByTestId('map-list-fallback')).toBeOnTheScreen();
+      expect(view.queryByRole('button', { name: /^(Harita|Liste)$/ })).not.toBeOnTheScreen();
+      expect(move).not.toHaveBeenCalled();
+    });
+  });
+
+  // The searches ask again by themselves every half minute. One without an answer so far goes back to "loading"
+  // each time, so its notice went, came back, and would be read out again.
+  describe('AY-16: what is said when a search fails', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const FAILED = 'Topluluk park yerleri yüklenemedi.';
+    const OFFLINE = 'Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.';
+    const failed = (refetch?: jest.Mock) =>
+      loadFailed(new ServerError(500, errorBody('INTERNAL_ERROR')), refetch);
+    const askingAgain = () => ({
+      ...loadFailed(null),
+      isError: false,
+      isFetching: true,
+      fetchStatus: 'fetching',
+    });
+
+    it('stays on the screen while the search asks again by itself, and is said once', async () => {
+      const said = listenOnIos();
+      const times = () => said().filter((message) => message === FAILED).length;
+      mockNearbySpots.mockReturnValue(failed());
+      const view = renderWithProviders(<MapScreen />);
+      expect(await view.findByText(FAILED)).toBeOnTheScreen();
+      expect(times()).toBe(1);
+
+      for (const state of [askingAgain(), failed(), askingAgain(), failed()]) {
+        mockNearbySpots.mockReturnValue(state);
+        view.rerender(<MapScreen />);
+        expect(view.getByText(FAILED)).toBeOnTheScreen();
+      }
+      expect(times()).toBe(1);
+    });
+
+    it('is said again when the person asked again', async () => {
+      const said = listenOnIos();
+      let answered: () => void = () => undefined;
+      const refetch = jest.fn(() => new Promise<void>((resolve) => { answered = resolve; }));
+      mockNearbySpots.mockReturnValue(failed(refetch));
+      const view = renderWithProviders(<MapScreen />);
+      const retry = await view.findByLabelText('Topluluk park yerlerini tekrar dene');
+      mockNearbySpots.mockReturnValue(askingAgain());
+      fireEvent.press(retry);
+      expect(view.queryByText(FAILED)).not.toBeOnTheScreen();
+
+      mockNearbySpots.mockReturnValue(failed());
+      await act(async () => answered());
+      expect(view.getByText(FAILED)).toBeOnTheScreen();
+      expect(said().filter((message) => message === FAILED)).toHaveLength(2);
+    });
+
+    // The cards above the list have said it.
+    it.each([
+      ['a search that failed', 'Sonuçlar yüklenemedi.', () => [failed(), healthy([facility])]],
+      ['a search without a result', 'Bu bölgede gösterilecek sonuç yok.', () => [healthy([]), healthy([])]],
+      [
+        'the limit of the day',
+        'Bugünlük görüntüleme hakkınız doldu. Topluluk park yerlerini yarın yeniden görebilirsiniz.',
+        () => [loadFailed(new RateLimitError(errorBody('DAILY_VIEW_LIMIT_REACHED'))), healthy([facility])],
+      ],
+    ])('is not said once more by the list that opens under it: %s', async (_name, words, answers) => {
+      const said = listenOnIos();
+      const [spots, carParks] = answers();
+      mockNearbySpots.mockReturnValue(spots);
+      mockNearbyMunicipal.mockReturnValue(carParks);
+      const view = renderWithProviders(<MapScreen />);
+      await waitFor(() => expect(view.getByTestId('map-surface')).toBeTruthy());
+      const before = said();
+
+      fireEvent.press(view.getByRole('button', { name: 'Liste' }));
+      expect(within(view.getByTestId('map-list-fallback')).getByText(words)).toBeOnTheScreen();
+      expect(said()).toEqual(before);
+    });
+
+    it('is one notice for both searches when the phone is offline, and one retry', async () => {
+      const said = listenOnIos();
+      const refetchSpots = jest.fn();
+      const refetchCarParks = jest.fn();
+      const waiting = (refetch: jest.Mock) => ({
+        ...loadFailed(null, refetch),
+        isError: false,
+        fetchStatus: 'paused',
+      });
+      mockNearbySpots.mockReturnValue(waiting(refetchSpots));
+      mockNearbyMunicipal.mockReturnValue(waiting(refetchCarParks));
+      const view = renderWithProviders(<MapScreen />);
+      expect(await view.findAllByText(OFFLINE)).toHaveLength(1);
+      expect(said().filter((message) => message === OFFLINE)).toHaveLength(1);
+
+      fireEvent.press(view.getByRole('button', { name: 'Tekrar dene' }));
+      expect(refetchSpots).toHaveBeenCalledTimes(1);
+      expect(refetchCarParks).toHaveBeenCalledTimes(1);
     });
   });
 

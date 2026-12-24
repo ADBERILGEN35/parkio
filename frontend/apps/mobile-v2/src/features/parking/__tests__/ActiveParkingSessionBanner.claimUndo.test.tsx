@@ -192,7 +192,7 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
   it('tells the driver the spot is open again and refreshes it', async () => {
     (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
     cancelAnswers('SPOT_REOPENED');
-    const { invalidate } = renderBanner();
+    const { invalidate, client } = renderBanner();
     await openCancelConfirm();
     fireEvent.press(screen.getByText(tr['parkingSession.cancel.confirmCta']));
     await waitFor(() =>
@@ -200,17 +200,22 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
     );
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.spot(SPOT_ID) });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.nearbyRoot() });
+
+    // No claim of it is offered again (`SpotActions` reads this), however late the spot is opened.
+    await act(async () => jest.advanceTimersByTimeAsync(6 * 60_000));
+    expect(client.getQueryData(parkingKeys.spotGivenBack(SPOT_ID))).toBe(true);
   });
 
   it('tells the driver the spot stays taken', async () => {
     (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValue(claimRecord);
     cancelAnswers('SPOT_STAYS_TAKEN');
-    renderBanner();
+    const { client } = renderBanner();
     await openCancelConfirm();
     fireEvent.press(screen.getByText(tr['parkingSession.cancel.confirmCta']));
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith(tr['parkingSession.cancel.spotStaysTaken'], 'neutral'),
     );
+    expect(client.getQueryData(parkingKeys.spotGivenBack(SPOT_ID))).toBeUndefined();
   });
 
   it('says nothing about the spot when the answer does not say', async () => {
@@ -220,7 +225,7 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
     await openCancelConfirm();
     fireEvent.press(screen.getByText(tr['parkingSession.cancel.confirmCta']));
     await waitFor(() => expect(api.parkingApi.cancelParkingSession).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen());
     expect(mockToast).not.toHaveBeenCalledWith(
       expect.stringContaining('Park yeri'),
       expect.anything(),
@@ -334,7 +339,7 @@ describe('ActiveParkingSessionBanner for the record of a claim', () => {
         jest.advanceTimersByTime(4 * MINUTE);
       });
 
-      await waitFor(() => expect(screen.queryByTestId('active-parking-claim-undo')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('active-parking-claim-undo')).not.toBeOnTheScreen());
       await openCancelConfirm();
       expect(screen.getByText(tr['parkingSession.cancel.confirmBodyStaysTaken'])).toBeTruthy();
     });

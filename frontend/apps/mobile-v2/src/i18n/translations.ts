@@ -46,10 +46,14 @@ export const tr = {
   'common.continue': 'Devam et',
   'common.retry': 'Tekrar dene',
   'common.close': 'Kapat',
+  'common.toastHint': 'Mesajı kapatır',
+  'sheet.expand': 'Paneli genişlet',
+  'sheet.collapse': 'Paneli daralt',
   'common.delete': 'Sil',
   'common.skip': 'Atla',
   'common.notNow': 'Şimdi değil',
   'common.loading': 'Yükleniyor…',
+  'common.loaded': 'İçerik yüklendi.',
   'common.offline': 'Bağlantı yok',
   'common.offlineLoad': 'Çevrimdışıyken yüklenemiyor. Bağlantınız gelince kendiliğinden yenilenir.',
   'common.points': 'puan',
@@ -344,12 +348,17 @@ export const tr = {
     'Konumunuz yalnızca yaklaşık olarak biliniyor. Yakındaki park yerleri eksik görünebilir; haritayı kaydırıp bu bölgede arayabilirsiniz.',
   'map.state.offline': 'Çevrimdışısınız. Bağlantınız gelince tekrar deneyin.',
   'map.state.rateLimited': 'Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.',
-  'map.state.retry': 'Tekrar deneyin',
+  'map.state.retry': 'Tekrar dene',
   'map.search.error': 'Arama şu anda yapılamıyor.',
+  'map.search.onlyCarParks':
+    'Adres araması şu an yanıt vermiyor. Yalnızca bilinen otoparklar gösteriliyor.',
   'map.search.clearPlace': 'Seçilen yeri temizle',
   'map.community.loadError': 'Topluluk park yerleri yüklenemedi.',
-  'map.community.retryA11y': 'Topluluk park yerlerini tekrar deneyin',
-  'map.municipal.summary.retryA11y': 'Belediye otoparklarını tekrar deneyin',
+  'map.community.retryA11y': 'Topluluk park yerlerini tekrar dene',
+  'map.municipal.summary.retryA11y': 'Belediye otoparklarını tekrar dene',
+  'map.list.open': 'Liste',
+  'map.list.openHint': 'Park yerlerini uzaklığa göre sıralı gösterir',
+  'map.list.close': 'Harita',
   'map.list.title': 'Yakındaki park yerleri',
   'map.list.body': 'Harita bu cihazda gösterilemiyor. Sonuçları liste olarak görüyorsunuz.',
   'map.list.empty': 'Bu bölgede gösterilecek sonuç yok.',
@@ -360,7 +369,7 @@ export const tr = {
     'Bugünlük görüntüleme hakkınız doldu. Topluluk park yerlerini yarın yeniden görebilirsiniz.',
   'map.list.municipalSection': 'Belediye otoparkları',
   'map.list.communitySection': 'Topluluk park yerleri',
-  'map.list.retryMap': 'Haritayı yeniden deneyin',
+  'map.list.retryMap': 'Haritayı tekrar dene',
   'map.spotGone':
     'Seçtiğiniz park yeri artık listede yok. Süresi dolmuş ya da başka biri almış olabilir.',
   'map.spotGone.nearest': 'En yakın diğer yer: {distance}',
@@ -381,7 +390,7 @@ export const tr = {
   'map.viewLimit.body': 'Seviye {level} için günlük {limit} görüntüleme. Yarın sıfırlanır.',
   'map.viewLimit.cta': 'Seviyenizi yükseltin',
   'map.refreshFailed.body': 'Harita sonuçları yenilenemedi. Gösterilen bilgiler güncel olmayabilir.',
-  'map.refreshFailed.retry': 'Tekrar deneyin',
+  'map.refreshFailed.retry': 'Tekrar dene',
   'map.radiusChip': '{radius} içinde aranıyor',
 
   // Municipal facility map preview (MOBILE-MUNI-V2-02)
@@ -397,7 +406,7 @@ export const tr = {
   'map.municipal.occupancy.closed': 'Şu anda kapalı',
   'map.municipal.occupancy.outOfService': 'Şu anda hizmet vermiyor',
   'map.municipal.availabilityStatic': 'Canlı doluluk paylaşılmıyor',
-  'map.municipal.availabilityStaleLive': 'Canlı veri geçici olarak güncel değil',
+  'map.municipal.availabilityStaleLive': 'Güncel boş yer sayısı şu anda bilinmiyor',
   'map.municipal.availabilityInvalid': 'Doluluk bilgisi kullanılamıyor',
   'map.municipal.spacesAvailable': '{available} boş · {capacity} kapasite',
   'map.municipal.availableOnly': '{available} boş yer',
@@ -452,7 +461,8 @@ export const tr = {
   'map.municipal.detail.operatorLabel': 'İşletmeci',
   'map.municipal.detail.updatedJustNow': 'Az önce güncellendi',
   'map.municipal.detail.updatedAgo': '{time} önce güncellendi',
-  'map.municipal.detail.a11yAvailable': '{available} boş yer',
+  'map.municipal.detail.refreshFailed':
+    'Bu otopark yenilenemedi. Gösterilen doluluk güncel olmayabilir.',
   'map.municipal.detail.notFound': 'Tesis bulunamadı',
   'map.municipal.detail.notFoundBody': 'Bu belediye otoparkı artık mevcut değil veya bağlantı geçersiz.',
   'map.municipal.detail.error': 'Tesis yüklenemedi',
@@ -591,7 +601,6 @@ export const tr = {
   'decision.subtitle.SYSTEM_MIGRATION':
     'Bu gönderi yeni doğrulama politikasına geçiş kapsamında kapatıldı. Görüntü kalitesi nedeniyle reddedilmedi.',
   'decision.moderatorNote.title': 'Moderatör notu',
-  'decision.moderatorNote.aria': 'Moderatör notu',
   'decision.technical.title': 'Teknik ayrıntılar',
   'decision.technical.provider': 'Sağlayıcı',
   'decision.technical.model': 'Model',
@@ -619,6 +628,8 @@ export const tr = {
   'spot.withdraw.confirmTitle': 'Paylaşım geri çekilsin mi?',
   'spot.withdraw.confirmBody':
     'Park yeri haritadan kalkar; diğer sürücüler yeri ve fotoğrafını artık göremez. Kazandığınız puanlar sizde kalır.',
+  'spot.withdraw.confirmBodyUnlisted':
+    'Park yeri şu anda haritada gösterilmiyor; geri çektiğinizde paylaşım tamamen sona erer. Kazandığınız puanlar sizde kalır.',
   'spot.withdraw.confirmBodyPending':
     'Park yeri haritada yayınlanmaz ve bu paylaşım için puan verilmez.',
   'spot.withdraw.confirmEffect':
@@ -701,6 +712,8 @@ export const tr = {
     'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {hours} saat sonra yeniden yükleyebilirsiniz.',
   'share.upload.quotaExceededMinutes':
     'Günlük fotoğraf yükleme sınırına ulaştınız. Yaklaşık {minutes} dakika sonra yeniden yükleyebilirsiniz.',
+  'share.upload.tooManyMinutes':
+    'Kısa sürede çok fazla yükleme denediniz. Yaklaşık {minutes} dakika sonra yeniden yükleyebilirsiniz.',
   'share.upload.chooseAnother': 'Başka fotoğraf seç',
   'share.review.changePhoto': 'Fotoğrafı değiştir',
   'share.upload.uploadingAgain':
@@ -1105,7 +1118,7 @@ export const tr = {
   'savedPlaces.favouritesLoadFailed': 'Favori yerleriniz yüklenemedi.',
   'savedPlaces.favouriteParkingLoadFailed': 'Favori otoparklarınız yüklenemedi.',
   'savedPlaces.recentsLoadFailed': 'Son yerleriniz yüklenemedi.',
-  'savedPlaces.retry': 'Tekrar deneyin',
+  'savedPlaces.retry': 'Tekrar dene',
   'savedPlaces.clear': 'Temizleyin',
   'savedPlaces.cancel': 'Vazgeçin',
   'savedPlaces.confirmRemoveHome': 'Ev adresiniz kaldırılsın mı?',
@@ -1168,6 +1181,8 @@ export const tr = {
   'profile.prefs.enabled': 'Anlık bildirimler',
   'profile.prefs.enabledHint':
     'Kapalıyken telefonunuza hiçbir anlık bildirim gönderilmez; Akıllı Dönüş hatırlatmaları da durur. Uygulamadaki bildirim listesi her zaman açık kalır.',
+  'profile.prefs.phoneRefuses': "Telefonunuz Parkio'nun bildirim göstermesine izin vermiyor.",
+  'profile.prefs.askPermission': 'Bildirim izni iste',
   'profile.prefs.analytics': 'Anonim kullanım istatistikleri (isteğe bağlı)',
   'profile.prefs.saved': 'Tercihler kaydedildi.',
   'profile.prefs.loadError': 'Tercihleriniz yüklenemedi.',
@@ -1212,8 +1227,10 @@ export const tr = {
   'mod.case.unassigned': 'Atanmadı',
   'mod.case.evidence': 'Kanıt',
   'mod.case.resolution': 'Karar',
-  'mod.case.noteLabel': 'Karar notu (isteğe bağlı)',
-  'mod.case.notePlaceholder': 'Kararın gerekçesi…',
+  'mod.case.noteLabel': 'İç not (isteğe bağlı)',
+  'mod.case.notePlaceholder': 'Yalnızca ekip okur',
+  'mod.case.noteHint':
+    'Kararla birlikte saklanır. Yalnızca ekip okur; ilgili kişi bu notu değil, kararı ve gerekçesini görür.',
   'mod.case.resolved': 'Vaka sonuçlandı.',
   'mod.case.expired':
     'Karar verilmeden kapandı: yerin incelemesi bir moderatör karar vermeden sona erdi. Yer yayınlanmayacak, bu yüzden karar verilemez.',
@@ -1507,10 +1524,14 @@ export const en: Record<TranslationKey, string> = {
   'common.continue': 'Continue',
   'common.retry': 'Try again',
   'common.close': 'Close',
+  'common.toastHint': 'Dismisses the message',
+  'sheet.expand': 'Expand the panel',
+  'sheet.collapse': 'Collapse the panel',
   'common.delete': 'Delete',
   'common.skip': 'Skip',
   'common.notNow': 'Not now',
   'common.loading': 'Loading…',
+  'common.loaded': 'The content has loaded.',
   'common.offline': 'No connection',
   'common.offlineLoad': "This can't load while you're offline. It reloads by itself once you're back online.",
   'common.points': 'points',
@@ -1786,10 +1807,15 @@ export const en: Record<TranslationKey, string> = {
   'map.state.rateLimited': 'Too many requests. Wait a moment and try again.',
   'map.state.retry': 'Try again',
   'map.search.error': "Search isn't available right now.",
+  'map.search.onlyCarParks':
+    "Address search isn't responding right now. Only known car parks are shown.",
   'map.search.clearPlace': 'Clear the chosen place',
   'map.community.loadError': "Couldn't load community parking spots.",
   'map.community.retryA11y': 'Retry community parking spots',
   'map.municipal.summary.retryA11y': 'Retry municipal parking',
+  'map.list.open': 'List',
+  'map.list.openHint': 'Shows the parking places by distance',
+  'map.list.close': 'Map',
   'map.list.title': 'Parking nearby',
   'map.list.body': "The map can't be shown on this device. You're seeing the results as a list.",
   'map.list.empty': 'No results to show in this area.',
@@ -1834,7 +1860,7 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.occupancy.closed': 'Closed now',
   'map.municipal.occupancy.outOfService': 'Not in service now',
   'map.municipal.availabilityStatic': 'Live occupancy is not shared',
-  'map.municipal.availabilityStaleLive': 'Live data is temporarily out of date',
+  'map.municipal.availabilityStaleLive': 'The number of free spaces is not known right now',
   'map.municipal.availabilityInvalid': 'Occupancy information is unavailable',
   'map.municipal.spacesAvailable': '{available} open · {capacity} capacity',
   'map.municipal.availableOnly': '{available} open spaces',
@@ -1886,7 +1912,8 @@ export const en: Record<TranslationKey, string> = {
   'map.municipal.detail.operatorLabel': 'Operator',
   'map.municipal.detail.updatedJustNow': 'Updated just now',
   'map.municipal.detail.updatedAgo': 'Updated {time} ago',
-  'map.municipal.detail.a11yAvailable': '{available} open spaces',
+  'map.municipal.detail.refreshFailed':
+    "Couldn't refresh this car park. The occupancy shown may be out of date.",
   'map.municipal.detail.notFound': 'Facility not found',
   'map.municipal.detail.notFoundBody':
     'This municipal parking facility is no longer available or the link is invalid.',
@@ -2023,7 +2050,6 @@ export const en: Record<TranslationKey, string> = {
   'decision.subtitle.SYSTEM_MIGRATION':
     'This submission was closed as part of the migration to the new validation policy. It was NOT rejected because of image quality.',
   'decision.moderatorNote.title': 'Moderator note',
-  'decision.moderatorNote.aria': 'Moderator note',
   'decision.technical.title': 'Technical details',
   'decision.technical.provider': 'Provider',
   'decision.technical.model': 'Model',
@@ -2050,6 +2076,8 @@ export const en: Record<TranslationKey, string> = {
   'spot.withdraw.confirmTitle': 'Withdraw this listing?',
   'spot.withdraw.confirmBody':
     'The spot leaves the map; other drivers no longer see it or its photo. You keep the points you earned.',
+  'spot.withdraw.confirmBodyUnlisted':
+    'The spot is not on the map now; withdrawing ends the listing for good. You keep the points you earned.',
   'spot.withdraw.confirmBodyPending': 'The spot will not go live on the map, and it earns no points.',
   'spot.withdraw.confirmEffect':
     'This cannot be undone. To share the same place again, you need a new photo.',
@@ -2128,6 +2156,8 @@ export const en: Record<TranslationKey, string> = {
     'You have reached the daily photo upload limit. You can upload again in about {hours} hours.',
   'share.upload.quotaExceededMinutes':
     'You have reached the daily photo upload limit. You can upload again in about {minutes} minutes.',
+  'share.upload.tooManyMinutes':
+    'Too many upload attempts in a short time. You can upload again in about {minutes} minutes.',
   'share.upload.chooseAnother': 'Choose another photo',
   'share.review.changePhoto': 'Change photo',
   'share.upload.uploadingAgain':
@@ -2575,6 +2605,8 @@ export const en: Record<TranslationKey, string> = {
   'profile.prefs.enabled': 'Push notifications',
   'profile.prefs.enabledHint':
     'When off, no push notification is sent to your phone, and Smart Return reminders stop too. The in-app notification list always stays on.',
+  'profile.prefs.phoneRefuses': 'Your phone does not allow Parkio to show notifications.',
+  'profile.prefs.askPermission': 'Ask for notification access',
   'profile.prefs.analytics': 'Anonymous usage statistics (optional)',
   'profile.prefs.saved': 'Preferences saved.',
   'profile.prefs.loadError': 'Your preferences could not be loaded.',
@@ -2617,8 +2649,10 @@ export const en: Record<TranslationKey, string> = {
   'mod.case.unassigned': 'Unassigned',
   'mod.case.evidence': 'Evidence',
   'mod.case.resolution': 'Resolution',
-  'mod.case.noteLabel': 'Resolution note (optional)',
-  'mod.case.notePlaceholder': 'Reasoning for the decision…',
+  'mod.case.noteLabel': 'Internal note (optional)',
+  'mod.case.notePlaceholder': 'Only staff can read it',
+  'mod.case.noteHint':
+    'Kept with the decision. Only staff can read it; the person concerned sees the decision and its reason, not this note.',
   'mod.case.resolved': 'Case resolved.',
   'mod.case.expired':
     "Closed without a decision: the spot's review ended before a moderator decided. The spot will not be published, so no decision can be made.",

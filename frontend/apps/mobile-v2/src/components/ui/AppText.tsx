@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from 'react';
+import { Children, type ReactNode, type Ref } from 'react';
 import { Text, type TextProps, type TextStyle } from 'react-native';
 import { useLocale } from '@/i18n/LocaleProvider';
 import { upperCaseFor } from '@/lib/upperCase';
@@ -7,7 +7,11 @@ import { useTheme } from '@/theme/ThemeProvider';
 
 export type TextVariant = keyof typeof typeScale;
 
+/** The sizes of a page title: a screen reader finds them as headings. */
+const TITLE_VARIANTS: readonly TextVariant[] = ['displayLg', 'headlineLg', 'headlineMd'];
+
 export interface AppTextProps extends TextProps {
+  ref?: Ref<Text>;
   variant?: TextVariant;
   /** Semantic color; defaults to the primary ink. */
   color?: string;
@@ -42,6 +46,8 @@ export function AppText({
     : children;
   return (
     <Text
+      // Tabular text of that size is a number, not a title.
+      accessibilityRole={TITLE_VARIANTS.includes(variant) && !tabular ? 'header' : undefined}
       {...rest}
       style={[
         {

@@ -91,7 +91,7 @@ describe('Wave 2 anonymous public search network hard gate', () => {
 
   it('public geocoding uses /public path via publicGeocodingApi only', async () => {
     const options = publicPlaceSearchQueryOptions('Alsancak');
-    const results = await options.queryFn!({
+    const answer = await options.queryFn!({
       queryKey: options.queryKey,
       signal: new AbortController().signal,
       meta: undefined,
@@ -105,7 +105,7 @@ describe('Wave 2 anonymous public search network hard gate', () => {
       expect.anything(),
       null,
     );
-    expect(results[0]?.primary).toBe('Alsancak');
+    expect(answer.places[0]?.primary).toBe('Alsancak');
     expect(geocodingApi.searchPlaces).not.toHaveBeenCalled();
     expect(geocodingApi.searchPlacesResponse).not.toHaveBeenCalled();
     expect(placesApi.listSavedPlaces).not.toHaveBeenCalled();

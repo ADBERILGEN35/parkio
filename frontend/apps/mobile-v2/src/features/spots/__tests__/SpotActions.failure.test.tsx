@@ -44,7 +44,7 @@ describe('SpotActions when a claim fails', () => {
     act(() => onlineManager.setOnline(false));
     await confirmClaim();
 
-    await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Bu yeri aldığınızı işaretleyin')).not.toBeOnTheScreen());
     expect(claimSpot).toHaveBeenCalledTimes(1);
 
     await act(async () => {

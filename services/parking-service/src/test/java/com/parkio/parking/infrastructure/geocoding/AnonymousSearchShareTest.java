@@ -1,7 +1,6 @@
 package com.parkio.parking.infrastructure.geocoding;
 
 import static com.parkio.parking.application.geocoding.GeocodeCaller.ANONYMOUS;
-import static com.parkio.parking.application.geocoding.GeocodeCaller.SIGNED_IN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -22,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -103,7 +103,7 @@ class AnonymousSearchShareTest {
         assertThat(search.search("alsancak 2", 5, null, ANONYMOUS).degraded()).isTrue();
         assertThat(REQUESTS).hasValue(1);
 
-        assertThat(search.search("alsancak 3", 5, null, SIGNED_IN).results()).hasSize(1);
+        assertThat(search.search("alsancak 3", 5, null, GeocodeCaller.signedIn(new UUID(0, 1))).results()).hasSize(1);
         assertThat(REQUESTS).hasValue(2);
     }
 
@@ -146,8 +146,8 @@ class AnonymousSearchShareTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @Import({NominatimGeocodingProviderResilienceTest.ProviderOnly.class, LimitedAnonymousSearchShare.class,
-            GeocodingService.class})
+    @Import({NominatimGeocodingProviderResilienceTest.ProviderOnly.class, LimitedAccountSearchShare.class,
+            LimitedAnonymousSearchShare.class, GeocodingService.class})
     static class WholeSearch {
 
         @Bean

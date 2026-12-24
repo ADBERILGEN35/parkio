@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -68,7 +67,8 @@ public class CarParkNames {
     private final MunicipalFacilityRepository facilities;
     private final MunicipalTwins twins;
     private final Clock clock;
-    private final Map<GeocodeCaller, Published> published;
+    private final Published forAccounts;
+    private final Published forVisitors;
 
     public CarParkNames(MunicipalFacilityRepository facilities, MunicipalTwins twins,
                         MunicipalSourceProperties municipal, IzelmanProperties izelman,
@@ -77,10 +77,8 @@ public class CarParkNames {
         this.twins = twins;
         this.clock = clock;
         MunicipalSourcePublicationPolicy publication = new MunicipalSourcePublicationPolicy(municipal, izelman);
-        this.published = Map.of(
-                GeocodeCaller.SIGNED_IN, new Published(publication::publishableSourceKeys),
-                GeocodeCaller.ANONYMOUS,
-                new Published(() -> explore.isEnabled() ? explore.resolvedSourceKeys() : Set.of()));
+        this.forAccounts = new Published(publication::publishableSourceKeys);
+        this.forVisitors = new Published(() -> explore.isEnabled() ? explore.resolvedSourceKeys() : Set.of());
     }
 
     /**
@@ -93,7 +91,7 @@ public class CarParkNames {
         if (KnownPlaces.isOnly(typed)) {
             return Found.NOTHING;
         }
-        List<Hit> hits = published.get(caller).carParks().stream()
+        List<Hit> hits = (caller.isAnonymous() ? forVisitors : forAccounts).carParks().stream()
                 .map(carPark -> hit(carPark, typed, near)).filter(Objects::nonNull).toList();
         // Where a name is written like that, nothing else was meant.
         boolean slip = hits.stream().allMatch(hit -> hit.rank() == Rank.WITH_A_SLIP);

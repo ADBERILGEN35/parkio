@@ -23,6 +23,8 @@ import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Spoken, SpokenText } from '@/components/ui/Spoken';
+import { sentences } from '@/components/ui/announce';
 import {
   favouriteDestinationsQueryOptions,
   recentDestinationsQueryOptions,
@@ -34,6 +36,7 @@ import {
   discoveryLoadState,
 } from '@/features/map/discoveryQueryState';
 import { usePlaceSearch } from '@/features/map/hooks';
+import { OnlyCarParksNote } from '@/features/places/OnlyCarParksNote';
 import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { useT } from '@/i18n/LocaleProvider';
 import type { TranslationKey } from '@/i18n/translations';
@@ -246,14 +249,14 @@ function DestinationSearchBody({
       ) : null}
 
       {geocodeFailed ? (
-        <View style={styles.failure} accessibilityLiveRegion="polite">
-          <AppText variant="bodyMd" color={colors.onSurface}>
+        <View style={styles.failure}>
+          <SpokenText variant="bodyMd" color={colors.onSurface}>
             {t(discoveryFailureCopyKey(
                 waitsForNetwork ? 'offline' : discoveryFailureKind(places.error),
                 'map.search.error',
               ),
             )}
-          </AppText>
+          </SpokenText>
           <Button
             label={t('map.state.retry')}
             size="sm"
@@ -265,12 +268,15 @@ function DestinationSearchBody({
       ) : null}
 
       {emptyActive ? (
-        <View style={styles.empty} accessibilityLiveRegion="polite">
+        <Spoken
+          style={styles.empty}
+          message={sentences(t('assistant.searchEmpty'), t('map.search.checkSpelling'))}
+        >
           <AppText variant="bodyMd">{t('assistant.searchEmpty')}</AppText>
           <AppText variant="bodyMd" color={colors.onSurfaceVariant}>
             {t('map.search.checkSpelling')}
           </AppText>
-        </View>
+        </Spoken>
       ) : null}
 
       <FlatList
@@ -278,6 +284,11 @@ function DestinationSearchBody({
         keyExtractor={(item, index) => `${item.source}:${item.destination.label}:${index}`}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          places.onlyCarParks && query.trim().length >= GEOCODE_MIN && !places.isFetching ? (
+            <OnlyCarParksNote onRetry={() => void places.refetch()} />
+          ) : null
+        }
         renderItem={({ item, index }) => {
           const prev = composed.items[index - 1];
           const showSection = !prev || prev.source !== item.source;

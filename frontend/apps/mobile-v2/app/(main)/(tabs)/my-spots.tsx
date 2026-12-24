@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ParkingStatus, Spot } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -88,7 +88,7 @@ export default function MySpotsScreen() {
     ]).finally(() => setPulling(false));
   }, [queryClient, refetchMySpots]);
 
-  const state = queryScreenState(mySpots);
+  const { state, failure } = useQueryScreen(mySpots);
   const spots = useMemo(() => {
     const all = [...(mySpots.data ?? [])].sort(
       (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
@@ -128,12 +128,7 @@ export default function MySpotsScreen() {
           <Skeleton height={230} radius={16} />
         </View>
       ) : state !== 'ready' ? (
-        <QueryFailureState
-          state={state}
-          error={mySpots.error}
-          title={t('mySpots.loadError')}
-          onRetry={() => void mySpots.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('mySpots.loadError')} />
       ) : (
         <FlatList
           data={spots}

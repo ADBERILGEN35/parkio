@@ -1,7 +1,9 @@
+import { AccessibilityInfo } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import type { Spot } from '@parkio/types';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { useShareDraftStore } from '../state/shareDraftStore';
 import ShareWizardScreen from '../../../../app/(main)/share';
 
@@ -25,8 +27,7 @@ jest.mock('@/features/share/useCreateSpot', () => ({
   useCreateSpot: () => ({ publish: async () => mockPublished, phase: 'idle' }),
 }));
 
-/** MB-19: with a large text the two buttons stood below the window, and nothing led out of the page. */
-it('lets the page after sharing scroll, down to its last button', async () => {
+async function share() {
   const draft = useShareDraftStore.getState();
   draft.reset();
   draft.setPhoto({ uri: 'file://draft.jpg', width: 10, height: 10 });
@@ -39,8 +40,26 @@ it('lets the page after sharing scroll, down to its last button', async () => {
   );
 
   await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Paylaş' })));
+}
 
+/** MB-19: with a large text the two buttons stood below the window, and nothing led out of the page. */
+it('lets the page after sharing scroll, down to its last button', async () => {
+  await share();
   const page = screen.getByTestId('share-success-scroll');
   expect(page).toContainElement(screen.getByText('Yerlerime git'));
   expect(page).toContainElement(screen.getByText('Haritaya dön'));
+});
+
+/** AY-16: the page took the place of the last step, and a screen reader stayed on a button that was gone. */
+it('leads a screen reader to the title of the page after sharing, which it reads there', async () => {
+  const said = listenOnIos();
+  const move = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent');
+  move.mockClear();
+  await share();
+
+  const title = screen.getByRole('header', { name: 'Yerinizi paylaştınız!' });
+  expect(title.props.accessible).toBe(true);
+  expect(move.mock.calls).toEqual([[expect.anything(), 'focus']]);
+  // Announced besides, it would be heard twice.
+  expect(said()).toEqual([]);
 });

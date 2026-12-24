@@ -124,9 +124,12 @@ no saved/favourites/recents, IP rate-limited separately (`public-geocoding-ip`,
 1/s burst 5). Provider remains server-side
 ([ADR-014](adr/ADR-014-place-search-through-the-gateway.md)).
 
-Nominatim allows one request a second for all of Parkio. Anonymous searches get a share of it, at most one
-request every two seconds and only while no other search waits, so an authenticated search always finds room.
-A search beyond the share is answered like one that the provider refused: 200 without places and
+Nominatim allows one request a second for all of Parkio, so nobody may take them all. Anonymous searches
+together get at most one request every two seconds, and only while no other search waits. Each account gets
+three at once and then one every two seconds too. A search of an account waits for its turn, two seconds at most
+for each request; it sends a second one when nothing was found and a slip in a known name can be put right.
+A newer search of the same account takes its place, because both apps drop the older search while somebody
+types. A search that gets no request is answered like one that the provider refused: 200 without places and
 `degraded: true`. Answers from the cache cost nothing; both routes read the same entries, and an anonymous
 answer stays there for 1 hour instead of 24.
 

@@ -8,8 +8,11 @@ import { Button } from '@/components/ui/Button';
 import { Glass } from '@/components/ui/Glass';
 import { IconButton } from '@/components/ui/IconButton';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Spoken, SpokenText } from '@/components/ui/Spoken';
+import { sentences } from '@/components/ui/announce';
 import { discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useCloseOnBack } from '@/features/map/useCloseOnBack';
+import { OnlyCarParksNote } from '@/features/places/OnlyCarParksNote';
 import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
@@ -152,43 +155,36 @@ export function PublicMapSearchOverlay({
           ) : null}
 
           {searching && (places.isFetching || loadState === 'loading') ? (
-            <View testID="public-search-loading" style={styles.loadingBlock} accessibilityLiveRegion="polite">
+            <View testID="public-search-loading" style={styles.loadingBlock}>
               <Skeleton height={18} width="80%" />
               <Skeleton height={18} width="60%" />
             </View>
           ) : null}
 
           {rateLimited ? (
-            <AppText
-              variant="bodySm"
-              color={colors.onSurface}
-              style={styles.panelHeading}
-              accessibilityLiveRegion="assertive"
-            >
+            <SpokenText variant="bodySm" color={colors.onSurface} style={styles.panelHeading}>
               {t('publicExplore.search.rateLimited')}
-            </AppText>
+            </SpokenText>
           ) : null}
 
           {transportError ? (
-            <AppText
-              variant="bodySm"
-              color={colors.onSurface}
-              style={styles.panelHeading}
-              accessibilityLiveRegion="assertive"
-            >
+            <SpokenText variant="bodySm" color={colors.onSurface} style={styles.panelHeading}>
               {t(offline ? 'map.state.offline' : 'publicExplore.search.error')}
-            </AppText>
+            </SpokenText>
           ) : null}
 
           {empty ? (
-            <View style={styles.panelHeading} accessibilityLiveRegion="polite">
+            <Spoken
+              style={styles.panelHeading}
+              message={sentences(t('publicExplore.search.noResults'), t('map.search.checkSpelling'))}
+            >
               <AppText variant="bodySm" color={colors.onSurface}>
                 {t('publicExplore.search.noResults')}
               </AppText>
               <AppText variant="bodySm" color={colors.onSurfaceVariant}>
                 {t('map.search.checkSpelling')}
               </AppText>
-            </View>
+            </Spoken>
           ) : null}
           {/* An empty answer can also be a provider outage the server could not report. */}
           {transportError || empty ? (
@@ -203,6 +199,9 @@ export function PublicMapSearchOverlay({
 
           {results.length > 0 ? (
             <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
+              {places.onlyCarParks && !places.isFetching ? (
+                <OnlyCarParksNote onRetry={() => void places.refetch()} />
+              ) : null}
               {results.map(({ place, line }) => (
                 <Pressable
                   key={place.id}

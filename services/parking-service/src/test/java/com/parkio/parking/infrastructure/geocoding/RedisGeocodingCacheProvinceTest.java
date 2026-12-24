@@ -35,7 +35,7 @@ class RedisGeocodingCacheProvinceTest {
     @Test
     void aCachedSuggestionKeepsItsProvince() {
         GeocodeResult result = new GeocodeResult("c1", "Çeşme, İzmir", "Çeşme", "Çeşme", 38.32, 26.30, "İzmir");
-        cache.put("key", List.of(result), GeocodeCaller.SIGNED_IN);
+        cache.put("key", List.of(result), GeocodeCaller.ANONYMOUS);
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(values).set(eq("key"), json.capture(), any(Duration.class));
         when(values.get("key")).thenReturn(json.getValue());

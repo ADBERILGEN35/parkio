@@ -380,7 +380,10 @@ describe('MapScreen location quality and selection', () => {
     expect(mockNearbySpots.mock.calls.at(-1)?.slice(0, 3)).toEqual([HERE, 1000, 10]);
   });
 
-  it('leaves Android Back to the screen on top while the map is not focused', async () => {
+  it.each([
+    ['sheet of a spot', () => act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id))],
+    ['list', () => fireEvent.press(screen.getByRole('button', { name: 'Liste' }))],
+  ])('leaves Android Back to the screen on top while the map is not focused, with the %s open', async (_what, open) => {
     const active = new Set<() => boolean | null | undefined>();
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
       active.add(handler);
@@ -388,10 +391,10 @@ describe('MapScreen location quality and selection', () => {
     });
     renderWithProviders(<MapScreen />);
     const cleanups = focusScreen();
-    act(() => (mockMapProps.current.onSpotTap as (id: string) => void)(spot.id));
+    open();
     await waitFor(() => expect(active.size).toBe(1));
 
-    // Another tab: the sheet stays mounted behind it, but Back is not taken.
+    // Another tab: it stays mounted behind that, but Back is not taken.
     blurScreen(cleanups);
     expect(active.size).toBe(0);
 
@@ -592,6 +595,24 @@ describe('MapScreen chosen place', () => {
     expect(mockMap.setDestinationMarker).toHaveBeenLastCalledWith(null);
     expect(mockOverlayProps.current.selectedPlace).toBeNull();
     expect(mockMap.flyTo).toHaveBeenLastCalledWith(expect.objectContaining(HERE));
+  });
+
+  // A sheet hidden without telling the screen must not swallow the choice, as with a pin.
+  it('opens a new sheet each time the same car park is searched and chosen', () => {
+    mockNearbyMunicipal.mockReturnValue(settled([liveFacility]));
+    renderWithProviders(<MapScreen />);
+    const pickCarPark = () =>
+      act(() =>
+        (mockOverlayProps.current.onPickPlace as (p: object) => void)({
+          ...place,
+          facilityId: liveFacility.id,
+        }),
+      );
+    mockSheetMounts.current = 0;
+    pickCarPark();
+    expect(mockSheetMounts.current).toBe(1);
+    pickCarPark();
+    expect(mockSheetMounts.current).toBe(2);
   });
 
   it('moves to the user once a fix arrives after a locate that found none', async () => {
@@ -863,6 +884,18 @@ describe('MapScreen opened from the running record on another tab (D-P18)', () =
     mockParams.current = { parkedCar: '1' };
     view.rerender(<MapScreen />);
     expect(mockMap.flyTo).toHaveBeenCalledTimes(1);
+  });
+
+  // AY-21: the car is on the map, not in the list.
+  it('takes away the list that stands in the place of the map', () => {
+    mockParams.current = {};
+    const view = renderWithProviders(<MapScreen />);
+    fireEvent.press(view.getByRole('button', { name: 'Liste' }));
+    expect(view.getByTestId('map-list-fallback')).toBeOnTheScreen();
+
+    mockParams.current = { parkedCar: '1' };
+    view.rerender(<MapScreen />);
+    expect(view.queryByTestId('map-list-fallback')).not.toBeOnTheScreen();
   });
 
   it('keeps the places around the driver when the map has them already', () => {
