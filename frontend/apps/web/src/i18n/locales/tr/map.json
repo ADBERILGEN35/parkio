@@ -195,6 +195,13 @@
     "filterStateAria_other": "Filtrelerden sonra {{count}} belediye tesisi gösteriliyor",
     "clearFilters": "Temizle",
     "roadsideSource": "yol kenarı",
+    "credits": {
+      "title": "Veri kaynakları ve lisanslar",
+      "izmir": "İzmir Büyükşehir Belediyesi Açık Veri Lisansı (CC BY 4.0)",
+      "istanbul": "İstanbul Büyükşehir Belediyesi Açık Veri Lisansı",
+      "openStreetMap": "© OpenStreetMap katkıda bulunanlar (ODbL)",
+      "note": "Veriler düzenlenerek gösterilir. Parkio'nun bu kurumlarla bir bağı yoktur."
+    },
     "cityList": "Belediye listesi, {{month}}",
     "dataSource": "Veri kaynağı",
     "dataSources": "Veri kaynakları",

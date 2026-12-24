@@ -454,6 +454,12 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(await screen.findByTestId('municipal-occupancy-status')).toHaveTextContent('City list, November 2022');
   });
 
+  it('gives the credits of the data beside its sources (DQ-13)', async () => {
+    stubFacility();
+    renderDetail(`/facilities/${FACILITY_ID}`);
+    expect(await screen.findByTestId('municipal-facility-source')).toHaveTextContent('Data sources and licences');
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

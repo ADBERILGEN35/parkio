@@ -21,6 +21,7 @@ import {
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
+import { DataSourceCredits } from './DataSourceCredits';
 
 export interface SelectedMunicipalFacilityPreviewProps {
   facility: MunicipalFacility;
@@ -168,7 +169,10 @@ export function SelectedMunicipalFacilityPreview({
                 <dt className="shrink-0 font-medium text-on-surface-variant">
                   {t(dataSources.length > 1 ? 'municipal.dataSources' : 'municipal.dataSource')}
                 </dt>
-                <dd className="m-0 min-w-0">{dataSources.join(' · ')}</dd>
+                <dd className="m-0 min-w-0">
+                  <span className="block">{dataSources.join(' · ')}</span>
+                  <DataSourceCredits />
+                </dd>
               </div>
             ) : null}
             {availability ? (

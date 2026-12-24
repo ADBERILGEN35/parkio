@@ -195,6 +195,13 @@
     "filterStateAria_other": "{{count}} municipal facilities shown after filters",
     "clearFilters": "Clear",
     "roadsideSource": "street parking",
+    "credits": {
+      "title": "Data sources and licences",
+      "izmir": "Izmir Metropolitan Municipality Open Data Licence (CC BY 4.0)",
+      "istanbul": "Istanbul Metropolitan Municipality Open Data Licence",
+      "openStreetMap": "© OpenStreetMap contributors (ODbL)",
+      "note": "The data shown here has been edited. Parkio is not affiliated with these institutions."
+    },
     "cityList": "City list, {{month}}",
     "dataSource": "Data source",
     "dataSources": "Data sources",

@@ -148,6 +148,13 @@ describe('SelectedMunicipalFacilityPreview', () => {
     expect(screen.getByTestId('municipal-occupancy-status')).toHaveTextContent(text);
   });
 
+  it('leads from the source line to the credits of the data (DQ-13)', () => {
+    renderWithProviders(
+      <SelectedMunicipalFacilityPreview facility={makeMunicipalFacility()} distanceMeters={null} onClose={() => undefined} />,
+    );
+    expect(screen.getByText('OpenStreetMap').closest('dd')).toHaveTextContent('Data sources and licences');
+  });
+
   it('links to the dedicated municipal facility detail route', () => {
     const facility = makeMunicipalFacility();
     renderWithProviders(

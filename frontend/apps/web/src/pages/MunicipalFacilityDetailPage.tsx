@@ -11,6 +11,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { DataSourceCredits } from '@/components/map/DataSourceCredits';
 import { RefreshFailedNotice } from '@/components/map/RefreshFailedNotice';
 import { frontendConfig } from '@/config/env';
 import { useAuthStore } from '@/auth/store';
@@ -264,6 +265,7 @@ function FacilitySourceSection({ facility }: { facility: MunicipalFacility }) {
           </li>
         ))}
       </ul>
+      <DataSourceCredits />
     </DetailSection>
   );
 }
