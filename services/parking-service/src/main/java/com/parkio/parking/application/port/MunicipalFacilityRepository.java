@@ -8,6 +8,7 @@ import com.parkio.parking.externalsource.MunicipalHoursAndFeesPolicy;
 import com.parkio.parking.externalsource.MunicipalListDatePolicy;
 import com.parkio.parking.externalsource.MunicipalSourceIdentity;
 import com.parkio.parking.externalsource.NormalizedMunicipalFacility;
+import com.parkio.parking.externalsource.izelman.IzelmanAccessPolicy;
 import com.parkio.parking.externalsource.osm.OsmDisplayLabelPolicy;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -70,6 +71,20 @@ public interface MunicipalFacilityRepository {
                     ? MunicipalDisplayNamePolicy.displayName(primarySourceKey, null, displayName, addressText)
                     : MunicipalDisplayNamePolicy.displayName(
                             sourceRecord.sourceKey(), sourceRecord.externalId(), displayName, addressText);
+        }
+
+        /**
+         * Who may use the car park, as the answers say it. An import before {@link IzelmanAccessPolicy} read the
+         * notes stored a car park for subscribers as open to everybody, and an operator starts the next one.
+         */
+        public MunicipalAccessClassification shownAccess() {
+            if (accessClassification == null) {
+                return MunicipalAccessClassification.UNKNOWN;
+            }
+            String source = sourceRecord == null ? primarySourceKey : sourceRecord.sourceKey();
+            return accessClassification == MunicipalAccessClassification.PUBLIC
+                            && MunicipalSourceIdentity.isIzelmanFacilityInventory(source)
+                    ? IzelmanAccessPolicy.of(source, addressText) : accessClassification;
         }
 
         /**

@@ -141,9 +141,7 @@ public class MunicipalFacilityQueryService {
                     facility.longitude(),
                     facility.capacityTotal(),
                     facility.facilityType(),
-                    facility.accessClassification() == null
-                            ? MunicipalAccessClassification.UNKNOWN
-                            : facility.accessClassification(),
+                    view.accessClassification(),
                     view.freshness(),
                     view));
         }
@@ -280,9 +278,7 @@ public class MunicipalFacilityQueryService {
                 display.sourceLabel(),
                 lastUpdated,
                 availabilitySource,
-                facility.accessClassification() == null
-                        ? MunicipalAccessClassification.UNKNOWN
-                        : facility.accessClassification(),
+                facility.shownAccess(),
                 new MunicipalSourceFacts(staleReading ? null : stated, facility.listDateOf(publishedKey),
                         facility.hoursAndFeesOf(publishedKey)));
     }

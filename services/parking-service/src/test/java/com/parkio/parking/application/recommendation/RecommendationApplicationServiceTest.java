@@ -71,6 +71,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -697,6 +698,28 @@ class RecommendationApplicationServiceTest {
         verifyNoMoreInteractions(municipal);
     }
 
+    /** The answer has no word for who may use a car park, so nobody would see that the barrier stays shut. */
+    @ParameterizedTest
+    @CsvSource({
+        "PUBLIC,     true",
+        "PERMISSIVE, true",
+        "CUSTOMERS,  true",
+        "UNKNOWN,    true",
+        "RESTRICTED, false",
+        "RESIDENTS,  false",
+        "PRIVATE,    false",
+    })
+    void aCarParkThatOthersMayNotUseIsNotRecommended(MunicipalAccessClassification access, boolean recommended) {
+        municipalAnswers(
+                carPark("First", 38.4501, access),
+                carPark("Second", 38.4502, access),
+                carPark("Everybody's", 38.4503, MunicipalAccessClassification.PUBLIC));
+
+        assertEquals(List.of(recommended ? "First" : "Everybody's"), titles(service.recommend(query(true, true, 1))));
+        assertEquals(recommended ? List.of("First", "Second", "Everybody's") : List.of("Everybody's"),
+                titles(service.recommend(query(true, true, 10))));
+    }
+
     /** The second look fills the places of closed car parks; it gives the ranking no wider choice. */
     @Test
     void theRankingStillChoosesAmongTheNearestUsableCarParks() {
@@ -810,9 +833,19 @@ class RecommendationApplicationServiceTest {
         return result.candidates().stream().map(ParkingCandidate::title).toList();
     }
 
+    private static FacilityView carPark(String name, double lat, MunicipalAccessClassification access) {
+        return carPark(name, lat, MunicipalOccupancyFreshness.UNAVAILABLE, null, null, access);
+    }
+
     private static FacilityView carPark(
             String name, double lat, MunicipalOccupancyFreshness freshness, Integer available,
             MunicipalOpenState openState) {
+        return carPark(name, lat, freshness, available, openState, MunicipalAccessClassification.PUBLIC);
+    }
+
+    private static FacilityView carPark(
+            String name, double lat, MunicipalOccupancyFreshness freshness, Integer available,
+            MunicipalOpenState openState, MunicipalAccessClassification access) {
         FacilityView view = facility(
                 UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString(),
                 name, lat, 27.2, freshness, available, 100);
@@ -820,7 +853,7 @@ class RecommendationApplicationServiceTest {
                 view.id(), view.displayName(), view.operatorName(), view.facilityType(), view.addressText(),
                 view.latitude(), view.longitude(), view.capacityTotal(), view.availableSpaces(),
                 view.occupiedSpaces(), view.freshness(), view.attribution(), view.sourceLabel(),
-                view.lastUpdatedAt(), view.availabilitySource(), view.accessClassification(),
+                view.lastUpdatedAt(), view.availabilitySource(), access,
                 new MunicipalSourceFacts(openState, null, MunicipalHoursAndFees.NONE));
     }
 

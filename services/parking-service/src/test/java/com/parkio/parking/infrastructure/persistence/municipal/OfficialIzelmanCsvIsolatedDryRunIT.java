@@ -380,6 +380,39 @@ class OfficialIzelmanCsvIsolatedDryRunIT {
         });
     }
 
+    /** The list of car parks behind a barrier, and one row of the others that says it in its note. */
+    @Test
+    void theCarParksForSubscribersAreShownAsRestricted() {
+        assumeOfficialPresent();
+        for (String key : FACILITY_KEYS) {
+            assertThat(importService.importConfigured(key, false).status()).isEqualTo(MunicipalSyncRunStatus.SUCCESS);
+        }
+        assertThat(jdbc.queryForList("""
+                SELECT f.display_name FROM municipal_parking_facilities f
+                JOIN municipal_facility_source_links l ON l.facility_id=f.id
+                JOIN municipal_data_sources d ON d.id=l.source_id
+                WHERE f.access_classification='RESTRICTED' AND d.source_key<>?
+                """, String.class, IzelmanSourceKeys.BARRIER)).containsExactly("GÖZTEPE KATLI");
+
+        // As the import before this rule left it: an operator starts the next one.
+        assertThat(jdbc.update("UPDATE municipal_parking_facilities SET access_classification='PUBLIC'"
+                + " WHERE display_name='GÖZTEPE KATLI'")).isEqualTo(1);
+
+        List<FacilityView> carParks = jdbc.queryForList(
+                        "SELECT facility_id FROM municipal_facility_source_links WHERE active", UUID.class).stream()
+                .map(id -> municipal.findById(id).orElseThrow()).toList();
+        assertThat(carParks).filteredOn(row -> row.accessClassification() == MunicipalAccessClassification.RESTRICTED)
+                .hasSize(18).filteredOn(row -> !row.displayName().endsWith(" bloğu"))
+                .extracting(FacilityView::displayName).containsExactly("Göztepe Katlı");
+        assertThat(carParks).filteredOn(row -> row.accessClassification() == MunicipalAccessClassification.PUBLIC)
+                .hasSize(33);
+        assertThat(municipal.nearby(38.40047, 27.0943, 5, 10)).extracting(FacilityView::accessClassification)
+                .containsOnly(MunicipalAccessClassification.RESTRICTED);
+        assertThat(explore.discover(new PublicExploreQueryService.DiscoveryQuery(38.40047, 27.0943, 5, 6))
+                .facilities()).extracting(PublicExploreQueryService.FacilityView::accessClassification)
+                .containsOnly(MunicipalAccessClassification.RESTRICTED);
+    }
+
     private PublicExploreQueryService.DiscoveryResult everything() {
         return explore.discover(new PublicExploreQueryService.DiscoveryQuery(38.4320, 27.1200, 5_000, 6));
     }

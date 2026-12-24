@@ -57,17 +57,20 @@ context. This package does **not** call user-service or apply favourite boosts.
 
 ## Car parks that are not recommended
 
-A car park that its city calls closed now (`openState` `CLOSED`). The server knows this only from a reading
-younger than 900 s; with an older reading, or none, the car park may be open and stays in.
+- A car park that its city calls closed now (`openState` `CLOSED`). The server knows this only from a reading
+  younger than 900 s; with an older reading, or none, the car park may be open and stays in.
+- A car park for others only (`accessClassification` `RESTRICTED`, `RESIDENTS` or `PRIVATE`), such as İZELMAN's
+  car parks for subscribers: the answer has no field for it, so nobody could tell before the barrier. `PUBLIC`,
+  `PERMISSIVE`, `CUSTOMERS` and `UNKNOWN` stay in.
 
 Where such a car park lies on a full page of the nearest ones, the lookup runs once more with the channel's
-maximum of 100, in the same transaction, and the nearest `limit × 2` usable car parks go on. So closed ones
-never take the place of open ones, and the ranking, its shadow, the evaluation and the favourites lookup never
-see them. Where every car park in reach is closed, the municipal channel is `EMPTY`: the community spots
-remain, or the list is empty.
+maximum of 100, in the same transaction, and the nearest `limit × 2` usable car parks go on. So the others
+never take the place of a usable one, and the ranking, its shadow, the evaluation and the favourites lookup never
+see them. Where no car park in reach is usable, the municipal channel is `EMPTY`: the community spots remain, or
+the list is empty.
 
-The maps and the public list still show these car parks, with "closed now". Smart Return's evening check reads
-community spots only.
+The maps and the public list still show these car parks, with "closed now" or "restricted / subscribers". Smart
+Return's evening check reads community spots only.
 
 ## Baseline ordering
 

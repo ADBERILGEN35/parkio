@@ -486,6 +486,42 @@ class MunicipalFacilityQueryServiceTest {
                 .containsExactly("Plevne Bul. Yol Kenarı Otopark");
     }
 
+    /** An earlier import stored every car park of this list as open to everybody, also the one for subscribers. */
+    @ParameterizedTest
+    @CsvSource({
+        "izelman-closed-parking-facilities, SUSUZDEDE PARKI ALTI — ABONE OTOPARKI, PUBLIC,     RESTRICTED",
+        "izelman-closed-parking-facilities, SUSUZDEDE PARKI ALTI,                  PUBLIC,     PUBLIC",
+        "izelman-closed-parking-facilities, ABONE OTOPARKI,                        RESIDENTS,  RESIDENTS",
+        "izelman-closed-parking-facilities, ABONE OTOPARKI,                        ,           UNKNOWN",
+        "izmir-izum-otoparklar,             ABONE OTOPARKI,                        PUBLIC,     PUBLIC",
+    })
+    void aCarParkForSubscribersIsNotShownAsOpenToEverybody(
+            String sourceKey, String address, MunicipalAccessClassification stored,
+            MunicipalAccessClassification shown) {
+        UUID id = UUID.randomUUID();
+        var facilities = mock(MunicipalFacilityRepository.class);
+        IzelmanProperties published = new IzelmanProperties();
+        published.setFacilityPublicationEnabled(true);
+        // The source of the row's values decides; a caller that does not load it leaves the first source.
+        for (boolean recordLoaded : new boolean[] {true, false}) {
+            var row = new MunicipalFacilityRepository.Facility(
+                    id, "GÖZTEPE KATLI", "İZELMAN A.Ş.", MunicipalFacilityType.OFF_STREET, address, 38.4, 27.1,
+                    191, false, false, "label", "attribution", 300, 900,
+                    recordLoaded ? MunicipalSourceIdentity.OSM : sourceKey,
+                    Set.of(sourceKey, MunicipalSourceIdentity.OSM), stored, null,
+                    recordLoaded ? new MunicipalFacilityRepository.SourceRecord(sourceKey, "id", "{}", null) : null);
+            when(facilities.findById(id)).thenReturn(Optional.of(row));
+            when(facilities.nearby(eq(38.4), eq(27.1), eq(1000), eq(10), anySet())).thenReturn(List.of(row));
+            var service = service(facilities, mock(MunicipalOccupancySnapshotRepository.class),
+                    new MunicipalSourceProperties(), published);
+
+            assertThat(service.findById(id).orElseThrow().accessClassification()).isEqualTo(shown);
+            assertThat(service.nearby(38.4, 27.1, 1000, 10))
+                    .extracting(MunicipalFacilityQueryService.FacilityView::accessClassification)
+                    .containsExactly(shown);
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({
         "Closed,  60, false, CLOSED, UNAVAILABLE",

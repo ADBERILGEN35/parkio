@@ -723,6 +723,28 @@ class PublicExploreQueryServiceTest {
                 .contains("MUSTAFA KEMAL SAHİL BULVARI (99/1 SK İLE  SADIK BEY DURAĞI CİVARI )");
     }
 
+    /** Both rows are stored as open to everybody. */
+    @Test
+    void aCarParkForSubscribersIsNotShownAsOpenToEverybody() {
+        var facilities = mock(MunicipalFacilityRepository.class);
+        UUID subscribers = UUID.randomUUID();
+        UUID everybody = UUID.randomUUID();
+        when(facilities.publicExploreNearby(anyDouble(), anyDouble(), anyInt(), anyInt(), any(), any()))
+                .thenReturn(List.of(
+                        namedFacility(subscribers, IzelmanSourceKeys.CLOSED, "id", "GÖZTEPE KATLI",
+                                "SUSUZDEDE PARKI ALTI — ABONE OTOPARKI"),
+                        namedFacility(everybody, IzelmanSourceKeys.CLOSED, "id", "KONAK KATLI",
+                                "MİLLİ KÜTÜPHANE CAD.")));
+
+        assertThat(service(facilities, mock(MunicipalOccupancySnapshotRepository.class), enabledFamilies("IZELMAN"))
+                .discover(new PublicExploreQueryService.DiscoveryQuery(null, null, null, null)).facilities())
+                .extracting(PublicExploreQueryService.FacilityView::id,
+                        PublicExploreQueryService.FacilityView::accessClassification)
+                .containsExactlyInAnyOrder(
+                        tuple(subscribers, MunicipalAccessClassification.RESTRICTED),
+                        tuple(everybody, MunicipalAccessClassification.PUBLIC));
+    }
+
     private static MunicipalFacilityRepository.Facility namedFacility(
             UUID id, String sourceKey, String externalId, String name, String address) {
         return new MunicipalFacilityRepository.Facility(

@@ -19,6 +19,7 @@ import com.parkio.parking.domain.exception.ParkingErrorCode;
 import com.parkio.parking.domain.exception.ParkingException;
 import com.parkio.parking.domain.place.Destination;
 import com.parkio.parking.externalsource.MunicipalOpenState;
+import com.parkio.parking.externalsource.registry.CanonicalFieldPrecedencePolicy;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -587,10 +588,14 @@ public class RecommendationApplicationService {
                 query.destination().latitude(), query.destination().longitude(), query.radiusMeters(), limit);
     }
 
-    /** Without the car parks that the city calls closed now; an old reading does not say so any more. */
+    /**
+     * Without the car parks that the city calls closed now (an old reading does not say so any more) and those for
+     * others only: the answer has no word for who may use a car park.
+     */
     private static List<FacilityView> usable(List<FacilityView> carParks) {
         return carParks.stream()
                 .filter(carPark -> carPark.facts().openState() != MunicipalOpenState.CLOSED)
+                .filter(carPark -> !CanonicalFieldPrecedencePolicy.isRestrictive(carPark.accessClassification()))
                 .toList();
     }
 
