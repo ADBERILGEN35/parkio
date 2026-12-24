@@ -77,8 +77,8 @@ check(privacy.includes('info@parkio.dev'), 'Privacy must include contact for del
 const exactContent = [
   '<link rel="canonical" href="https://parkio.dev/">',
   '<meta property="og:url" content="https://parkio.dev/">',
-  '<meta property="og:image" content="https://parkio.dev/assets/social-preview.png">',
-  '<meta name="twitter:image" content="https://parkio.dev/assets/social-preview.png">',
+  '<meta property="og:image" content="https://parkio.dev/assets/social-preview.png?v=2">',
+  '<meta name="twitter:image" content="https://parkio.dev/assets/social-preview.png?v=2">',
   'Oğuzhan Taşyaran',
   'mailto:info@parkio.dev',
   'href="/privacy/"',
@@ -201,8 +201,9 @@ for (const htmlPath of htmlFiles) {
 
 const social = readFileSync(join(root, 'assets', 'social-preview.png'));
 check(social.subarray(1, 4).toString('ascii') === 'PNG', 'Social preview must be a PNG.');
-check(social.readUInt32BE(16) === 1729 && social.readUInt32BE(20) === 910, 'Social preview dimensions must match OG metadata.');
-check(sha256('assets/social-preview.png') === '7372973d8c53e54f457b261b5b2a1f419a9b4a66aeb3737a1a62117506c5c2e7', 'Social preview changed without review.');
+check(social.readUInt32BE(16) === 1200 && social.readUInt32BE(20) === 630, 'Social preview dimensions must match OG metadata.');
+check(social.length < 300_000, 'Social preview must stay below 300 kB, our own limit (Meta asks for less than 600 kB for WhatsApp).');
+check(sha256('assets/social-preview.png') === '37c244229fff6e5976781fd26f4b38c03a0d489ac6268971db3821af6ee15b6f', 'Social preview changed without review.');
 
 const robots = read('robots.txt').trim();
 check(robots === 'User-agent: *\nAllow: /\n\nSitemap: https://parkio.dev/sitemap.xml', 'robots.txt contract changed.');

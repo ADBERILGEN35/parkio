@@ -64,6 +64,12 @@ h1{font-size:clamp(2.75rem,4.7vw,4.125rem);line-height:1.04;letter-spacing:-.045
 .field-check{grid-template-columns:auto 1fr;align-items:start;gap:12px}
 .field-check input{margin:.1em 0 0;width:22px;height:22px}
 .field-error{margin:0;color:#b42318;font-size:.875rem;font-weight:650}
+/* The buttons are switched off until waitlist.js has arrived. When that takes 8 seconds, this line says so, without any script
+   and in both languages, because waitlist.js also starts the language buttons. Hidden, it takes no room. */
+.form-submit{display:grid}
+.form-submit .form-late{margin:0;max-height:0;padding-block:0;border-width:0;overflow:hidden;visibility:hidden}
+.form-submit button:disabled+.form-late{animation:form-late 1ms 8s forwards}
+@keyframes form-late{to{margin-top:16px;max-height:none;padding-block:15px;border-width:1px;visibility:visible}}
 .waitlist-feedback{margin:0;font-size:.9375rem;font-weight:650}
 /* Empty, the line takes no room but stays in the page: a live region that appears with its text is often not read out. */
 .waitlist-feedback:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -78,6 +84,8 @@ h1{font-size:clamp(2.75rem,4.7vw,4.125rem);line-height:1.04;letter-spacing:-.045
 }
 /* The language buttons need the script. */
 @media (scripting:none){.lang-switch{display:none}}
+/* Without any script the forms have a sentence of their own (noscript). */
+@media (scripting:none){.form-submit .form-late{display:none}}
 /* Contrast themes take the blue away, which is all that marks the chosen language. */
 @media (forced-colors:active){.lang-btn[aria-pressed="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}}
 @media (max-width:75em){

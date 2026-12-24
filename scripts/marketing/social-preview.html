@@ -1,0 +1,54 @@
+<!doctype html>
+<!--
+  Source of web/marketing/assets/social-preview.png, the picture that chats and social networks show for parkio.dev.
+  Draw it again after a change of the headline (from the root of the repository, any Chrome or Chromium):
+
+    chrome --headless=new --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=1 \
+      --window-size=1200,630 --screenshot=web/marketing/assets/social-preview.png scripts/marketing/social-preview.html
+
+  Keep it at 1200 x 630 and below 300 kB, our own limit: Meta asks for less than 600 kB for a preview in WhatsApp. Then put the new checksum into
+  scripts/validate-marketing-site.mjs and the same words into og:image:alt of web/marketing/index.html.
+-->
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { width: 1200px; height: 630px; overflow: hidden; position: relative; background: #f6f8fb; color: #0b1730;
+    font-family: Inter, "Segoe UI", system-ui, sans-serif }
+  svg.map { position: absolute; inset: 0; width: 1200px; height: 630px }
+  .copy { position: absolute; left: 72px; top: 92px; white-space: nowrap }
+  .brand { display: flex; align-items: center; gap: 18px; font-size: 44px; font-weight: 800; letter-spacing: -.02em }
+  .brand img { width: 72px; height: 72px; border-radius: 18px }
+  h1 { margin-top: 52px; font-size: 82px; line-height: 1.06; font-weight: 800; letter-spacing: -.035em }
+  h1 span { color: #0769fd }
+  p { margin-top: 34px; font-size: 35px; line-height: 1.4; font-weight: 500; color: #44546e }
+</style>
+</head>
+<body>
+<svg class="map" viewBox="0 0 1200 630" aria-hidden="true">
+  <defs><linearGradient id="fade"><stop offset=".56" stop-color="#f6f8fb"/><stop offset=".78" stop-color="#f6f8fb" stop-opacity="0"/></linearGradient></defs>
+  <rect width="1200" height="630" fill="#e9eff7"/>
+  <path d="M1090 0C1100 70 1140 104 1200 112V0z" fill="#cfe3fb"/>
+  <path d="M948 366L1052 354L1080 462L966 474z" fill="#d6ecd9" stroke="#d6ecd9" stroke-width="14" stroke-linejoin="round"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M560 566C720 532 900 526 1240 482" stroke-width="30"/>
+    <path d="M700 -20C740 150 800 330 860 660" stroke-width="30"/>
+    <path d="M600 210C780 190 960 210 1240 250" stroke-width="22"/>
+    <path d="M1004 -20C1030 160 1080 400 1130 660" stroke-width="22"/>
+    <path d="M886 205C902 300 924 420 938 520M1062 318L1240 298M944 520L966 660M738 120L1012 84" stroke-width="13"/>
+  </g>
+  <rect width="1200" height="630" fill="url(#fade)"/>
+  <g font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-weight="800" fill="#fff" text-anchor="middle">
+    <g transform="translate(1000 150)"><path d="M0 74C-14 52-46 34-46 0a46 46 0 0 1 92 0C46 34 14 52 0 74z" fill="#0769fd" stroke="#fff" stroke-width="6"/><text y="20" font-size="56">P</text></g>
+    <g transform="translate(1120 330) scale(.78)"><path d="M0 74C-14 52-46 34-46 0a46 46 0 0 1 92 0C46 34 14 52 0 74z" fill="#0769fd" stroke="#fff" stroke-width="7"/><text y="20" font-size="56">P</text></g>
+    <g transform="translate(912 452) scale(.78)"><path d="M0 74C-14 52-46 34-46 0a46 46 0 0 1 92 0C46 34 14 52 0 74z" fill="#0a7552" stroke="#fff" stroke-width="7"/><text y="20" font-size="56">P</text></g>
+  </g>
+</svg>
+<div class="copy">
+  <div class="brand"><img src="../../web/marketing/assets/favicon-512.png" alt="">Parkio</div>
+  <h1>Park yeri aramadan<br>önce <span>haritaya bakın.</span></h1>
+  <p>Yakınınızdaki otoparkları haritada görün.<br>Hesap açmanız gerekmez.</p>
+</div>
+</body>
+</html>
