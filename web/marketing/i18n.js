@@ -105,7 +105,7 @@
       'waitlist.submit': 'Bekleme listesine katıl',
       'waitlist.submitting': 'Gönderiliyor…',
       'waitlist.success':
-        'Teşekkürler! İlk kez katılıyorsanız size gelen e-postadaki bağlantıyı açıp adresinizi onaylayın. E-postayı göremezseniz istenmeyen e-posta klasörüne de bakın. Daha önce onayladıysanız bir şey yapmanız gerekmez.',
+        'Teşekkürler! İlk kez katılıyorsanız size göndereceğimiz e-postadaki bağlantıyı açıp adresinizi onaylayın. E-posta çoğu zaman birkaç dakikada gelir; yoğun günlerde ertesi günü bulabilir. Göremezseniz istenmeyen e-posta klasörüne de bakın. Daha önce onayladıysanız bir şey yapmanız gerekmez.',
       'waitlist.error.invalid': 'Geçerli bir e-posta adresi yazın.',
       'waitlist.error.fullNameRequired': 'Adınızı ve soyadınızı yazın.',
       'waitlist.error.fullNameInvalid': 'Ad soyad yalnızca harf, boşluk, nokta, tire ve kesme işareti içerebilir.',
@@ -313,7 +313,7 @@
       'waitlist.submit': 'Join the waitlist',
       'waitlist.submitting': 'Submitting…',
       'waitlist.success':
-        'Thank you! If this is your first time joining, open the link in the email you receive and confirm your address. If you cannot find it, look in your spam folder too. If you have already confirmed, there is nothing more to do.',
+        'Thank you! If this is your first time joining, open the link in the email we send you and confirm your address. It usually arrives within minutes; on busy days it can take until the next day. If you cannot find it, look in your spam folder too. If you have already confirmed, there is nothing more to do.',
       'waitlist.error.invalid': 'Enter a valid email address.',
       'waitlist.error.fullNameRequired': 'Enter your full name.',
       'waitlist.error.fullNameInvalid':
