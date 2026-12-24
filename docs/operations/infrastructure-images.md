@@ -26,7 +26,8 @@ Nothing else makes it red. A finding names a library in the image, not a way to 
 1. Read the release notes of every version in between, and take a version that has been out for at least a week.
 2. Take the digest of the multi-platform index: `docker buildx imagetools inspect <image>:<tag> --format '{{.Manifest.Digest}}'`.
 3. Change the pin, and put the digest that it replaces into a `# previous:` line above it. `scripts/slack_biz/deploy/civo/validate-compose-integration.sh` accepts no other change of a pin. Change the default in `docker/docker-compose.yml` and in `docker/.env.example` too.
-4. Three images need more than a new container and have a page of their own in this folder: the proxy (`edge-proxy-upgrade.md`), [MinIO](minio-upgrade-runbook.md) and parking's database (`parking-database-upgrade-runbook.md`).
+4. The report counts five programs as judged by the scanner: `JUDGED` in `scripts/ci/infra_image_report.py`. When one of them gets a new image, see that the scanner still finds the program with its version in it: `trivy image --format cyclonedx <image>`. If not, take it off that list.
+5. Three images need more than a new container and have a page of their own in this folder: the proxy (`edge-proxy-upgrade.md`), [MinIO](minio-upgrade-runbook.md) and parking's database (`parking-database-upgrade-runbook.md`).
 
 ### On the host
 
@@ -34,7 +35,7 @@ Pull the image directly after the checkout that brings the new pin, before any o
 
 ```bash
 cd /opt/parkio
-export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
+export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/<account>/.docker  # the account that is signed in: ls /home/*/.docker/config.json
 NEW="$(./scripts/parkio-prod-compose.sh config --images | grep '^clamav/clamav@')"
 docker pull "$NEW"
 docker exec parkio-alertmanager amtool --alertmanager.url=http://127.0.0.1:9093 silence add --author=operator --duration=30m \
@@ -57,7 +58,7 @@ printf 'services:\n  clamav:\n    image: %s\n' '<previous digest>' > /root/parki
 
 Read on 24 December 2026. The internet reaches none of these, and nothing of this list is done yet. The findings are those of the weekly report, critical / high with a fix, in the pinned image and in the proposed one.
 
-| Image | Production | Take | Findings | Reason, and what to watch |
+| Image | Pinned | Take | Findings | Reason, and what to watch |
 | --- | --- | --- | --- | --- |
 | Kafka | 7.7.1 | 7.7.13 | 5 / 220, then 0 / 73 | The same Kafka 3.7: one restart of the only broker. Community support of 7.7 ended on 26 July 2026, so 7.9.11 (Kafka 3.9, until 19 February 2027) comes after it. There, raise the metadata version last: that step cannot be undone. |
 | PostgreSQL, nine databases | 16.15 | 16.16 | 1 / 73, then 1 / 32 | Security release of 12 November 2026. The same data format: one restart of each database. |
