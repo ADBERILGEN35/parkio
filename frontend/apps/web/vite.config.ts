@@ -2,6 +2,7 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootAssetsPlugin } from './vite-plugins/bootAssets';
+import { brotliAssetsPlugin } from './vite-plugins/brotliAssets';
 import { exploreListPlugin } from './vite-plugins/exploreList';
 import { fileAddressPlugin } from './vite-plugins/fileAddress';
 import { isMapSharedModule, isMapWorkerModule, mapWorkerPlugin } from './vite-plugins/mapWorker';
@@ -26,6 +27,7 @@ export default defineConfig({
     authPagesFilePlugin(),
     bootAssetsPlugin(path.resolve(__dirname, 'bundle-budget.json')),
     exploreListPlugin(),
+    brotliAssetsPlugin(),
   ],
   resolve: {
     alias: {

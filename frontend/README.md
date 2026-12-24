@@ -83,6 +83,10 @@ pnpm lint        # ESLint across packages that define it
 pnpm test        # Vitest across packages that define it
 ```
 
+`vite build` writes a Brotli copy (`*.br`, highest level) beside each script, stylesheet and SVG in
+`dist/assets/` (`apps/web/vite-plugins/brotliAssets.ts`). The web image's nginx has no Brotli module,
+so `apps/web/nginx.conf` sends the copy to a browser that accepts Brotli and the file itself to any other.
+
 ## Supported browsers
 
 The web app supports **Chromium 93, Safari 15.4 and Firefox 114** and newer (Chrome, Edge,
