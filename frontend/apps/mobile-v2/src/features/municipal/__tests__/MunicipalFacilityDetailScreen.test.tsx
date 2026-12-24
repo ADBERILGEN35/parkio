@@ -236,7 +236,7 @@ describe('MunicipalFacilityDetailScreen', () => {
       refetch: jest.fn(),
     });
     const { getByText, queryByText } = renderWithProviders(<MunicipalFacilityDetailScreen />);
-    expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
+    expect(getByText('Güncel boş yer sayısı şu anda bilinmiyor')).toBeTruthy();
     expect(queryByText('Boş yer')).toBeNull();
   });
 

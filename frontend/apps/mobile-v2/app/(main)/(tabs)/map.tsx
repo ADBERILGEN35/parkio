@@ -610,8 +610,17 @@ export default function MapScreen() {
 
   const selectedMunicipal: MunicipalFacility | null = useMemo(() => {
     if (!selectedMunicipalId || !municipalFilters.layerEnabled) return null;
-    return municipalFacilities.find((facility) => facility.id === selectedMunicipalId) ?? null;
-  }, [municipalFacilities, municipalFilters.layerEnabled, selectedMunicipalId]);
+    // One searched by its name opens also where the filters hide its pin.
+    const listed =
+      selectedMunicipalId === pickedPlace?.facilityId ? municipalFacilitiesRaw : municipalFacilities;
+    return listed.find((facility) => facility.id === selectedMunicipalId) ?? null;
+  }, [
+    municipalFacilities,
+    municipalFacilitiesRaw,
+    municipalFilters.layerEnabled,
+    pickedPlace,
+    selectedMunicipalId,
+  ]);
 
   useEffect(() => {
     if (!municipalDiscovery) {
@@ -620,12 +629,16 @@ export default function MapScreen() {
     mapRef.current?.setSelectedMunicipal(selectedMunicipal?.id ?? null);
   }, [municipalDiscovery, selectedMunicipal?.id, mapRevision]);
 
+  // A car park chosen by its name stands there with its own pin: the flag would lie over it.
+  const flaggedPlace = municipalFacilities.some(({ id }) => id === pickedPlace?.facilityId)
+    ? null
+    : pickedPlace;
   // Assistant destination marker + recommendation highlights (flag-off: the chosen place, if any).
   useEffect(() => {
     if (!spaEnabled || !assistant.destination) {
       mapRef.current?.setDestinationMarker(
-        pickedPlace
-          ? { lat: pickedPlace.lat, lng: pickedPlace.lng, label: pickedPlace.primary }
+        flaggedPlace
+          ? { lat: flaggedPlace.lat, lng: flaggedPlace.lng, label: flaggedPlace.primary }
           : null,
       );
       mapRef.current?.setRecommendedHighlights(null);
@@ -651,7 +664,7 @@ export default function MapScreen() {
     spaEnabled,
     t,
     mapRevision,
-    pickedPlace,
+    flaggedPlace,
   ]);
 
   // Active parked-car marker (ParkingSession) — independent of SPA destination.
@@ -757,14 +770,21 @@ export default function MapScreen() {
 
   const pickPlace = useCallback((place: GeocodeResult) => {
     const target = { lat: place.lat, lng: place.lng };
+    const facilityId = municipalDiscovery ? place.facilityId : null;
     stayHere();
     setPickedPlace(place);
     setSelectedSpotId(null);
-    setSelectedMunicipalId(null);
+    // A car park opens as its card once the search around it has answered, and as its page where
+    // the map shows no car parks.
+    setSelectedMunicipalId((municipalLayerActive && facilityId) || null);
+    setSheetOpening((opening) => opening + 1);
     moveCamera({ ...target, zoom: LOCATED_ZOOM });
     setSearchCenter(target);
     setViewCenter(target);
-  }, [moveCamera, stayHere]);
+    if (facilityId && !municipalLayerActive) {
+      router.push({ pathname: '/(main)/facilities/[id]', params: { id: facilityId } });
+    }
+  }, [moveCamera, municipalDiscovery, municipalLayerActive, router, stayHere]);
 
   const searchWider = () => {
     if (!effectiveSearchCenter) return;
@@ -907,10 +927,9 @@ export default function MapScreen() {
     communityState !== 'ready' &&
     communityState !== 'loading';
   // An empty list says "none here" only once the streets have answered too.
-  const carParkState = carParkLoad.state;
-  const waitsForStreets =
-    carParkState === 'ready' && municipalFacilitiesRaw.length === 0 && !roadside.settled;
-  const municipalState = !waitsForStreets ? carParkState : roadside.paused ? 'offline' : 'loading';
+  const municipalLoad =
+    carParkLoad.state === 'ready' && municipalFacilitiesRaw.length === 0 ? roadside : carParkLoad;
+  const municipalState = municipalLoad.state;
   // A failed background refetch keeps the cached results (TanStack keeps `data`), so the map
   // still shows them: say they could not be refreshed and offer a retry (#669). With no data
   // the load-failure states above apply instead.
@@ -1035,7 +1054,7 @@ export default function MapScreen() {
   const commonFailure = [communityFailure, municipalFailure].find(isCommonFailure) ?? null;
   const retryFailed = () => {
     if (communityFailure) communityLoad.retry();
-    if (municipalFailure) carParkLoad.retry();
+    if (municipalFailure) municipalLoad.retry();
   };
 
   const listChosen = listOpen && !mapFailed && !showRecommendations;
@@ -1181,7 +1200,7 @@ export default function MapScreen() {
               resultLimitReached={municipalPipeline.resultLimitReached}
               resultLimit={municipalResultLimit}
               state={municipalState}
-              onRetry={carParkLoad.retry}
+              onRetry={municipalLoad.retry}
               showReset={hasActiveMunicipalMapFilters(municipalFilters)}
               onResetFilters={resetMunicipalFilters}
             />

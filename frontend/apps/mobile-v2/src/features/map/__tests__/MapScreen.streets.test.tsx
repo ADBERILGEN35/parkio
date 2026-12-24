@@ -1,7 +1,11 @@
 import React from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { onlineManager } from '@tanstack/react-query';
-import type { MunicipalFacility, RoadsideSegment } from '@parkio/types';
+import { NetworkError } from '@parkio/api-client';
+import type { GeocodeResult, MunicipalFacility, RoadsideSegment } from '@parkio/types';
+import { appConfig } from '@/config/env';
+import { DEFAULT_MUNICIPAL_MAP_FILTERS } from '@/features/municipal/municipalFilterModel';
+import { useMunicipalFilterStore } from '@/features/municipal/municipalFilterStore';
 import { tr } from '@/i18n/translations';
 import { renderWithProviders } from '@/test/renderWithProviders';
 
@@ -9,6 +13,7 @@ const mockCarParks = jest.fn();
 const mockStreets = jest.fn();
 const mockPush = jest.fn();
 const mockSetMunicipal = jest.fn();
+const mockSetFlag = jest.fn();
 const mockMapProps: { current: Record<string, (value?: unknown) => void> } = { current: {} };
 
 jest.mock('@/config/env', () => ({
@@ -55,7 +60,7 @@ jest.mock('@/features/map/MapSurface', () => {
         setSelected: jest.fn(),
         setMunicipalFacilities: mockSetMunicipal,
         setSelectedMunicipal: jest.fn(),
-        setDestinationMarker: jest.fn(),
+        setDestinationMarker: mockSetFlag,
         setParkedCarMarker: jest.fn(),
         setRecommendedHighlights: jest.fn(),
       }));
@@ -63,7 +68,9 @@ jest.mock('@/features/map/MapSurface', () => {
     }),
   };
 });
-const mockSearch: { current: { onSearchArea?: () => void } } = { current: {} };
+const mockSearch: {
+  current: { onSearchArea?: () => void; onPickPlace?: (place: GeocodeResult) => void };
+} = { current: {} };
 jest.mock('@/features/map/MapSearchOverlay', () => ({
   MapSearchOverlay: (props: typeof mockSearch.current) => {
     mockSearch.current = props;
@@ -113,7 +120,7 @@ jest.mock('@/features/parking/useActiveParkingSession', () => ({
 jest.mock('@/services/api', () => ({
   parkingApi: {
     getNearbyMunicipalFacilities: async () => (await mockCarParks()).facilities,
-    getNearbyMunicipalFacilitiesWithRoadsideFlag: () => mockCarParks(),
+    getNearbyMunicipalFacilitiesWithRoadsideFlag: (...args: unknown[]) => mockCarParks(...args),
     getNearbyRoadsideSegments: (...args: unknown[]) => mockStreets(...args),
   },
 }));
@@ -269,13 +276,46 @@ describe('MapScreen and the street car parks', () => {
       await expectOffline();
       expect(mockStreets).not.toHaveBeenCalled();
     });
+
+    it('asks for the streets again at a press on the notice of the whole map', async () => {
+      mockCarParks.mockResolvedValue({ facilities: [], roadsidePublished: true });
+      mockStreets.mockRejectedValueOnce(new NetworkError());
+      renderWithProviders(<MapScreen />);
+      await expectOffline();
+      fireEvent.press(screen.getByRole('button', { name: tr['map.state.retry'] }));
+      expect(await screen.findByText('1 belediye otoparkı')).toBeOnTheScreen();
+    });
   });
 
-  it('does not wait for them for ever', async () => {
+  it('says that they could not be read, not that none are near, and asks again at a press', async () => {
     mockCarParks.mockResolvedValue({ facilities: [], roadsidePublished: true });
     mockStreets.mockRejectedValue(new Error('unreachable'));
+    const { queryClient } = renderWithProviders(<MapScreen />);
+    expect(await screen.findByText(tr['map.municipal.summary.error'])).toBeOnTheScreen();
+    expect(screen.queryByText(tr['map.municipal.summary.noneNearby'])).toBeNull();
+
+    // Every half minute the map asks by itself: its sentence does not go and come back with that.
+    let refuse: (error: Error) => void = () => undefined;
+    mockStreets.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    act(() => void queryClient.refetchQueries({ predicate: ({ state }) => state.status === 'error' }));
+    await waitFor(() => expect(mockStreets).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(tr['map.municipal.summary.error'])).toBeOnTheScreen();
+    await act(async () => refuse(new Error('unreachable')));
+
+    mockStreets.mockResolvedValue([street]);
+    fireEvent.press(screen.getByRole('button', { name: tr['map.municipal.summary.retryA11y'] }));
+    expect(await screen.findByText('1 belediye otoparkı')).toBeOnTheScreen();
+  });
+
+  it('looks for them again in another area, after one with none', async () => {
+    mockCarParks.mockResolvedValue({ facilities: [], roadsidePublished: true });
+    mockStreets.mockResolvedValueOnce([]).mockReturnValue(new Promise(() => undefined));
     renderWithProviders(<MapScreen />);
     expect(await screen.findByText(tr['map.municipal.summary.noneNearby'])).toBeOnTheScreen();
+    act(() => mockMapProps.current.onMoveEnd?.({ lat: 38.6, lng: 27.4, zoom: 14, byGesture: true }));
+    act(() => mockSearch.current.onSearchArea?.());
+    await waitFor(() => expect(mockStreets).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(tr['map.municipal.summary.loading'])).toBeOnTheScreen();
   });
 
   it('counts only car parks against their limit', async () => {
@@ -284,5 +324,103 @@ describe('MapScreen and the street car parks', () => {
     renderWithProviders(<MapScreen />);
     await waitFor(() => expect(pins()).toHaveLength(100));
     expect(screen.getByText('100 belediye otoparkı')).toBeOnTheScreen();
+  });
+});
+
+/** The map went there, but the card stayed closed and the flag lay over the pin. */
+describe('MapScreen and a car park that somebody searches by its name', () => {
+  const found: GeocodeResult = {
+    id: 'found-1',
+    displayName: 'Synthetic car park, Konak, İzmir',
+    primary: 'Katlı otopark',
+    secondary: 'Konak, İzmir',
+    kind: 'CAR_PARK',
+    facilityId: carPark.id,
+    lat: 38.5,
+    lng: 27.2,
+  };
+  const FLAG = { lat: 38.5, lng: 27.2, label: 'Katlı otopark' };
+  const pick = () => act(() => mockSearch.current.onPickPlace?.(found));
+  const flag = () => mockSetFlag.mock.lastCall?.[0];
+  const card = () => screen.queryByText('Synthetic car park');
+  /** What the server knows around the place that is searched. */
+  let there: MunicipalFacility[];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS, hydrated: true });
+    there = [carPark];
+    mockCarParks.mockImplementation(async ({ lat }: { lat: number }) => ({
+      facilities: lat === found.lat ? there : [],
+      roadsidePublished: false,
+    }));
+  });
+  afterEach(() => act(() => useMunicipalFilterStore.setState({ ...DEFAULT_MUNICIPAL_MAP_FILTERS })));
+
+  it('opens its card, and puts no flag over its pin', async () => {
+    renderWithProviders(<MapScreen />);
+    expect(await screen.findByText(tr['map.municipal.summary.noneNearby'])).toBeOnTheScreen();
+    pick();
+    expect(flag()).toEqual(FLAG);
+    await waitFor(() => expect(card()).toBeOnTheScreen());
+    expect(pins()).toEqual([carPark.id]);
+    expect(flag()).toBeNull();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('opens it also where the filters hide its pin, and marks the place', async () => {
+    useMunicipalFilterStore.setState({ occupancy: 'live' });
+    renderWithProviders(<MapScreen />);
+    pick();
+    await waitFor(() => expect(card()).toBeOnTheScreen());
+    expect(pins()).toEqual([]);
+    expect(flag()).toEqual(FLAG);
+  });
+
+  it('closes the card of one that was chosen by its pin when a filter hides that pin', async () => {
+    mockCarParks.mockResolvedValue({ facilities: [carPark], roadsidePublished: false });
+    renderWithProviders(<MapScreen />);
+    await waitFor(() => expect(pins()).toEqual([carPark.id]));
+    tapPin(carPark.id);
+    expect(card()).toBeOnTheScreen();
+    act(() => useMunicipalFilterStore.setState({ occupancy: 'live' }));
+    expect(card()).toBeNull();
+  });
+
+  it('opens its page where the map shows no car parks, and no card when it shows them again', async () => {
+    useMunicipalFilterStore.setState({ layerEnabled: false });
+    renderWithProviders(<MapScreen />);
+    pick();
+    expect(mockPush.mock.calls).toEqual([
+      [{ pathname: '/(main)/facilities/[id]', params: { id: carPark.id } }],
+    ]);
+    act(() => useMunicipalFilterStore.setState({ layerEnabled: true }));
+    await waitFor(() => expect(pins()).toEqual([carPark.id]));
+    expect(card()).toBeNull();
+  });
+
+  it('only marks the place where the app shows no car parks at all', () => {
+    const feature = jest.replaceProperty(appConfig.features, 'municipalDiscovery', false);
+    try {
+      renderWithProviders(<MapScreen />);
+      pick();
+      expect(flag()).toEqual(FLAG);
+      expect(mockPush).not.toHaveBeenCalled();
+    } finally {
+      feature.restore();
+    }
+  });
+
+  it('marks the place where the car park is gone, and opens nothing when it is back', async () => {
+    there = [];
+    renderWithProviders(<MapScreen />);
+    pick();
+    expect(await screen.findByText(tr['map.municipal.summary.noneNearby'])).toBeOnTheScreen();
+    expect(flag()).toEqual(FLAG);
+    there = [carPark];
+    act(() => mockMapProps.current.onMoveEnd?.({ lat: 38.5, lng: 27.23, zoom: 14, byGesture: true }));
+    act(() => mockSearch.current.onSearchArea?.());
+    await waitFor(() => expect(pins()).toEqual([carPark.id]));
+    expect(card()).toBeNull();
   });
 });

@@ -19,6 +19,13 @@ jest.mock('@/services/api', () => ({
   },
 }));
 
+const mockPermission = jest.fn();
+jest.mock('@/services/pushNotifications', () => ({
+  readPushPermission: async () => mockPermission(),
+  requestPushPermissions: jest.fn(async () => undefined),
+  registerForPushNotifications: jest.fn(async () => null),
+}));
+
 jest.mock('@/features/map/hooks', () => ({
   useAccessPolicy: () => ({ data: { searchRadiusMeters: 2500 } }),
 }));
@@ -63,6 +70,7 @@ describe('notifications switch', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     const preferences = { preferredRadiusMeters: 1200, notificationsEnabled: true, preferredLocale: 'tr' };
+    mockPermission.mockReturnValue('granted');
     getMyPreferences.mockResolvedValue(preferences);
     updateMyPreferences.mockImplementation(async (body: object) => ({ ...preferences, ...body }));
   });
@@ -73,6 +81,16 @@ describe('notifications switch', () => {
     fireEvent.press(await screen.findByLabelText('Anlık bildirimler'));
 
     await waitFor(() => expect(updateMyPreferences).toHaveBeenCalledWith({ notificationsEnabled: false }));
+  });
+
+  it('says under it that the phone itself refuses them, while they are wanted', async () => {
+    const refused = "Telefonunuz Parkio'nun bildirim göstermesine izin vermiyor.";
+    mockPermission.mockReturnValue('askable');
+    renderScreen();
+    expect(await screen.findByText(refused)).toBeOnTheScreen();
+
+    fireEvent.press(screen.getByLabelText('Anlık bildirimler'));
+    await waitFor(() => expect(screen.queryByText(refused)).not.toBeOnTheScreen());
   });
 
   it('says it stops every push notification, Smart Return included, and never the in-app list', async () => {

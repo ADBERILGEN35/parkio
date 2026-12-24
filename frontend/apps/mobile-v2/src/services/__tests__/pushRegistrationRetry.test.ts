@@ -108,13 +108,26 @@ describe('push registration after a failure', () => {
     expect(registration?.backendTokenId).toBe('backend-token-1');
   });
 
-  it('never shows the permission dialog on a retry', async () => {
+  // Android shows its question twice at most, and a second refusal is for good.
+  it.each([
+    ['with a session', undefined],
+    ['on a return to the app', { retry: true }],
+  ])('never puts the question of the system by itself, %s', async (_when, options) => {
     mockGetPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
 
-    await expect(registerForPushNotifications({ retry: true })).resolves.toBeNull();
+    await expect(registerForPushNotifications(options)).resolves.toBeNull();
 
     expect(mockRequestPermissionsAsync).not.toHaveBeenCalled();
     expect(mockRegisterDeviceToken).not.toHaveBeenCalled();
+  });
+
+  it('registers on the next return to the app once the permission is given in the settings', async () => {
+    mockGetPermissionsAsync.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+    await registerForPushNotifications();
+
+    const registration = await registerForPushNotifications({ retry: true });
+
+    expect(registration?.backendTokenId).toBe('backend-token-1');
   });
 
   it('deactivates at sign-out a token whose registration answer was lost', async () => {

@@ -262,7 +262,7 @@ describe('MapScreen keeps cached discovery honest (#669)', () => {
       ).toBeTruthy();
     });
     expect(lastMunicipalMarkers().map((marker) => marker.id)).toEqual([liveFacility.id]);
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
@@ -277,7 +277,7 @@ describe('MapScreen keeps cached discovery honest (#669)', () => {
         getByText('Harita sonuçları yenilenemedi. Gösterilen bilgiler güncel olmayabilir.'),
       ).toBeTruthy();
     });
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
@@ -285,7 +285,7 @@ describe('MapScreen keeps cached discovery honest (#669)', () => {
     const FAILED = 'Harita sonuçları yenilenemedi. Gösterilen bilgiler güncel olmayabilir.';
     let settle: (answer: { isError: boolean }) => void;
     const refetch = jest.fn(() => new Promise((resolve) => (settle = resolve)));
-    const again = () => screen.getByRole('button', { name: 'Tekrar deneyin' });
+    const again = () => screen.getByRole('button', { name: 'Tekrar dene' });
     beforeEach(() => {
       refetch.mockClear();
       mockNearbySpots.mockReturnValue(refetchFailed([spot], refetch));

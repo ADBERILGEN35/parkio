@@ -12,6 +12,7 @@ import { Spoken, SpokenText } from '@/components/ui/Spoken';
 import { sentences } from '@/components/ui/announce';
 import { discoveryLoadState } from '@/features/map/discoveryQueryState';
 import { useCloseOnBack } from '@/features/map/useCloseOnBack';
+import { OnlyCarParksNote } from '@/features/places/OnlyCarParksNote';
 import { PLACE_QUERY_MAX_LENGTH } from '@/features/places/placeQueryLimits';
 import { isPublicSearchRateLimited } from '@/features/public-explore/isPublicSearchRateLimited';
 import { usePublicPlaceSearch } from '@/features/public-explore/usePublicPlaceSearch';
@@ -198,6 +199,9 @@ export function PublicMapSearchOverlay({
 
           {results.length > 0 ? (
             <ScrollView keyboardShouldPersistTaps="handled" style={styles.results}>
+              {places.onlyCarParks && !places.isFetching ? (
+                <OnlyCarParksNote onRetry={() => void places.refetch()} />
+              ) : null}
               {results.map(({ place, line }) => (
                 <Pressable
                   key={place.id}

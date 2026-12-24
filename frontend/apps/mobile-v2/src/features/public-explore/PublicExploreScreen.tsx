@@ -248,23 +248,31 @@ export function PublicExploreScreen() {
     mapRef.current?.setUserLocation(userLocation, { approximate: approximateLocation });
   }, [mapReady, mapRevision, userLocation, approximateLocation]);
 
+  // A car park chosen by its name stands there with its own pin: the flag would lie over it.
+  const flaggedDestination = renderable.some(({ id }) => id === selectedDestination?.facilityId)
+    ? null
+    : selectedDestination;
   useEffect(() => {
     if (!mapReady) return;
-    if (selectedDestination) {
+    if (flaggedDestination) {
       mapRef.current?.setDestinationMarker({
-        lat: selectedDestination.lat,
-        lng: selectedDestination.lng,
-        label: selectedDestination.primary,
+        lat: flaggedDestination.lat,
+        lng: flaggedDestination.lng,
+        label: flaggedDestination.primary,
       });
     } else {
       mapRef.current?.setDestinationMarker(null);
     }
-  }, [mapReady, mapRevision, selectedDestination]);
+  }, [mapReady, mapRevision, flaggedDestination]);
 
   // Fit discoveryOrigin (user or destination) + renderable municipal pins; with none, centre
   // the origin, so a place without facilities is not shown over a map of another area.
   const answerSettled =
     !exploreQuery.isFetching && !exploreQuery.isPlaceholderData && exploreQuery.isSuccess;
+  // One that is not in the answer must not open by itself when a later search brings it.
+  if (selectedId && answerSettled && !renderable.some(({ id }) => id === selectedId)) {
+    setSelectedId(null);
+  }
   useEffect(() => {
     if (!mapReady || exploreQuery.isFetching) return;
     const revision = discoveryFrameRevision(
@@ -313,7 +321,9 @@ export function PublicExploreScreen() {
     (place: GeocodeResult) => {
       endLocate();
       setSelectedDestination(place);
-      setSelectedId(null);
+      // A car park opens as its card once the search around it has answered.
+      setSelectedId(place.facilityId ?? null);
+      setSheetOpening((opening) => opening + 1);
       applyDiscoveryOrigin({ lat: place.lat, lng: place.lng });
     },
     [applyDiscoveryOrigin, endLocate],

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { SpotOwnership } from './useOwnSpot';
 
 const OWNER_WAIT_MS = 3_000;
 
@@ -9,9 +8,9 @@ const OWNER_WAIT_MS = 3_000;
  * most, because the list that says whose it is may hang, or fail and be asked again. The owner's own
  * record takes its place on the page however late it comes.
  */
-export function useOwnerWait(gone: boolean, ownership: SpotOwnership): boolean {
+export function useOwnerWait(gone: boolean, undecided: boolean): boolean {
   const [over, setOver] = useState(false);
-  const waits = gone && ownership === 'unknown' && !over;
+  const waits = gone && undecided && !over;
   if (gone && !waits && !over) setOver(true);
   useEffect(() => {
     if (!waits) return;

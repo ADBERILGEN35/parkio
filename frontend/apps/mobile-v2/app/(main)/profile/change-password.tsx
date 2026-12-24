@@ -45,9 +45,18 @@ function errorField(error: unknown): PasswordField | null {
   return isParkioApiError(error) ? (FIELD_BY_CODE[error.code] ?? null) : null;
 }
 
-/** No answer arrived, so the server may have changed the password (CT-3). */
+/**
+ * No answer arrived, or the gateway got none from the service behind it, so the server may have
+ * changed the password (CT-3). A 503 with a code of its own was turned away before that.
+ */
 function answerLost(error: unknown): boolean {
-  return error instanceof TimeoutError || error instanceof NetworkError;
+  if (error instanceof TimeoutError || error instanceof NetworkError) return true;
+  if (!isParkioApiError(error)) return false;
+  return (
+    error.status === 502 ||
+    error.status === 504 ||
+    (error.status === 503 && (error.code === 'SERVICE_UNAVAILABLE' || error.code === 'UNKNOWN_ERROR'))
+  );
 }
 
 export default function ChangePasswordScreen() {
@@ -72,8 +81,7 @@ export default function ChangePasswordScreen() {
 
   // A successful change revokes every session on the server, this one included (#672). Like
   // web, the app then signs out and says why. This device's push token is released first, while
-  // the session can still authorize that; a failed change takes back a registration it released
-  // (only that one: registering anew could show the OS permission dialog after a typo). The
+  // the session can still authorize that; a failed change takes back a registration it released. The
   // change ends this session on the server, so from the first step to the local sign-out this is
   // the user's own sign-out: a request refused in between must not add "your session ended".
   const change = useMutation({

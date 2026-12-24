@@ -12,6 +12,7 @@ import { Toggle } from '@/components/ui/Toggle';
 import { meKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { useSessionMutation } from '@/data/useSessionMutation';
+import { PushPermissionNotice } from '@/features/notifications/PushPermissionNotice';
 import { useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { usersApi } from '@/services/api';
@@ -72,6 +73,7 @@ export default function PreferencesScreen() {
                 accessibilityLabel={t('profile.prefs.enabled')}
               />
             </View>
+            {prefs.data.notificationsEnabled ? <PushPermissionNotice /> : null}
           </Card>
 
           <Card style={styles.card}>

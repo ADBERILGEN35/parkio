@@ -67,7 +67,7 @@ describe('MapSearchOverlay search states', () => {
     const { getByText, queryByText } = renderOverlay();
     expect(getByText('Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.')).toBeTruthy();
     expect(queryByText('Sonuç bulunamadı')).toBeNull();
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
@@ -77,7 +77,7 @@ describe('MapSearchOverlay search states', () => {
     );
     const { getByText, queryByText } = renderOverlay();
     expect(getByText('Arama şu anda yapılamıyor.')).toBeTruthy();
-    expect(getByText('Tekrar deneyin')).toBeTruthy();
+    expect(getByText('Tekrar dene')).toBeTruthy();
     expect(queryByText('Sonuç bulunamadı')).toBeNull();
     expect(queryByText('Yazımı kontrol edin.')).toBeNull();
   });
@@ -102,7 +102,7 @@ describe('MapSearchOverlay search states', () => {
     expect(getByText('Sonuç bulunamadı')).toBeTruthy();
     // DQ-9: one wrong letter ("Alsncak") finds nothing.
     expect(getByText('Yazımı kontrol edin.')).toBeTruthy();
-    fireEvent.press(getByText('Tekrar deneyin'));
+    fireEvent.press(getByText('Tekrar dene'));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -22,6 +22,11 @@ export function useOwnSpot(
   viewerOwnsSpot?: boolean | null,
 ): {
   ownership: SpotOwnership;
+  /**
+   * Nothing has said yet whose it is, or only a list that is being read again: it may be older than
+   * the spot. What is offered for other people's spots goes by `ownership` and does not wait for it.
+   */
+  undecided: boolean;
   ownSpot: Spot | null;
   refetch: () => void;
 } {
@@ -54,6 +59,7 @@ export function useOwnSpot(
 
   const ownSpot = listed ?? (readAlone ? (single.data ?? null) : null);
   let ownership: SpotOwnership;
+  let listReadAgain = false;
   if (notOwnBySpot) {
     ownership = 'notOwn';
   } else if (ownBySpot) {
@@ -66,6 +72,7 @@ export function useOwnSpot(
     ownership = single.data === undefined && single.fetchStatus === 'fetching' ? 'unknown' : 'notOwn';
   } else {
     ownership = 'notOwn';
+    listReadAgain = mySpots.isFetching;
   }
-  return { ownership, ownSpot, refetch };
+  return { ownership, undecided: ownership === 'unknown' || listReadAgain, ownSpot, refetch };
 }

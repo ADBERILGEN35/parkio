@@ -3,8 +3,9 @@ import type { LatLng } from '@parkio/geo';
 import { publicGeocodingKeys } from '@/data/keys';
 import { publicGeocodingApi } from '@/services/api';
 import { isSearchablePlaceQuery } from '@/features/places/placeQueryLimits';
-import { placesNearFirst, placeSearchArea } from '@/features/places/placeSearchArea';
-import { placesFromSearchResponse } from '@/features/places/placeSearchAnswer';
+import { placeSearchArea } from '@/features/places/placeSearchArea';
+import { placeSearchAnswer } from '@/features/places/placeSearchAnswer';
+import { placeSearchStaleTime } from '@/features/places/placeSearchStaleTime';
 
 /** Certified public autocomplete limit (R6G / web Public Explore). */
 export const PUBLIC_GEOCODING_RESULT_LIMIT = 5;
@@ -21,9 +22,9 @@ export function publicPlaceSearchQueryOptions(query: string, near?: LatLng | nul
     queryFn: ({ signal }) =>
       publicGeocodingApi
         .searchPlacesResponse(trimmed, PUBLIC_GEOCODING_RESULT_LIMIT, signal, area)
-        .then((answer) => placesNearFirst(placesFromSearchResponse(answer), area)),
+        .then((answer) => placeSearchAnswer(answer, area)),
     enabled: isSearchablePlaceQuery(trimmed),
-    staleTime: 5 * 60_000,
+    staleTime: placeSearchStaleTime,
     retry: false,
   });
 }

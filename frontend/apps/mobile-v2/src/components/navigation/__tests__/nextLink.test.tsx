@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
-import { NotFoundError, ServerError } from '@parkio/api-client';
+import { NetworkError, NotFoundError, ServerError } from '@parkio/api-client';
 import type { CaseAboutMe, ModerationCase, MunicipalFacility, PublicSpot } from '@parkio/types';
 import { moderationKeys, parkingKeys } from '@/data/keys';
 import { forgetVerificationResends, recordVerificationResend } from '@/features/auth/verificationResend';
@@ -253,6 +253,13 @@ describe('a link to another spot', () => {
     expect(reported()).toEqual([['b', 'Tabela var']]);
   });
 
+  it('leaves a half-written report alone when it is the same link again', async () => {
+    const { link } = await open(SpotDetailScreen, { id: 'a' });
+    writeReport('Yol kapalıydı');
+    await link({ id: 'a' });
+    expect(noteField().props.value).toBe('Yol kapalıydı');
+  });
+
   it('keeps the report that is written there when the answer to the first one comes', async () => {
     const first = later();
     mocked(moderationApi.createReport).mockReturnValueOnce(first.promise);
@@ -336,19 +343,20 @@ describe('a link to another case', () => {
     expect(approve()).toBeEnabled();
   });
 
-  it('gets no decision that was waiting for the connection', async () => {
+  it('gets no decision that was made without a connection: it is tried at once, for the first one', async () => {
+    mocked(moderationApi.resolveModerationCase).mockRejectedValue(new NetworkError());
     const { link } = await open(ModerationCaseScreen, { id: 'case-a' });
     fireEvent.changeText(screen.getByLabelText(tr['mod.case.noteLabel']), 'Fotoğraf eski');
     act(() => onlineManager.setOnline(false));
     decide();
     fireEvent.press(confirm()!);
+    const tried = [['case-a', { action: 'APPROVE', note: 'Fotoğraf eski' }]];
+    await answered();
+    expect(mocked(moderationApi.resolveModerationCase).mock.calls).toEqual(tried);
     await link({ id: 'case-b' });
-    expect(moderationApi.resolveModerationCase).not.toHaveBeenCalled();
     act(() => onlineManager.setOnline(true));
     await answered();
-    expect(mocked(moderationApi.resolveModerationCase).mock.calls).toEqual([
-      ['case-a', { action: 'APPROVE', note: 'Fotoğraf eski' }],
-    ]);
+    expect(mocked(moderationApi.resolveModerationCase).mock.calls).toEqual(tried);
   });
 
   it('does not show the answer for the first one as the other', async () => {

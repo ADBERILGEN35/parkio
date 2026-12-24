@@ -120,7 +120,7 @@ describe('MunicipalFacilitySheet', () => {
       />,
     );
 
-    expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
+    expect(getByText('Güncel boş yer sayısı şu anda bilinmiyor')).toBeTruthy();
   });
 
   // Name, sign and map say "car park" already; only a street is something else.
@@ -153,7 +153,7 @@ describe('MunicipalFacilitySheet', () => {
   // DQ-8: 888 places or 25 looked the same.
   it.each([
     ['shares no count', 'UNAVAILABLE', 'Canlı doluluk paylaşılmıyor'],
-    ['has sent nothing new', 'STALE', 'Canlı veri geçici olarak güncel değil'],
+    ['has sent nothing new', 'STALE', 'Güncel boş yer sayısı şu anda bilinmiyor'],
     ['sent a count that cannot be right', 'INVALID', 'Doluluk bilgisi kullanılamıyor'],
   ] as const)('says how many places a car park has that %s', (_what, freshness, sentence) => {
     const { getByText } = renderWithProviders(
@@ -323,7 +323,7 @@ describe('MunicipalFacilitySheet ages cached live occupancy (#669)', () => {
       />,
     );
     expect(getByText('Güncel değil')).toBeTruthy();
-    expect(getByText('Canlı veri geçici olarak güncel değil')).toBeTruthy();
+    expect(getByText('Güncel boş yer sayısı şu anda bilinmiyor')).toBeTruthy();
     expect(queryByText('45')).toBeNull();
     expect(getByText('16 dk önce güncellendi')).toBeTruthy();
   });
