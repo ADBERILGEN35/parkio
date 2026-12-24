@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { inflateSync } from 'node:zlib';
 
 const appRoot = path.join(__dirname, '../../..');
 const read = (file: string) => fs.readFileSync(path.join(appRoot, file), 'utf8');
@@ -115,6 +116,31 @@ describe('launcher icon', () => {
     expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
     return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), alpha: bytes[25] === 6 };
   }
+
+  /** Colour of the top left corner of a PNG file: no filter changes the first pixel of the first row. */
+  function cornerColour(file: string): string {
+    const bytes = fs.readFileSync(path.join(appRoot, file));
+    const data: Buffer[] = [];
+    for (let at = 8; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+      if (bytes.toString('latin1', at + 4, at + 8) === 'IDAT') {
+        data.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
+      }
+    }
+    return `#${inflateSync(Buffer.concat(data)).toString('hex', 1, 4).toUpperCase()}`;
+  }
+
+  // The launcher draws the picture on a colour. On the blue of the letter itself the P was hardly
+  // to be seen (1.48:1); the ground of the store icon gives it 3.30:1.
+  it('stands on the ground of the store icon, in the recipe and in the committed project', () => {
+    const { icon, android } = JSON.parse(read('app.json')).expo as {
+      icon: string;
+      android: { adaptiveIcon: { backgroundColor: string } };
+    };
+    const ground = cornerColour(icon);
+
+    expect(android.adaptiveIcon.backgroundColor).toBe(ground);
+    expect(read(`${RES}/values/colors.xml`)).toContain(`<color name="iconBackground">${ground}</color>`);
+  });
 
   // Android 13 colours the icons of a themed home screen itself. Without a single-colour layer
   // the phone keeps the full-colour icon, the only one among the others.
