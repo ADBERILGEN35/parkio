@@ -19,6 +19,9 @@ BACKUP="${PARKING_DB_BACKUP:-./scripts/run-production-backup.sh}"
 WORK="${PARKING_DB_WORK:-/root/parking-database-upgrade}"
 CLOCK="${PARKING_DB_CLOCK:-$(date -u +%H%M)}"
 LOCK=/var/lock/parkio-backup.lock
+# A volume has this file while it is incomplete. It names the volume that the content comes from. It is written once: on a full disk a
+# second time could leave it empty.
+UNFINISHED=parking-database-upgrade.unfinished
 
 say() { echo "$(date -u +%H:%M:%SZ) $*"; }
 stop() { say "STOP: $*"; exit 1; }
@@ -172,12 +175,28 @@ start_parking() {
   say "parking-service is not healthy"; return 1
 }
 
-# replace FROM TO: gives volume TO the content of volume FROM, and compares them. FROM must hold a database that was shut down.
+# For a shell in the new image: the database in /from was shut down, so its files are complete.
+SHUT_DOWN='pg_controldata /from | grep -q "^Database cluster state: *shut down$" || { echo "not a database that was shut down"; exit 1; }'
+
+# replace FROM TO: gives volume TO the content of volume FROM, writes it to the disk and compares the two.
 replace() {
-  if docker volume inspect "$1" >/dev/null 2>&1 && docker run --rm --network none -v "$1:/from:ro" -v "$2:/to" --entrypoint sh "$NEW" -c '
-    pg_controldata /from | grep -q "^Database cluster state: *shut down$" || { echo "not a database that was shut down"; exit 1; }
-    find /to -mindepth 1 -delete && cp -a /from/. /to/ && diff -r /from /to'; then say "copied, identical: $1 to $2"; return 0; fi
+  # The container of a script that was killed works on, and two of them would disturb each other.
+  docker rm -f "$VOLUME-copying" >/dev/null 2>&1
+  if docker volume inspect "$1" >/dev/null 2>&1 && docker run --rm --name "$VOLUME-copying" --network none -v "$1:/from:ro" -v "$2:/to" \
+    --entrypoint sh "$NEW" -c "$SHUT_DOWN"'
+      note="/to/$1"
+      [ -s "$note" ] || { echo "$2" > "$note" && sync "$note"; } || { rm -f "$note"; exit 1; }
+      find /to -mindepth 1 ! -path "$note" -delete && cp -a /from/. /to/ && sync -f /to && rm "$note" && sync -f /to || exit 1
+      diff -r -x "$1" /from /to || { echo "$2" > "$note"; exit 1; }' sh "$UNFINISHED" "$1"; then
+    say "copied, identical: $1 to $2"; return 0
+  fi
   say "not copied: $1 to $2"; return 1
+}
+
+# unfinished: when a way back was cut off while it copied, prints the volume that it copied from. Only that one is complete then,
+# whatever has been started since.
+unfinished() {
+  docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint sh "$NEW" -c '[ ! -e "/data/$1" ] || cat "/data/$1"' sh "$UNFINISHED"
 }
 
 # mark NAME: volume NAME is complete. marked NAME: it is, and parking-service has not run since: the marker knows its last start.
@@ -191,6 +210,9 @@ leftovers() { docker volume ls -q | grep -F -x -e "$COPY" -e "$COPY-verified" -e
 remove_leftovers() {
   local volume
   for volume in $(leftovers); do docker volume rm "$volume" >/dev/null || return 1; done
+}
+no_leftovers() {
+  [ -z "$(leftovers)" ] || stop "volumes of an earlier attempt. One may be the only complete copy, so run return: $(leftovers | tr '\n' ' ')"
 }
 
 # silence: exactly the alerts that this interruption causes, with an end. Planned work sends nothing to Slack.
@@ -218,10 +240,12 @@ interrupt() {
   docker stop "$PARKING" >/dev/null || stop "parking-service does not stop"
 }
 
-# back_to NAME: puts volume NAME back under the old image. It is exact, because parking-service has not run since it was made.
+# back_to NAME: puts volume NAME back under the old image. It is exact, because parking-service has not run since it was made, or had
+# no complete database to write to.
 back_to() {
-  marked "$1" && docker stop "$DB" >/dev/null && replace "$1" "$VOLUME" && start_database "$OLD" && same && start_parking &&
-    remove_leftovers && rm -f "$WORK/prepared" "$WORK/upgraded" && say "INTERRUPTION over" && say "BACK ON THE OLD IMAGE"
+  { marked "$1" || [ "$(unfinished)" = "$1" ]; } && docker stop "$DB" >/dev/null && replace "$1" "$VOLUME" &&
+    start_database "$OLD" && same && start_parking && remove_leftovers && rm -f "$WORK/prepared" "$WORK/upgraded" &&
+    say "INTERRUPTION over" && say "BACK ON THE OLD IMAGE"
 }
 
 # dump_to_return: parking has written since the upgrade, so its present data go to an old server on an empty volume.
@@ -239,15 +263,18 @@ dump_to_return() {
   docker exec "$DB" bash -o pipefail -c 'export PGPASSWORD="$POSTGRES_PASSWORD"
     pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -e postgis -e fuzzystrmatch -N topology -N "tiger*" |
       psql -X -q -v ON_ERROR_STOP=1 --single-transaction -o /dev/null -h "$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' bash "$RETURN" &&
-    sql "" "$RETURN" <<<"ANALYZE" && same "$RETURN" && docker stop "$RETURN" >/dev/null && docker rm "$RETURN" >/dev/null && mark "$RETURN"
+    sql "" "$RETURN" <<<"ANALYZE" && same "$RETURN" && docker stop -t 120 "$RETURN" >/dev/null && docker rm "$RETURN" >/dev/null &&
+    docker run --rm --network none -v "$RETURN:/from:ro" --entrypoint sh "$NEW" -c "$SHUT_DOWN" && mark "$RETURN"
 }
+# forget_return: removes what an earlier `return` left. Only while the database's own volume is complete.
+forget_return() { docker rm -f "$RETURN" >/dev/null 2>&1; docker volume rm "$RETURN-verified" "$RETURN" >/dev/null 2>&1; }
 
 case "${1:-}" in
 prepare)
   docker pull -q "$NEW" >/dev/null || stop "the new image cannot be pulled"
   docker image inspect "$OLD" >/dev/null 2>&1 || stop "the old image is not on this host: without it there is no way back"
   runs "$OLD" || stop "$DB was not made from the old image"
-  [ -z "$(leftovers)" ] || stop "volumes of an earlier attempt: $(leftovers | tr '\n' ' ')"
+  no_leftovers
   room="$(docker run --rm --network none -v "$VOLUME:/data:ro" --entrypoint sh "$NEW" -c 'du -sm /data 2>/dev/null | cut -f1; df -Pm /data | awk "NR == 2 {print \$4}"')"
   [[ "$room" =~ ^([0-9]+)[[:space:]]+([0-9]+)$ ]] || stop "the size of the data cannot be read"
   say "the data take ${BASH_REMATCH[1]} MB, free are ${BASH_REMATCH[2]} MB"
@@ -268,15 +295,16 @@ upgrade)
   { [ "$(cat "$WORK/prepared" 2>/dev/null)" = "$NEW" ] && [ -n "$(find "$WORK/prepared" -mmin -720)" ]; } || stop "first run prepare, not more than 12 hours before"
   { [ $((10#$CLOCK)) -lt 250 ] || [ $((10#$CLOCK)) -gt 430 ]; } || stop "too near the nightly backup (03:30 UTC)"
   runs "$OLD" || stop "$DB was not made from the old image"
-  [ -z "$(leftovers)" ] || stop "volumes of an earlier attempt: $(leftovers | tr '\n' ' ')"
+  no_leftovers
   interrupt
   if ! { state > "$WORK/before" && docker stop "$DB" >/dev/null && replace "$VOLUME" "$COPY" && mark "$COPY"; }; then
     docker start "$DB" >/dev/null; start_parking; remove_leftovers
     stop "no exact copy, so there was no upgrade; the database is as it was"
   fi
   if start_database "$NEW" && bring_up_to_date && up_to_date && same; then
-    start_parking || stop "read the log of parking-service, then decide: a fix, or return"
+    # Before the wait: parking-service may become healthy after this script gave up or was ended, and `finish` asks for this file.
     echo "$NEW" > "$WORK/upgraded"
+    start_parking || stop "the data are upgraded. Read the log of parking-service: once it is healthy go on with check, otherwise run return"
     say "INTERRUPTION over"
     say "UPGRADED"
   else
@@ -297,6 +325,7 @@ check)
   ;;
 finish)
   { [ "$(cat "$WORK/upgraded" 2>/dev/null)" = "$NEW" ] && runs "$NEW" && healthy "$PARKING"; } || stop "not upgraded, or parking-service is not healthy"
+  { from="$(unfinished)" && [ -z "$from" ]; } || stop "a return was cut off: run return again"
   remove_leftovers || stop "the copy could not be removed"
   take_backup backup-after || stop "the copy is gone, but the backup failed: run finish again"
   rm -f "$WORK/prepared" "$WORK/upgraded"
@@ -304,17 +333,20 @@ finish)
   ;;
 return)
   again="Do not start parking-service. Repair the cause above, then run return again"
-  if marked "$RETURN"; then
-    interrupt; back_to "$RETURN" || stop "$again"
-  elif marked "$COPY"; then
-    interrupt; back_to "$COPY" || stop "$again"
+  # Before anything is removed: the volume of the database may be incomplete, and then the copy is all there is.
+  from="$(unfinished)" || stop "the volume of the database cannot be read"
+  if [ -z "$from" ] && marked "$RETURN"; then from="$RETURN"; fi
+  if [ -z "$from" ] && marked "$COPY"; then from="$COPY"; fi
+  if [ -n "$from" ]; then
+    interrupt; back_to "$from" || stop "$again"
   elif runs "$OLD"; then
     { docker start "$DB" >/dev/null && start_parking && remove_leftovers; } || stop "the old image is in place, but parking-service is not healthy"
     say "BACK ON THE OLD IMAGE: the volume had not been changed"
   else
     interrupt
+    forget_return
     if ! dump_to_return; then
-      docker rm -f "$RETURN" >/dev/null 2>&1; docker volume rm "$RETURN" >/dev/null 2>&1; start_parking
+      forget_return; docker start "$DB" >/dev/null; start_parking
       stop "the present data could not be moved; parking goes on with the new image"
     fi
     back_to "$RETURN" || stop "$again"

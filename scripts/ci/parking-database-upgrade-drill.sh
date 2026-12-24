@@ -16,8 +16,10 @@
 #   5  upgrade and check: same rows, every index new, searches by index and without one agree, unique keys hold
 #   6  the backup of before the upgrade does not restore on the new server
 #   7  the old image on the upgraded volume, which must never happen, does no damage: the new one starts again
-#   8  new rows and a deleted one, then `return`: the old server has today's data, and takes the backup of before the upgrade
-#   9  upgrade again, and finish: no copy is left, and the new backup restores
+#   8  new rows and a deleted one, then `return` on a full disk. It is cut off twice while it copies, and each time somebody starts both
+#      containers. With room again, the old server has today's data, and takes the backup of before the upgrade
+#   9  upgrade again. The script is killed while parking-service starts; check and finish go on from there: no copy is left, and the
+#      new backup restores
 # If 6 or 7 ever comes out differently, the drill fails so that the runbook gets corrected.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -31,7 +33,7 @@ export PARKING_DB_CONTAINER="$ID-db" PARKING_DB_ALERTMANAGER="$ID-alerts" PARKIN
 export PARKIO_ENV_FILE="$OUT/env"
 
 cleanup() {
-  docker rm -f "$ID-db" "$ID-parking" "$ID-alerts" "$ID-old" "${ID}_data-return" >/dev/null 2>&1 || true
+  docker rm -f "$ID-db" "$ID-parking" "$ID-alerts" "$ID-old" "${ID}_data-return" "${ID}_data-copying" >/dev/null 2>&1 || true
   docker volume rm "${ID}_data" "${ID}_data-before-upgrade" "${ID}_data-before-upgrade-verified" "${ID}_data-return" "${ID}_data-return-verified" >/dev/null 2>&1 || true
   docker network rm "$ID" >/dev/null 2>&1 || true
   rm -rf "$OUT"
@@ -216,7 +218,7 @@ for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$ID-
 host check "CHECKED"
 [ "$(rows)" = "$rows_before" ] || fail "other rows after the old image ran on the volume"
 
-step "8. parking has written, then return"
+step "8. parking has written, then return, cut off twice"
 sql <<'SQL'
 INSERT INTO parking_spots (id, owner_user_id, latitude, longitude, address_text, suitable_vehicle_types, parking_context, legal_status, status, moderation_deadline_at)
 VALUES (md5('after')::uuid, md5('user-1')::uuid, 38.42, 27.14, 'Yükseltmeden sonra, İğde Sokağı', 'SEDAN', 'STREET_PARKING', 'LEGAL', 'PENDING_VALIDATION', now() + interval '30 minutes');
@@ -224,6 +226,18 @@ DELETE FROM parking_sessions WHERE user_id = md5('user-7')::uuid;
 SQL
 rows_now="$(rows)"; searches_now="$(searches on)"
 [ "$rows_now" != "$rows_before" ] || fail "nothing was written"
+# As on a full disk: the copy back ends at its first file above a megabyte, and the next time not one byte can be written.
+mkdir "$OUT/bin"
+for limit in 1048576 0; do
+  cat > "$OUT/bin/docker" <<STANDIN
+#!/usr/bin/env bash
+[[ "\$*" != *" -v ${ID}_data:/to "* ]] || { shift; set -- run --ulimit fsize=$limit "\$@"; }
+exec "$(command -v docker)" "\$@"
+STANDIN
+  chmod +x "$OUT/bin/docker"
+  PATH="$OUT/bin:$PATH" refused return "not copied: ${ID}_data-return to ${ID}_data"
+  docker start "$ID-db" "$ID-parking" >/dev/null
+done
 host return "BACK ON THE OLD IMAGE"
 image_is "$OLD"; no_volume_left
 [ "$(rows)" = "$rows_now" ] || fail "other rows after the return"
@@ -232,9 +246,16 @@ image_is "$OLD"; no_volume_left
 restores "$OUT/backup-before.sql" || { cat "$OUT/restore-error"; fail "the backup of before the upgrade does not restore on the old image"; }
 sql postgres <<<"DROP DATABASE restore_check"
 
-step "9. upgrade again, and finish"
+step "9. upgrade again, with the script killed while parking-service starts, then finish"
 host prepare "PREPARED"
-host upgrade "UPGRADED"
+started() { docker inspect -f '{{.State.StartedAt}}' "$ID-parking"; }
+start_before="$(started)"
+./scripts/parking-database-upgrade.sh upgrade > "$OUT/log" 2>&1 & script=$!
+while [ "$(started)" = "$start_before" ] && kill -0 "$script" 2>/dev/null; do sleep 0.2; done
+kill -KILL "$script" || true; wait "$script" || true
+cat "$OUT/log"; ! grep -q "parking-service is healthy" "$OUT/log" || fail "the script had already seen parking-service healthy"
+for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$ID-parking")" = healthy ] && break; sleep 1; done
+host check "CHECKED"
 host finish "FINISHED"
 image_is "$NEW"; no_volume_left; [ "$(rows)" = "$rows_now" ] || fail "other rows after the second upgrade"
 restores "$OUT/backup.sql" || { cat "$OUT/restore-error"; fail "the new backup does not restore on the new image"; }
