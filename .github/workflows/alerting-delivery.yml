@@ -1,0 +1,73 @@
+# Alerts from Prometheus through Alertmanager to a local receiver; nothing leaves the runner.
+#
+# The proof waits on real alert timings (firing, resolution, the 5-minute PrometheusNotificationsFailing
+# hold, heartbeats) and takes about 13 minutes. It has a workflow of its own so that only the files it
+# reads start it (scripts/ci/test_workflow_path_filters.py). The CI gate requires the job whenever the
+# workflow runs. The configuration checks are in observability-validation.yml.
+name: Alerting delivery
+
+on:
+  push:
+    branches: [api]
+    paths:
+      - "docker/docker-compose.alerting-acceptance.yml"
+      - "docker/prometheus/alerting-acceptance/**"
+      - "docker/prometheus/alerts.yml"
+      - "docker/alertmanager/**"
+      - "scripts/alerting-acceptance.sh"
+      - "scripts/alerting-acceptance-receiver.py"
+      - ".github/workflows/alerting-delivery.yml"
+  pull_request:
+    paths:
+      - "docker/docker-compose.alerting-acceptance.yml"
+      - "docker/prometheus/alerting-acceptance/**"
+      - "docker/prometheus/alerts.yml"
+      - "docker/alertmanager/**"
+      - "scripts/alerting-acceptance.sh"
+      - "scripts/alerting-acceptance-receiver.py"
+      - ".github/workflows/alerting-delivery.yml"
+  workflow_dispatch:
+
+concurrency:
+  # Superseded pull request runs are cancelled; other events get a unique group,
+  # so push and dispatch runs are never cancelled or serialized by this.
+  group: alerting-delivery-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  alerting-delivery:
+    name: Isolated alerting delivery
+    runs-on: ubuntu-latest
+    # The single job's limit before the split: the script's own wait limits add up to about 40
+    # minutes, so a slow but passing run must not time out sooner than it used to.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install validation tools
+        run: sudo apt-get update && sudo apt-get install -y jq python3-yaml
+
+      - name: Isolated alerting delivery (Prometheus → Alertmanager → webhook)
+        run: |
+          set -euo pipefail
+          chmod +x scripts/alerting-acceptance.sh
+          ./scripts/alerting-acceptance.sh
+          test -s docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'synthetic firing delivered' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'synthetic resolved delivered' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'healthy delivery: no delivery-failure alert firing' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'receiver failure alert firing' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'alertmanager unreachable alert firing' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat delivered periodically' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat halted while Alertmanager is stopped' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat resumed after Alertmanager restart' docker/.alerting-acceptance-receipts/evidence.txt
+          grep -q 'heartbeat halted after Prometheus stopped' docker/.alerting-acceptance-receipts/evidence.txt
+          test -s docker/.alerting-acceptance-receipts/heartbeats.jsonl
+          grep -q 'heartbeat receiver saw only firing Watchdog deliveries' docker/.alerting-acceptance-receipts/evidence.txt
+          if grep -Ei 'hooks\.slack\.com|xox[bp]-|Bearer [A-Za-z0-9._-]{20,}' docker/.alerting-acceptance-receipts/evidence.txt docker/.alerting-acceptance-receipts/receipts.jsonl docker/.alerting-acceptance-receipts/heartbeats.jsonl; then
+            echo "FAIL: credential-like string in alerting receipts" >&2
+            exit 1
+          fi
