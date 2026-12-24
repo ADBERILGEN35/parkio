@@ -549,6 +549,22 @@ describe('MapPage', () => {
     expect(facilityCalls[0].get('radiusMeters')).toBe('5000');
   });
 
+  it('takes a position of the last half minute on the way to the map, and a new one for the button (PF-5)', async () => {
+    const maximumAges: Array<number | undefined> = [];
+    stubGeolocation({
+      getCurrentPosition: (success, _error, options) => {
+        maximumAges.push(options?.maximumAge);
+        success({ coords: { latitude: 38.42, longitude: 27.14 } } as GeolocationPosition);
+      },
+    });
+    renderWithProviders(<MapPage />);
+    await waitFor(() => expect(maximumAges).toEqual([30_000]));
+
+    await userEvent.setup().click(screen.getAllByRole('button', { name: 'Use my location' })[0]);
+
+    expect(maximumAges).toEqual([30_000, 0]);
+  });
+
   it('opens Smart Return map view from the current user saved home area without geolocation', async () => {
     let geolocationCalled = false;
     let nearbyUrl: URL | undefined;
@@ -6271,6 +6287,65 @@ describe('MapPage panels, order and keyboard', () => {
 
     await waitFor(() => expect(screen.queryByTestId('selected-spot-preview')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toHaveFocus();
+  });
+
+  it.each([
+    ['the results of a desktop', 1280, 800],
+    ['the grip of the sheet on a phone', 390, 844],
+  ])('goes to %s when the spot is taken and its card goes by itself', async (_, width, height) => {
+    const { queryClient } = renderAt(width, height);
+    const user = userEvent.setup();
+    const marker = await screen.findByRole('button', { name: 'stub-select-first-spot' });
+    act(() => marker.focus());
+    // A card that a press has closed before says nothing of this one.
+    await user.keyboard('{Enter}');
+    await screen.findByTestId('selected-spot-preview');
+    await user.keyboard('{Escape}');
+    expect(marker).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const card = await screen.findByTestId('selected-spot-preview');
+    await user.tab();
+    expect(card).toContainElement(document.activeElement as HTMLElement);
+
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    await act(() => queryClient.refetchQueries({ type: 'active' }));
+
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    const [first] = within(await results()).getAllByRole('button');
+    expect(first).toHaveFocus();
+  });
+
+  it.each([
+    ['in the search field', () => screen.getAllByRole('combobox')[0]],
+    ['nowhere', () => document.body],
+  ])('leaves the focus %s when a card goes by itself behind it', async (_, place) => {
+    const { queryClient } = renderAt(1280, 800);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    const card = await screen.findByTestId('selected-spot-preview');
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => place().focus());
+    expect(place()).toHaveFocus();
+
+    server.use(http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])));
+    await act(() => queryClient.refetchQueries({ type: 'active' }));
+
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(place()).toHaveFocus();
+  });
+
+  it('moves no focus when the mouse closes the card', async () => {
+    renderAt(1280, 800);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'stub-select-first-spot' }));
+    const card = await screen.findByTestId('selected-spot-preview');
+
+    await user.click(within(card).getByRole('button', { name: /close/i }));
+
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(document.body).toHaveFocus();
   });
 
   it('leaves the focus alone when a marker is clicked', async () => {

@@ -89,11 +89,14 @@ public class MunicipalFacilityController {
                 .toList();
     }
 
-    /** A car park, or a street with parking places: every row of the lists has a detail. */
+    /**
+     * A car park, or a street with parking places: every row of the lists has a detail. It answers under the id it
+     * was asked for, also with the values of the row that replaced it: the apps find what they saved by that id.
+     */
     @GetMapping("/{id}")
     public ResponseEntity<MunicipalFacilityResponse> byId(@PathVariable UUID id) {
         return service.findById(id).map(view -> MunicipalFacilityResponse.from(
-                        view, registryPublication.forFacility(view.id())))
+                        id, view, registryPublication.forFacility(view.id())))
                 .or(() -> service.findStreet(id).map(view -> MunicipalFacilityResponse.from(
                         view, registryPublication.forStreet())))
                 .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());

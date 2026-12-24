@@ -313,7 +313,7 @@ describe('UploadPage', () => {
     await completeDetailsStep(user);
 
     // The click that arrived on the Review step is the tail of a double click.
-    fireEvent.click(screen.getByRole('button', { name: 'Upload & create spot' }), { detail: 2 });
+    fireEvent.click(screen.getByRole('button', { name: 'Share spot' }), { detail: 2 });
     expect(mediaApi.uploadMedia).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: '4. Review' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
@@ -552,7 +552,7 @@ describe('UploadPage', () => {
       fireEvent.change(screen.getByLabelText('Description (optional)'), { target: { value: 'Near the gate' } });
       await completeDetailsStep(user);
 
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
       await waitFor(() => expect(runtime.authStore.getState().user).toBeNull());
       // The sign-in page says that the session ended; no toast blames the details.
@@ -580,9 +580,9 @@ describe('UploadPage', () => {
       await clickNext(user);
       expect(screen.getByRole('checkbox', { name: 'Sedan' })).toBeChecked();
       await clickNext(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-      await screen.findByRole('heading', { name: 'Spot created' });
+      await screen.findByRole('heading', { name: 'Spot shared' });
       expect(vi.mocked(parkingApi.createParkingSpot).mock.lastCall![0]).toMatchObject({
         ...KEPT.values,
         latitude: 41.01,
@@ -654,8 +654,8 @@ describe('UploadPage', () => {
       vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
       const user = userEvent.setup();
       await advanceToReview(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-      await screen.findByRole('heading', { name: 'Spot created' });
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
+      await screen.findByRole('heading', { name: 'Spot shared' });
       act(() => void runtime.authStore.getState().clearSession({ endedElsewhere: true }));
       expect(window.sessionStorage.getItem(DRAFT_KEY)).toBeNull();
     });
@@ -779,8 +779,8 @@ describe('UploadPage', () => {
       expect(byHand).not.toBeChecked();
       await clickNext(user);
       await completeDetailsStep(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-      await screen.findByRole('heading', { name: 'Spot created' });
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
+      await screen.findByRole('heading', { name: 'Spot shared' });
       expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0]).toMatchObject({ manualLocationEdited: false });
     });
 
@@ -813,8 +813,8 @@ describe('UploadPage', () => {
 
       await clickNext(user);
       await completeDetailsStep(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-      await screen.findByRole('heading', { name: 'Spot created' });
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
+      await screen.findByRole('heading', { name: 'Spot shared' });
       // Nothing was moved by hand.
       expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0]).toMatchObject({
         latitude: 38.4192,
@@ -968,8 +968,8 @@ describe('UploadPage', () => {
     await user.selectOptions(screen.getByLabelText('Kind of place'), 'STREET_PARKING');
     await user.click(screen.getByText('Looks legal'));
     await clickNext(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-    await screen.findByRole('heading', { name: 'Spot created' });
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
+    await screen.findByRole('heading', { name: 'Spot shared' });
     expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0].suitableVehicleTypes).toEqual(['ANY']);
   });
 
@@ -1083,9 +1083,9 @@ describe('UploadPage', () => {
     await completePhotoStep(user, imageFile('big.jpg', 'image/jpeg', 24 * 1024 * 1024));
     await completeLocationStep(user);
     await completeDetailsStep(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    await screen.findByRole('heading', { name: 'Spot created' });
+    await screen.findByRole('heading', { name: 'Spot shared' });
     expect(vi.mocked(mediaApi.uploadMedia).mock.calls[0]![0]).toBe(reduced);
   });
 
@@ -1135,7 +1135,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     expect(await screen.findByText(/Choose a photo whose shorter side is at least 480 pixels/)).toBeInTheDocument();
     expect(showError).not.toHaveBeenCalled();
@@ -1160,11 +1160,11 @@ describe('UploadPage', () => {
       await advanceToReview(user);
 
       // The first try keeps the uploaded photo; it is gone when the user comes back to try again.
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       await screen.findByText(/Your photo was uploaded successfully and is kept/);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       expect(mediaIds()).toEqual([createdSpot.mediaId, createdSpot.mediaId, 'media-again']);
       const uploads = vi.mocked(mediaApi.uploadMedia).mock.calls;
       expect(uploads).toHaveLength(2);
@@ -1181,7 +1181,7 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await advanceToReview(user);
 
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
       expect(await screen.findByText(/The photo is no longer available/)).toBeInTheDocument();
       expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2);
@@ -1191,8 +1191,8 @@ describe('UploadPage', () => {
       expect(screen.queryByText(/Your photo was uploaded successfully/)).not.toBeInTheDocument();
 
       vi.mocked(parkingApi.createParkingSpot).mockResolvedValue(createdSpot);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(3);
       expect(new Set(vi.mocked(mediaApi.uploadMedia).mock.calls.map((call) => call[1])).size).toBe(3);
     });
@@ -1218,7 +1218,7 @@ describe('UploadPage', () => {
       renderUpload();
       const user = userEvent.setup();
       await advanceToReview(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       await waitFor(() => expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1));
 
       await signInNextAccount();
@@ -1245,7 +1245,7 @@ describe('UploadPage', () => {
       renderUpload();
       const user = userEvent.setup();
       await advanceToReview(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       await waitFor(() => expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(1));
       vi.mocked(showSuccess).mockClear();
 
@@ -1271,7 +1271,7 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await advanceToReview(user);
 
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       await user.click(await screen.findByRole('button', { name: 'Cancel upload' }));
 
       expect(await screen.findByText('Upload cancelled. Your photo and details are kept.')).toBeInTheDocument();
@@ -1290,7 +1290,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     expect(
       await screen.findByText(/already used in one of your earlier shares, for example one that was rejected or could not be reviewed/),
@@ -1308,7 +1308,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     await user.click(await screen.findByRole('button', { name: 'Choose another photo' }));
     expect(screen.getByRole('heading', { name: '1. Photo' })).toBeInTheDocument();
@@ -1328,7 +1328,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
     await user.click(await screen.findByRole('button', { name: 'Choose another photo' }));
 
     await clickNext(user);
@@ -1338,9 +1338,9 @@ describe('UploadPage', () => {
     await completePhotoStep(user, imageFile('new.jpg'));
     await clickNext(user);
     await clickNext(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
     expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(2);
     expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[1]![0].mediaId).toBe('media-new');
   });
@@ -1354,10 +1354,10 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     expect(await screen.findByText(/Your photo was uploaded successfully and is kept/)).toBeInTheDocument();
-    expect(screen.queryByText(/Fix the details/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Correct the details/)).not.toBeInTheDocument();
     expect(showError).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Choose another photo' })).not.toBeInTheDocument();
   });
@@ -1371,10 +1371,10 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    expect(await screen.findByText(/Your photo was uploaded successfully\. Fix the details/)).toBeInTheDocument();
-    expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
+    expect(await screen.findByText(/Your photo was uploaded successfully\. Correct the details/)).toBeInTheDocument();
+    expect(showError).toHaveBeenCalledWith('Could not share the spot. Please review the details and try again.');
   });
 
   describe('a refused-details answer (422) has one message, the page box (WSHARE-30, D-X2)', () => {
@@ -1396,7 +1396,7 @@ describe('UploadPage', () => {
       renderUpload();
       const user = userEvent.setup();
       await advanceToReview(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
     }
 
     const riskySpot = () =>
@@ -1413,14 +1413,14 @@ describe('UploadPage', () => {
       expect(message.closest('[role="alert"]')).not.toBeNull();
       const box = screen.getByTestId('upload-submit-error');
       expect(scrolled[0]?.element).toBe(box);
-      expect(within(box).getByText(/Fix the details/)).toBeInTheDocument();
+      expect(within(box).getByText(/Correct the details/)).toBeInTheDocument();
     });
 
     it('scrolls to the box and announces it again when the same answer comes twice', async () => {
       await submitRefused(riskySpot());
       const first = (await screen.findByText('Spots marked risky cannot be shared.')).closest('[role="alert"]');
 
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Share spot' }));
 
       await waitFor(() => expect(scrolled).toHaveLength(2));
       expect(vi.mocked(parkingApi.createParkingSpot)).toHaveBeenCalledTimes(2);
@@ -1438,9 +1438,9 @@ describe('UploadPage', () => {
       renderUpload();
       const user = userEvent.setup();
       await advanceToReview(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-      await waitFor(() => expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.'));
+      await waitFor(() => expect(showError).toHaveBeenCalledWith('Could not share the spot. Please review the details and try again.'));
       expect(vi.mocked(parkingApi.createParkingSpot)).not.toHaveBeenCalled();
       expect(scrolled).toEqual([]);
     });
@@ -1449,7 +1449,7 @@ describe('UploadPage', () => {
       await submitRefused(new ParkioApiError(422, apiErrorBody('MEDIA_NOT_READY', 'Media is not ready')));
 
       expect(await screen.findByText(/still in the security scan/)).toBeInTheDocument();
-      expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
+      expect(showError).toHaveBeenCalledWith('Could not share the spot. Please review the details and try again.');
       expect(scrolled).toEqual([]);
     });
   });
@@ -1464,7 +1464,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     expect(
       await screen.findByText(/^[^.]*reached today's photo upload limit.*you can upload again in 3 hours\.$/),
@@ -1483,7 +1483,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     expect(await screen.findByText(/saved in a format that is too large to check/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Choose another photo' }));
@@ -1496,11 +1496,11 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
     expect(await screen.findByText(/did not finish uploading.*slow connection/)).toBeInTheDocument();
     // It was busy, not `disabled`: the keyboard is still on it.
-    const again = screen.getByRole('button', { name: 'Upload & create spot' });
+    const again = screen.getByRole('button', { name: 'Share spot' });
     expect(again).not.toHaveAttribute('aria-disabled');
     expect(again).toHaveFocus();
     expect(showError).not.toHaveBeenCalled();
@@ -1518,13 +1518,13 @@ describe('UploadPage', () => {
     await advanceToReview(user);
 
     // First attempt: upload succeeds, create fails — media is kept for retry.
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
     expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
-    expect(showError).toHaveBeenCalledWith('Could not create spot. Please review the details and try again.');
+    expect(showError).toHaveBeenCalledWith('Could not share the spot. Please review the details and try again.');
 
     // Second attempt: create succeeds, photo is reused (no second upload).
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-    expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
+    expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
 
     expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(1);
     expect(parkingApi.createParkingSpot).toHaveBeenCalledTimes(2);
@@ -1539,7 +1539,7 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
     expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
     expect(mediaApi.uploadMedia).toHaveBeenCalledTimes(1);
 
@@ -1553,7 +1553,7 @@ describe('UploadPage', () => {
     await clickNext(user);
     await clickNext(user);
     await clickNext(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
     await screen.findAllByText(/Your photo was uploaded successfully/);
 
     // The replacement file was uploaded again (mediaId was cleared).
@@ -1568,9 +1568,9 @@ describe('UploadPage', () => {
     const user = userEvent.setup();
 
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
     // The success panel redirects after a short delay.
     expect(await screen.findByText('Spot detail', {}, { timeout: 3000 })).toBeInTheDocument();
   });
@@ -1698,9 +1698,9 @@ describe('UploadPage', () => {
     await user.type(screen.getByLabelText('Longitude'), '29,02');
     await clickNext(user);
     await completeDetailsStep(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    await screen.findByRole('heading', { name: 'Spot created' });
+    await screen.findByRole('heading', { name: 'Spot shared' });
     expect(parkingApi.createParkingSpot).toHaveBeenCalledWith(
       expect.objectContaining({ latitude: 41.01, longitude: 29.02 }),
       expect.any(String),
@@ -1787,8 +1787,8 @@ describe('UploadPage', () => {
     await clickNext(user);
 
     expect(screen.queryByText('Violation reasons')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-    await screen.findByRole('heading', { name: 'Spot created' });
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
+    await screen.findByRole('heading', { name: 'Spot shared' });
     const body = vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0];
     expect(body.legalStatus).toBe('LEGAL');
     expect(body.violationReasons).toBeUndefined();
@@ -1852,9 +1852,9 @@ describe('UploadPage', () => {
     renderUpload();
     const user = userEvent.setup();
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    await screen.findByRole('heading', { name: 'Spot created' });
+    await screen.findByRole('heading', { name: 'Spot shared' });
     const note = screen.queryByText(/^Your photo is being checked, usually in under a minute\./);
     if (checked) expect(note).toBeInTheDocument();
     else expect(note).not.toBeInTheDocument();
@@ -1867,9 +1867,9 @@ describe('UploadPage', () => {
     renderUpload();
     const user = userEvent.setup();
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    expect(await screen.findByRole('heading', { name: 'Spot created' })).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Spot shared' })).toHaveFocus();
     expect(showSuccess).not.toHaveBeenCalled();
   });
 
@@ -1880,9 +1880,9 @@ describe('UploadPage', () => {
     await advanceToReview(userEvent.setup());
     container.tabIndex = 0;
     container.focus();
-    fireEvent.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Share spot' }));
 
-    expect(await screen.findByRole('heading', { name: 'Spot created' })).toHaveFocus();
+    expect(await screen.findByRole('heading', { name: 'Spot shared' })).toHaveFocus();
   });
 
   it('tells a user who has left the form by then that the spot was created (LK-28)', async () => {
@@ -1895,14 +1895,14 @@ describe('UploadPage', () => {
     const { router } = renderUpload();
     const user = userEvent.setup();
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
     await waitFor(() => expect(parkingApi.createParkingSpot).toHaveBeenCalled());
     await router.navigate('/map');
     await user.click(await screen.findByRole('button', { name: 'Leave and discard changes' }));
     await screen.findByText('Map stub');
     create();
 
-    await waitFor(() => expect(showSuccess).toHaveBeenCalledWith('Spot created.'));
+    await waitFor(() => expect(showSuccess).toHaveBeenCalledWith('Spot shared.'));
     expect(showSuccess).toHaveBeenCalledTimes(1);
   });
 
@@ -1913,8 +1913,8 @@ describe('UploadPage', () => {
     renderUpload();
     const user = userEvent.setup();
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
-    expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
+    expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
     expect(await screen.findByText('Spot detail', {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -1926,7 +1926,7 @@ describe('UploadPage', () => {
     const { router } = renderUpload();
     const user = userEvent.setup();
     await advanceToReview(user);
-    await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+    await user.click(screen.getByRole('button', { name: 'Share spot' }));
     expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
 
     await router.navigate('/map');
@@ -1960,7 +1960,7 @@ describe('UploadPage', () => {
       act(() => upload.options?.onUploadProgress?.(event));
     }
 
-    const submit = () => screen.getByRole('button', { name: 'Upload & create spot' });
+    const submit = () => screen.getByRole('button', { name: 'Share spot' });
 
     it('shows the share of the photo sent as a progress bar with its percent', async () => {
       const uploads = holdUploads();
@@ -1983,7 +1983,7 @@ describe('UploadPage', () => {
       const cancel = screen.getByRole('button', { name: 'Cancel upload' });
       expect(cancel).toBeEnabled();
       expect(cancel).not.toHaveAttribute('aria-disabled', 'true');
-      // The second tap of a double tap on "Upload & create spot" can land on it: not a cancel.
+      // The second tap of a double tap on "Share spot" can land on it: not a cancel.
       fireEvent.click(cancel, { detail: 2 });
       expect(uploads[0]!.options?.signal?.aborted).toBe(false);
     });
@@ -2026,7 +2026,7 @@ describe('UploadPage', () => {
       expect(uploads[1]!.key).toBe(uploads[0]!.key);
       expect(screen.queryByText(/Upload cancelled/)).not.toBeInTheDocument();
       await act(async () => uploads[1]!.resolve(uploadedMedia()));
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       expect(vi.mocked(parkingApi.createParkingSpot).mock.calls[0]![0].description).toBe('Near the gate');
     });
 
@@ -2060,11 +2060,11 @@ describe('UploadPage', () => {
       expect(uploads[0]!.options?.signal?.aborted).toBe(false);
 
       await act(async () => uploads[0]!.resolve(uploadedMedia()));
-      expect(screen.getByText('Creating spot…')).toBeInTheDocument();
+      expect(screen.getByText('Sharing the spot…')).toBeInTheDocument();
       expect(screen.queryByRole('progressbar', { name: 'Uploading photo…' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Cancel upload|Processing/ })).not.toBeInTheDocument();
       await act(async () => created(createdSpot));
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
     });
 
     it('a retry after a lost upload answer sends the same key, and a new photo gets a new one', async () => {
@@ -2090,7 +2090,7 @@ describe('UploadPage', () => {
       await clickNext(user);
       await user.click(submit());
 
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       const keys = vi.mocked(mediaApi.uploadMedia).mock.calls.map((call) => call[1]);
       expect(keys).toHaveLength(3);
       expect(keys[1]).toBe(keys[0]);
@@ -2132,11 +2132,11 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await advanceToReview(user);
 
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       expect(keys).toHaveLength(2);
       expect(keys[1]).toBe(keys[0]);
       expect(committed.size).toBe(1);
@@ -2174,19 +2174,19 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await advanceToReview(user);
 
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
       await clickBack(user);
       await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
       await clickNext(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       await screen.findAllByText(/Your photo was uploaded successfully/);
       await clickBack(user);
       await user.clear(screen.getByLabelText('Description (optional)'));
       await clickNext(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       expect(keys).toHaveLength(3);
       expect(keys[1]).not.toBe(keys[0]);
       expect(keys[2]).toBe(keys[0]);
@@ -2199,14 +2199,14 @@ describe('UploadPage', () => {
       const user = userEvent.setup();
       await advanceToReview(user);
 
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
       expect(await screen.findByText(/Your photo was uploaded successfully/)).toBeInTheDocument();
       await clickBack(user);
       await user.type(screen.getByLabelText('Description (optional)'), 'Near the gate');
       await clickNext(user);
-      await user.click(screen.getByRole('button', { name: 'Upload & create spot' }));
+      await user.click(screen.getByRole('button', { name: 'Share spot' }));
 
-      expect(await screen.findByRole('heading', { name: 'Spot created' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Spot shared' })).toBeInTheDocument();
       expect(keys).toHaveLength(2);
       expect(keys[1]).not.toBe(keys[0]);
     });

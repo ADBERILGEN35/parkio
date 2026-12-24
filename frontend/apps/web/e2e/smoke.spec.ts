@@ -283,9 +283,9 @@ test('auth: forgot password, reset password, then login', async ({ page }) => {
 test('parking: upload image and create spot', async ({ page }) => {
   await login(page);
   await fillCreateSpotWizard(page);
-  await page.getByRole('button', { name: 'Upload & create spot' }).click();
+  await page.getByRole('button', { name: 'Share spot' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Spot created' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spot shared' })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/spots/${SPOT_ID}$`));
 });
 
@@ -306,7 +306,7 @@ for (const viewport of [
     );
     await login(page);
     await fillCreateSpotWizard(page);
-    const share = page.getByRole('button', { name: 'Upload & create spot' });
+    const share = page.getByRole('button', { name: 'Share spot' });
     await share.click();
     await expect(page.getByRole('main').getByRole('alert').first()).toBeVisible();
     await expect(share).toBeEnabled();
@@ -342,7 +342,7 @@ test('parking: a pasted link in the description keeps the review step within the
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  const share = page.getByRole('button', { name: 'Upload & create spot' });
+  const share = page.getByRole('button', { name: 'Share spot' });
   await expect(share).toBeVisible();
   const width = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,

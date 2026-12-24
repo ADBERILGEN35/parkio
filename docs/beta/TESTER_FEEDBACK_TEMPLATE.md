@@ -36,7 +36,7 @@ sentence per field is fine. For bugs, the **traceId + screenshot** are the most 
 - Nearby search returned expected results? (Y/N)
 - Notes:
 
-## Upload & create spot
+## Share a spot
 
 - Photo upload worked? (Y/N)
 - Create spot worked? (Y/N)

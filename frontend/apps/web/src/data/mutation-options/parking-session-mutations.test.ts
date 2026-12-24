@@ -90,6 +90,25 @@ describe('ParkingSession mutation options', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: parkingKeys.sessionHistoryRoot() });
   });
 
+  it.each([
+    ['the end of a record', activeSession, createCompleteParkingSessionMutationOptions, completedSession, null],
+    ['a cancel', activeSession, createCancelParkingSessionMutationOptions, { ...completedSession, status: 'CANCELLED' }, null],
+    ['a new record', null, createStartParkingSessionMutationOptions, activeSession, activeSession],
+  ] as const)('keeps %s when a read that left before it is answered after it', async (_what, before, options, answer, after) => {
+    const client = createTestQueryClient();
+    const queryKey = parkingKeys.activeSession();
+    client.setQueryData(queryKey, before);
+    let answerOldRead!: () => void;
+    const answered = new Promise<void>((resolve) => (answerOldRead = resolve));
+    client.fetchQuery({ queryKey, queryFn: () => answered.then(() => before) }).catch(() => undefined);
+
+    await options(createSdk(), client).onSuccess(answer as ParkingSessionResponse);
+    answerOldRead();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(client.getQueryData(queryKey)).toEqual(after);
+  });
+
   it('does not clear active-session when a terminal call unexpectedly returns ACTIVE', async () => {
     const sdk = createSdk();
     const client = createTestQueryClient();

@@ -885,6 +885,48 @@ test.describe('text at twice its size on a 320 px phone', () => {
         expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
       });
 
+      test('the notice of a map without tiles takes one line, with its explanation behind it', async ({ page, context }) => {
+        // Without a position the page has a message of its own above the cards.
+        await context.grantPermissions(['geolocation']);
+        await context.setGeolocation({ latitude: 38.4192, longitude: 27.1287 });
+        await page.route('**/api/v1/parking/sessions/active', (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              id: '0b8f6c3a-0000-0000-0000-0000000000a1',
+              status: 'ACTIVE',
+              parkingSource: 'MANUAL',
+              startedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+              endedAt: null,
+              latitude: 38.42,
+              longitude: 27.14,
+              estimatedFee: null,
+              lastConfirmedAt: null,
+              completionType: null,
+            }),
+          }),
+        );
+        await page.goto('/map');
+        const notice = page.getByTestId('map-tile-degraded-notice');
+        await expect(notice).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByTestId('active-parking-session-card')).toBeVisible();
+        await fontsLoaded(page);
+        expect((await notice.boundingBox())!.height).toBeLessThan(64);
+        // The room of the running record, which the notice had taken whole in Turkish.
+        const cards = page.getByTestId('map-phone-card-stack').locator('> div');
+        expect((await cards.boundingBox())!.height).toBeGreaterThan(180);
+        const retry = notice.getByRole('button', { name: locale === 'tr' ? 'Tekrar dene' : 'Retry', exact: true });
+        const { width, height } = (await retry.boundingBox())!;
+        expect(Math.min(width, height)).toBeGreaterThanOrEqual(43.5);
+        await retry.click({ trial: true, timeout: 5_000 });
+
+        await notice.locator('summary').press('Enter');
+        await expect(notice.locator('details p')).toBeVisible();
+        expect(await brokenWords(page, '[data-testid="map-tile-degraded-notice"]')).toEqual([]);
+        await retry.click({ trial: true, timeout: 5_000 });
+      });
+
       test('the search field of the map keeps its room beside the buttons', async ({ page }) => {
         await page.goto('/map');
         const overlay = page.getByTestId('map-phone-top-overlay');
@@ -920,6 +962,41 @@ test('the vehicle types keep whole words with text at its normal size at 320 px'
   await fontsLoaded(page);
   await expect(page.getByText('Hatchback')).toBeVisible();
   expect(await brokenWords(page, 'main fieldset label')).toEqual([]);
+});
+
+test('the titles of the notices are read whole with text at its normal size at 320 px', async ({ page }) => {
+  const titles = ['Hesabınızla ilgili inceleme bitti', "We'll end your parking session tomorrow"];
+  await installMocks(page);
+  await page.route(/\/api\/v1\/notifications\/me(\?|$)/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        titles.map((title, index) => ({
+          id: `n${index}`,
+          type: 'SYSTEM',
+          channel: 'IN_APP',
+          title,
+          body: title,
+          status: index ? 'READ' : 'UNREAD',
+          createdAt: '2026-06-11T09:00:00Z',
+          readAt: index ? '2026-06-11T09:05:00Z' : null,
+          metadata: {},
+        })),
+      ),
+    }),
+  );
+  await page.setViewportSize({ width: 320, height: 640 });
+  await login(page);
+  await page.goto('/notifications');
+  const shown = page.locator('main li strong');
+  await expect(shown).toHaveText(titles);
+  await fontsLoaded(page);
+  const cut = await shown.evaluateAll((all) =>
+    all.filter((title) => title.scrollWidth > title.clientWidth + 1).map((title) => title.textContent),
+  );
+  expect(cut).toEqual([]);
+  expect(await brokenWords(page, 'main li strong')).toEqual([]);
 });
 
 test('the button of a password field stays on the line of the field with text at 200 %', async ({ page }) => {

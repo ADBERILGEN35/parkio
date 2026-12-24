@@ -438,6 +438,50 @@ describe('RegisterPage', () => {
     expect(success.mock.calls.map(([message]) => message)).toEqual(told);
   });
 
+  it.each([
+    ['one the form would show at its password', () => HttpResponse.json(apiErrorBody('WEAK_PASSWORD', 'No.'), { status: 400 }), false, 'Registration failed. Please try again.'],
+    ['one of the server', () => new HttpResponse(null, { status: 502 }), false, 'Registration failed. Please try again.'],
+    ['an answer that names no account', () => HttpResponse.json({}), false, /^We could not confirm that your registration went through\. Check your inbox/],
+    ['one that nobody waits for any more', () => new HttpResponse(null, { status: 502 }), true, undefined],
+  ])('tells a failure once the form was left: %s', async (_case, refuse, signedInSince, told) => {
+    const failure = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/auth/register`, async () => {
+        await held;
+        return refuse();
+      }),
+    );
+    const { runtime } = await fillAndSubmit();
+
+    await act(async () => {
+      if (signedInSince) runtime.authStore.getState().setSession('other-access-token', otherDriver);
+      await runtime.router.navigate('/map');
+    });
+    answer();
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(failure.mock.calls).toEqual(told ? [[expect.stringMatching(told)]] : []);
+  });
+
+  it('says that the sign-up may have gone through when its answer never came and the form was left', async () => {
+    const failure = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const runtime = createTestAppRuntime();
+    let giveUp!: () => void;
+    vi.spyOn(runtime.sdk.authApi, 'register').mockReturnValue(
+      new Promise((_resolve, reject) => (giveUp = () => reject(new TimeoutError()))),
+    );
+    await fillAndSubmit({}, runtime);
+
+    await act(() => runtime.router.navigate('/map'));
+    await act(async () => giveUp());
+
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/It may have gone through: check your email/)),
+    );
+  });
+
   // The store keeps the account of a visitor who was suspended, though this page counts them as signed out.
   it('goes on to "check your e-mail" in a tab whose own account was suspended', async () => {
     const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);

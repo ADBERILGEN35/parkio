@@ -78,6 +78,17 @@ test('messages and quiet text are readable', () => {
   }
 });
 
+test('a button that is switched off looks like it, and its text is readable', () => {
+  const [text, background] = ['color', 'background'].map((property) => colour(valueOf('.btn:disabled', property)));
+  assert.ok(contrast(text, background) >= 4.5, `${text} on ${background}: ${contrast(text, background).toFixed(2)}`);
+  assert.notEqual(background, colour(valueOf('.btn-primary', 'background')));
+  assert.equal(valueOf('.btn:disabled', 'pointer-events'), 'none', 'it must not rise under the pointer');
+});
+
+test('an address moves to the next row as a whole', () => {
+  for (const selector of ['.status-note a', '.waitlist-panel .notice a']) assert.equal(valueOf(selector, 'display'), 'inline-block', selector);
+});
+
 test('letters and breakpoints follow the text size the reader chose in the browser', () => {
   assert.deepEqual(css.match(/font-size:[^;}]*\dpx[^;}]*/g) ?? [], []);
   assert.deepEqual(css.match(/@media[^{]*\dpx[^{]*/g) ?? [], []);
@@ -107,6 +118,17 @@ test('the chosen language is marked in Windows contrast themes', () => {
   const block = css.match(/@media \(forced-colors:active\)\{(\.lang-btn\[aria-pressed="true"\]\{[^}]*\})\}/);
   assert.ok(block);
   assert.match(block[1], /background:Highlight/);
+});
+
+test('the sign of a question does not depend on how a browser lays out a summary', () => {
+  // Safari before 14.1 has no flex box there: the sign stood right behind the question.
+  assert.doesNotMatch(rulesOf('.faq summary').join(), /display:/);
+  assert.equal(valueOf('.faq summary', 'position'), 'relative');
+  assert.equal(valueOf('.faq summary:after', 'position'), 'absolute');
+});
+
+test('without the script there are no language buttons, which would do nothing', () => {
+  assert.ok(css.includes('@media (scripting:none){.lang-switch{display:none}}'));
 });
 
 test('small screens have a menu where the row of links is hidden', () => {
