@@ -8,7 +8,8 @@ import java.util.UUID;
  * Local DTO for moderation-service's {@code UserRestored} event (consumed from
  * {@code parkio.moderation.action}). Contracts are duplicated per consumer — never a
  * shared module (ai-context/01, event-contracts.md). {@code caseReason} is the reason code of the moderation
- * case, kept in the audit log; the admin panel's own restores carry none.
+ * case, kept in the audit log; auth-service's own events, the admin panel's restores and the correction of a
+ * refused suspension, carry none.
  */
 public record UserRestoredEvent(
         UUID eventId,

@@ -52,11 +52,12 @@ class LocalizedNotificationCatalogTest {
         assertThat(LocalizedNotificationCatalog.render("spotRejectedPenalty", NotificationLocale.TR, penalty).body())
                 .isEqualTo("Paylaştığınız park yeri bir moderatör tarafından reddedildi. Karar, paylaşımınız sona"
                         + " erdikten sonra uygulandı. Bu nedenle 10 puan düşüldü. Güven puanınız 80 değerinden 70"
-                        + " değerine düştü. Nedenini Yerlerim sayfasında görebilirsiniz.");
+                        + " değerine düştü. Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz"
+                        + " edebilirsiniz.");
         assertThat(LocalizedNotificationCatalog.render("spotRejectedPenalty", NotificationLocale.EN, penalty).body())
                 .isEqualTo("The parking spot you shared was rejected by a moderator. The decision was applied after"
                         + " your share had ended. 10 points were deducted for it. Your trust score went down from 80"
-                        + " to 70. You can see why in My spots.");
+                        + " to 70. You can see the reason in My reports and appeal the decision there.");
 
         NotificationTemplate.RenderedContent account = LocalizedNotificationCatalog.render("moderationPenalty",
                 NotificationLocale.EN, Map.of("points", "25"));
@@ -106,7 +107,10 @@ class LocalizedNotificationCatalogTest {
         assertThat(en.body()).isEqualTo("Congratulations — you reached level 4.");
     }
 
-    /** The owner's rejection notice names the kind of decider; the reason is shown on the owner's spots. */
+    /**
+     * The owner's rejection notice names the kind of decider; the reason is shown on the owner's spots. After an
+     * automatic refusal nothing keeps the owner from sharing the place again (PG-3).
+     */
     @Test
     void spotRejectedRendersTrAndEnPerSource() {
         Map<String, String> ai = Map.of("source", "AI", "reasonCode", "IMAGE_TOO_DARK");
@@ -123,14 +127,30 @@ class LocalizedNotificationCatalogTest {
 
         assertThat(trAi.title()).isEqualTo("Paylaşımınız reddedildi").isEqualTo(trModerator.title());
         assertThat(trAi.body()).isEqualTo("Paylaştığınız park yerinin fotoğrafı otomatik kontrolden geçmediği için"
-                + " park yeri yayınlanmadı. Nedenini Yerlerim sayfasında görebilirsiniz.");
+                + " park yeri yayınlanmadı. Nedenini Yerlerim sayfasında görebilirsiniz."
+                + " Aynı yeri yeni bir fotoğrafla yeniden paylaşabilirsiniz.");
         assertThat(trModerator.body()).isEqualTo("Paylaştığınız park yeri bir moderatör tarafından reddedildi."
                 + " Nedenini Yerlerim sayfasında görebilirsiniz.");
         assertThat(enAi.title()).isEqualTo("Your shared spot was rejected").isEqualTo(enModerator.title());
         assertThat(enAi.body()).isEqualTo("The photo of the parking spot you shared did not pass the automatic check,"
-                + " so the spot was not published. You can see why in My spots.");
+                + " so the spot was not published. You can see why in My spots."
+                + " You can share the same place again with a new photo.");
         assertThat(enModerator.body())
                 .isEqualTo("The parking spot you shared was rejected by a moderator. You can see why in My spots.");
+    }
+
+    /** Only the removal of a published share can be appealed, on the page that shows the moderator's reason (PG-11). */
+    @Test
+    void theRemovalOfAPublishedSpotSaysWhereTheReasonAndTheAppealAre() {
+        Map<String, String> removed = Map.of("source", "MODERATOR", "reasonCode", "MANUAL_MODERATOR_REJECTION",
+                "wasPublished", "true");
+
+        assertThat(LocalizedNotificationCatalog.render("spotRejected", NotificationLocale.TR, removed).body())
+                .isEqualTo("Paylaştığınız park yeri bir moderatör tarafından reddedildi."
+                        + " Gerekçesini Raporlarım sayfasında görebilir, karara oradan itiraz edebilirsiniz.");
+        assertThat(LocalizedNotificationCatalog.render("spotRejected", NotificationLocale.EN, removed).body())
+                .isEqualTo("The parking spot you shared was rejected by a moderator."
+                        + " You can see the reason in My reports and appeal the decision there.");
     }
 
     /** The publication notice is complete before the upload reward arrives and names the points once it has. */

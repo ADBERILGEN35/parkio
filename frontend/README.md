@@ -249,13 +249,15 @@ real browser with deterministic network mocks:
   excluded there and run from their own configs.
 - It is **not** part of `pnpm test`. Vitest is scoped to `src/**`, so it never
   picks up the `.spec.ts` in `e2e/`.
-- Frontend CI runs every mocked spec in `e2e/`. The *Browser regression (e2e)*
-  job runs each suite as its own step: `e2e:regression:desktop` and
-  `e2e:regression:360` (default dev server), `e2e:muni09:desktop`,
-  `e2e:muni09:360` and `e2e:y04a`. Each run goes through
-  `scripts/assert-playwright-report.mjs`, so skipped, flaky or missing tests
-  fail. A failing run keeps its trace, and the job uploads `test-results/`.
-  The other specs have their own steps in the main job.
+- Frontend CI runs every mocked spec in `e2e/`, each suite as its own step of
+  the *Browser regression (e2e, …)* job. The job has three parts that run side by
+  side: `desktop` (`e2e:regression:desktop`, `e2e:muni09:desktop`,
+  `e2e:map-unavailable`, `e2e:y04a`), `360px` (`e2e:regression:360`,
+  `e2e:muni09:360`) and `acceptance` (marketing site, accessibility, routing,
+  profile ownership, CX-F11, service-worker upgrade, auth link language).
+  Skipped, flaky or missing tests fail most suites
+  (`scripts/assert-playwright-report.mjs`), and a failing part uploads
+  `test-results/`. A pull request that changes only phone app files skips the job.
 
 Run it explicitly (one-time browser install on a fresh machine):
 

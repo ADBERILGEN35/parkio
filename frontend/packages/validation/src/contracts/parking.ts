@@ -130,6 +130,8 @@ export const publicSpotResponseSchema = z
     parkingSessionId: uuidSchema.nullable().optional(),
     claimUndoableUntil: instantSchema.nullable().optional(),
     viewerOwnsSpot: z.boolean().nullable().optional(),
+    // An open string too: why an ended spot ended.
+    endReason: z.string().nullable().optional(),
   })
   .strip() satisfies z.ZodType<PublicSpotResponse>;
 

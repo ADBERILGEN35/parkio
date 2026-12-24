@@ -558,11 +558,19 @@ public class UserApplicationService {
         return todayView(preferences.save(preference));
     }
 
-    public List<SmartReturnPromptCandidate> claimDueSmartReturnPrompts(LocalDate promptDate, int limit) {
+    /**
+     * Goes on behind {@code after}, the user a claim handed out last, instead of passing over everyone again who has
+     * the prompt already. Without one, or when that user is gone by now, it begins at the front.
+     */
+    public List<SmartReturnPromptCandidate> claimDueSmartReturnPrompts(LocalDate promptDate, UUID after, int limit) {
         if (limit < 1 || limit > 500) {
             throw new IllegalArgumentException("limit must be between 1 and 500");
         }
-        return preferences.claimDueSmartReturnPrompts(promptDate, limit).stream()
+        UUID afterProfileId = Optional.ofNullable(after)
+                .flatMap(profiles::findByAuthUserId)
+                .map(UserProfile::id)
+                .orElse(null);
+        return preferences.claimDueSmartReturnPrompts(promptDate, afterProfileId, limit).stream()
                 .map(preference -> {
                     preference.markPromptSent(promptDate);
                     UserPreference saved = preferences.save(preference);

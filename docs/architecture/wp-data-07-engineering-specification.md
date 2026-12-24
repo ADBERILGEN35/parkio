@@ -200,6 +200,10 @@ Suppression requires **all** of:
 
 IZELMAN pairs remain **unsupported** for presentation suppression.
 
+**Changed 2026-12-24:** İZELMAN's lists are published since, so the rule also compares **IZELMAN <-> OSM**, applies to
+the public Explore list and takes the municipality for İZELMAN's operator name. İZUM and İZELMAN's lists are paired by
+a reviewed list only. The current contract is in `wp-data-12-engineering-specification.md`, section 4.
+
 ### Positive evidence (normative sketch)
 
 A safe combination must include close compatible geometry **plus** at least one
@@ -321,7 +325,7 @@ Required:
 | `parkio.municipal.discovery.duplicate-presentation-enabled` | `true` (DATA-WP-12; prod pins false) | Master switch |
 | `parkio.municipal.discovery.duplicate-radius-meters` | impl-locked small constant | Comparison geography bound |
 | `parkio.municipal.discovery.overfetch-factor` (optional) | impl-locked (~2) | Bounded refill |
-| `parkio.municipal.discovery.supported-pairs` (optional) | `IZUM_OSM` only | Allowlist |
+| `parkio.municipal.discovery.supported-pairs` (optional) | `IZUM_OSM`, `IZELMAN_OSM` (since 2026-12-24) | Allowlist |
 
 Requirements:
 
@@ -536,7 +540,7 @@ to force suppression.
 | Reviewed-linking enablement | Product + later DATA package | 0 eligible; policy gate |
 | Provenance publication UX | Product/frontend | Flag exists; not required |
 | Izmir admin boundary polygon | Ops/geo/legal | External license |
-| IZELMAN publication / IZELMAN pairs | Legal/freshness/product | Unsupported here |
+| IZELMAN publication / IZELMAN pairs | Legal/freshness/product | Unsupported here; added 2026-12-24 (section 9) |
 | Spot-facility fusion / ranking | Unsupported invention | No DATA roadmap mandate |
 | Prom recovery increase() quirk | Ops/backlog | Not 07 prerequisite |
 | Disk near 12 GiB | Ops hygiene | Preflight enforces |

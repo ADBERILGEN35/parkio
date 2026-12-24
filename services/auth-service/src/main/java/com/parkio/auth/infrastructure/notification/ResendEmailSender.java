@@ -7,11 +7,16 @@ import com.parkio.auth.application.port.AccountExistsNoticeSender;
 import com.parkio.auth.application.port.EmailVerificationSender;
 import com.parkio.auth.application.port.PasswordResetEmailSender;
 import com.parkio.auth.domain.EmailLocale;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import javax.net.ssl.SSLHandshakeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -104,35 +109,34 @@ public class ResendEmailSender
 
     @Override
     public void sendResetLink(String recipientEmail, String rawToken, EmailLocale locale) {
-        if (isPriv001aSyntheticEmail(recipientEmail)) {
-            log.info(
-                    "Skipping Resend for PRIV-001A synthetic principal; template=password_reset, emailRef={}",
-                    emailRef(recipientEmail));
-            return;
-        }
-        String link = AuthTransactionalEmailTemplates.pageUrl(resetUrl, rawToken, locale);
-        AuthTransactionalEmailTemplates.Copy copy = AuthTransactionalEmailTemplates.passwordReset(locale, link);
-        send(
-                "password_reset",
-                recipientEmail,
-                rawToken,
-                copy.subject(),
-                AuthTransactionalEmailTemplates.renderText(copy),
-                AuthTransactionalEmailTemplates.renderHtml(copy));
+        sendPasswordLink(recipientEmail, rawToken, locale, false, Duration.ZERO);
     }
 
     @Override
     public void sendFinishRegistrationLink(String recipientEmail, String rawToken, EmailLocale locale) {
+        sendPasswordLink(recipientEmail, rawToken, locale, true, Duration.ZERO);
+    }
+
+    @Override
+    public void sendLastLinkForNow(String recipientEmail, String rawToken, EmailLocale locale,
+                                   boolean finishRegistration, Duration validFor) {
+        sendPasswordLink(recipientEmail, rawToken, locale, finishRegistration, validFor);
+    }
+
+    private void sendPasswordLink(String recipientEmail, String rawToken, EmailLocale locale,
+                                  boolean finishRegistration, Duration untilNextMail) {
+        String template = finishRegistration ? "finish_registration" : "password_reset";
         if (isPriv001aSyntheticEmail(recipientEmail)) {
-            log.info(
-                    "Skipping Resend for PRIV-001A synthetic principal; template=finish_registration, emailRef={}",
-                    emailRef(recipientEmail));
+            log.info("Skipping Resend for PRIV-001A synthetic principal; template={}, emailRef={}",
+                    template, emailRef(recipientEmail));
             return;
         }
         String link = AuthTransactionalEmailTemplates.pageUrl(resetUrl, rawToken, locale);
-        AuthTransactionalEmailTemplates.Copy copy = AuthTransactionalEmailTemplates.finishRegistration(locale, link);
+        AuthTransactionalEmailTemplates.Copy copy = finishRegistration
+                ? AuthTransactionalEmailTemplates.finishRegistration(locale, link, untilNextMail)
+                : AuthTransactionalEmailTemplates.passwordReset(locale, link, untilNextMail);
         send(
-                "finish_registration",
+                template,
                 recipientEmail,
                 rawToken,
                 copy.subject(),
@@ -190,9 +194,21 @@ public class ResendEmailSender
             metrics.emailFailed();
             log.warn("Transactional email failed; provider=resend, template={}, emailRef={}, exception={}",
                     template, emailRef(recipientEmail), ex.getClass().getSimpleName());
+            if (hadNoConnection(ex)) {
+                throw EmailDeliveryException.notConnected("No connection to Resend", ex);
+            }
             // No answer was read (time-out, broken connection): the provider may have taken the message.
             throw new EmailDeliveryException("Resend transactional email delivery failed", ex);
         }
+    }
+
+    /** The request was never sent. A connection that takes too long is a time-out here, which can also come later. */
+    private static boolean hadNoConnection(RestClientException ex) {
+        Throwable cause = ex.getCause();
+        return cause instanceof ConnectException
+                || cause instanceof NoRouteToHostException
+                || cause instanceof UnknownHostException
+                || cause instanceof SSLHandshakeException;
     }
 
     /**

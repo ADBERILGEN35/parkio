@@ -24,12 +24,18 @@ import org.springframework.stereotype.Component;
  *
  * <p>The outbox and inbox purges likewise drain up to {@code max-batches-per-run} batches per tick:
  * one batch an hour fell behind any inflow above one batch an hour, and the tables grew without bound.
+ *
+ * <p>The claims of community spots ({@code parking_spot_claims}) go after {@link #SPOT_CLAIM_RETENTION}, always:
+ * nothing reads an older one, and they say who took which spot when.
  */
 @Component
 @EnableScheduling
 public class RetentionCleanupJob {
 
     private static final Logger log = LoggerFactory.getLogger(RetentionCleanupJob.class);
+
+    /** Longer than the 24 hours the claim limits look back, and than any spot given back stays listed. */
+    static final Duration SPOT_CLAIM_RETENTION = Duration.ofDays(2);
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -141,11 +147,13 @@ public class RetentionCleanupJob {
         int inbox = cleanupInboxBounded();
         int searchLogs = cleanupSearchLogsBounded();
         int viewLogs = cleanupViewLogsBounded();
-        if (outbox + inbox + searchLogs + viewLogs > 0) {
+        int spotClaims = drain(this::cleanupSpotClaims, maxBatchesPerRun);
+        if (outbox + inbox + searchLogs + viewLogs + spotClaims > 0) {
             // Counts only: the operator can see that the cleanup is active and how fast a backlog drains.
             log.info(
-                    "Retention cleanup deleted rows; outbox={}, inbox={}, searchLogs={}, viewLogs={}, batchSize={}, maxBatches={}, locationLogMaxBatches={}",
-                    outbox, inbox, searchLogs, viewLogs, batchSize, maxBatchesPerRun, locationLogMaxBatchesPerRun);
+                    "Retention cleanup deleted rows; outbox={}, inbox={}, searchLogs={}, viewLogs={}, spotClaims={}, batchSize={}, maxBatches={}, locationLogMaxBatches={}",
+                    outbox, inbox, searchLogs, viewLogs, spotClaims, batchSize, maxBatchesPerRun,
+                    locationLogMaxBatchesPerRun);
         }
     }
 
@@ -242,6 +250,20 @@ public class RetentionCleanupJob {
                     SELECT id FROM parking_spot_view_logs
                     WHERE created_at < ?
                     ORDER BY created_at
+                    LIMIT ?
+                )
+                """, Timestamp.from(cutoff), batchSize);
+    }
+
+    /** Claims of community spots (claimer id, spot id) older than {@link #SPOT_CLAIM_RETENTION}. */
+    public int cleanupSpotClaims() {
+        Instant cutoff = clock.instant().minus(SPOT_CLAIM_RETENTION);
+        return jdbc.update("""
+                DELETE FROM parking_spot_claims
+                WHERE id IN (
+                    SELECT id FROM parking_spot_claims
+                    WHERE claimed_at < ?
+                    ORDER BY claimed_at
                     LIMIT ?
                 )
                 """, Timestamp.from(cutoff), batchSize);

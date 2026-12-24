@@ -3,9 +3,12 @@ package com.parkio.auth.presentation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.parkio.auth.application.LoginFailureTracker;
@@ -22,6 +25,7 @@ import com.parkio.auth.infrastructure.notification.EmailDeliveryException;
 import com.parkio.auth.infrastructure.persistence.entity.RoleEntity;
 import com.parkio.auth.infrastructure.persistence.jpa.RoleJpaRepository;
 import com.parkio.auth.application.AuthApplicationService;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +35,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -149,6 +155,41 @@ class PublicEmailDeliveryEnumerationHttpTest {
         assertUniformForgot(unknown);
     }
 
+    /**
+     * Without its store nobody can tell whether an address had a mail a moment ago, so none is sent. The answer says
+     * so instead of promising one, and is the same for every address.
+     */
+    @Test
+    void everyAddressIsToldThatNoMailGoesOutWhileTheCooldownStoreIsAwayOrFull() throws Exception {
+        String pending = "pending-away-" + UUID.randomUUID() + "@example.com";
+        String verified = "verified-away-" + UUID.randomUUID() + "@example.com";
+        String unknown = "unknown-away-" + UUID.randomUUID() + "@example.com";
+        authService.register(new RegisterCommand(pending, PASSWORD));
+        registerAndVerify(verified);
+        clearInvocations(emailVerificationSender);
+        when(passwordResetLimiter.tryAcquire(anyString()))
+                .thenThrow(new RedisConnectionFailureException("Unable to connect to Redis"));
+        when(verificationResendLimiter.tryAcquire(anyString()))
+                .thenThrow(new RedisSystemException("OOM command not allowed", null));
+
+        for (String email : List.of(pending, verified, unknown)) {
+            for (String request : List.of("forgot-password", "resend-verification")) {
+                mockMvc.perform(post("/api/v1/auth/" + request)
+                                .header("X-Gateway-Auth", GATEWAY_SECRET)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"email":"%s","locale":"en"}
+                                        """.formatted(email)))
+                        .andExpect(status().isServiceUnavailable())
+                        .andExpect(jsonPath("$.code").value("EMAIL_DELIVERY_UNAVAILABLE"))
+                        .andExpect(jsonPath("$.message").value(
+                                "Email delivery is temporarily unavailable. Please try again later."));
+            }
+        }
+        drainRecoveryDispatch();
+        verifyNoInteractions(emailVerificationSender, passwordResetEmailSender);
+    }
+
     /** The account is stored before the e-mail goes out; the link can be requested again. */
     @Test
     void registerAnswersCreatedWhenTheVerificationEmailCannotBeDelivered() throws Exception {
@@ -192,7 +233,7 @@ class PublicEmailDeliveryEnumerationHttpTest {
         String token = lastVerificationToken.get();
         assertThat(token).isNotBlank();
         authService.verifyEmail(new VerifyEmailCommand(token));
-        org.mockito.Mockito.clearInvocations(emailVerificationSender);
+        clearInvocations(emailVerificationSender);
         lastVerificationToken.set(null);
         org.mockito.Mockito.doAnswer(invocation -> {
             lastVerificationToken.set(invocation.getArgument(1));

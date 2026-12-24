@@ -3,6 +3,7 @@ package com.parkio.auth.infrastructure.notification;
 import com.parkio.auth.domain.EmailLocale;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 /**
  * Branded TR/EN transactional email bodies for auth-service.
@@ -20,11 +21,12 @@ final class AuthTransactionalEmailTemplates {
         // TTL copy must match parkio.security.email-verification.token-ttl default PT24H.
         if (locale == EmailLocale.EN) {
             return new Copy(
+                    locale.code(),
                     "Verify your Parkio application account",
                     "Verify your Parkio application account",
                     "Application account verification",
                     "This email verifies the email address for your Parkio application account — not a waitlist signup.",
-                    "Open the page and complete verification to activate sign-in. This link expires in 24 hours. Link previews do not verify automatically.",
+                    "Open the page and complete verification to activate sign-in. This link expires in 24 hours.",
                     "Verify application account",
                     "Or open this verification page:",
                     "If you did not create a Parkio application account, ignore this email.",
@@ -32,11 +34,12 @@ final class AuthTransactionalEmailTemplates {
                     verifyUrl);
         }
         return new Copy(
+                locale.code(),
                 "Parkio uygulama hesabınızı doğrulayın",
                 "Parkio uygulama hesabınızı doğrulayın",
                 "Uygulama hesabı doğrulama",
                 "Bu e-posta, Parkio uygulama hesabınızın e-posta adresini doğrular — bekleme listesi kaydı değildir.",
-                "Giriş yapabilmek için sayfadaki doğrulamayı tamamlayın. Bu bağlantının süresi 24 saat içinde dolar. Bağlantı önizlemeleri otomatik doğrulamaz.",
+                "Giriş yapabilmek için sayfadaki doğrulamayı tamamlayın. Bu bağlantının süresi 24 saat içinde dolar.",
                 "Uygulama hesabını doğrula",
                 "Ya da bu doğrulama sayfasını açın:",
                 "Parkio uygulama hesabı oluşturmadıysanız bu e-postayı yok sayın.",
@@ -44,15 +47,18 @@ final class AuthTransactionalEmailTemplates {
                 verifyUrl);
     }
 
-    static Copy passwordReset(EmailLocale locale, String resetUrl) {
+    /** @param untilNextMail zero, or for how long this is the last mail to the address: its link lives until then */
+    static Copy passwordReset(EmailLocale locale, String resetUrl, Duration untilNextMail) {
         // TTL copy must match parkio.security.password-reset.token-ttl default PT1H.
         if (locale == EmailLocale.EN) {
             return new Copy(
+                    locale.code(),
                     "Reset your Parkio password",
                     "Reset your Parkio password",
                     "Password reset",
                     "We received a request to reset the password for your Parkio application account.",
-                    "Choose a new password on the page. This link expires in 1 hour for your security.",
+                    "Choose a new password on the page. "
+                            + linkLife(locale, untilNextMail, "This link expires in 1 hour for your security."),
                     "Reset password",
                     "Or open this password reset page:",
                     "If you did not request a password reset, ignore this email.",
@@ -60,11 +66,13 @@ final class AuthTransactionalEmailTemplates {
                     resetUrl);
         }
         return new Copy(
+                locale.code(),
                 "Parkio şifrenizi sıfırlayın",
                 "Parkio şifrenizi sıfırlayın",
                 "Şifre sıfırlama",
                 "Parkio uygulama hesabınız için bir şifre sıfırlama isteği aldık.",
-                "Sayfada yeni bir şifre seçin. Güvenliğiniz için bu bağlantının süresi 1 saat içinde dolar.",
+                "Sayfada yeni bir şifre seçin. "
+                        + linkLife(locale, untilNextMail, "Güvenliğiniz için bu bağlantının süresi 1 saat içinde dolar."),
                 "Şifreyi sıfırla",
                 "Ya da bu şifre sıfırlama sayfasını açın:",
                 "Şifre sıfırlama talebinde bulunmadıysanız bu e-postayı yok sayın.",
@@ -75,16 +83,20 @@ final class AuthTransactionalEmailTemplates {
     /**
      * D-D3 amendment (b, c): an unverified account that was registered again with another password keeps no
      * password; the mailbox owner finishes the registration by choosing one. The link is a password-reset link.
+     *
+     * @param untilNextMail as in {@link #passwordReset}
      */
-    static Copy finishRegistration(EmailLocale locale, String resetUrl) {
+    static Copy finishRegistration(EmailLocale locale, String resetUrl, Duration untilNextMail) {
         // TTL copy must match parkio.security.password-reset.token-ttl default PT1H.
         if (locale == EmailLocale.EN) {
             return new Copy(
+                    locale.code(),
                     "Finish your Parkio registration: choose a password",
                     "Finish your registration: choose a password",
                     "Application account registration",
                     "Someone, perhaps you, registered a Parkio application account with this email address. To keep the account safe, it has no password until the owner of this mailbox chooses one.",
-                    "Choose a password on the page to finish your registration and confirm this address. This link expires in 1 hour; you can ask for a new one with \"Forgot password\" on the sign-in page.",
+                    "Choose a password on the page to finish your registration and confirm this address. "
+                            + linkLife(locale, untilNextMail, "This link expires in 1 hour; you can ask for a new one with \"Forgot password\" on the sign-in page."),
                     "Choose a password",
                     "Or open this page:",
                     "If you did not register with Parkio, ignore this email: without a password chosen here, nobody can sign in to this account.",
@@ -92,16 +104,32 @@ final class AuthTransactionalEmailTemplates {
                     resetUrl);
         }
         return new Copy(
+                locale.code(),
                 "Parkio kaydınızı tamamlayın: bir şifre belirleyin",
                 "Kaydınızı tamamlayın: bir şifre belirleyin",
                 "Uygulama hesabı kaydı",
                 "Biri, belki siz, bu e-posta adresiyle bir Parkio uygulama hesabı oluşturdu. Hesabın güvenliği için bu e-posta kutusunun sahibi bir şifre belirleyene kadar hesapta şifre yok.",
-                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre belirleyin. Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.",
+                "Kaydınızı tamamlamak ve bu adresi doğrulamak için sayfada bir şifre belirleyin. "
+                        + linkLife(locale, untilNextMail, "Bu bağlantının süresi 1 saat içinde dolar; giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz."),
                 "Şifre belirle",
                 "Ya da bu sayfayı açın:",
                 "Parkio'ya kayıt olmadıysanız bu e-postayı yok sayın: burada bir şifre belirlenmeden kimse bu hesaba giriş yapamaz.",
                 "Parkio · parkio.dev · Yanıt: info@parkio.dev",
                 resetUrl);
+    }
+
+    /** The hours are rounded down, so that the mail never promises more than the link keeps. */
+    private static String linkLife(EmailLocale locale, Duration untilNextMail, String usualLife) {
+        long hours = untilNextMail.toHours();
+        if (hours == 0) {
+            return usualLife;
+        }
+        return locale == EmailLocale.EN
+                ? "We cannot send more emails to this address for now, so this link works for " + hours
+                        + (hours == 1 ? " hour" : " hours")
+                        + ". After that you can ask for a new one with \"Forgot password\" on the sign-in page."
+                : "Bu adrese şimdilik başka e-posta gönderemiyoruz; bu yüzden bu bağlantı " + hours
+                        + " saat geçerlidir. Sonra giriş sayfasındaki \"Şifremi unuttum\" ile yenisini isteyebilirsiniz.";
     }
 
     /**
@@ -111,6 +139,7 @@ final class AuthTransactionalEmailTemplates {
     static Copy accountExists(EmailLocale locale) {
         if (locale == EmailLocale.EN) {
             return new Copy(
+                    locale.code(),
                     "You already have a Parkio application account",
                     "You already have a Parkio application account",
                     "Registration attempt",
@@ -123,6 +152,7 @@ final class AuthTransactionalEmailTemplates {
                     null);
         }
         return new Copy(
+                locale.code(),
                 "Zaten bir Parkio uygulama hesabınız var",
                 "Zaten bir Parkio uygulama hesabınız var",
                 "Kayıt denemesi",
@@ -153,8 +183,13 @@ final class AuthTransactionalEmailTemplates {
 
     static String renderHtml(Copy copy) {
         StringBuilder html = new StringBuilder();
-        html.append("<!DOCTYPE html><html><body style=\"margin:0;padding:0;background:#f4f7fb;\">");
-        html.append("<div style=\"font-family:Segoe UI,Helvetica,Arial,sans-serif;line-height:1.55;color:#0b1730;")
+        html.append("<!DOCTYPE html><html lang=\"").append(copy.lang())
+                .append("\"><head><meta charset=\"utf-8\"><title>")
+                .append(escapeHtml(copy.subject()))
+                .append("</title></head><body style=\"margin:0;padding:0;background:#f4f7fb;\">");
+        // Again on the content: many mail programs keep only what is inside the body.
+        html.append("<div lang=\"").append(copy.lang())
+                .append("\" style=\"font-family:Segoe UI,Helvetica,Arial,sans-serif;line-height:1.55;color:#0b1730;")
                 .append("max-width:560px;margin:0 auto;padding:28px 20px;background:#ffffff;\">");
         html.append("<div style=\"margin:0 0 20px\">")
                 .append("<img src=\"")
@@ -162,8 +197,7 @@ final class AuthTransactionalEmailTemplates {
                 .append("\" alt=\"Parkio\" width=\"48\" height=\"48\" ")
                 .append("style=\"display:block;border:0;border-radius:12px;\">")
                 .append("</div>");
-        html.append("<p style=\"margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.04em;")
-                .append("text-transform:uppercase;color:")
+        html.append("<p style=\"margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.04em;color:")
                 .append(BRAND_BLUE)
                 .append("\">")
                 .append(escapeHtml(copy.preheader()))
@@ -189,7 +223,7 @@ final class AuthTransactionalEmailTemplates {
                     .append("border-radius:10px;font-weight:700\">")
                     .append(escapeHtml(copy.cta()))
                     .append("</a></p>");
-            html.append("<p style=\"margin:0 0 16px;font-size:13px;color:#8490a3\">")
+            html.append("<p style=\"margin:0 0 16px;font-size:13px;color:#52627b\">")
                     .append(escapeHtml(copy.fallbackIntro()))
                     .append("<br><a href=\"")
                     .append(escapeHtml(copy.actionUrl()))
@@ -199,11 +233,11 @@ final class AuthTransactionalEmailTemplates {
                     .append(escapeHtml(copy.actionUrl()))
                     .append("</a></p>");
         }
-        html.append("<p style=\"margin:0 0 18px;font-size:13px;color:#8490a3\">")
+        html.append("<p style=\"margin:0 0 18px;font-size:13px;color:#52627b\">")
                 .append(escapeHtml(copy.ignoreNote()))
                 .append("</p>");
         html.append("<p style=\"margin:24px 0 0;padding-top:16px;border-top:1px solid #edf1f5;")
-                .append("font-size:12px;color:#8490a3\">")
+                .append("font-size:12px;color:#52627b\">")
                 .append(escapeHtml(copy.footer()))
                 .append("</p>");
         html.append("</div></body></html>");
@@ -234,6 +268,7 @@ final class AuthTransactionalEmailTemplates {
     }
 
     record Copy(
+            String lang,
             String subject,
             String heading,
             String preheader,

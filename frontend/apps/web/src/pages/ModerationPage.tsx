@@ -53,7 +53,7 @@ import { Link } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { useAuthStore } from '@/auth/store';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
-import { isFocusLost, moveLostFocus } from '@/components/routeFocus';
+import { focusPageContent, isFocusLost, moveLostFocus } from '@/components/routeFocus';
 import { ProductCardButton } from '@/components/product/ProductCard';
 import { SpotRejectionPanel } from '@/components/product/SpotRejectionPanel';
 import { useSpotMediaAccessUrlQuery } from '@/data/hooks/useParkingQueries';
@@ -82,7 +82,14 @@ import {
   ReportsWithoutCaseCard,
   type OwnCase,
 } from './ModerationPage.reports';
+import { useScrollToNamedSection, useSectionHeading } from './ModerationPage.sections';
 import { AdminConfirmDialog } from './admin/AdminConfirmDialog';
+import {
+  OpenSharerCaseButton,
+  SharerCaseDialog,
+  SharerCasesSection,
+  type SharerCaseOrigin,
+} from './ModerationPage.sharer';
 
 const CASE_STATUS_TONE: Record<ModerationStatus, BadgeTone> = {
   OPEN: 'primary',
@@ -120,6 +127,10 @@ const SPOT_REVIEW_FINAL_STRETCH_MS = 2 * 60_000;
 /** Below this, `formatRemaining` (whole minutes) would already say "expired". */
 const MINUTE_MS = 60_000;
 
+/** The heading of a list that a link can name: scrolled to, it stands clear of the fixed navigation. */
+const SECTION_HEADING_CLASS =
+  'm-0 scroll-mt-[calc(var(--parkio-desktop-nav-height)+1rem)] text-title-lg text-on-surface';
+
 const SELECT_CLASS =
   'max-w-full rounded-lg border border-control-border bg-surface px-md py-sm text-body-md text-on-surface shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary';
 const TEXTAREA_CLASS =
@@ -147,6 +158,7 @@ export function ModerationPage() {
   const selectCase = (caseId: string) => setSelected({ caseId });
   const detailRef = useRef<HTMLDivElement>(null);
   const detailLabelId = useId();
+  useScrollToNamedSection();
 
   // The detail sits beside a long list on a wide screen and after it on a phone: bring it into
   // view and move focus there, so the selection visibly (and audibly) opens the case.
@@ -157,10 +169,20 @@ export function ModerationPage() {
     detail.focus({ preventScroll: true });
   }, [selected]);
 
+  // Held by the page, not by the row it was asked from: a colleague's decision can take that row away.
+  const [sharerStep, setSharerStep] = useState<SharerCaseOrigin | null>(null);
+  // Closed without a case, and the button that asked for it has gone: the keyboard starts at the top.
+  useEffect(() => {
+    if (!sharerStep) return undefined;
+    return () => {
+      if (isFocusLost()) focusPageContent();
+    };
+  }, [sharerStep]);
+
   return (
     <PageShell title={t('title')}>
       <div className="flex flex-col gap-lg">
-        <SpotReviewQueueCard />
+        <SpotReviewQueueCard onAskSharerCase={setSharerStep} />
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-3 lg:items-start">
           <div className="lg:col-span-1">
             <CasesCard selectedCaseId={selectedCaseId} onSelect={selectCase} />
@@ -177,7 +199,12 @@ export function ModerationPage() {
             </span>
             {selectedCaseId ? (
               // Keyed by case: the form, a typed note and the last result belong to one case only.
-              <CaseDetailCard key={selectedCaseId} caseId={selectedCaseId} />
+              <CaseDetailCard
+                key={selectedCaseId}
+                caseId={selectedCaseId}
+                onOpenCase={selectCase}
+                onAskSharerCase={setSharerStep}
+              />
             ) : (
               <Card title={t('detail.title')}>
                 <EmptyState
@@ -192,6 +219,9 @@ export function ModerationPage() {
         <AppealsCard onOpenCase={selectCase} />
         <ReportsWithoutCaseCard />
       </div>
+      {sharerStep ? (
+        <SharerCaseDialog from={sharerStep} onClose={() => setSharerStep(null)} onOpenCase={selectCase} />
+      ) : null}
     </PageShell>
   );
 }
@@ -257,10 +287,14 @@ function useReviewTimeLeft({ item, receivedAt }: QueuedReview): {
  * with its real age (time since it was submitted) and the time left before an approval stops
  * publishing it. A decision is recorded on a moderation case, so it is audited like any other.
  */
-function SpotReviewQueueCard() {
+function SpotReviewQueueCard({
+  onAskSharerCase,
+}: {
+  onAskSharerCase: (from: SharerCaseOrigin) => void;
+}) {
   const { parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
-  const headingId = useId();
+  const heading = useSectionHeading('spot-reviews');
   // parking-service applies a decision asynchronously, so a decided spot can come back in the
   // next fetch for a moment: it stays hidden here instead of offering a second decision.
   const [decidedSpotIds, setDecidedSpotIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -308,7 +342,7 @@ function SpotReviewQueueCard() {
   return (
     <Card>
       <div className="mb-md flex flex-col gap-xs">
-        <h2 ref={headingRef} id={headingId} className="m-0 text-title-lg text-on-surface">
+        <h2 ref={headingRef} {...heading} className={SECTION_HEADING_CLASS}>
           {t('spotReviews.title')}
         </h2>
         <p className="m-0 text-body-md text-on-surface-variant">{t('spotReviews.description')}</p>
@@ -339,13 +373,14 @@ function SpotReviewQueueCard() {
               description={t('spotReviews.emptyDescription')}
             />
           ) : (
-            <ul ref={listRef} aria-labelledby={headingId} className="m-0 flex list-none flex-col gap-sm p-0">
+            <ul ref={listRef} aria-labelledby={heading.id} className="m-0 flex list-none flex-col gap-sm p-0">
               {waiting.map((queued) => (
                 <SpotReviewItem
                   key={queued.item.id}
                   queued={queued}
                   onDecided={() => hideDecided(queued.item.id)}
                   onReviewOver={() => updateConflicted((next) => next.set(queued.item.id, queued))}
+                  onAskSharerCase={() => onAskSharerCase({ spotId: queued.item.id })}
                   onDismiss={() => {
                     updateConflicted((next) => next.delete(queued.item.id));
                     hideDecided(queued.item.id);
@@ -388,11 +423,13 @@ function SpotReviewItem({
   queued,
   onDecided,
   onReviewOver,
+  onAskSharerCase,
   onDismiss,
 }: {
   queued: QueuedReview;
   onDecided: () => void;
   onReviewOver: () => void;
+  onAskSharerCase: () => void;
   onDismiss: () => void;
 }) {
   const { item } = queued;
@@ -618,6 +655,7 @@ function SpotReviewItem({
             <Icon name="cancel" className="text-[1rem] leading-none" />
             {t('spotReviews.reject')}
           </Button>
+          {ownSpot ? null : <OpenSharerCaseButton onClick={onAskSharerCase} />}
         </div>
         {decideMutation.isError ? (
           <FriendlyApiErrorMessage
@@ -794,11 +832,14 @@ function CasesCard({
     (paging, signal) => moderationApi.getModerationCases(statusFilter || undefined, paging, { signal }),
   );
   const { query, rows } = list;
+  const heading = useSectionHeading('cases');
 
   return (
     <Card>
       <div className="mb-md flex flex-col gap-sm">
-        <h2 className="m-0 text-title-lg text-on-surface">{t('cases.title')}</h2>
+        <h2 {...heading} className={SECTION_HEADING_CLASS}>
+          {t('cases.title')}
+        </h2>
         <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
           {t('cases.filterByStatus')}
           <select
@@ -932,7 +973,15 @@ function CaseListItem({
   );
 }
 
-function CaseDetailCard({ caseId }: { caseId: string }) {
+function CaseDetailCard({
+  caseId,
+  onOpenCase,
+  onAskSharerCase,
+}: {
+  caseId: string;
+  onOpenCase: (caseId: string) => void;
+  onAskSharerCase: (from: SharerCaseOrigin) => void;
+}) {
   const { moderationApi, parkingApi } = useParkioSdk();
   const { t } = useTranslation('moderation');
   const queryClient = useQueryClient();
@@ -1215,6 +1264,14 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
         <CaseReportsSection caseId={moderationCase.id} onOwnCase={noteOwnCase} />
 
+        {hasAdminRole(roles) && ownCase === null ? (
+          <SharerCasesSection
+            moderationCase={moderationCase}
+            onAsk={() => onAskSharerCase({ caseId })}
+            onOpenCase={onOpenCase}
+          />
+        ) : null}
+
         <SpotRejectionPanel rejection={spotQuery.data?.rejection} status={spotQuery.data?.status} />
 
         {terminal ? (
@@ -1345,6 +1402,9 @@ function CaseDetailCard({ caseId }: { caseId: string }) {
 
                 <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
                   {t('detail.noteOptional')}
+                  <span className="text-label-sm font-normal text-on-surface-variant">
+                    {t('detail.noteHint')}
+                  </span>
                   <textarea
                     rows={3}
                     maxLength={DECISION_NOTE_MAX_LENGTH}
@@ -1428,6 +1488,7 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
       moderationApi.getModerationAppeals({ status: statusFilter || undefined, ...paging }, { signal }),
   );
   const { query, rows } = list;
+  const heading = useSectionHeading('appeals');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const followAnswered = useAnsweredRowFocus(
     (rows ?? []).map((appeal) => appeal.id),
@@ -1438,7 +1499,7 @@ function AppealsCard({ onOpenCase }: { onOpenCase: (caseId: string) => void }) {
 
   return (
     <Card>
-      <h2 ref={headingRef} className="m-0 mb-md text-title-lg text-on-surface">
+      <h2 ref={headingRef} {...heading} className={`${SECTION_HEADING_CLASS} mb-md`}>
         {t('appeals.title')}
       </h2>
       <label className="mb-md flex max-w-xs flex-col gap-xs text-label-sm text-on-surface-variant">
@@ -1729,8 +1790,9 @@ function ResolveAppealForm({
           </p>
         ) : null}
 
-        <label className="flex flex-col gap-xs text-label-sm text-on-surface-variant">
+        <label className="flex flex-col gap-xs text-label-md font-semibold text-on-surface">
           {t('appeals.resolutionNoteOptional')}
+          <span className="text-label-sm font-normal text-on-surface-variant">{t('appeals.noteHint')}</span>
           <textarea
             rows={2}
             maxLength={DECISION_NOTE_MAX_LENGTH}
