@@ -25,6 +25,7 @@
     "undoUntil": "Marked it by mistake? Cancel before {{time}} and the spot opens again.",
     "spotReopened": "Parking record cancelled. The spot is open again.",
     "spotStaysTaken": "Parking record cancelled. The spot stays taken.",
+    "leftTooLate": "Parking session finished. The time to undo was over, so the spot stays taken.",
     "ended": "Your parking session has ended."
   },
   "justLeft": {

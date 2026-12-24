@@ -434,14 +434,17 @@ function decisionNotificationAction(
 
 interface FollowUp {
   type: 'SYSTEM' | 'WARNING';
+  /** Where it leads when the server names no page. */
   fallback: string;
+  /** The server names another page, the one that installed phones know: this one leads to `fallback` all the same. */
+  ownPage?: true;
   icon: string;
   labelKey: string;
 }
 
 /**
  * Rows that lead somewhere else: a share that was published or was not, a claim of the user's spot
- * taken back, a decision and its appeal, a session to confirm.
+ * taken back, a decision and its appeal, lost points, a session to confirm.
  */
 const FOLLOW_UPS: Readonly<Record<string, FollowUp>> = {
   spotPublished: { type: 'SYSTEM', fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
@@ -460,6 +463,13 @@ const FOLLOW_UPS: Readonly<Record<string, FollowUp>> = {
   },
   spotClaimUndone: { type: 'SYSTEM', fallback: '/my-spots', icon: 'local_parking', labelKey: 'mySpots.openSpot' },
   moderationPenalty: { type: 'WARNING', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
+  pointsDeducted: {
+    type: 'WARNING',
+    fallback: '/gamification',
+    ownPage: true,
+    icon: 'history',
+    labelKey: 'notifications.openPointHistory',
+  },
   appealAccepted: { type: 'SYSTEM', fallback: '/reports', icon: 'balance', labelKey: 'notifications.viewDecision' },
   appealAcceptedNotRestored: {
     type: 'SYSTEM',
@@ -480,7 +490,7 @@ function followUpNotificationAction(
   const followUp = FOLLOW_UPS[notification.metadata?.messageKey ?? ''];
   if (!followUp || notification.type !== followUp.type) return null;
   const target = resolveNotificationNavigation(
-    notification.metadata?.deeplink ?? followUp.fallback,
+    (followUp.ownPage ? null : notification.metadata?.deeplink) ?? followUp.fallback,
     notification.type,
     roles,
   );

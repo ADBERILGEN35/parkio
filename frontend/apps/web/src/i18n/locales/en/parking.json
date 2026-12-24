@@ -353,6 +353,7 @@
     "setTodaysReturn": "Set today's return",
     "openMap": "Open map",
     "openMySpots": "Open My spots",
+    "openPointHistory": "Open point history",
     "content": {
       "levelUp": {
         "title": "Level up!",

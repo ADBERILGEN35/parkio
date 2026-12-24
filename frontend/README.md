@@ -1137,9 +1137,9 @@ presentation is the "Beta" treatment.
 file name and file size, plus inline validation. Replacing the file clears the kept
 `mediaId`.
 
-**Progress experience** — a five-state stepper using `LoadingState` / `StatusBadge` /
-`SoftBadge`, with no fake percentages:
-`Select photo → Uploading photo → Photo uploaded → Creating spot → Spot created`.
+**Progress experience** — four numbered steps, `Photo → Location → Details → Review`, with a
+progress bar. While the photo uploads, a second bar shows the percent sent, never an estimate;
+then `Sharing the spot… → Spot shared`.
 
 ### Calls
 

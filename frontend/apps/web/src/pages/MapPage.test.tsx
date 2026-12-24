@@ -1,4 +1,4 @@
-import type { GeocodeResult, PublicSpot, SmartReturnSettings } from '@parkio/types';
+import type { GeocodeResult, MunicipalFacility, PublicSpot, SmartReturnSettings } from '@parkio/types';
 import { fireEvent, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
@@ -59,7 +59,14 @@ const communityFanOutRequests = vi.hoisted(() => [] as Array<boolean | undefined
 const stubView = vi.hoisted(() => ({ widthMeters: 1_300 }));
 // What the page told the map about its panels in the last render.
 const stubMapProps = vi.hoisted(() => ({
-  last: {} as { centerInUncovered?: boolean; zoom?: number },
+  last: {} as {
+    centerInUncovered?: boolean;
+    zoom?: number;
+    /** The car parks with a marker, the chosen one, and since when the page has its numbers. */
+    carParks: string[];
+    chosenCarPark?: string | null;
+    chosenReadAt?: number;
+  },
   tileNotice: false,
 }));
 
@@ -72,6 +79,8 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onPickCenter,
     spots = [],
     municipalFacilities = [],
+    selectedMunicipalId,
+    selectedMunicipalClock,
     onSelectSpot,
     onSelectMunicipalFacility,
     parkedCar,
@@ -111,6 +120,8 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     onPickCenter: (lat: number, lng: number) => void;
     spots?: PublicSpot[];
     municipalFacilities?: { id: string }[];
+    selectedMunicipalId?: string | null;
+    selectedMunicipalClock?: { receivedAtMs?: number };
     onSelectSpot?: (id: string | null) => void;
     onSelectMunicipalFacility?: (id: string | null) => void;
     parkedCar?: { latitude: number; longitude: number } | null;
@@ -124,7 +135,13 @@ vi.mock('@/components/map/NearbySpotsMap', () => ({
     fanOutCommunityMarkers?: boolean;
     onViewCenterChange?: (center: { lat: number; lng: number }, viewWidthMeters: number, byUser: boolean) => void;
   }) => {
-    stubMapProps.last = { centerInUncovered, zoom };
+    stubMapProps.last = {
+      centerInUncovered,
+      zoom,
+      carParks: municipalFacilities.map(({ id }) => id),
+      chosenCarPark: selectedMunicipalId,
+      chosenReadAt: selectedMunicipalClock?.receivedAtMs,
+    };
     fanOutRequests.push(fanOutMunicipalMarkers);
     communityFanOutRequests.push(fanOutCommunityMarkers);
     return (
@@ -253,10 +270,22 @@ vi.mock('@/features/smart-parking-assistant', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/smart-parking-assistant')>();
   return {
     ...actual,
+    // As in the real bar the list closes with the pick, which puts the focus on the button that opened it.
     QuickActionsBar: ({ onSelectFavouriteParking }: { onSelectFavouriteParking: (facilityId: string) => void }) => (
-      <button type="button" onClick={() => onSelectFavouriteParking(assistantPicks.favouriteFacilityId)}>
-        stub-favourite-parking
-      </button>
+      <>
+        <button type="button" id="stub-favourites">
+          stub-favourites
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            document.getElementById('stub-favourites')!.focus();
+            onSelectFavouriteParking(assistantPicks.favouriteFacilityId);
+          }}
+        >
+          stub-favourite-parking
+        </button>
+      </>
     ),
     RecommendationsPanel: ({
       onSelectCandidate,
@@ -4071,7 +4100,7 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     });
   });
 
-  it('keeps a facility selected from the URL while its results load, and drops one they do not hold', async () => {
+  it('keeps a facility selected from the URL while its results load, and drops one that is not there', async () => {
     const facility = makeMunicipalFacility({
       id: 'fac-url',
       displayName: 'Linked Lot',
@@ -4081,6 +4110,9 @@ describe('MapPage dual-inventory empty chrome (WEB-MUNI-06)', () => {
     server.use(
       http.get(`${API_BASE}/parking/spots/nearby`, () => HttpResponse.json([])),
       http.get(`${API_BASE}/parking/facilities/nearby`, () => HttpResponse.json([facility])),
+      http.get(`${API_BASE}/parking/facilities/fac-gone`, () =>
+        HttpResponse.json(apiErrorBody('FACILITY_NOT_FOUND', 'Facility not found'), { status: 404 }),
+      ),
     );
 
     const linked = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
@@ -5665,6 +5697,7 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     // The answer is in, with the favourite left out of the filtered list: its card stays open.
     await waitFor(() => expect(screen.queryByText('Live Lot')).not.toBeInTheDocument());
     expect(screen.getByTestId('selected-municipal-facility-preview')).toHaveTextContent('Favourite Lot');
+    expect(stubMapProps.last).toMatchObject({ carParks: [favourite.id], chosenCarPark: favourite.id });
   });
 
   it('selects a favourite car park the results hold where it is, without a new search', async () => {
@@ -5711,6 +5744,244 @@ describe('MapPage takes a favourite or recommended place outside the results to 
     expect(screen.getByTestId('map-center')).toHaveTextContent('38.47,27.21');
     await waitFor(() => expect(spotLatitudes.at(-1)).toBe('38.47'));
     expect(await screen.findByTestId('selected-spot-preview')).toHaveTextContent('Far Street 9');
+  });
+
+  // The server lists İZUM's own record of the same car park, which has another id, instead of a saved one of
+  // the city's list. Under the saved id it answers with that record all the same.
+  describe('of which the list holds another record', () => {
+    const LOST = "The place you selected can't be shown right now. You can choose another one from the list.";
+    const ADDRESS = `/map?lat=38.46&lng=27.2&facility=${favourite.id}`;
+    const listed = { ...favourite, id: '0b8f6c3a-0000-4000-8000-0000000000f4' };
+    let details: () => Response;
+    let asked = 0;
+
+    beforeEach(() => {
+      asked = 0;
+      details = () => HttpResponse.json(favourite);
+      server.use(
+        http.get(`${API_BASE}/parking/facilities/nearby`, ({ request }) =>
+          HttpResponse.json(Number(new URL(request.url).searchParams.get('lat')) > 38.45 ? [listed] : [nearbyLot], {
+            headers: { 'X-Parkio-Roadside-Published': 'false' },
+          }),
+        ),
+        http.get(`${API_BASE}/parking/facilities/${favourite.id}`, () => {
+          asked += 1;
+          return details();
+        }),
+      );
+    });
+
+    const refused = (status: number) => HttpResponse.json(apiErrorBody('SERVER_CODE', 'Server text'), { status });
+    const card = () => screen.queryByTestId('selected-municipal-facility-preview');
+
+    /** Picks it as the bar does, which offers it once `record` has loaded, and waits for the list around it. */
+    async function pick({ by = 'keyboard', record = favourite, readAt = Date.now() } = {}) {
+      assistantPicks.favouriteFacilityId = favourite.id;
+      runtime.queryClient.setQueryData(parkingKeys.municipalFacility(favourite.id), record, { updatedAt: readAt });
+      const view = renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+        initialEntries: ['/map?lat=38.42&lng=27.14'],
+      });
+      expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+      const user = userEvent.setup();
+      const row = screen.getByRole('button', { name: 'stub-favourite-parking' });
+      if (by === 'mouse') {
+        await user.click(row);
+      } else {
+        act(() => row.focus());
+        await user.keyboard('{Enter}');
+      }
+      await waitFor(() => expect(screen.queryByText('Nearby Lot')).not.toBeInTheDocument());
+      return { ...view, user };
+    }
+
+    it('shows the card and the marker of the chosen one, alone at its place, until the card is closed', async () => {
+      const { router, user } = await pick();
+
+      expect(card()).toHaveTextContent('Favourite Lot');
+      expect(stubMapProps.last).toMatchObject({ carParks: [favourite.id], chosenCarPark: favourite.id });
+      await waitFor(() => expect(router.state.location.search).toContain(`facility=${favourite.id}`));
+
+      await user.click(within(card()!).getByRole('button', { name: /close/i }));
+      expect(card()).not.toBeInTheDocument();
+      expect(stubMapProps.last).toMatchObject({ carParks: [listed.id], chosenCarPark: null });
+      await waitFor(() => expect(router.state.location.search).not.toContain('facility='));
+    });
+
+    it('takes the keyboard to the card, and back to the button of the favourites', async () => {
+      const { user } = await pick();
+
+      expect(card()).toHaveFocus();
+      await user.keyboard('{Escape}');
+
+      expect(card()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'stub-favourites' })).toHaveFocus();
+    });
+
+    it('leaves the focus alone when it is picked with the mouse', async () => {
+      await pick({ by: 'mouse' });
+
+      expect(card()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'stub-favourites' })).toHaveFocus();
+    });
+
+    it('shows a recommended one once its own answer is there', async () => {
+      assistantPicks.candidate = {
+        id: 'cand-saved',
+        channel: 'MUNICIPAL_FACILITY',
+        refId: favourite.id,
+        title: 'Favourite Lot',
+        latitude: favourite.latitude,
+        longitude: favourite.longitude,
+        distanceMeters: 900,
+        baselineOrder: 0,
+        reasons: [],
+      };
+      server.use(
+        http.get(`${API_BASE}/parking/recommendations`, () => HttpResponse.json({}, { status: 503 })),
+        http.post(`${API_BASE}/parking/recommendations`, () => HttpResponse.json({}, { status: 503 })),
+      );
+      renderWithProviders(<MapPage municipalDiscoveryEnabled smartParkingAssistantEnabled />, {
+        initialEntries: ['/map?destLat=38.42&destLng=27.14&destLabel=Konak&destSource=GEOCODING'],
+      });
+
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'stub-recommended-place' }));
+
+      await waitFor(() => expect(card()).toHaveTextContent('Favourite Lot'));
+      expect(asked).toBe(1);
+    });
+
+    it('has the card again after a reload', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+
+      await waitFor(() => expect(card()).toHaveTextContent('Favourite Lot'));
+      expect(stubMapProps.last).toMatchObject({ carParks: [favourite.id], chosenCarPark: favourite.id });
+      expect(router.state.location.search).toContain(`facility=${favourite.id}`);
+      expect(screen.getByRole('button', { name: /Search results, collapsed/ })).toBeInTheDocument();
+      expect(said).not.toHaveBeenCalledWith(LOST);
+    });
+
+    it('has it again after a reload with filters that leave it out of the list', async () => {
+      const live = makeMunicipalFacility({
+        ...listed,
+        displayName: 'Live Lot',
+        latitude: 38.461,
+        availableSpaces: 12,
+        availabilityFreshness: 'LIVE',
+        availabilityObservationTimestamp: new Date().toISOString(),
+      });
+      const east = { ...live, id: '0b8f6c3a-0000-4000-8000-0000000000f5', latitude: favourite.latitude, longitude: 27.201 };
+      server.use(
+        http.get(`${API_BASE}/parking/facilities/nearby`, () =>
+          HttpResponse.json([favourite, live, east], { headers: { 'X-Parkio-Roadside-Published': 'false' } }),
+        ),
+      );
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: [`${ADDRESS}&municipalAvailability=available`],
+      });
+
+      await waitFor(() => expect(screen.getAllByText('Live Lot').length).toBeGreaterThan(0));
+      expect(card()).toHaveTextContent('Favourite Lot');
+      expect(stubMapProps.last).toMatchObject({
+        carParks: [live.id, east.id, favourite.id],
+        chosenCarPark: favourite.id,
+        chosenReadAt: Date.now(),
+      });
+      // The list has it, so nothing more is asked for.
+      expect(asked).toBe(0);
+    });
+
+    it('leaves another one at the same place on the map when the list has both', async () => {
+      server.use(
+        http.get(`${API_BASE}/parking/facilities/nearby`, () =>
+          HttpResponse.json([favourite, listed], { headers: { 'X-Parkio-Roadside-Published': 'false' } }),
+        ),
+      );
+      renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+
+      await waitFor(() => expect(card()).toHaveTextContent('Favourite Lot'));
+      expect(stubMapProps.last).toMatchObject({
+        carParks: [favourite.id, listed.id],
+        chosenCarPark: favourite.id,
+        chosenReadAt: Date.now(),
+      });
+    });
+
+    it('asks for none by itself that was chosen by its marker', async () => {
+      const { queryClient } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, {
+        initialEntries: ['/map?lat=38.42&lng=27.14'],
+      });
+      const user = userEvent.setup();
+      expect(await screen.findByText('Nearby Lot')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'stub-select-first-facility' }));
+      expect(card()).toHaveTextContent('Nearby Lot');
+      expect(stubMapProps.last).toMatchObject({ chosenCarPark: nearbyLot.id, chosenReadAt: Date.now() });
+
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      await waitFor(() => expect(stubMapProps.last).toMatchObject({ carParks: [listed.id], chosenCarPark: null }));
+      expect(card()).not.toBeInTheDocument();
+      expect(queryClient.getQueryState(parkingKeys.municipalFacility(nearbyLot.id))).toBeUndefined();
+    });
+
+    it.each([404, 503])('says that it cannot be shown after a reload when its own request ends with %s', async (status) => {
+      const said = vi.spyOn(toast, 'showInfo');
+      details = () => refused(status);
+      const { router } = renderWithProviders(<MapPage municipalDiscoveryEnabled />, { initialEntries: [ADDRESS] });
+
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(LOST));
+      expect(card()).not.toBeInTheDocument();
+      expect(stubMapProps.last).toMatchObject({ carParks: [listed.id], chosenCarPark: null });
+      await waitFor(() => expect(router.state.location.search).toBe('?lat=38.46&lng=27.2'));
+      expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+    });
+
+    it('goes with a word once the server has it no longer', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
+      const { queryClient } = await pick();
+      expect(card()).toBeInTheDocument();
+
+      details = () => refused(404);
+      await act(() => queryClient.refetchQueries({ queryKey: parkingKeys.municipalFacility(favourite.id) }));
+
+      await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(LOST));
+      expect(card()).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Search results, half/ })).toBeInTheDocument();
+    });
+
+    it('stays, as old as its own numbers are, when it cannot be read again', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
+      details = () => refused(503);
+      // Read as live, long enough ago for the number to be out of date by now.
+      const readAt = Date.now() - 16 * 60_000;
+      const observedAt = new Date(readAt - 4 * 60_000).toISOString();
+      const record: MunicipalFacility = {
+        ...favourite,
+        availableSpaces: 12,
+        freshness: 'LIVE',
+        availabilityFreshness: 'LIVE',
+        availabilityObservationTimestamp: observedAt,
+      };
+      const { queryClient } = await pick({ record, readAt });
+      await act(() => queryClient.refetchQueries({ queryKey: parkingKeys.municipalFacility(favourite.id) }));
+      expect(asked).toBeGreaterThan(0);
+
+      expect(card()).toHaveTextContent('Live data temporarily out of date · 20m ago');
+      expect(stubMapProps.last).toMatchObject({ chosenCarPark: favourite.id, chosenReadAt: readAt });
+      expect(said).not.toHaveBeenCalledWith(LOST);
+    });
+
+    it('is left behind without a word by a search somewhere else', async () => {
+      const said = vi.spyOn(toast, 'showInfo');
+      const { router, user } = await pick();
+      expect(card()).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'stub-pick-center' }));
+
+      await waitFor(() => expect(router.state.location.search).not.toContain('facility='));
+      expect(card()).not.toBeInTheDocument();
+      expect(said).not.toHaveBeenCalledWith(LOST);
+    });
   });
 });
 

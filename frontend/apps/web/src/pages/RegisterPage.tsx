@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, TimeoutError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import type { ParkioLocale } from '@parkio/types';
 import { passwordRequirementState, type RegisterProfileFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
@@ -72,6 +72,14 @@ const OUTLINE_LINK_CLASSES = `${LINK_BUTTON_CLASSES} border border-outline text-
 
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
+
+/**
+ * The server may have made the account, and its answer never came: the time limit, a lost connection, or a 502 or
+ * 504 of a proxy or the gateway, which waited for it in vain.
+ */
+function isUnanswered(error: unknown): boolean {
+  return isConnectionFailure(error) || (isParkioApiError(error) && (error.status === 502 || error.status === 504));
+}
 
 export function RegisterPage() {
   const { authStore, sdk } = useAppRuntime();
@@ -216,8 +224,8 @@ export function RegisterPage() {
       if (!onPage.current) {
         // Away from the form, what was wrong with it says little: that there is no account counts,
         // and that there may be one after an answer that never came or cannot be read.
-        const mayExist = unreadable || error instanceof TimeoutError;
-        if (!isAnotherSignedIn()) showError(mayExist ? friendly.message : t('errors:auth.registrationFailed'));
+        const told = isUnanswered(error) ? 'errors:auth.timedOutMailMaySend' : 'errors:auth.registrationFailed';
+        if (!isAnotherSignedIn()) showError(unreadable ? friendly.message : t(told));
         return;
       }
       if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {

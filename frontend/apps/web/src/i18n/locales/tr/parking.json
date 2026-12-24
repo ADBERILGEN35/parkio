@@ -353,6 +353,7 @@
     "setTodaysReturn": "Bugünkü dönüşü ayarla",
     "openMap": "Haritayı aç",
     "openMySpots": "Yerlerim'i aç",
+    "openPointHistory": "Puan geçmişini aç",
     "content": {
       "levelUp": {
         "title": "Seviye atladınız!",

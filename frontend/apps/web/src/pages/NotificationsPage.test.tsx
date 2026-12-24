@@ -9,7 +9,7 @@ import { AppShell } from '@/components/shell/AppShell';
 import { notificationsKeys } from '@/data/keys';
 import * as toast from '@/lib/toast';
 import { API_BASE, apiErrorBody, server } from '@/test/server';
-import { createTestAppRuntime, renderWithProviders } from '@/test/utils';
+import { createTestAppRuntime, renderWithProviders, withLocale } from '@/test/utils';
 import { createWebQueryClient } from '@/providers/query-client';
 import { NotificationsPage } from './NotificationsPage';
 import { failNextRead, pressRetry } from '@/test/failedRead';
@@ -72,6 +72,7 @@ function renderNotifications(initialEntries = ['/notifications']) {
       <Route path="/my-spots" element={<LocationProbe label="my-spots" />} />
       <Route path="/spots/:spotId" element={<LocationProbe label="spot" />} />
       <Route path="/reports" element={<LocationProbe label="reports" />} />
+      <Route path="/gamification" element={<LocationProbe label="gamification" />} />
     </Routes>,
     { authRoles: ['USER'], initialEntries },
   );
@@ -565,6 +566,33 @@ describe('NotificationsPage', () => {
 
     await user.click(within(withCase).getByRole('button', { name: 'View the decision' }));
     expect(screen.getByText(`reports:/reports?caseId=${caseId}`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Points deducted: 5. Your point history shows why.', 'Open point history'],
+    ['tr', '5 puan düşüldü. Nedeni puan geçmişinizde yazar.', 'Puan geçmişini aç'],
+  ] as const)('opens the point history from points that were lost without a decision (%s)', async (locale, body, open) => {
+    await withLocale(locale);
+    useNotificationHandlers([
+      {
+        id: 'points-deducted',
+        type: 'WARNING',
+        channel: 'IN_APP',
+        title: 'Puanınız düştü',
+        body: '5 puan düşüldü.',
+        // The page of the reports is the one that installed phones know.
+        metadata: { messageKey: 'pointsDeducted', points: '5', deeplink: '/reports' },
+        status: 'SENT',
+        createdAt: '2026-06-11T09:00:00Z',
+        readAt: null,
+      },
+    ]);
+    renderNotifications();
+
+    expect(await screen.findByText(body)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: open }));
+
+    expect(screen.getByText('gamification:/gamification')).toBeInTheDocument();
   });
 
   it('opens the map from a parking session reminder', async () => {

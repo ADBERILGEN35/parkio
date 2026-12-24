@@ -61,6 +61,7 @@
   "geoUnavailableDefaultCenter": "Bu tarayıcıda konum hizmeti yok; İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
   "geoPendingDefaultCenter": "Konumunuz gecikiyor; şimdilik İzmir şehir merkezi çevresindeki park yerleri gösteriliyor. Başka bir yerde de arayabilirsiniz.",
   "selectedSpotGone": "Seçtiğiniz park yeri artık listede yok. Süresi dolmuş ya da başka biri almış olabilir.",
+  "selectedPlaceUnavailable": "Seçtiğiniz yer şu anda gösterilemiyor. Listeden başka bir yer seçebilirsiniz.",
   "geoDenied": "Konum izni verilmedi. Elle arama yapabilirsiniz.",
   "geoApproximate": "Konumunuz yalnızca yaklaşık olarak biliniyor. Daha doğru sonuç için bir yer arayın.",
   "geoFailed": "Konumunuz belirlenemedi. Elle arama yapabilirsiniz.",

@@ -3414,11 +3414,13 @@ describe('ModerationPage opened at one of its lists', () => {
 
   const openAt = (address: string) =>
     renderWithProviders(
-      <Routes>
-        <Route element={<RouteAccessibility />}>
-          <Route path="/admin/moderation" element={<ModerationPage />} />
-        </Route>
-      </Routes>,
+      <main id="main-content">
+        <Routes>
+          <Route element={<RouteAccessibility />}>
+            <Route path="/admin/moderation" element={<ModerationPage />} />
+          </Route>
+        </Routes>
+      </main>,
       { authRoles: ['ADMIN'], initialEntries: [address] },
     );
 
@@ -3467,6 +3469,29 @@ describe('ModerationPage opened at one of its lists', () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(scrolledTo).toEqual([]);
     expect(filter).toHaveFocus();
+  });
+
+  it.each([
+    ['with the wheel', true, () => fireEvent.wheel(document.body)],
+    ['with a finger', true, () => fireEvent.touchMove(document.body)],
+    ['with the keys', true, () => fireEvent.keyDown(document.activeElement!, { key: 'PageDown' })],
+    ['with the scrollbar', true, () => fireEvent.mouseDown(screen.getByRole('main'))],
+    ['nowhere with a press on the page', false, () => fireEvent.mouseDown(screen.getByRole('heading', { name: 'Cases' }))],
+    ['nowhere with a key', false, () => fireEvent.keyDown(document.activeElement!, { key: 'Shift' })],
+  ])('sees whether the reader scrolled on while the lists were loading: %s', async (_how, scrolledOn, move) => {
+    const scrolledTo = watchScrolling();
+    useModerationHandlers();
+    const release = holdCases();
+    const { queryClient } = openAt('/admin/moderation#appeals');
+    const heading = await screen.findByRole('heading', { name: 'Appeals' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    move();
+
+    release();
+    expect(await screen.findByRole('button', { name: /Fake photo/ })).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(scrolledTo).toEqual(scrolledOn ? [] : [heading]);
+    expect(heading).toHaveFocus();
   });
 
   it.each(['', '#unknown', '#a"]b'])('starts at the title with "%s"', async (hash) => {

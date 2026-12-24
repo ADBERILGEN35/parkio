@@ -203,12 +203,20 @@ async function openStaffPage(page: Page, path: string, width: number, locale: 't
     if (asked === '/users/me/preferences') {
       return json({ preferredRadiusMeters: 1500, notificationsEnabled: true, preferredLocale: locale });
     }
-    if (asked in own) return json(own[asked]);
+    // A promise holds the answer back until it settles.
+    if (asked in own) return json(await own[asked]);
     if (asked in ANSWERS) return json(ANSWERS[asked]);
     return json({ code: 'NOT_MOCKED', message: asked }, 404);
   });
   await openWithFonts(page, path);
 }
+
+/** Whether the middle of the element's first letters shows: `toBeInViewport` also holds under the fixed navigation. */
+const isUncovered = (element: Locator) =>
+  element.evaluate((el) => {
+    const { left, top, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(left + 4, top + height / 2));
+  });
 
 /** By how many pixels the page is wider than the window. */
 const pageOverflow = (page: Page) =>
@@ -318,8 +326,35 @@ test.describe('Staff pages on phones and tablets', () => {
       await expect(appeals).toBeFocused();
       await expect(appeals).toBeInViewport();
       await expect(page.getByText('Synthetic appeal.')).toBeInViewport();
+      expect(await isUncovered(appeals)).toBe(true);
+    });
+
+    // With fifty cases below it, this heading goes to the upper edge of the window.
+    test(`the cases named by a link start below the navigation at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, '/admin/moderation#cases', width, 'tr', WAITING_WORK);
+      const cases = page.getByRole('heading', { name: 'Vakalar', exact: true });
+      await expect(cases).toBeFocused();
+      await expect.poll(async () => (await cases.boundingBox())!.y).toBeLessThan(200);
+      expect(await isUncovered(cases)).toBe(true);
     });
   }
+
+  test('somebody who scrolled on is not taken to the list that the link named', async ({ page }) => {
+    let answerCases = () => {};
+    const cases = new Promise((resolve) => (answerCases = () => resolve(WAITING_WORK['/moderation/cases'])));
+    await openStaffPage(page, '/admin/moderation#appeals', 360, 'tr', { ...WAITING_WORK, '/moderation/cases': cases });
+    const appeals = page.getByRole('heading', { name: 'İtirazlar' });
+    await expect(appeals).toBeFocused();
+    await expect(page.getByText('Synthetic appeal.')).toBeVisible();
+    await page.mouse.move(180, 500);
+    await page.mouse.wheel(0, 60);
+    await expect.poll(() => page.locator('#main-content').evaluate((main) => main.scrollTop)).toBeGreaterThan(0);
+
+    answerCases();
+    await expect(page.getByRole('button', { name: /Sahte fotoğraf/ })).toHaveCount(50);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(appeals).not.toBeInViewport();
+  });
 
   for (const width of [360, 768, 912, 1024, 1280]) {
     test(`the security tiles keep their words and numbers whole at ${width} px`, async ({ page }) => {
