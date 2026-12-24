@@ -1227,8 +1227,7 @@ export const tr = {
   'parkingSession.stale.leaveCancel': 'Vazgeç',
   'parkingSession.history.completion.manual': 'Elle bitirildi',
   'parkingSession.history.completion.auto': 'Otomatik bitirildi',
-  'parkingSession.complete.ambiguousBody':
-    'Yanıt alamadık; işlem yapılmış olabilir. Tekrar deneyin, iki kez işlenmez.',
+  'parkingSession.complete.ambiguousBody': 'Yanıt alamadık. Tekrar deneyin, iki kez işlenmez.',
   'parkingSession.complete.retryA11y': 'Tamamlamayı tekrar dene',
   'parkingSession.cancel.cta': 'İptal',
   'parkingSession.cancel.a11y': 'Park oturumunu iptal et',
@@ -1245,8 +1244,7 @@ export const tr = {
     'Yanlışlıkla mı işaretlediniz? {time} saatine kadar iptal ederseniz park yeri yeniden açılır.',
   'parkingSession.cancel.confirmCta': 'İptal et',
   'parkingSession.cancel.keep': 'Vazgeç',
-  'parkingSession.cancel.ambiguousBody':
-    'Yanıt alamadık; işlem yapılmış olabilir. Tekrar deneyin, iki kez işlenmez.',
+  'parkingSession.cancel.ambiguousBody': 'Yanıt alamadık. Tekrar deneyin, iki kez işlenmez.',
   'parkingSession.cancel.retryA11y': 'İptali tekrar dene',
   'parkingSession.terminal.reconciling': 'Durum kontrol ediliyor…',
   'parkingSession.terminal.rejectedBody': 'Park oturumu güncellenemedi. Tekrar deneyin.',
@@ -1317,8 +1315,7 @@ export const tr = {
   'parkingSession.start.offlineTitle': 'Çevrimdışı',
   'parkingSession.start.offlineBody': 'Park oturumu başlatmak için internet gerekli.',
   'parkingSession.start.ambiguousTitle': 'Bağlantı kesildi',
-  'parkingSession.start.ambiguousBody':
-    'Yanıt alamadık; işlem yapılmış olabilir. Tekrar deneyin, iki kez işlenmez.',
+  'parkingSession.start.ambiguousBody': 'Yanıt alamadık. Tekrar deneyin, iki kez işlenmez.',
   'parkingSession.start.reconcileFailedTitle': 'Oturum doğrulanamadı',
   'parkingSession.start.reconcileFailedBody': 'Mevcut park oturumu alınamadı. Tekrar deneyin.',
   'parkingSession.start.rejectedTitle': 'Başlatılamadı',
@@ -2535,8 +2532,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.stale.leaveCancel': 'Cancel',
   'parkingSession.history.completion.manual': 'Ended manually',
   'parkingSession.history.completion.auto': 'Ended automatically',
-  'parkingSession.complete.ambiguousBody':
-    'We got no answer; it may have gone through. Try again, it is not done twice.',
+  'parkingSession.complete.ambiguousBody': 'We got no answer. Try again, it is not done twice.',
   'parkingSession.complete.retryA11y': 'Retry completion',
   'parkingSession.cancel.cta': 'Cancel',
   'parkingSession.cancel.a11y': 'Cancel parking session',
@@ -2552,8 +2548,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.claimUndo.until': 'Marked it by mistake? Cancel before {time} and the spot opens again.',
   'parkingSession.cancel.confirmCta': 'Cancel session',
   'parkingSession.cancel.keep': 'Keep session',
-  'parkingSession.cancel.ambiguousBody':
-    'We got no answer; it may have gone through. Try again, it is not done twice.',
+  'parkingSession.cancel.ambiguousBody': 'We got no answer. Try again, it is not done twice.',
   'parkingSession.cancel.retryA11y': 'Retry cancellation',
   'parkingSession.terminal.reconciling': 'Checking status…',
   'parkingSession.terminal.rejectedBody': 'The parking session could not be updated. Try again.',
@@ -2624,8 +2619,7 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.start.offlineTitle': 'You are offline',
   'parkingSession.start.offlineBody': 'Connect to the internet to start a parking session.',
   'parkingSession.start.ambiguousTitle': 'Connection interrupted',
-  'parkingSession.start.ambiguousBody':
-    'We got no answer; it may have gone through. Try again, it is not done twice.',
+  'parkingSession.start.ambiguousBody': 'We got no answer. Try again, it is not done twice.',
   'parkingSession.start.reconcileFailedTitle': 'Could not verify session',
   'parkingSession.start.reconcileFailedBody': 'Could not load your parking session. Try again.',
   'parkingSession.start.rejectedTitle': 'Could not start',

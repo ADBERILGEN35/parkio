@@ -245,7 +245,7 @@ describe('ActiveParkingSessionBanner S1-P0-04 terminal UI', () => {
     fireEvent.press(screen.getByText('Evet, ayrıldım'));
 
     await waitFor(() => {
-      expect(screen.getByText(/^Yanıt alamadık; işlem yapılmış olabilir\./)).toBeTruthy();
+      expect(screen.getByText('Yanıt alamadık. Tekrar deneyin, iki kez işlenmez.')).toBeTruthy();
       expect(screen.getByText('Tekrar dene')).toBeTruthy();
     });
     expect(screen.queryByText(/ECONNRESET/)).toBeNull();

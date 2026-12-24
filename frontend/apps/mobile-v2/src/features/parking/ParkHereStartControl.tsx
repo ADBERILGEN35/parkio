@@ -102,7 +102,7 @@ export function ParkHereStartControl({ location }: { location: LocationState }) 
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
             {failure.title}
           </AppText>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
+          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
             {failure.body}
           </AppText>
         </View>
