@@ -20,7 +20,8 @@ application runtime YAML, or the workflow itself.
 - Backend build, unit tests and `integrationTest` are not repeated here: they run in
   `backend-ci.yml` (every PR) and `backend-integration.yml` (backend, build and
   Docker paths), which the CI gate reads for test evidence.
-- Frontend install, typecheck, lint, tests, and production build.
+- The web's typecheck, lint, tests and production build are not repeated either:
+  they run in `frontend-ci.yml`. The web image is built here from source.
 - Hosted-beta compose render from `docker/.env.hosted-beta.example`.
 - Full compose stack build and startup on `ubuntu-latest`.
 - Required container healthchecks for apps, databases, Kafka, Redis, MinIO,
