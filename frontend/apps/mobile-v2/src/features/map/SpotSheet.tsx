@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View, useWindowDimensions } from 'react-native';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PublicSpot } from '@parkio/types';
@@ -12,6 +12,8 @@ import { FreshnessRing, useNowTick } from '@/components/spots/FreshnessRing';
 import { isOpenSpot, spotAt, spotCommunityWarning, statusVisual } from '@/components/spots/statusVisuals';
 import { spotChips, spotTitle } from '@/components/spots/spotChips';
 import { SpotActions } from '@/features/spots/SpotActions';
+import { SpotDirectionsButton, canDriveTo } from '@/features/spots/SpotDirectionsButton';
+import { useOwnSpot } from '@/features/spots/useOwnSpot';
 import { useSpotPhoto } from '@/features/spots/useSpotPhoto';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { formatDistance, formatSharedAgo, remainingFraction, remainingMs } from '@/lib/time';
@@ -30,11 +32,15 @@ export interface SpotSheetProps {
 }
 
 const PEEK_HEIGHT = 176;
+/** The directions button and the gap above it. */
+const DIRECTIONS_LINE = 56;
+/** Two title lines and the status line; larger system text makes them, not the buttons, higher. */
+const PEEK_TEXT_HEIGHT = 62;
 
 /**
  * The map spot bottom sheet (pen `VrgtM` peek / `xHdwd` expanded): peek shows
- * the evidence essentials + two actions; dragging up reveals the full photo,
- * chips, description and the detail link.
+ * the evidence essentials, two actions and the way there; dragging up reveals the
+ * full photo, chips, description and the detail link.
  */
 export function SpotSheet(props: SpotSheetProps) {
   // The 1 s countdown clock runs only while a spot is shown, not for the mounted, hidden map.
@@ -68,7 +74,14 @@ function OpenSpotSheet({
   const [thumbFailedUri, setThumbFailedUri] = useState<string | null>(null);
   const thumbFailed = photo.isError || (photo.data != null && thumbFailedUri === photo.data);
 
-  const snapPoints = useMemo(() => [PEEK_HEIGHT, '62%'], []);
+  const { ownership } = useOwnSpot(spot.id, spot.viewerOwnsSpot);
+  const directions = canDriveTo(spot, ownership);
+  const { fontScale } = useWindowDimensions();
+  const peekHeight =
+    PEEK_HEIGHT +
+    (directions ? DIRECTIONS_LINE : 0) +
+    Math.round(PEEK_TEXT_HEIGHT * Math.max(0, fontScale - 1));
+  const snapPoints = useMemo(() => [peekHeight, '62%'], [peekHeight]);
   // The owner mounts a new sheet for each opening (it starts at the peek); a refreshed spot keeps
   // the position the user dragged it to.
   useCloseOnBack(closeOnBack, onClose);
@@ -156,6 +169,7 @@ function OpenSpotSheet({
             communityWarning={spot.communityWarning}
           />
         )}
+        {directions ? <SpotDirectionsButton spot={spot} /> : null}
 
         {/* Expanded content */}
         <View style={styles.expanded}>

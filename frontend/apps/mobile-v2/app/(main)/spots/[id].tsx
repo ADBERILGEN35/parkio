@@ -30,6 +30,7 @@ import {
 import { MapSurface } from '@/features/map/MapSurface';
 import { ActiveParkingSessionBanner } from '@/features/parking/ActiveParkingSessionBanner';
 import { SpotActions } from '@/features/spots/SpotActions';
+import { SpotDirectionsButton, canDriveTo } from '@/features/spots/SpotDirectionsButton';
 import {
   EndedSpotReport,
   SpotReportSheets,
@@ -424,6 +425,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               </AppText>
             </View>
           )}
+          {canDriveTo(spot, ownership) && <SpotDirectionsButton spot={spot} />}
 
           <View style={styles.chips}>
             {chips.map((chip) => (
