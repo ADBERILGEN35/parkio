@@ -63,6 +63,8 @@ class OneMigration(unittest.TestCase):
             ("ALTER TABLE IF EXISTS ONLY spots ALTER COLUMN a SET NOT NULL", "SET NOT NULL"),
             ("ALTER TABLE spots ADD CHECK (a > 0)", "CHECK"),
             ("ALTER TABLE spots ADD CONSTRAINT c CHECK (a IN ('x', 'y'))", "CHECK"),
+            ('ALTER TABLE spots ADD CONSTRAINT "a; b (c" CHECK (a > 0)', "CHECK"),
+            ("ALTER TABLE spots * ADD CHECK (a > 0)", "CHECK"),
             ("ALTER TABLE spots ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES users (id)", "FOREIGN KEY"),
             ("ALTER TABLE spots ADD CONSTRAINT u UNIQUE (a)", "UNIQUE"),
             ("ALTER TABLE spots ADD PRIMARY KEY (a)", "PRIMARY KEY"),

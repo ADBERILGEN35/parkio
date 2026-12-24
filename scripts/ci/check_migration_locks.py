@@ -16,8 +16,8 @@ the migrations that a branch adds and refuses these statements on a table that e
 
 They pass when a lock_timeout other than 0 is set before the table is locked and a comment names the table together
 with its size, or with the time that the statement takes. The check only looks for words: whether the comment is true,
-and the time is short enough, is for the reviewer to judge. A table that the branch creates itself is empty and needs
-neither.
+and the time is short enough, is for the reviewer to judge. A table that the branch creates itself needs neither:
+nobody uses it yet.
 
 CREATE, DROP and REINDEX ... CONCURRENTLY are refused whatever stands beside them. CREATE INDEX CONCURRENTLY waits for
 the transaction that holds Flyway's default lock, so the start of the service never ends, and after a kill an index
@@ -27,8 +27,10 @@ Not seen:
   - SQL in a string or in a function: EXECUTE, DO '...', a function that the migration defines and calls
   - what the text does not tell: a new column of a domain that has a check, PRIMARY KEY USING INDEX on a column that
     may be null, CREATE TABLE IF NOT EXISTS of a table that exists (it counts as new)
-  - TRUNCATE, LOCK TABLE, REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, SET LOGGED, ATTACH PARTITION, ALTER DOMAIN
+  - TRUNCATE, LOCK TABLE, REINDEX, CLUSTER, REFRESH MATERIALIZED VIEW, SET LOGGED or UNLOGGED, ATTACH PARTITION and
+    ALTER DOMAIN
   - an UPDATE or DELETE without an ALTER TABLE before it: it holds the rows and not the table
+  - other long statements after an ALTER TABLE, such as INSERT ... SELECT, and an UPDATE after RENAME TO
   - a migration of the base that the branch changes. Where it has run, Flyway's checksum stops the next start.
 
 Usage: check_migration_locks.py [BASE]   (default origin/api; exit 1 lists every finding, 2: it could not look)
@@ -72,7 +74,7 @@ CREATED = re.compile(rf"\bCREATE\s+(?:(?:GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED)\s
 INDEX = re.compile(rf"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)(?:IF\s+NOT\s+EXISTS\s+)?(?:{NAME}\s+)?ON\s+"
                    rf"(?:ONLY\s+)?{TABLE}", FLAGS)
 CONCURRENTLY = re.compile(r"\b(?:(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+|REINDEX\b[^;]*?\b)CONCURRENTLY\b\)?", FLAGS)
-ALTER = re.compile(rf"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?{TABLE}\s+(?P<actions>.*)", FLAGS)
+ALTER = re.compile(rf"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?{TABLE}\s+(?:\*\s*)?(?P<actions>.*)", FLAGS)
 ROWS = re.compile(rf"\b(?P<verb>UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?{TABLE}", FLAGS)
 
 CONSTRAINT = rf"ADD\s+(?:CONSTRAINT\s+(?P<added>{NAME})\s+)?"
@@ -160,7 +162,7 @@ def split(sql: str) -> tuple[str, str]:
             code += blank(token) + inner[0] + blank(token)
             notes += blank(token) + inner[1] + blank(token)
         else:
-            code += token if token.startswith('"') else blank(token)
+            code += re.sub(r"[;,()\[\]]", "_", token) if token.startswith('"') else blank(token)
             notes += blank(token)
         pos = end
     return code + sql[pos:], notes + blank(sql[pos:])
