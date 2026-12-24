@@ -367,7 +367,7 @@
       },
       "smartReturnPrompt": {
         "title": "Bugün araç kullanacak mısınız?",
-        "body": "Dönmeden önce park kontrolü istiyorsanız Parkio’ya bildirin."
+        "body": "Araçla çıkıyorsanız dönüş saatinizi seçin; o saatten kısa süre önce evinizin çevresine bakalım."
       },
       "smartReturnAvailable": {
         "title": "Park yeri müsait olabilir",
@@ -375,11 +375,11 @@
       },
       "warnings": {
         "pointsDeducted": {
-          "title": "Dikkat",
-          "body": "{{points}} puan kaybettiniz (ceza)."
+          "title": "Puanınız düştü",
+          "body": "{{points}} puan düşüldü. Nedeni puan geçmişinizde yazar."
         },
         "trustChanged": {
-          "title": "Dikkat",
+          "title": "Güven puanınız düştü",
           "body": "Güven puanınız {{previousScore}} değerinden {{newScore}} değerine {{directionLabel}}.",
           "direction": {
             "increased": "yükseldi",
@@ -391,8 +391,7 @@
           "body": "Park yeriniz yasal olmadığı veya riskli olduğu için reddedildi."
         },
         "accountSuspended": {
-          "title": "Uyarı",
-          "body": "Hesabınız moderasyon tarafından askıya alındı."
+          "title": "Hesabınız askıya alındı"
         },
         "spotRejectedByModerator": {
           "title": "Uyarı",
@@ -410,7 +409,7 @@
       },
       "system": {
         "accountRestored": {
-          "title": "Güncelleme",
+          "title": "Hesabınız yeniden açık",
           "body": "Hesabınız yeniden etkinleştirildi."
         },
         "appealResolved": {
@@ -430,8 +429,8 @@
           "laterSuspension": "Hesabınız daha sonra verilmiş başka bir kararla askıya alındıysa, o karar geçerliliğini koruyor."
         },
         "moderationCaseResolved": {
-          "title": "Güncelleme",
-          "body": "Hesabınızla ilgili bir moderasyon vakası sonuçlandırıldı."
+          "title": "Hesabınızla ilgili inceleme bitti",
+          "body": "Kararı Raporlarım sayfasında görebilirsiniz."
         },
         "spotPublished": {
           "title": "Paylaşımınız yayında",

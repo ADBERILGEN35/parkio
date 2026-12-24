@@ -99,7 +99,11 @@ function localizeWarning(
         return null;
       }
       return {
-        title: t('parking:notifications.content.warnings.trustChanged.title'),
+        title: t(
+          meta.direction === 'increased'
+            ? 'parking:notifications.content.trustIncreased.title'
+            : 'parking:notifications.content.warnings.trustChanged.title',
+        ),
         body: t('parking:notifications.content.warnings.trustChanged.body', {
           previousScore: meta.previousScore,
           newScore: meta.newScore,
@@ -116,7 +120,7 @@ function localizeWarning(
     case 'accountSuspended':
       return {
         title: t('parking:notifications.content.warnings.accountSuspended.title'),
-        body: t('parking:notifications.content.warnings.accountSuspended.body'),
+        body: t(`${CONTENT}.system.moderationCaseResolved.body`),
       };
     case 'spotRejectedByModerator':
       return {
@@ -148,7 +152,7 @@ function localizeWarning(
       if (points === null || trust === null) return null;
       return {
         title: t(`${CONTENT}.warnings.moderationPenalty.title`),
-        body: sentences(t(`${CONTENT}.system.moderationCaseResolved.body`), points, trust),
+        body: sentences(points, trust, t(`${CONTENT}.system.moderationCaseResolved.body`)),
       };
     }
     default:

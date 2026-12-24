@@ -607,7 +607,7 @@ describe('from a sanction notification to a submitted appeal', () => {
       { authRoles: ['USER'], initialEntries: ['/notifications'] },
     );
 
-    expect(await screen.findByText('Update')).toBeInTheDocument();
+    expect(await screen.findByText('The review of your account is over')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View the decision' })).not.toBeInTheDocument();
   });
 });

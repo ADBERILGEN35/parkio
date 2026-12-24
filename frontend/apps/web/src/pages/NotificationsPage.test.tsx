@@ -531,8 +531,8 @@ describe('NotificationsPage', () => {
     renderNotifications();
     const user = userEvent.setup();
 
-    const withCase = (await screen.findByText(/resolved\. 15 points were deducted\./)).closest('li')!;
-    const withoutCase = screen.getByText(/resolved\. 5 points were deducted\./).closest('li')!;
+    const withCase = (await screen.findByText(/^15 points were deducted\. You can see the decision/)).closest('li')!;
+    const withoutCase = screen.getByText(/^5 points were deducted\. You can see the decision/).closest('li')!;
     expect(within(withCase).getAllByRole('button', { name: 'View the decision' })).toHaveLength(1);
     expect(within(withoutCase).getAllByRole('button', { name: 'View the decision' })).toHaveLength(1);
 

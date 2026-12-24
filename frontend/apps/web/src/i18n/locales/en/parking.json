@@ -367,7 +367,7 @@
       },
       "smartReturnPrompt": {
         "title": "Are you driving today?",
-        "body": "Tell Parkio if you want a parking check before you return."
+        "body": "If you are, choose when you will be back; we'll look around your home shortly before that."
       },
       "smartReturnAvailable": {
         "title": "Parking may be available",
@@ -375,11 +375,11 @@
       },
       "warnings": {
         "pointsDeducted": {
-          "title": "Heads up",
-          "body": "Points lost: {{points}} (penalty)."
+          "title": "You lost points",
+          "body": "Points deducted: {{points}}. Your point history shows why."
         },
         "trustChanged": {
-          "title": "Heads up",
+          "title": "Trust score down",
           "body": "Your trust score {{directionLabel}} from {{previousScore}} to {{newScore}}.",
           "direction": {
             "increased": "increased",
@@ -391,8 +391,7 @@
           "body": "Your parking spot was rejected as illegal or risky."
         },
         "accountSuspended": {
-          "title": "Heads up",
-          "body": "Your account has been suspended by moderation."
+          "title": "Your account was suspended"
         },
         "spotRejectedByModerator": {
           "title": "Heads up",
@@ -410,7 +409,7 @@
       },
       "system": {
         "accountRestored": {
-          "title": "Update",
+          "title": "Your account is open again",
           "body": "Your account has been restored."
         },
         "appealResolved": {
@@ -430,8 +429,8 @@
           "laterSuspension": "If a later decision has suspended your account, that suspension stays in force."
         },
         "moderationCaseResolved": {
-          "title": "Update",
-          "body": "A moderation case about your account was resolved."
+          "title": "The review of your account is over",
+          "body": "You can see the decision in My reports."
         },
         "spotPublished": {
           "title": "Your shared spot is live",
