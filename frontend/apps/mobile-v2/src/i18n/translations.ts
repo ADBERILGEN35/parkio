@@ -347,6 +347,9 @@ export const tr = {
   'map.list.municipalSection': 'Belediye otoparkları',
   'map.list.communitySection': 'Topluluk park yerleri',
   'map.list.retryMap': 'Haritayı yeniden deneyin',
+  'map.spotGone':
+    'Seçtiğiniz park yeri artık listede yok. Süresi dolmuş ya da başka biri almış olabilir.',
+  'map.spotGone.nearest': 'En yakın diğer yer: {distance}',
   'map.empty.title': 'Bu bölgede henüz güncel boş yer bildirimi yok.',
   'map.empty.body':
     'Haritada otoparklar olabilir; topluluk henüz boş bir park yeri bildirmedi.',
@@ -1666,6 +1669,8 @@ export const en: Record<TranslationKey, string> = {
   'map.list.municipalSection': 'Municipal parking',
   'map.list.communitySection': 'Community parking spots',
   'map.list.retryMap': 'Try the map again',
+  'map.spotGone': 'The spot you selected is no longer listed. It may have expired or been taken.',
+  'map.spotGone.nearest': 'Nearest other spot: {distance}',
   'map.empty.title': 'No open spots shared in this area recently.',
   'map.empty.body':
     'Parking facilities may still exist here. The community has not shared an open spot yet.',

@@ -169,6 +169,8 @@ function OpenSpotSheet({
             variant="peek"
             viewerOwnsSpot={spot.viewerOwnsSpot}
             communityWarning={spot.communityWarning}
+            // Closed by the driver's own claim, not by the next answer, which no longer lists it.
+            onClaimed={onClose}
           />
         )}
         {directions ? <SpotDirectionsButton spot={spot} /> : null}

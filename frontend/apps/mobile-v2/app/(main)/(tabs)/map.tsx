@@ -18,8 +18,10 @@ import type {
   GeocodeResult,
   MunicipalFacility,
   ParkingCandidate,
+  PublicSpot,
 } from '@parkio/types';
 import { useNowTick } from '@/components/spots/FreshnessRing';
+import { spotCommunityWarning } from '@/components/spots/statusVisuals';
 import { appConfig } from '@/config/env';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { MapSurface, type MapSurfaceHandle } from '@/features/map/MapSurface';
@@ -29,6 +31,7 @@ import {
   LocationPermissionCard,
   LocationUnavailableCard,
   MapRefreshFailedCard,
+  SpotGoneCard,
   ViewLimitCard,
 } from '@/features/map/MapCards';
 import { MapListFallback } from '@/features/map/MapListFallback';
@@ -219,6 +222,9 @@ export default function MapScreen() {
   const [viewZoom, setViewZoom] = useState<number | null>(null);
   const { width: windowWidth } = useWindowDimensions();
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  // The search that listed the selected spot, and the one whose selected spot is gone (PG-24).
+  const [selectionListedIn, setSelectionListedIn] = useState<string | null>(null);
+  const [spotGoneIn, setSpotGoneIn] = useState<string | null>(null);
   // The place chosen from the search: marked on the map until another search or a clear.
   const [pickedPlace, setPickedPlace] = useState<GeocodeResult | null>(null);
   const [selectedMunicipalId, setSelectedMunicipalId] = useState<string | null>(null);
@@ -473,8 +479,23 @@ export default function MapScreen() {
   // A selection whose item is not in a settled answer is closed, so it cannot reopen by itself
   // when a later search brings the item back.
   const spotsSettled = nearby.isSuccess && !nearby.isPlaceholderData && !nearby.isFetching;
-  if (selectedSpotId && spotsSettled && !spots.some((spot) => spot.id === selectedSpotId)) {
-    setSelectedSpotId(null);
+  const spotSearchKey = `${areaStatusKey(effectiveSearchCenter)}/${communityRadius}`;
+  if (selectedSpotId) {
+    const isSelected = (spot: PublicSpot) => spot.id === selectedSpotId;
+    const listedIn = `${spotSearchKey}/${selectedSpotId}`;
+    const listed = spots.find(isSelected);
+    if (listed) {
+      // One's own spot goes without a word: its owner is not on the way there, and may have ended it.
+      const watched = !nearby.isPlaceholderData && listed.viewerOwnsSpot !== true;
+      if (watched && selectionListedIn !== listedIn) setSelectionListedIn(listedIn);
+    } else if (spotsSettled || nearby.data?.some(isSelected)) {
+      setSelectedSpotId(null);
+      // A driver may be on the way there: say it. A search elsewhere only leaves the spot out.
+      if (selectionListedIn === listedIn) setSpotGoneIn(spotSearchKey);
+    }
+  }
+  if (spotGoneIn !== null && (selectedSpotId || selectedMunicipalId)) {
+    setSpotGoneIn(null);
   }
   const municipalSettled =
     municipalNearby.isSuccess && !municipalNearby.isPlaceholderData && !municipalNearby.isFetching;
@@ -776,6 +797,21 @@ export default function MapScreen() {
     selectedSpot && distanceFrom
       ? haversineMeters(distanceFrom, { lat: selectedSpot.latitude, lng: selectedSpot.longitude })
       : null;
+  const showSpotGone = spotGoneIn === spotSearchKey && !selectedSpot && !selectedMunicipal;
+  const nearestOther = useMemo(() => {
+    if (!showSpotGone || !distanceFrom) return null;
+    let nearest: { id: string; at: LatLng; distanceMeters: number } | null = null;
+    for (const spot of spots) {
+      // One's own spot and one that may be taken are no place to send a driver to.
+      if (spot.viewerOwnsSpot === true || spotCommunityWarning(spot)) continue;
+      const at = { lat: spot.latitude, lng: spot.longitude };
+      const distanceMeters = haversineMeters(distanceFrom, at);
+      if (!nearest || distanceMeters < nearest.distanceMeters) {
+        nearest = { id: spot.id, at, distanceMeters };
+      }
+    }
+    return nearest;
+  }, [showSpotGone, distanceFrom, spots]);
   const selectedMunicipalDistance =
     selectedMunicipal && distanceFrom
       ? haversineMeters(distanceFrom, {
@@ -1005,6 +1041,20 @@ export default function MapScreen() {
             reason="approximate"
             onOpenSettings={() => void Linking.openSettings()}
             onDismiss={() => setApproximateNoticeDismissed(true)}
+          />
+        ) : null}
+        {showSpotGone ? (
+          <SpotGoneCard
+            nearestMeters={nearestOther?.distanceMeters ?? null}
+            onOpenNearest={() => {
+              if (!nearestOther) return;
+              selectSpot(nearestOther.id);
+              moveCamera({
+                ...nearestOther.at,
+                zoom: Math.max(viewZoom ?? LOCATED_ZOOM, LOCATED_ZOOM),
+              });
+            }}
+            onDismiss={() => setSpotGoneIn(null)}
           />
         ) : null}
         {communityLoadFailed ? (
