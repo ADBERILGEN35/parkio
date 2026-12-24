@@ -1,3 +1,5 @@
+import type { MunicipalOpeningHours } from './municipal';
+
 /** Authenticated roadside nearby inventory (`GET /parking/roadside/nearby`). */
 export interface RoadsideSegmentNearbyParams {
   lat: number;
@@ -27,6 +29,9 @@ export interface RoadsideSegment {
   updatedAt: string | null;
   /** Day (`YYYY-MM-DD`) of the city's list this street was copied from. */
   sourceListDate?: string | null;
+  /** Hours of the list, as in `MunicipalFacility`. */
+  openingHours?: MunicipalOpeningHours | null;
+  openAroundTheClock?: boolean | null;
 }
 
 /** Stable public/authenticated source label for İZELMAN roadside projections. */

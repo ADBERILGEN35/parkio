@@ -460,6 +460,35 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
     expect(await screen.findByTestId('municipal-facility-source')).toHaveTextContent('Data sources and licences');
   });
 
+  it('says when it is open and whether it costs something, with the age of the list it comes from (question a)', async () => {
+    stubFacility({
+      openingHours: { opens: '07:00', closes: '23:00' },
+      paid: false,
+      sourceListDate: '2022-11-28',
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    const info = await screen.findByTestId('municipal-facility-info');
+    expect(within(info).getByText('Opening hours').nextElementSibling).toHaveTextContent('Every day 07:00–23:00');
+    expect(within(info).getByText('Payment').nextElementSibling).toHaveTextContent('Free, according to the city');
+    expect(info).toHaveTextContent('City list, November 2022');
+  });
+
+  it('does not call a closed car park open around the clock (question a)', async () => {
+    const now = new Date().toISOString();
+    stubFacility({
+      openState: 'CLOSED',
+      openAroundTheClock: true,
+      firstFreeMinutes: 0,
+      lastUpdatedAt: now,
+      availabilityObservationTimestamp: now,
+    });
+    renderDetail(`/facilities/${FACILITY_ID}`);
+
+    expect(await screen.findByTestId('municipal-closed')).toHaveTextContent('Closed now');
+    expect(screen.queryByTestId('municipal-facility-info')).not.toBeInTheDocument();
+  });
+
   it('hides optional facility info and contact when values are absent', async () => {
     stubFacility({
       facilityType: 'UNKNOWN',

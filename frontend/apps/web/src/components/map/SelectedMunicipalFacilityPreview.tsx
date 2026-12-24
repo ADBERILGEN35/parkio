@@ -18,6 +18,7 @@ import {
   municipalStatusText,
 } from '@/lib/municipalOccupancyText';
 import { municipalSourceTexts } from '@/lib/municipalSourceText';
+import { municipalFeeText, municipalHoursText } from '@/lib/municipalTermsText';
 import { formatDistance } from '@/lib/spotDiscovery';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { DataSourceCredits } from './DataSourceCredits';
@@ -68,6 +69,10 @@ export function SelectedMunicipalFacilityPreview({
   const occupancyAge = municipalOccupancyAgeLabel(facility, occupancyKind, freshnessClock);
   const closed = municipalClosedNow(facility, freshnessClock);
   const availability = municipalAvailabilityText(facility, freshnessClock, t);
+  const terms = [
+    ['hours', municipalHoursText(facility, closed, t)],
+    ['fee', municipalFeeText(facility, t)],
+  ] as const;
   const dataSources = municipalSourceTexts(facility, t);
   const hasReading = occupancyKind === 'live' || occupancyKind === 'aging';
 
@@ -182,6 +187,14 @@ export function SelectedMunicipalFacilityPreview({
                 </dd>
               </div>
             ) : null}
+            {terms.map(([term, says]) =>
+              says ? (
+                <div key={term} className="flex gap-sm tight:flex-col tight:gap-0">
+                  <dt className="shrink-0 font-medium text-on-surface-variant">{t(`municipal.${term}.label`)}</dt>
+                  <dd className="m-0">{says}</dd>
+                </div>
+              ) : null,
+            )}
             {facility.operatorName ? (
               <div className="flex gap-sm tight:flex-col tight:gap-0">
                 <dt className="shrink-0 font-medium text-on-surface-variant">

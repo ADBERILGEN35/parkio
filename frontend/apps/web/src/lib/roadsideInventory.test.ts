@@ -44,6 +44,11 @@ describe('roadsideInventory', () => {
     expect(facility.lastUpdatedAt).toBeNull();
     expect(facility.availabilityObservationTimestamp).toBeNull();
   });
+
+  it('carries the hours of the street (question a)', () => {
+    const hours = { openingHours: { opens: '08:00', closes: '19:00' }, openAroundTheClock: false };
+    expect(toMunicipalFacilityFromRoadside({ ...sample, ...hours })).toMatchObject(hours);
+  });
 });
 
 describe('roadside publication of this tab', () => {

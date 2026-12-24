@@ -206,6 +206,17 @@
     "dataSource": "Data source",
     "dataSources": "Data sources",
     "operator": "Operator",
+    "hours": {
+      "label": "Opening hours",
+      "daily": "Every day {{opens}}–{{closes}}",
+      "always": "Open 24 hours"
+    },
+    "fee": {
+      "label": "Payment",
+      "paid": "Paid parking",
+      "free": "Free, according to the city",
+      "firstMinutes": "First {{minutes}} min free"
+    },
     "availability": "Availability",
     "availabilityStatic": "Live occupancy is not shared",
     "availabilityStaleLive": "The number of free spaces is not known right now",

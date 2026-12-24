@@ -115,5 +115,7 @@ export function toMunicipalFacilityFromRoadside(segment: RoadsideSegment): Munic
     availabilityObservationTimestamp: null,
     accessClassification: 'UNKNOWN',
     sourceListDate: segment.sourceListDate,
+    openingHours: segment.openingHours,
+    openAroundTheClock: segment.openAroundTheClock,
   };
 }

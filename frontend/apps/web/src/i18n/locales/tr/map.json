@@ -206,6 +206,17 @@
     "dataSource": "Veri kaynağı",
     "dataSources": "Veri kaynakları",
     "operator": "İşletmeci",
+    "hours": {
+      "label": "Çalışma saatleri",
+      "daily": "Her gün {{opens}}–{{closes}}",
+      "always": "24 saat açık"
+    },
+    "fee": {
+      "label": "Ücret",
+      "paid": "Ücretli",
+      "free": "Belediyeye göre ücretsiz",
+      "firstMinutes": "İlk {{minutes}} dakika ücretsiz"
+    },
     "availability": "Müsaitlik",
     "availabilityStatic": "Canlı doluluk paylaşılmıyor",
     "availabilityStaleLive": "Güncel boş yer sayısı şu anda bilinmiyor",
