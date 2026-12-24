@@ -2,8 +2,9 @@ import { useEffect, type ComponentType } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import type { AuthResponse, SmartReturnSettings } from '@parkio/types';
+import type { AuthResponse, ParkingCandidate, SmartReturnSettings } from '@parkio/types';
 import { meKeys } from '@/data/keys';
+import { RecommendationCard } from '@/features/smart-parking-assistant/RecommendationCard';
 import { useSmartReturnMutations } from '@/features/smart-return/useSmartReturn';
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { QueryProvider } from '@/providers/QueryProvider';
@@ -247,5 +248,38 @@ describe('an answer to the first person, when the second is signed in', () => {
       expect(client.getQueryData(meKeys.smartReturn())).toBeUndefined();
       expect(follows).not.toHaveBeenCalled();
     });
+  });
+
+  it('does not tell them that their car could not be saved', async () => {
+    const start = lateAnswer();
+    serve({ 'POST /parking/sessions': start.route });
+    const candidate = {
+      id: 'candidate-1',
+      channel: 'MUNICIPAL_FACILITY',
+      refId: 'facility-1',
+      title: 'Konak Otopark',
+      latitude: 38.42,
+      longitude: 27.13,
+      distanceMeters: 220,
+      baselineOrder: 0,
+      reasons: [],
+    } as unknown as ParkingCandidate;
+    const Recommendation = () => (
+      <RecommendationCard
+        candidate={candidate}
+        rankIndex={0}
+        selected={false}
+        onSelect={() => undefined}
+        parkHereEnabled
+      />
+    );
+    renderApp(<SignedIn page={Recommendation} />);
+    fireEvent.press(screen.getByText('Buraya park ettim'));
+    await waitFor(() => expect(sent('POST /parking/sessions')).toHaveLength(1));
+
+    await changeAccount();
+    await start.arrives(refused);
+
+    expect(mockToast).not.toHaveBeenCalled();
   });
 });

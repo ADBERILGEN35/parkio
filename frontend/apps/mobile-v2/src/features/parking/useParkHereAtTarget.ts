@@ -38,6 +38,7 @@ export type ParkHereAtTargetOutcome =
   | { status: 'success'; session: ParkingSessionResponse }
   | { status: 'conflict' }
   | { status: 'error' }
+  /** Nothing to say: another start is running, or the account has changed since this one. */
   | { status: 'busy' }
   | { status: 'offline' };
 
@@ -166,12 +167,12 @@ export function useParkHereAtTarget() {
           idempotencyKey,
         );
         if (!sameUser()) {
-          return { status: 'error' };
+          return { status: 'busy' };
         }
         return started(session);
       } catch (error) {
         if (!sameUser()) {
-          return { status: 'error' };
+          return { status: 'busy' };
         }
 
         if (
@@ -195,7 +196,7 @@ export function useParkHereAtTarget() {
             // Still unclear: the kept key makes the next tap safe.
           }
           if (!sameUser()) {
-            return { status: 'error' };
+            return { status: 'busy' };
           }
           if (existing && samePlace(existing, input)) {
             return startedJustNow(existing) ? started(existing) : running(existing);
@@ -222,7 +223,7 @@ export function useParkHereAtTarget() {
             // ignore
           }
           if (!sameUser()) {
-            return { status: 'error' };
+            return { status: 'busy' };
           }
           // The running session is at this very place: an earlier start whose answer was lost
           // (another surface, or this one remounted) started it. It is the user's, not a conflict.
