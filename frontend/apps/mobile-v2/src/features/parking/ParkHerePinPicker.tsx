@@ -91,7 +91,7 @@ function Picker({
   const places = usePlaceSearch(query, place ?? question.center);
 
   const searching = query.trim().length >= 3;
-  const rows = searching ? placeRows(places.data ?? []).slice(0, MAX_PLACES) : [];
+  const rows = searching ? placeRows(places.data ?? [], t('assistant.titleFallback.offStreet')).slice(0, MAX_PLACES) : [];
   const searchState = discoveryLoadState(places);
   const searchNotice =
     !searching || rows.length > 0 || searchState === 'loading'

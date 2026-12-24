@@ -40,6 +40,13 @@ describe('parkingKeys municipal hierarchy', () => {
     expect(spots[1]).toBe('nearby');
   });
 
+  // Signing out clears everything under the municipal root.
+  it('keeps the street car parks under municipalRoot, apart from the car parks', () => {
+    const streets = parkingKeys.roadsideNearby(filters);
+    expect(streets.slice(0, 2)).toEqual(parkingKeys.municipalRoot());
+    expect(streets).not.toEqual(parkingKeys.municipalNearby(filters));
+  });
+
   it('scopes municipal facility detail under municipalRoot', () => {
     const key = parkingKeys.municipalFacility('70db58f2-4cca-4010-9315-fa46b30fba1e');
     expect(key).toEqual([

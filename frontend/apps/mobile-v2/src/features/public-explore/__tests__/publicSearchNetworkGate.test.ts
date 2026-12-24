@@ -27,6 +27,8 @@ jest.mock('@/services/api', () => ({
   parkingApi: {
     getNearbySpots: jest.fn(),
     getNearbyMunicipalFacilities: jest.fn(),
+    getNearbyMunicipalFacilitiesWithRoadsideFlag: jest.fn(),
+    getNearbyRoadsideSegments: jest.fn(),
     getMunicipalFacility: jest.fn(),
     getSpot: jest.fn(),
   },
@@ -80,6 +82,8 @@ describe('Wave 2 anonymous public search network hard gate', () => {
     jest.mocked(geocodingApi.searchPlaces).mockClear();
     jest.mocked(geocodingApi.searchPlacesResponse).mockClear();
     jest.mocked(parkingApi.getNearbyMunicipalFacilities).mockClear();
+    jest.mocked(parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).mockClear();
+    jest.mocked(parkingApi.getNearbyRoadsideSegments).mockClear();
     jest.mocked(parkingApi.getNearbySpots).mockClear();
     jest.mocked(parkingApi.getMunicipalFacility).mockClear();
     jest.mocked(placesApi.listSavedPlaces).mockClear();
@@ -138,6 +142,8 @@ describe('Wave 2 anonymous public search network hard gate', () => {
       }),
     );
     expect(parkingApi.getNearbyMunicipalFacilities).not.toHaveBeenCalled();
+    expect(parkingApi.getNearbyMunicipalFacilitiesWithRoadsideFlag).not.toHaveBeenCalled();
+    expect(parkingApi.getNearbyRoadsideSegments).not.toHaveBeenCalled();
     expect(parkingApi.getNearbySpots).not.toHaveBeenCalled();
   });
 

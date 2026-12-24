@@ -25,10 +25,14 @@ import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/disc
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
+import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
+import { municipalSourceText } from '@/features/municipal/municipalSourceText';
+import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
+import { useWriteToSupport } from '@/features/support/useWriteToSupport';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
-import { formatDistance } from '@/lib/time';
+import { formatDistance, formatMonth } from '@/lib/time';
 import { useToast } from '@/providers/ToastProvider';
 import { trackProductEvent } from '@/services/productAnalytics';
 import { useAuthStore } from '@/state/authStore';
@@ -36,7 +40,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { useNowTick } from '@/components/spots/FreshnessRing';
 import { occupancyBadgeColors } from '@/features/municipal/occupancyBadgeColors';
 import {
-  municipalOccupancyState,
+  AVAILABILITY_SENTENCE_KEYS,
   OCCUPANCY_STATE_ICONS,
   OCCUPANCY_STATE_KEYS,
 } from '@/features/municipal/occupancyState';
@@ -54,6 +58,7 @@ export function MunicipalFacilityDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const now = useNowTick(60_000);
+  const writeToSupport = useWriteToSupport();
   const params = useLocalSearchParams<{ id?: string | string[]; distanceMeters?: string | string[] }>();
   const { colors } = theme;
   const authStatus = useAuthStore((s) => s.status);
@@ -165,8 +170,13 @@ export function MunicipalFacilityDetailScreen() {
       ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
       : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
 
-  const occupancy = fields ? municipalOccupancyState(fields) : 'static';
+  const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
+  const sourceLine = municipalSourceText(fields?.sourceLine ?? null, t);
+  const listMonth = formatMonth(fields?.sourceListDate ?? '', locale);
+  const terms = fields ? municipalTermsText(fields.terms, t) : { hours: null, price: null };
+  const sentenceKey = AVAILABILITY_SENTENCE_KEYS[occupancy];
+  const showNumbers = fields != null && (fields.showLiveMetrics || fields.capacityTotal != null);
 
   const readingAgeMs = detailQuery.data
     ? municipalObservationAgeMs(detailQuery.data, freshnessClock)
@@ -183,16 +193,10 @@ export function MunicipalFacilityDetailScreen() {
           ? t('map.municipal.detail.a11yAvailable', {
               available: String(fields.availableSpaces),
             })
-          : fields.occupancyKind === 'stale_live'
-            ? t('map.municipal.availabilityStaleLive')
-            : fields.occupancyKind === 'static' || fields.occupancyKind === 'invalid'
-              ? t(
-                  fields.occupancyKind === 'invalid'
-                    ? 'map.municipal.availabilityInvalid'
-                    : 'map.municipal.availabilityStatic',
-                )
-              : '',
-        fields.sourceLine ?? '',
+          : sentenceKey
+            ? t(sentenceKey)
+            : '',
+        sourceLine ?? '',
       ]
         .filter((part) => part.length > 0)
         .join('. ')
@@ -255,14 +259,10 @@ export function MunicipalFacilityDetailScreen() {
                 bg={occupancyBadgeColors(occupancy, colors, theme.mode).bg}
                 size="sm"
               />
-              <MunicipalAccessBadge access={detailQuery.data?.accessClassification ?? null} />
-              {fields.facilityTypeKey ? (
+              <MunicipalAccessBadge access={fields.accessClassification} />
+              {fields.facilityTypeKey === 'onStreet' ? (
                 <Badge
-                  label={t(
-                    fields.facilityTypeKey === 'onStreet'
-                      ? 'map.municipal.type.onStreet'
-                      : 'map.municipal.type.offStreet',
-                  )}
+                  label={t('map.municipal.type.onStreet')}
                   icon="road-variant"
                   fg={colors.onSurfaceVariant}
                   bg={colors.surfaceContainer2}
@@ -270,9 +270,14 @@ export function MunicipalFacilityDetailScreen() {
                 />
               ) : null}
             </View>
-            {fields.sourceLine ? (
+            {sourceLine ? (
               <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-                {fields.sourceLine}
+                {sourceLine}
+              </AppText>
+            ) : null}
+            {listMonth ? (
+              <AppText variant="bodySm" color={colors.onSurfaceVariant}>
+                {t('map.municipal.listDate', { month: listMonth })}
               </AppText>
             ) : null}
             {fields.distanceMeters != null ? (
@@ -282,56 +287,53 @@ export function MunicipalFacilityDetailScreen() {
             ) : null}
           </Card>
 
-          <View accessibilityLabel={a11yOccupancySummary}>
-            <Card style={styles.card}>
-            <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
-              {t('map.municipal.detail.occupancySection')}
-            </AppText>
+          {sentenceKey || showNumbers ? (
+            <View accessibilityLabel={a11yOccupancySummary}>
+              <Card style={styles.card}>
+                <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
+                  {t('map.municipal.detail.occupancySection')}
+                </AppText>
 
-            {fields.showLiveMetrics ? (
-              <View style={styles.metricsGrid}>
-                <Metric
-                  label={t('map.municipal.detail.available')}
-                  value={String(fields.availableSpaces)}
-                  emphasis
-                  colors={colors}
-                />
-                {fields.occupiedSpaces != null ? (
-                  <Metric
-                    label={t('map.municipal.detail.occupied')}
-                    value={String(fields.occupiedSpaces)}
-                    colors={colors}
-                  />
+                {sentenceKey ? (
+                  <AppText variant="bodyMd" color={colors.onSurface}>
+                    {t(sentenceKey)}
+                  </AppText>
                 ) : null}
-                {fields.capacityTotal != null ? (
-                  <Metric
-                    label={t('map.municipal.detail.capacity')}
-                    value={String(fields.capacityTotal)}
-                    colors={colors}
-                  />
+                {showNumbers ? (
+                  <View style={styles.metricsGrid}>
+                    {fields.showLiveMetrics ? (
+                      <Metric
+                        label={t('map.municipal.detail.available')}
+                        value={String(fields.availableSpaces)}
+                        emphasis
+                        colors={colors}
+                      />
+                    ) : null}
+                    {fields.occupiedSpaces != null ? (
+                      <Metric
+                        label={t('map.municipal.detail.occupied')}
+                        value={String(fields.occupiedSpaces)}
+                        colors={colors}
+                      />
+                    ) : null}
+                    {fields.capacityTotal != null ? (
+                      <Metric
+                        label={t('map.municipal.detail.capacity')}
+                        value={String(fields.capacityTotal)}
+                        colors={colors}
+                      />
+                    ) : null}
+                  </View>
                 ) : null}
-              </View>
-            ) : fields.occupancyKind === 'stale_live' ? (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t('map.municipal.availabilityStaleLive')}
-              </AppText>
-            ) : fields.occupancyKind === 'invalid' ? (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t('map.municipal.availabilityInvalid')}
-              </AppText>
-            ) : (
-              <AppText variant="bodyMd" color={colors.onSurface}>
-                {t('map.municipal.availabilityStatic')}
-              </AppText>
-            )}
 
-            {updatedLabel ? (
-              <AppText variant="labelSm" color={colors.outline}>
-                {updatedLabel}
-              </AppText>
-            ) : null}
-            </Card>
-          </View>
+                {updatedLabel ? (
+                  <AppText variant="labelSm" color={colors.outline}>
+                    {updatedLabel}
+                  </AppText>
+                ) : null}
+              </Card>
+            </View>
+          ) : null}
 
           {fields.showLocationSection ? (
             <Card style={styles.card}>
@@ -370,11 +372,22 @@ export function MunicipalFacilityDetailScreen() {
             </Card>
           ) : null}
 
-          {fields.showFacilityInfoSection ? (
+          {fields.showFacilityInfoSection || terms.hours || terms.price ? (
             <Card style={styles.card}>
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
                 {t('map.municipal.detail.infoSection')}
               </AppText>
+              {terms.hours ? (
+                <InfoRow label={t('map.municipal.detail.hoursLabel')} value={terms.hours} colors={colors} />
+              ) : null}
+              {terms.price ? (
+                <InfoRow label={t('map.municipal.detail.priceLabel')} value={terms.price} colors={colors} />
+              ) : null}
+              {listMonth && (terms.hours || terms.price) ? (
+                <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+                  {t('map.municipal.listDate', { month: listMonth })}
+                </AppText>
+              ) : null}
               {fields.facilityTypeKey ? (
                 <InfoRow
                   label={t('map.municipal.detail.typeLabel')}
@@ -396,16 +409,30 @@ export function MunicipalFacilityDetailScreen() {
             </Card>
           ) : null}
 
-          {fields.sourceLine ? (
+          {sourceLine ? (
             <Card style={styles.card}>
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
                 {t('map.municipal.detail.sourceSection')}
               </AppText>
               <AppText variant="bodyMd" color={colors.onSurface}>
-                {fields.sourceLine}
+                {sourceLine}
               </AppText>
+              <DataSourceCredits />
             </Card>
           ) : null}
+          <Button
+            label={t('map.municipal.detail.wrongData')}
+            variant="ghost"
+            size="md"
+            icon="email-outline"
+            block
+            wrapLabel
+            onPress={() =>
+              void writeToSupport(
+                t('map.municipal.detail.wrongDataSubject', { name: fields.title, id: facilityId }),
+              )
+            }
+          />
         </ScrollView>
       ) : null}
     </SafeAreaView>
