@@ -1204,6 +1204,8 @@ export const tr = {
   'parkingSession.complete.busy': 'Tamamlanıyor…',
   'parkingSession.complete.confirmTitle': 'Park oturumu bitirilsin mi?',
   'parkingSession.complete.confirmBody': 'Park yerinden ayrıldığınızı onaylayın.',
+  'parkingSession.complete.confirmBodyUndo':
+    'Park yerinden ayrıldığınızı onaylayın. Şimdi bitirirseniz park yeri diğer sürücüler için yeniden açılır ve bu park için verilen puanlar geri alınır.',
   'parkingSession.complete.confirmCta': 'Evet, ayrıldım',
   'parkingSession.keepSession': 'Parkta kal',
   'parkingSession.stale.prompt': 'Aracınız hâlâ burada park halinde mi?',
@@ -2500,6 +2502,8 @@ export const en: Record<TranslationKey, string> = {
   'parkingSession.complete.busy': 'Completing…',
   'parkingSession.complete.confirmTitle': 'End parking session?',
   'parkingSession.complete.confirmBody': 'Confirm that you have left the parking spot.',
+  'parkingSession.complete.confirmBodyUndo':
+    'Confirm that you have left the parking spot. If you end it now, the spot opens again for other drivers and the points given for this parking are taken back.',
   'parkingSession.complete.confirmCta': 'Yes, I left',
   'parkingSession.keepSession': 'Stay parked',
   'parkingSession.stale.prompt': 'Is your vehicle still parked here?',
