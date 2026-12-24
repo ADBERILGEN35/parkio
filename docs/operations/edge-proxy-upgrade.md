@@ -61,7 +61,7 @@ ordered in either direction. HTTPS is away for a few seconds on all three hosts.
 
    ```bash
    cd /opt/parkio
-   export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/civo/.docker
+   export PARKIO_ENV_FILE=docker/.env.azure-hosted-beta DOCKER_CONFIG=/home/<account>/.docker  # the account that is signed in: ls /home/*/.docker/config.json
    grep -n '^CADDY_IMAGE=' "$PARKIO_ENV_FILE"    # no output, see above
    NEW="$(./scripts/parkio-prod-compose.sh config --images | grep '^caddy@')"
    OLD="$(docker inspect parkio-caddy --format '{{.Config.Image}}')"
@@ -93,11 +93,13 @@ ordered in either direction. HTTPS is away for a few seconds on all three hosts.
 
 ## Way back
 
-The old image stays on the host until the next upgrade; do not prune it. Without a change to the deploy tree, with
-`OLD` as step 1 printed it after `from` (in a new shell it is empty: set it again, or the proxy keeps the new image):
+The old image stays on the host until the next upgrade; do not prune it. Without a change to the deploy tree, in the
+shell of [Commands on the production host](../../HOSTED-BETA-RUNBOOK.md#commands-on-the-production-host) (a new one also
+lacks the sign-in at the registry) and with `OLD` as step 1 printed it after `from` (in a new shell it is empty: set it
+again):
 
 ```bash
-printf 'services:\n  caddy:\n    image: %s\n' "${OLD:?set it to the image that step 1 printed}" > /root/parkio-caddy-back.yml
+printf 'services:\n  caddy:\n    image: %s\n' "${OLD:?set it to the image that step 1 printed}" > /root/parkio-caddy-back.yml &&
 ./scripts/parkio-prod-compose.sh -f /root/parkio-caddy-back.yml up -d --no-build --no-deps --wait --wait-timeout 60 caddy
 ```
 
