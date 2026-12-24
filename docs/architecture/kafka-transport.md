@@ -433,8 +433,9 @@ are tagged `integration`, so they are opt-in:
 - **Docker handling:** without Docker, container suites are discovered and
   **skipped** (not failed) — convenient locally. CI passes
   `-Pparkio.integrationTest.requireDocker=true`, which makes the `integrationTest`
-  task **fail fast** if the daemon is unreachable, so a misconfigured runner can
-  never report a false-green by silently skipping every suite.
+  task **fail fast** if the daemon is unreachable, and fails a suite that finds no
+  Docker later in the run instead of skipping it, so neither a misconfigured runner
+  nor a daemon that goes away can report a false-green.
 - **CI:** these suites run in their own workflow
   (`.github/workflows/backend-integration.yml`) — on PRs that touch
   backend/build/docker paths, nightly, and on demand — not in the fast
