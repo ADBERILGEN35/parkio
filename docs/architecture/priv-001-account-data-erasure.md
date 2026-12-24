@@ -119,10 +119,8 @@ revokes the refresh tokens in its own transaction, and when the visitor signs ou
 `/deletion-requested` opens over a filled-in share form without asking, and the form's details are not kept in the tab. The
 sign-in page after it does not name other reasons for the end of the session.
 
-An answer that arrives after another account has signed in in the browser changes nothing in the page. The refresh cookie
-is the server's part: while the 202 clears it, a late one signs the next account out of the browser. The request is sent
-without credentials, which prevents that only while the API is on another origin than the app. The release image has the
-API on the app's own origin, so the 202 must have stopped clearing the cookie before the switch is turned on.
+An answer that arrives after another account has signed in in the browser changes nothing in the page. The 202 leaves the
+refresh cookie alone (see above), so a late answer cannot sign out the next account.
 
 ## Policy matrix (summary)
 

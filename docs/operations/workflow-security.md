@@ -67,8 +67,8 @@ written inline. The deploy workflows have their own, stricter guard
 ## Java is set up before Gradle
 
 A job that runs the Gradle wrapper in a step's `run:` has an `actions/setup-java` step before it.
-Without one, Gradle runs on the runner image's default JDK; ubuntu-26.04 ships 25, which Gradle
-8.11.1 cannot run on (G-04, #486). Scripts called from a step are not traced.
+Without one, Gradle runs on the runner image's default JDK; ubuntu-26.04 ships 25, which the
+Gradle of that time (8.11.1) could not run on (G-04, #486). Scripts called from a step are not traced.
 
 ## Cosign is installed at its pinned version
 

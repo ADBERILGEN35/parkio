@@ -9,7 +9,7 @@
 > **Default profile (CL-F12, owner decision 1b, 2026-10-05).**
 > - **Status.** `hosted-beta` is the profile an env file selects when it names none. It is a supported deployment path while `.github/workflows/hosted-beta-deploy.yml` uses it.
 > - **File set.** Its deploy, rollback and DR render `docker/compose.production.files` exactly, so they run the production model with its digest pins and auth registration settings.
-> - **Difference from Civo.** The model differs from the Civo wrapper's only by the Civo-host-specific Alertmanager overlay, so the two are not identical.
+> - **Difference from Civo.** The model differs from the production wrapper's by two host-specific overlays, `docker-compose.civo-nonroot.yml` and `docker-compose.civo-alertmanager.yml`, so the two are not identical.
 > - **Before the next deploy,** follow the [release step](#release-step-before-the-next-hosted-beta-deploy-cl-f12).
 
 Safe, repeatable deployment of Parkio application images for **hosted-beta**.
@@ -48,6 +48,7 @@ nothing else (CL-F12):
 
 ```text
 docker/docker-compose.yml
+docker/docker-compose.infra-release-pins.yml
 docker/docker-compose.apps.yml
 docker/docker-compose.hosted-beta.yml       # port lockdown + TLS
 docker/docker-compose.azure-hosted-beta.yml
@@ -59,7 +60,7 @@ docker/docker-compose.web-release-pin.yml
 ```
 
 - **The four observability services are off.** The Azure overlay puts `alertmanager`, `loki`, `promtail` and `tempo` in an inactive profile.
-- **The Civo wrapper adds one more file.** `scripts/parkio-prod-compose.sh` renders the same list plus the Civo-host-specific `docker-compose.civo-alertmanager.yml`.
+- **The production wrapper adds two more files.** `scripts/parkio-prod-compose.sh` renders the same list plus the host-specific `docker-compose.civo-nonroot.yml` and `docker-compose.civo-alertmanager.yml`.
 - **Local runs (`--no-hosted-beta-overlay`)** use `docker-compose.yml`, `docker-compose.apps.yml` and `docker-compose.images.yml`.
   - `docker-compose.images.yml` **requires** `PARKIO_IMAGE_TAG` (e.g. `sha-<gitsha>`).
   - Never run `up -d` without it when this overlay is included. Compose will refuse to start rather than silently use an untagged or stale image name.
@@ -88,7 +89,7 @@ PARKIO_ENV_FILE=docker/.env ./scripts/preflight-hosted-beta.sh
 | `PARKIO_JWT_PRIVATE_KEY_PEM` | non-empty PKCS#8 PEM (`BEGIN PRIVATE KEY`) | `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` (single line, `\n` escapes) |
 | `PARKIO_JWT_KEY_ID` / `ISSUER` / `AUDIENCE` | non-empty | per environment |
 | `PARKIO_GATEWAY_INTERNAL_SECRET` | ≥ 32 chars, no placeholder/local-dev value | `openssl rand -base64 48` |
-| `POSTGRES_<SVC>_PASSWORD` (×9) | ≥ 16 chars each, distinct, no `*_local_dev_pw` | `openssl rand -base64 24` |
+| `POSTGRES_<SVC>_PASSWORD` (×10) | ≥ 16 chars each, distinct, no `*_local_dev_pw` | `openssl rand -base64 24` |
 | `REDIS_PASSWORD` | ≥ 16 chars (empty disables Redis auth) | `openssl rand -base64 24` |
 | `MINIO_ROOT_PASSWORD` | ≥ 16 chars | `openssl rand -base64 24` |
 | `MINIO_MEDIA_PASSWORD` | ≥ 16 chars, different from `MINIO_ROOT_PASSWORD` | `openssl rand -base64 24` |

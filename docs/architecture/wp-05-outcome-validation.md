@@ -145,11 +145,10 @@ separate.
 
 `OutcomeValidationMetrics` implements `OutcomeObserverPort` with bounded tags:
 
-- `parkio.parking.outcome.evaluation`
-- `parkio.parking.outcome.classification` (`classification` enum)
+- `parkio.parking.outcome.classification` (`classification` enum), one per evaluation
 - `parkio.parking.outcome.validation_window` (`open=true`)
 - `parkio.parking.outcome.expired_without_evidence`
-- `parkio.parking.outcome.evaluation.duration`
+- `parkio.parking.outcome.processing.duration`
 
 Never spot IDs, user IDs, or exact confidence values in metric tags.
 

@@ -5,6 +5,8 @@ datastore. Detailed procedures: [backup-runbook.md](backup-runbook.md),
 [restore-runbook.md](restore-runbook.md).
 Current evidence, gaps and the first real-stamp drill:
 [backup-restore-readiness.md](backup-restore-readiness.md).
+RPO and RTO are measured in the drills, see [disaster-recovery-runbook.md](disaster-recovery-runbook.md). They are no
+promise while a restore is refused in production.
 
 **Hosted-beta:** logical `pg_dump` for **10** service databases (see matrix below).
 Logical `pg_dump` is **not** managed provider PITR. Topology is decided in

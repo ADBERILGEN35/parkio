@@ -49,9 +49,9 @@ machine 24 GB if the budget allows it.
 | --- | --- | --- | --- |
 | **Recommended (all-in-one)** | 8 | **24 GB** | App + data + observability on one box, with headroom. |
 | **Minimum (all-in-one)** | 8 | **16 GB** | Tight; move the observability plane off-box, or accept less cache headroom. |
-| Split (app/data box + obs box) | 6 + 2 | 16 GB + 4 GB | Observability on a small second VPS drops the app host to ≈ 13 GB of ceilings. |
+| Split (app/data box + obs box) | 6 + 2 | 16 GB + 4 GB | Observability on a small second VPS drops the app host to ≈ 15 GB of ceilings, above the 85 % rule on 16 GB. |
 
-The sum of all `mem_limit` **ceilings** is ≈ **15.8 GB**. Ceilings are hard cgroup caps,
+The sum of all `mem_limit` **ceilings** is **18,176 MB** (17.8 GB). Ceilings are hard cgroup caps,
 not reservations — real steady-state usage for a low-traffic beta is roughly half that.
 The contract we hold is: **sum(mem_limit) ≤ ~85 % of host RAM**, so even if every container
 simultaneously hit its ceiling, the kernel never has to OOM-kill an innocent neighbour.
@@ -85,7 +85,7 @@ footprint (metaspace ≤ 192 MB, thread stacks, code cache, direct/NIO buffers, 
 | gamification-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka consumer + Redis. |
 | notification-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka consumer + outbox relay. |
 | moderation-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka consumer/producer. |
-| ai-validation-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka (advisory). |
+| ai-validation-service | 640 MB | 1.0 | ~416 MB | JPA + Kafka + the photo check. |
 | analytics-service | 640 MB | 1.0 | ~416 MB | JPA write path + Kafka consumer. |
 | **Subtotal** | **6.6 GB** | | | 10 services. |
 
@@ -100,13 +100,13 @@ readiness healthcheck, and log rotation.
 | postgres-auth | 320 MB | 1.0 | Hot auth writes/reads. |
 | postgres-parking | 384 MB | 1.0 | PostGIS + GiST index — heaviest DB. |
 | postgres-analytics | 320 MB | 0.75 | Analytics write volume. |
-| postgres-user/media/gamification/notification/moderation/ai-validation | 256 MB each | 0.5 each | Light per-service DBs (shared_buffers default 128 MB + work_mem + conns). |
+| postgres-gateway/user/media/gamification/notification/moderation/ai-validation | 256 MB each | 0.5 each | Light per-service DBs (shared_buffers default 128 MB + work_mem + conns). |
 | redis | 384 MB | 0.5 | Caches, rate-limit token buckets, login-failure/idempotency keys (appendonly). Redis itself is capped below this with `--maxmemory ${PARKIO_REDIS_MAXMEMORY:-256mb}` and `noeviction` ([alert-response-runbook.md](alert-response-runbook.md#redismemoryhigh)); raise both together. |
 | kafka | 1280 MB | 2.0 | `KAFKA_HEAP_OPTS=-Xmx768m`; the rest is OS page cache (Kafka depends on it). The health check adds a JVM of about 100 MB for a few seconds each minute. |
 | minio | 512 MB | 1.0 | S3 object storage for media bytes. |
-| clamav | 1536 MB | 2.0 | **Dominant single consumer** — loads the full signature DB (~1.3 GB) into RAM. |
+| clamav | 3072 MB | 2.0 | **Dominant single consumer** — the full signature DB (~1.3 GB) is in RAM, and twice while it is renewed. |
 | kafka-exporter | 128 MB | 0.25 | Metrics exporter. |
-| **Subtotal** | **≈ 6.4 GB** | | |
+| **Subtotal** | **8.0 GB** | | Ten databases, Redis, Kafka, MinIO, ClamAV. |
 
 Postgres also gets `pids_limit: 256` and `stop_grace_period: 60s` (clean shutdown
 checkpoint); Kafka gets `pids_limit: 512` and `stop_grace_period: 60s` (KRaft log flush).
@@ -122,10 +122,11 @@ checkpoint); Kafka gets `pids_limit: 512` and `stop_grace_period: 60s` (KRaft lo
 | promtail | 128 MB | 0.5 | Log shipper. |
 | alertmanager | 128 MB | 0.25 | Alert routing. |
 | node-exporter | 64 MB | 0.25 | Host metrics. |
+| blackbox-exporter | 64 MB | 0.25 | Probes of the public addresses and the data plane. |
 | caddy | 256 MB | 0.5 | TLS reverse proxy (hosted-beta only). |
-| **Subtotal** | **≈ 3.0 GB** | | incl. Caddy. |
+| **Subtotal** | **3.0 GB** | | incl. Caddy. |
 
-**Grand total ceilings ≈ 15.8 GB** → recommended **24 GB** host (≈ 66 % committed, the rest
+**Grand total ceilings, with web (128 MB): 18,176 MB** → recommended **24 GB** host (≈ 74 % committed, the rest
 for OS + filesystem cache), minimum **16 GB** with observability moved off-box.
 
 > CPU `cpus` values are **ceilings** and are intentionally oversubscribed (sum > 8): CPU is
@@ -292,7 +293,7 @@ These are topology limits of the single-host beta, documented in
 
 - **Single Kafka broker, RF=1** — `acks=all` only guarantees one replica; broker disk loss
   loses unconsumed events. Published outbox rows stay for 7 days, but nothing sends them again by itself.
-- **Single-node Postgres ×9, no PITR** — backups are logical `pg_dump` (CI restore-drilled);
+- **Single-node Postgres ×10, no PITR** — backups are logical `pg_dump` (CI restore-drilled);
   RPO = time since last dump. No WAL archiving / streaming replica.
 - **Single Redis / single MinIO** — no replication; loss degrades rate-limiting/sessions /
   media respectively.

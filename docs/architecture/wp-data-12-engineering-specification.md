@@ -77,7 +77,7 @@ No migration or DB rewrite.
 
 None.
 
-## 8. Hosted-beta leave-on procedure (DATA-WP-12A — not started)
+## 8. Hosted-beta leave-on procedure (DATA-WP-12A — complete)
 
 1. Deploy image that includes DATA-WP-12 defaults (`:-true` on Compose).
 2. Confirm env/Compose leave presentation **on**.
