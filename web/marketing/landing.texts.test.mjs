@@ -20,32 +20,56 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 const attributesOf = (source) =>
   Object.fromEntries([...source.matchAll(/([a-zA-Z][\w-]*)(?:="([^"]*)")?/g)].map(([, name, value]) => [name, value ?? '']));
 
-/** Every element of a page with its attributes, its own text and its parent. */
+/** Every element of a page with its attributes, its own text and its parent, read from the first letter to the last. */
 function elementsOf(html) {
   const elements = [];
   const open = [];
-  const source = html.replace(/<!--[\s\S]*?-->/g, '').replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/g, '$1</script>');
-  for (const [, closing, name, attributes, text] of source.matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>([^<]*)/g)) {
-    if (closing) {
-      while (open.length && open.pop().name !== name);
+  let at = 0;
+  const upTo = (mark, from = at) => {
+    const found = html.indexOf(mark, from);
+    assert.ok(found >= 0, `no ${mark} after "${html.slice(from, from + 40)}"`);
+    return found;
+  };
+  while (at < html.length) {
+    if (html[at] !== '<') {
+      const next = html.indexOf('<', at);
+      const end = next < 0 ? html.length : next;
+      if (open.length) open.at(-1).text += html.slice(at, end);
+      at = end;
+    } else if (html.startsWith('<!--', at)) {
+      at = upTo('-->') + 3;
     } else {
-      const element = { name, attributes: attributesOf(attributes), text: '', parent: open.at(-1), children: 0 };
-      if (element.parent) element.parent.children += 1;
-      elements.push(element);
-      if (!VOID.has(name) && !attributes.endsWith('/')) open.push(element);
+      const tag = html.slice(at + 1, upTo('>'));
+      at += tag.length + 2;
+      const closing = tag.startsWith('/');
+      const name = tag.slice(closing ? 1 : 0).split(/[\s/]/, 1)[0];
+      if (closing) {
+        while (open.length && open.pop().name !== name);
+      } else if (!name.startsWith('!')) {
+        const element = { name, attributes: attributesOf(tag.slice(name.length)), text: '', parent: open.at(-1), children: 0 };
+        if (element.parent) element.parent.children += 1;
+        elements.push(element);
+        if (name === 'script') {
+          // What stands in a script is not markup.
+          element.text = html.slice(at, upTo('</script>'));
+          at += element.text.length + '</script>'.length;
+        } else if (!VOID.has(name) && !tag.endsWith('/')) {
+          open.push(element);
+        }
+      }
     }
-    if (open.length) open.at(-1).text += text;
   }
   return elements;
 }
 
-const pages = Object.fromEntries(PAGES.map((page) => [page, { html: read(page), elements: elementsOf(read(page)) }]));
+const pages = Object.fromEntries(PAGES.map((page) => [page, { elements: elementsOf(read(page)) }]));
+const isData = ({ name, attributes }) => name === 'script' && attributes.type === 'application/ld+json';
 const everyText = (locale) => Object.entries(DICT[locale]);
 // The consent sentence is a versioned legal text (waitlist.consent-version.test.mjs).
 const pageTexts = (locale) => everyText(locale).filter(([key]) => key !== 'waitlist.consent');
 
 test('the page says the same before the script runs as after it', () => {
-  for (const [page, { html, elements }] of Object.entries(pages)) {
+  for (const [page, { elements }] of Object.entries(pages)) {
     for (const { name, attributes, text, children } of elements) {
       const key = attributes['data-i18n'];
       if (!key) continue;
@@ -58,7 +82,7 @@ test('the page says the same before the script runs as after it', () => {
       }
     }
     const titleKey = elements.find(({ name }) => name === 'html').attributes['data-i18n-title'] ?? 'meta.title';
-    assert.equal(html.match(/<title>([^<]*)<\/title>/)[1], DICT.tr[titleKey], page);
+    assert.equal(elements.find(({ name }) => name === 'title').text, DICT.tr[titleKey], page);
   }
 });
 
@@ -81,7 +105,7 @@ test('every visible word follows the language, except names and addresses', () =
     'parkio.dev · info@parkio.dev'];
   for (const [page, { elements }] of Object.entries(pages)) {
     for (const { name, attributes, text } of elements) {
-      if (!('data-i18n' in attributes) && name !== 'title') {
+      if (!('data-i18n' in attributes) && name !== 'title' && name !== 'script') {
         assert.ok(names.includes(text.trim()), `${page}: <${name}> "${text.trim()}" stays in one language`);
       }
       for (const attribute of ['aria-label', 'title', 'placeholder', 'alt']) {
@@ -106,7 +130,7 @@ test('search results and shared links are Turkish and fit', () => {
     const { length } = DICT[locale]['meta.description'];
     assert.ok(length >= 70 && length <= 160, `${locale} description has ${length} characters`);
   }
-  const graph = JSON.parse(pages['index.html'].html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1])['@graph'];
+  const graph = JSON.parse(pages['index.html'].elements.find(isData).text)['@graph'];
   const manifest = JSON.parse(read('site.webmanifest'));
   assert.equal(manifest.lang, 'tr');
   for (const text of [content('og:image:alt'), manifest.description, graph.find((node) => node['@type'] === 'WebApplication').description]) {
@@ -132,7 +156,10 @@ test('no inside words', () => {
   for (const [locale, words] of Object.entries(inside)) {
     for (const [key, text] of everyText(locale)) assert.doesNotMatch(text, words, `${locale} ${key}`);
   }
-  assert.doesNotMatch(read('404.html').replace(/href="[^"]*"/g, ''), inside.tr);
+  for (const { name, attributes, text } of elementsOf(read('404.html'))) {
+    const shown = [text, attributes.content, attributes.title, attributes['aria-label']].join(' ');
+    assert.doesNotMatch(shown, inside.tr, `404.html <${name}>`);
+  }
 });
 
 test('no city, no amount of money, no promise of a place', () => {
