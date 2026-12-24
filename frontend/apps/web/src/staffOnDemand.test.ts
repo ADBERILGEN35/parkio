@@ -200,6 +200,7 @@ describe('staff-only code and the small-chunk merging', () => {
     // ... unless the panel is marked.
     expect(await loadedByExplore([staffOnDemandPlugin() as Plugin])).not.toContain(panel);
     expect(isSignedInPart('C:\\repo\\frontend\\packages\\validation\\src\\quick-actions.ts')).toBe(true);
+    expect(isSignedInPart(`${ROOT}/src/components/ConfirmDialog.tsx`)).toBe(true);
     expect(isSignedInPart(`${ROOT}/src/components/parking/ParkHereStartControl.tsx`)).toBe(false);
   });
 

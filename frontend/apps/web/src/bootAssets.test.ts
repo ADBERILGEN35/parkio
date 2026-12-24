@@ -192,6 +192,7 @@ describe('boot assets', () => {
       `${repo}/apps/web/src/features/smart-parking-assistant/MapAssistant.tsx`,
       `${repo}/apps/web/src/lib/assistantUrlState.ts`,
       `${repo}/apps/web/src/components/parking/InlineConfirmPanel.tsx`,
+      `${repo}/apps/web/src/components/ConfirmDialog.tsx`,
       `${repo}/packages/validation/src/quick-actions.ts`,
     ];
 

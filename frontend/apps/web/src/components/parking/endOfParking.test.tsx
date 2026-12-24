@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebAppRuntime } from '@/app/runtime';
+import { parkingKeys } from '@/data/keys';
 import * as toast from '@/lib/toast';
 import { focusWhenReady } from '@/pages/profile/focusWhenReady';
 import { ParkingCards } from '@/test/ParkingCards';
@@ -80,6 +81,35 @@ describe('the keyboard when the card of a parking record goes away', () => {
     await press(...LEAVE);
 
     await waitFor(() => expect(screen.getByRole('group', { name: 'Share the spot you just left' })).toHaveFocus());
+  });
+
+  it('stays there when a reading that was asked for before the end is answered after it', async () => {
+    serveRecord().endsAt('complete', { status: 'COMPLETED' });
+    renderWithProviders(<ParkingCards />, { runtime });
+    await screen.findByTestId(LEAVE[0]!);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get(
+        `${API_BASE}/parking/sessions/active`,
+        async () => {
+          await answered;
+          return HttpResponse.json(RUNNING_RECORD);
+        },
+        { once: true },
+      ),
+    );
+    void runtime.queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession() });
+    await press(...LEAVE);
+    const offer = await screen.findByRole('group', { name: 'Share the spot you just left' });
+    await waitFor(() => expect(offer).toHaveFocus());
+
+    answer();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(offer).toHaveFocus();
+    expect(screen.queryByTestId('active-parking-session-card')).not.toBeInTheDocument();
   });
 
   it('stays where the driver has gone in the meantime', async () => {
