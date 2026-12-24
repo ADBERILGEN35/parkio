@@ -152,6 +152,8 @@ class OperatorScriptsTest(unittest.TestCase):
                     first, last = (re.search(rf"DELETE FROM {name}\b", script) for name in (child, parent))
                     self.assertTrue(first, f"{child} refers to {parent} and is not deleted")
                     self.assertLess(first.start(), last.start())
+        # This one names its spot without a foreign key.
+        self.assertTrue(re.search(r"DELETE FROM parking_spot_claims\b", script), "claims are not deleted")
 
     @staticmethod
     def children(service, parent):
