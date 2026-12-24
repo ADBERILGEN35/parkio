@@ -2,7 +2,7 @@
   "rejection": {
     "title": "Reddedilme nedeni",
     "titleByVariant": {
-      "AI_POLICY": "AI kararı",
+      "AI_POLICY": "Otomatik kontrol sonucu",
       "MODERATOR": "Moderatör kararı",
       "SYSTEM_MIGRATION": "Sistem politika geçişi",
       "UNKNOWN": "Reddedilme nedeni"
@@ -16,33 +16,33 @@
     "rejectedBy": "Reddeden",
     "policyVersion": "Politika sürümü",
     "source": {
-      "AI_POLICY": "AI doğrulama",
+      "AI_POLICY": "Otomatik kontrol",
       "MODERATOR": "Moderatör",
       "SYSTEM_MIGRATION": "Sistem geçişi"
     },
     "sourceByVariant": {
-      "AI_POLICY": "AI doğrulama",
+      "AI_POLICY": "Otomatik kontrol",
       "MODERATOR": "Moderatör",
       "SYSTEM_MIGRATION": "Sistem geçişi",
       "UNKNOWN": "Bilinmiyor"
     },
     "codes": {
       "LEGACY_POLICY_RESET": "Bu kayıt, eski doğrulama politikasından yeni politikaya geçiş sırasında kapatıldı. Bu işlem, fotoğrafın AI tarafından uygunsuz bulunduğu anlamına gelmez.",
-      "CLEARLY_UNRELATED_CONTENT": "Fotoğraf park yeri veya yol bağlamıyla ilgili görünmüyor.",
+      "CLEARLY_UNRELATED_CONTENT": "Fotoğraf bir park yeriyle ya da yolla ilgili görünmüyor.",
       "INDOOR_SCENE": "Fotoğraf bir iç mekân görüntüsü olduğu için reddedildi.",
       "SELFIE_OR_PERSONAL_PHOTO": "Fotoğraf park alanı yerine kişisel bir görüntü içeriyor.",
       "FOOD_OR_RANDOM_OBJECT": "Fotoğraf park yeri yerine yiyecek veya rastgele bir nesne içeriyor.",
       "SCREENSHOT_OR_DOCUMENT": "Fotoğraf ekran görüntüsü veya belge olduğu için reddedildi.",
-      "NO_ROAD_OR_PARKING_CONTEXT": "Görüntüde yol veya park bağlamı tespit edilemedi.",
-      "UNUSABLE_IMAGE": "Görüntü doğrulama için yeterince kullanılabilir değil.",
+      "NO_ROAD_OR_PARKING_CONTEXT": "Fotoğrafta yol ya da park yeri görünmüyor.",
+      "UNUSABLE_IMAGE": "Fotoğraf park yerini değerlendirecek kadar net değil.",
       "IMAGE_TOO_DARK": "Fotoğraf aşırı karanlık olduğu için değerlendirilemedi.",
       "IMAGE_TOO_BLURRY": "Fotoğraf aşırı bulanık olduğu için değerlendirilemedi.",
       "IMAGE_CORRUPTED": "Görüntü bozuk veya okunamaz olduğu için reddedildi.",
-      "LEGALITY_CONCERN": "Görüntü yasal/erişim kaygısı nedeniyle reddedildi.",
+      "LEGALITY_CONCERN": "Burada park etmek yasak ya da riskli göründüğü için paylaşım yayınlanmadı.",
       "DUPLICATE_SUBMISSION": "Kayıt yinelenen bir gönderim olduğu için reddedildi.",
-      "MANUAL_MODERATOR_REJECTION": "Kayıt bir moderatör tarafından reddedildi.",
-      "OTHER": "Kayıt doğrulama politikası kapsamında reddedildi.",
-      "UNKNOWN": "Kayıt doğrulama politikası kapsamında reddedildi."
+      "MANUAL_MODERATOR_REJECTION": "Paylaşımınızı bir moderatör reddetti.",
+      "OTHER": "Paylaşımınız kontrolden geçmedi.",
+      "UNKNOWN": "Paylaşımınız kontrolden geçmedi."
     }
   },
   "decision": {

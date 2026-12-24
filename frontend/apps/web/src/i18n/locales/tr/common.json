@@ -153,7 +153,7 @@
     "FILLED": "Dolu",
     "EXPIRED": "Süresi doldu",
     "REJECTED": "Reddedildi",
-    "REVIEW_FAILED": "İnceleme başarısız",
+    "REVIEW_FAILED": "Zamanında incelenemedi",
     "UNKNOWN": "Bilinmiyor"
   },
   "freshness": {
@@ -190,7 +190,7 @@
   "verificationResult": {
     "AVAILABLE": "Müsait",
     "FILLED": "Dolu",
-    "INVALID": "Geçersiz",
+    "INVALID": "Burada park yeri yok",
     "ILLEGAL_OR_RISKY": "Yasadışı veya riskli",
     "WRONG_VEHICLE_SIZE": "Araç boyutu uymuyor"
   },

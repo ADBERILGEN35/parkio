@@ -9,7 +9,7 @@
     "submitted": "Submitted {{when}} · {{time}}",
     "windowOpen": "Can be published until {{time}} · {{remaining}}",
     "lessThanAMinute": "less than a minute left",
-    "windowClosed": "Too late to publish: it will be marked as review failed.",
+    "windowClosed": "Too late to publish: it will be marked as “Not reviewed in time”.",
     "ownSpot": "You shared this spot, so you cannot decide on it. Another moderator decides.",
     "manualLocation": "Location set by hand",
     "photoAlt": "Photo of the spot waiting for review",

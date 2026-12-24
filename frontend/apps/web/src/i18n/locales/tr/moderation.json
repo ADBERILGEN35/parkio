@@ -9,7 +9,7 @@
     "submitted": "{{when}} gönderildi · {{time}}",
     "windowOpen": "{{time}} tarihine kadar yayınlanabilir · {{remaining}}",
     "lessThanAMinute": "1 dk'dan az kaldı",
-    "windowClosed": "Yayınlamak için geç: inceleme başarısız olarak işaretlenecek.",
+    "windowClosed": "Yayınlamak için geç: “Zamanında incelenemedi” olarak işaretlenecek.",
     "ownSpot": "Bu yeri siz paylaştınız. Kendi yeriniz hakkında karar veremezsiniz; kararı başka bir moderatör verir.",
     "manualLocation": "Konum elle belirlendi",
     "photoAlt": "İnceleme bekleyen yerin fotoğrafı",

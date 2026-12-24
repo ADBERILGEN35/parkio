@@ -328,7 +328,7 @@ describe('NotificationsPage', () => {
 
     expect(await screen.findByText('Your shared spot was rejected')).toBeInTheDocument();
     expect(
-      screen.getByText(/rejected by a moderator\. Reason: The submission was rejected due to a legality/),
+      screen.getByText(/rejected by a moderator\. Reason: The spot was not published because parking there looks prohibited/),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open My spots' }));
 

@@ -316,14 +316,13 @@ function localizeSpotRejected(
 }
 
 /**
- * Why a share was rejected: '' for a moderator's code that says no more than the lead sentence, and
- * null for a code this build does not know.
+ * Why a share was rejected: '' for a code that says no more than the lead sentence, and null for a
+ * code this build does not know.
  */
 function rejectionReason(meta: Record<string, string>, t: typeof i18n.t): string | null {
   const reasonKey = `parking:rejection.codes.${meta.reasonCode ?? ''}`;
   if (!meta.reasonCode || !i18n.exists(reasonKey)) return null;
-  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION') return '';
-  if (meta.reasonCode === 'OTHER' && meta.source !== 'AI') return '';
+  if (meta.reasonCode === 'MANUAL_MODERATOR_REJECTION' || meta.reasonCode === 'OTHER') return '';
   return t('parking:notifications.content.system.spotRejected.reason', { reason: t(reasonKey) });
 }
 

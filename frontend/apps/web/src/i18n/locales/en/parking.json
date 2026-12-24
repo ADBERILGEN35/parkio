@@ -2,7 +2,7 @@
   "rejection": {
     "title": "Rejection reason",
     "titleByVariant": {
-      "AI_POLICY": "AI decision",
+      "AI_POLICY": "Automatic check result",
       "MODERATOR": "Moderator decision",
       "SYSTEM_MIGRATION": "System policy migration",
       "UNKNOWN": "Rejection reason"
@@ -16,29 +16,29 @@
     "rejectedBy": "Rejected by",
     "policyVersion": "Policy version",
     "source": {
-      "AI_POLICY": "AI validation",
+      "AI_POLICY": "Automatic check",
       "MODERATOR": "Moderator",
       "SYSTEM_MIGRATION": "System migration"
     },
     "sourceByVariant": {
-      "AI_POLICY": "AI validation",
+      "AI_POLICY": "Automatic check",
       "MODERATOR": "Moderator",
       "SYSTEM_MIGRATION": "System migration",
       "UNKNOWN": "Unknown"
     },
     "codes": {
       "LEGACY_POLICY_RESET": "This record was closed during migration from the old validation policy to the new one. This does not mean the photo was judged inappropriate by AI.",
-      "CLEARLY_UNRELATED_CONTENT": "The photo does not appear related to a parking space or road context.",
+      "CLEARLY_UNRELATED_CONTENT": "The photo does not seem to show a parking spot or a road.",
       "INDOOR_SCENE": "The photo was rejected because it shows an indoor scene.",
       "SELFIE_OR_PERSONAL_PHOTO": "The photo contains a personal image rather than a parking space.",
       "FOOD_OR_RANDOM_OBJECT": "The photo shows food or an unrelated object rather than parking.",
       "SCREENSHOT_OR_DOCUMENT": "The photo was rejected because it is a screenshot or document.",
-      "NO_ROAD_OR_PARKING_CONTEXT": "No road or parking context could be identified in the image.",
-      "UNUSABLE_IMAGE": "The image is not usable enough for validation.",
+      "NO_ROAD_OR_PARKING_CONTEXT": "The photo shows neither a road nor a parking spot.",
+      "UNUSABLE_IMAGE": "The photo is not clear enough to judge the spot.",
       "IMAGE_TOO_DARK": "The photo is too dark to evaluate.",
       "IMAGE_TOO_BLURRY": "The photo is too blurry to evaluate.",
       "IMAGE_CORRUPTED": "The image is corrupted or unreadable.",
-      "LEGALITY_CONCERN": "The submission was rejected due to a legality or access concern.",
+      "LEGALITY_CONCERN": "The spot was not published because parking there looks prohibited or risky.",
       "DUPLICATE_SUBMISSION": "The submission was rejected as a duplicate.",
       "MANUAL_MODERATOR_REJECTION": "The submission was rejected by a moderator.",
       "OTHER": "The submission was rejected under the validation policy.",

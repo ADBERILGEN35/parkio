@@ -225,7 +225,7 @@ describe('localizeNotification', () => {
     expect(
       localizeNotification(stored('SYSTEM', { ...afterEnd, reasonCode: 'LEGALITY_CONCERN' })).body,
     ).toBe(
-      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. Reason: The submission was rejected due to a legality or access concern.',
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. Reason: The spot was not published because parking there looks prohibited or risky.',
     );
 
     await initI18n('tr');
@@ -253,7 +253,7 @@ describe('localizeNotification', () => {
         stored('WARNING', { ...base, appliedAfterEnd: 'true', reasonCode: 'LEGALITY_CONCERN' }),
       ).body,
     ).toBe(
-      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Reason: The submission was rejected due to a legality or access concern. You can see the reason in My reports and appeal the decision there.',
+      'The parking spot you shared was rejected by a moderator. The decision was applied after your share had ended. 10 points were deducted for it. Reason: The spot was not published because parking there looks prohibited or risky. You can see the reason in My reports and appeal the decision there.',
     );
 
     await initI18n('tr');
