@@ -733,6 +733,9 @@ sends. To improve onboarding, the register form additionally collects **Full nam
 - API errors should render through `ApiErrorAlert`/`FriendlyApiErrorMessage` so
   network/401/403/404/409/422/429/5xx states get consistent wording, code, and
   `traceId` display.
+- Until the first script has drawn a page, `index.html` itself shows a small turning mark in the
+  empty `#root` (style only, still with reduced motion). The start-up notice takes its place when the
+  app has not started after ten seconds.
 - Unknown routes render a real 404 page. Anonymous users get a login CTA;
   authenticated users get a map CTA. A direct load restores the session first
   (`public-restore`, #811); while that runs the page shows neither CTA. Do not
