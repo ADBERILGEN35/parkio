@@ -13,7 +13,9 @@
       "audit": "Audit",
       "system": "System"
     },
-    "footerNote": "Hosted-beta ops: destructive actions are audited. Prefer suspension over deletion."
+    "footerNote": "Hosted-beta ops: destructive actions are audited. Prefer suspension over deletion.",
+    "waiting": "waiting for a decision",
+    "waitingUnknown": "The number of waiting decisions could not be read"
   },
   "roles": {
     "USER": "User",
@@ -48,6 +50,12 @@
   "dashboard": {
     "title": "Admin dashboard",
     "subtitle": "Operational overview for the hosted Parkio beta.",
+    "waiting": {
+      "title": "Waiting for a decision",
+      "unread": "Could not be read",
+      "failed": "Some of these numbers could not be read.",
+      "orMore": "“+” means that more may be waiting than was counted here."
+    },
     "accounts": "Accounts",
     "platformActivity": "Platform activity (analytics)",
     "analyticsUnavailable": "Platform analytics unavailable. Account KPIs above still reflect auth-service data.",
