@@ -97,6 +97,17 @@ describe('main layout for a suspended session', () => {
     expect(screen.queryByTestId('redirect')).toBeNull();
   });
 
+  // MB-27: parkio-v2://suspended told an active person that the account was suspended.
+  it('leads an active person from the wall to the map', () => {
+    mockPathname.mockReturnValue('/suspended');
+    useAuthStore.setState({ status: 'authenticated' });
+
+    renderWithProviders(<MainLayout />);
+
+    expect(screen.getByTestId('redirect')).toHaveTextContent('/(main)/(tabs)/map');
+    expect(screen.queryByTestId('main-stack')).toBeNull();
+  });
+
   it('keeps an active session on its tab', () => {
     mockPathname.mockReturnValue('/map');
     useAuthStore.setState({ status: 'authenticated' });

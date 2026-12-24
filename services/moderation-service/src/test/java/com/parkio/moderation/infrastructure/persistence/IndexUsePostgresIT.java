@@ -1,0 +1,93 @@
+package com.parkio.moderation.infrastructure.persistence;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.parkio.moderation.infrastructure.persistence.jpa.OutboxEventJpaRepository;
+import java.util.Arrays;
+import java.util.List;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Which index answers which statement, on synthetic tables in which reading everything is the wrong plan. The
+ * tables are filled at V26, so the migrations after it run on a used database, as they do on a deploy.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+class IndexUsePostgresIT {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+
+    private static JdbcTemplate jdbc;
+
+    @BeforeAll
+    static void migrateFilledTables() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        jdbc = new JdbcTemplate(dataSource);
+        migrateTo(dataSource, "26");
+        jdbc.execute("""
+                INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, occurred_at,
+                                           published, dead_lettered, acknowledged_deadletter, acknowledged_at, created_at)
+                SELECT gen_random_uuid(), 'Synthetic', gen_random_uuid(), 'IndexUse', '{}', now() - n * interval '20 seconds',
+                       n > 30, n <= 20, n <= 10, CASE WHEN n <= 10 THEN now() END, now() - n * interval '20 seconds'
+                FROM generate_series(1, 20000) n""");
+        jdbc.execute("""
+                WITH one_case AS (
+                    INSERT INTO moderation_cases (id, target_type, target_id, reason, severity, status)
+                    VALUES (gen_random_uuid(), 'PARKING_SPOT', gen_random_uuid(), 'ILLEGAL_OR_RISKY', 'HIGH', 'RESOLVED')
+                    RETURNING id)
+                INSERT INTO user_violations (id, user_id, case_id, reason, severity, action, created_at)
+                SELECT gen_random_uuid(), md5('user' || n % 5000)::uuid, one_case.id, 'ILLEGAL_OR_RISKY', 'HIGH',
+                       'REJECT', now() - n * interval '25 minutes'
+                FROM one_case, generate_series(1, 20000) n""");
+        jdbc.execute("ANALYZE");
+        migrateTo(dataSource, "latest");
+    }
+
+    @Test
+    void everyOutboxQueryOfTheRelayAndTheGaugesReadsAnIndex() {
+        List<String> queries = Arrays.stream(OutboxEventJpaRepository.class.getDeclaredMethods())
+                .map(method -> method.getAnnotation(Query.class))
+                .filter(query -> query != null && query.value().contains("outbox_events"))
+                .map(query -> query.value().replace(":limit", "100"))
+                .toList();
+
+        assertThat(queries).hasSize(5).allSatisfy(query ->
+                assertThat(plan(query)).as(query).doesNotContain("Seq Scan"));
+        // The backlog count, as Hibernate derives it from the method's name.
+        assertThat(plan("SELECT count(id) FROM outbox_events WHERE NOT published AND NOT dead_lettered"))
+                .contains("idx_outbox_events_relayable");
+        assertThat(plan("SELECT COUNT(*) FROM outbox_events WHERE dead_lettered = true AND acknowledged_deadletter = true"))
+                .contains("idx_outbox_events_acknowledged_deadletter_age");
+    }
+
+    @Test
+    void theIndexesNoQueryNeedsAreGoneAndTheDeletionOfAnAccountReadsAnother() {
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .doesNotContain("idx_outbox_events_unpublished", "idx_user_violations_user_erasure");
+        // As AccountErasureHandler: the only statement that looks for violations.
+        assertThat(plan("UPDATE user_violations SET user_id = gen_random_uuid() WHERE user_id = md5('user7')::uuid"))
+                .contains("idx_user_violations_user")
+                .doesNotContain("Seq Scan");
+    }
+
+    private static String plan(String statement) {
+        return String.join("\n", jdbc.queryForList("EXPLAIN " + statement, String.class));
+    }
+
+    private static void migrateTo(DriverManagerDataSource dataSource, String version) {
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(version).load().migrate();
+    }
+}

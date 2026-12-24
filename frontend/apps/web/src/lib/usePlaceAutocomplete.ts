@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RateLimitError } from '@parkio/api-client';
+import { RateLimitError, ValidationError } from '@parkio/api-client';
 import type { LatLng } from '@parkio/geo';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import {
@@ -10,7 +10,7 @@ import {
 } from './geocoding';
 import { rankPlaceSuggestions } from './placeSuggestions';
 
-/** Minimum characters before typeahead fires (avoids noisy 1–2 char lookups). */
+/** The shortest query the backend accepts. Typeahead stays silent below it. */
 export const AUTOCOMPLETE_MIN_CHARS = 3;
 
 /** Debounce window for typeahead requests — keeps backend/provider usage polite. */
@@ -29,8 +29,18 @@ const AUTOCOMPLETE_RETRY_DELAY_MS = 150;
 /** A busy place provider usually answers again within a second or two; it is asked once more. */
 const BUSY_RETRY_DELAY_MS = 1500;
 
-/** `busy`: the provider did not answer, so nothing is known about the query (not an empty result). */
-export type AutocompleteStatus = 'idle' | 'loading' | 'success' | 'error' | 'rateLimited' | 'busy';
+/**
+ * `busy`: the provider did not answer, so nothing is known about the query (not an empty result).
+ * `tooShort`: a text below {@link AUTOCOMPLETE_MIN_CHARS} was submitted; it was not sent.
+ */
+export type AutocompleteStatus =
+  | 'idle'
+  | 'loading'
+  | 'success'
+  | 'error'
+  | 'rateLimited'
+  | 'busy'
+  | 'tooShort';
 
 /**
  * A geocoding lookup. `near` is {@link PlaceAutocompleteOptions.near} when the request starts, for
@@ -72,7 +82,7 @@ export interface PlaceAutocomplete {
   suggest: (query: string) => void;
   /**
    * Immediate (non-debounced) lookup for explicit submit; resolves with results. A query that is
-   * already answered or on its way is not sent again.
+   * already answered or on its way is not sent again, and one that is too short is not sent at all.
    */
   flush: (query: string) => Promise<GeocodeResult[]>;
   /** Clear results and cancel any pending/in-flight request (selection, Escape). */
@@ -87,7 +97,7 @@ export interface PlaceAutocomplete {
  * - Cancel pending debounce timers and in-flight requests when the query changes,
  *   a suggestion is selected, Escape closes the menu, or the component unmounts.
  * - Ignore stale responses so a slow earlier request never overwrites a newer one.
- * - Retry one transient failure by default; never retry 429; aborts are cancellation.
+ * - Retry one transient failure by default; never retry 429 or a refused query; aborts are cancellation.
  * - Report a provider that did not answer as `busy`, and ask it once more after a short wait.
  * - Send {@link PlaceAutocompleteOptions.near} with each request so the server prefers that area.
  * - Drop repeated suggestions and list the ones near {@link PlaceAutocompleteOptions.near} first,
@@ -218,8 +228,8 @@ export function usePlaceAutocomplete(options: PlaceAutocompleteOptions = {}): Pl
       const repeated = repeatedAnswer(query);
       if (repeated) return repeated;
       cancelPending();
-      if (!query) {
-        setStatus('idle');
+      if (query.length < AUTOCOMPLETE_MIN_CHARS) {
+        setStatus(query ? 'tooShort' : 'idle');
         setResults([]);
         return Promise.resolve([]);
       }
@@ -274,9 +284,16 @@ async function runGeocodeWithOptionalRetry(
       return await searchFn(query, signal, near);
     } catch (error) {
       if (isAbortError(error) || signal.aborted) throw error;
-      // Never retry rate limits — wait for the next user-driven search. A busy provider is
-      // retried by the caller, after a longer wait.
-      if (isRateLimited(error) || error instanceof PlaceSearchBusyError) throw error;
+      // Never retry rate limits — wait for the next user-driven search — nor a query the server
+      // refused, which it would refuse again. A busy provider is retried by the caller, after a
+      // longer wait.
+      if (
+        isRateLimited(error) ||
+        error instanceof ValidationError ||
+        error instanceof PlaceSearchBusyError
+      ) {
+        throw error;
+      }
       lastError = error;
       if (attempt < attempts) {
         await abortableDelay(AUTOCOMPLETE_RETRY_DELAY_MS, signal);

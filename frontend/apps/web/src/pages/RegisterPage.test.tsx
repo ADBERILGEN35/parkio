@@ -24,6 +24,13 @@ const newcomer: User = {
   roles: ['USER'],
 };
 
+const otherDriver: User = {
+  id: '0b8f6c3a-0000-4000-8000-0000000000e2',
+  email: 'second-driver@parkio.dev',
+  status: 'ACTIVE',
+  roles: ['USER'],
+};
+
 const authResponse = {
   accessToken: null,
   tokenType: 'Bearer',
@@ -32,7 +39,7 @@ const authResponse = {
   user: newcomer,
 };
 
-function renderRegister() {
+function renderRegister(runtime?: WebAppRuntime) {
   return renderWithProviders(
     <Routes>
       <Route path="/register" element={<RegisterPage />} />
@@ -41,7 +48,7 @@ function renderRegister() {
       <Route path="/preparing" element={<AccountPreparingPage />} />
       <Route path="/map" element={<div>Map page stub</div>} />
     </Routes>,
-    { initialEntries: ['/register'] },
+    { initialEntries: ['/register'], runtime },
   );
 }
 
@@ -53,8 +60,8 @@ interface FormOverrides {
   acceptTerms?: boolean;
 }
 
-async function fillAndSubmit(overrides: FormOverrides = {}) {
-  const result = renderRegister();
+async function fillAndSubmit(overrides: FormOverrides = {}, runtime?: WebAppRuntime) {
+  const result = renderRegister(runtime);
   const user = userEvent.setup();
   const values = {
     displayName: 'New Driver',
@@ -66,8 +73,8 @@ async function fillAndSubmit(overrides: FormOverrides = {}) {
   };
 
   // The form appears once the server says registration is open.
-  await screen.findByLabelText('Full name');
-  if (values.displayName) await user.type(screen.getByLabelText('Full name'), values.displayName);
+  await screen.findByLabelText('Display name');
+  if (values.displayName) await user.type(screen.getByLabelText('Display name'), values.displayName);
   if (values.email) await user.type(screen.getByLabelText('Email'), values.email);
   if (values.password) await user.type(screen.getByLabelText('Password'), values.password);
   if (values.confirmPassword) {
@@ -97,10 +104,18 @@ describe('RegisterPage', () => {
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Explore live Parkio' })).toHaveAttribute('href', '/explore');
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
-    const learnMore = screen.getByRole('link', { name: 'Learn more about Parkio' });
-    expect(learnMore).toHaveAttribute('href', 'https://parkio.dev/');
-    expect(learnMore).toHaveAttribute('target', '_blank');
-    expect(learnMore).toHaveAttribute('rel', expect.stringContaining('noopener'));
+  });
+
+  it('leads to the waitlist while registration is closed (PG-4)', async () => {
+    server.use(
+      http.get(`${API_BASE}/auth/registration-mode`, () => HttpResponse.json({ mode: 'CLOSED' })),
+    );
+    renderRegister();
+
+    const waitlist = await screen.findByRole('link', { name: 'Join the waitlist' });
+    expect(waitlist).toHaveAttribute('href', 'https://parkio.dev/#waitlist');
+    expect(waitlist).toHaveAttribute('target', '_blank');
+    expect(waitlist).toHaveAttribute('rel', expect.stringContaining('noopener'));
   });
 
   it('offers a retry, not "closed", when the registration mode check fails', async () => {
@@ -178,10 +193,10 @@ describe('RegisterPage', () => {
     );
 
     expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument();
 
     act(() => runtime.authStore.getState().endBootstrap());
-    expect(await screen.findByLabelText('Full name')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Display name')).toBeInTheDocument();
   });
 
   // E2E-WA-12: each password field has its own control.
@@ -340,7 +355,7 @@ describe('RegisterPage', () => {
   it('asks for no phone number', async () => {
     renderRegister();
 
-    await screen.findByLabelText('Full name');
+    await screen.findByLabelText('Display name');
     expect(screen.queryByLabelText(/Phone number/)).not.toBeInTheDocument();
     expect(document.querySelector('input[type="tel"]')).toBeNull();
   });
@@ -394,6 +409,49 @@ describe('RegisterPage', () => {
     }
   });
 
+  it.each([
+    ['tells the person who sent it', false, ['Check your email to finish registering.']],
+    ['tells nothing to somebody who has signed in since', true, []],
+  ])('moves nobody once the form was left, and %s', async (_case, signedInSince, told) => {
+    const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.post(`${API_BASE}/auth/register`, async () => {
+        await held;
+        return HttpResponse.json(authResponse);
+      }),
+    );
+    const { runtime } = await fillAndSubmit();
+
+    await act(async () => {
+      if (signedInSince) runtime.authStore.getState().setSession('other-access-token', otherDriver);
+      await runtime.router.navigate('/map');
+    });
+    answer();
+
+    // The new account's name is kept whoever is there; a move would have begun by then.
+    await waitFor(() => expect(getPendingProfile()?.ownerUserId).toBe(newcomer.id));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(runtime.router.state.location.pathname).toBe('/map');
+    expect(screen.getByText('Map page stub')).toBeInTheDocument();
+    expect(success.mock.calls.map(([message]) => message)).toEqual(told);
+  });
+
+  // The store keeps the account of a visitor who was suspended, though this page counts them as signed out.
+  it('goes on to "check your e-mail" in a tab whose own account was suspended', async () => {
+    const success = vi.spyOn(toast, 'showSuccess').mockImplementation(() => undefined);
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+    const runtime = createTestAppRuntime();
+    runtime.authStore.getState().setSession('other-access-token', otherDriver);
+    runtime.authStore.getState().markAccountRestricted('ACCOUNT_NOT_ACTIVE');
+
+    await fillAndSubmit({}, runtime);
+
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(success).toHaveBeenCalledExactlyOnceWith('Check your email to finish registering.');
+  });
+
   // #674: the shared catalogue's message for the code, never the backend's English text. An
   // auth-service older than D-D1 still answers a registered address this way.
   it('shows the catalogue message for the error code with traceId on failure', async () => {
@@ -432,6 +490,19 @@ describe('RegisterPage', () => {
     expect(screen.queryByText('Trace: trace-reg-2')).not.toBeInTheDocument();
   });
 
+  // Other signed-in people can read this name, so the form does not ask for the full one.
+  it.each([
+    ['en', 'Display name', 'e.g. Mert K.'],
+    ['tr', 'Görünen ad', 'Örn. Mert K.'],
+  ] as const)('asks for the name that others see, with an example (%s, PG-16)', async (locale, label, example) => {
+    await withLocale(locale);
+    renderRegister();
+
+    const name = await screen.findByLabelText(label);
+    expect(name).toHaveAttribute('placeholder', example);
+    expect(name).toHaveAttribute('autocomplete', 'nickname');
+  });
+
   it('fills the form in again when the visitor goes back from "check your e-mail"', async () => {
     server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
 
@@ -440,10 +511,21 @@ describe('RegisterPage', () => {
 
     await act(() => runtime.router.navigate(-1));
 
-    expect(await screen.findByLabelText('Full name')).toHaveValue('New Driver');
+    expect(await screen.findByLabelText('Display name')).toHaveValue('New Driver');
     expect(screen.getByLabelText('Email')).toHaveValue('newcomer@parkio.dev');
     // The password is never kept.
     expect(screen.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('offers the way back to the filled form for a mistyped address (PG-6)', async () => {
+    server.use(http.post(`${API_BASE}/auth/register`, () => HttpResponse.json(authResponse)));
+    await fillAndSubmit();
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Change it' }));
+
+    expect(await screen.findByLabelText('Display name')).toHaveValue('New Driver');
+    expect(screen.getByLabelText('Email')).toHaveValue('newcomer@parkio.dev');
   });
 
   it.each([
@@ -470,7 +552,7 @@ describe('RegisterPage', () => {
     act(() => change(runtime));
     await act(() => runtime.router.navigate(-1));
 
-    expect(await screen.findByLabelText('Full name')).toHaveValue('');
+    expect(await screen.findByLabelText('Display name')).toHaveValue('');
     expect(screen.getByLabelText('Email')).toHaveValue('');
   });
 
@@ -486,7 +568,7 @@ describe('RegisterPage', () => {
     expect(await screen.findByText('Email verified')).toBeInTheDocument();
     await act(() => runtime.router.navigate(-2));
 
-    expect(await screen.findByLabelText('Full name')).toHaveValue('');
+    expect(await screen.findByLabelText('Display name')).toHaveValue('');
     expect(screen.getByLabelText('Email')).toHaveValue('');
   });
 
@@ -497,7 +579,7 @@ describe('RegisterPage', () => {
 
     await act(() => runtime.router.navigate('/register'));
 
-    expect(await screen.findByLabelText('Full name')).toHaveValue('');
+    expect(await screen.findByLabelText('Display name')).toHaveValue('');
     expect(screen.getByLabelText('Email')).toHaveValue('');
   });
 
@@ -509,7 +591,7 @@ describe('RegisterPage', () => {
     expect(
       await screen.findByText('We could not reach the server. Check your internet connection and try again.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create account' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('does not blame the connection when the registration answer comes too late', async () => {
@@ -522,7 +604,7 @@ describe('RegisterPage', () => {
       { initialEntries: ['/register'], runtime },
     );
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('Full name'), 'New Driver');
+    await user.type(await screen.findByLabelText('Display name'), 'New Driver');
     await user.type(screen.getByLabelText('Email'), 'newcomer@parkio.dev');
     await user.type(screen.getByLabelText('Password'), 'SaferPass123');
     await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
@@ -566,20 +648,20 @@ describe('RegisterPage', () => {
     );
     renderRegister();
     const user = userEvent.setup();
-    await user.click(await screen.findByLabelText('Full name'));
+    await user.click(await screen.findByLabelText('Display name'));
     // A tab cannot be typed into a field (it moves the focus), but it can be pasted.
     await user.paste(name);
-    expect(screen.getByLabelText('Full name')).toHaveValue(name);
+    expect(screen.getByLabelText('Display name')).toHaveValue(name);
     await user.type(screen.getByLabelText('Email'), 'newcomer@parkio.dev');
     await user.type(screen.getByLabelText('Password'), 'SaferPass123');
     await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
     await user.click(screen.getByRole('checkbox', { name: /I agree/ }));
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Full name: check this value.')).toBeInTheDocument();
+    expect(await screen.findByText('Display name: check this value.')).toBeInTheDocument();
     // The field's label now also holds the error.
-    expect(screen.getByLabelText(/^Full name/)).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText(/^Full name/)).toHaveFocus();
+    expect(screen.getByLabelText(/^Display name/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^Display name/)).toHaveFocus();
     expect(registerCalls).toBe(0);
   });
 
@@ -598,8 +680,8 @@ describe('RegisterPage', () => {
 
     await fillAndSubmit();
 
-    expect(await screen.findByText('Full name: check this value.')).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Full name/)).toHaveAttribute('aria-invalid', 'true');
+    expect(await screen.findByText('Display name: check this value.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Display name/)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.queryByText('displayName must not contain control characters')).not.toBeInTheDocument();
   });
 
@@ -624,7 +706,7 @@ describe('RegisterPage', () => {
     );
 
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('Full name'), 'New Driver');
+    await user.type(await screen.findByLabelText('Display name'), 'New Driver');
     await user.type(screen.getByLabelText('Email'), 'newcomer@parkio.dev');
     await user.type(screen.getByLabelText('Password'), 'SaferPass123');
     await user.type(screen.getByLabelText('Confirm password'), 'SaferPass123');
@@ -657,7 +739,7 @@ describe('RegisterPage', () => {
     );
 
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText('Ad soyad'), 'Yeni Surucu');
+    await user.type(await screen.findByLabelText('Görünen ad'), 'Yeni Surucu');
     await user.type(screen.getByLabelText('E-posta'), 'newcomer@parkio.dev');
     await user.type(screen.getByLabelText('Şifre'), 'SaferPass123');
     await user.type(screen.getByLabelText('Şifreyi onayla'), 'SaferPass123');
@@ -756,7 +838,7 @@ describe('RegisterPage', () => {
         </Routes>,
         { initialEntries: ['/register?invite=test-invite-token'] },
       );
-      await screen.findByLabelText('Full name');
+      await screen.findByLabelText('Display name');
       beforeReload.unmount();
 
       await fillAndSubmit();
@@ -776,7 +858,7 @@ describe('RegisterPage', () => {
         </Routes>,
         { initialEntries: ['/register?invite=test-invite-token'] },
       );
-      await screen.findByLabelText('Full name');
+      await screen.findByLabelText('Display name');
       invited.unmount();
       expect(JSON.stringify(sessionStorage)).toContain('test-invite-token');
     }

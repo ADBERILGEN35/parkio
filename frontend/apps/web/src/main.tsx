@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { pressEnterOnce } from './app/heldEnter';
 import { renderStartupFailure } from './app/startupFailure';
 // Static, unlike the parts below: the module imports nothing, so it cannot keep the failure screen away.
 // With import() it was one more start-up file, alone or merged with an on-demand helper (WX-31).
@@ -8,6 +9,8 @@ import { registerServiceWorker } from './pwa/registerServiceWorker';
 import './styles/index.css';
 
 const container = document.getElementById('root')!;
+
+pressEnterOnce();
 
 async function bootstrap() {
   const [

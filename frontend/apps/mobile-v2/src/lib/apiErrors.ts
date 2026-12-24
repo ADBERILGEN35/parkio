@@ -66,15 +66,14 @@ function describeWithoutWait(error: unknown, t: Translator): FriendlyApiError {
       return { message: t(`apiError.${error.code}`), traceId: error.traceId || null, code: error.code };
     }
     // The gateway's rate limiter sends the RATE_LIMITED envelope (#733), caught above. A 429 without a
-    // body (UNKNOWN_ERROR, no trace id), from another hop or an older gateway, comes here, before the
-    // network heuristic below: it is rate limiting, not a lost server.
+    // body (UNKNOWN_ERROR, no trace id), from another hop or an older gateway, comes here.
     if (error instanceof RateLimitError) {
       return { message: t('common.error.rateLimited'), traceId: error.traceId || null, code: error.code };
     }
-    // Network-shaped failures surface as UNKNOWN_ERROR with no backend envelope
-    // (axios error without a response → status 500 fallback, empty traceId).
-    if (error.code === 'UNKNOWN_ERROR' && !error.traceId) {
-      return { message: t('common.error.network'), traceId: null, code: error.code };
+    // An answer without an envelope, such as Caddy's empty 502 while the gateway restarts. It came
+    // from the server (a request without an answer is a NetworkError), so the phone is online.
+    if (error.code === 'UNKNOWN_ERROR' && !error.traceId && error.status >= 500) {
+      return { message: t('apiError.SERVICE_UNAVAILABLE'), traceId: null, code: error.code };
     }
     return { message: t('common.error.generic'), traceId: error.traceId || null, code: error.code };
   }

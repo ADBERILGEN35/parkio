@@ -1,0 +1,12 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Parkio uses the camera to photograph the parking spot you are sharing.",
+    "NSPhotoLibraryUsageDescription": "Parkio needs your photos so that you can choose one for the parking spot you are sharing.",
+    "NSLocationWhenInUseUsageDescription": "Parkio shows parking spots near you. Location is used only while you use the app.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Parkio shows parking spots near you. Location is used only while you use the app.",
+    "NSLocationAlwaysUsageDescription": "Parkio shows parking spots near you. Location is used only while you use the app.",
+    "NSMicrophoneUsageDescription": "Parkio takes photos only and never records sound.",
+    "NSMotionUsageDescription": "Parkio does not read your motion or fitness data.",
+    "NSFaceIDUsageDescription": "Parkio does not use Face ID."
+  }
+}

@@ -1,7 +1,9 @@
 package com.parkio.parking.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -20,6 +22,7 @@ import com.parkio.parking.externalsource.registry.RegistryField;
 import com.parkio.parking.infrastructure.config.RegistryProperties;
 import com.parkio.parking.infrastructure.metrics.RegistryMetrics;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -157,6 +160,47 @@ class FieldProvenanceApplicationServiceTest {
 
         verify(metrics).provenance(eq(RegistryField.NAME), eq("skipped_disabled"), eq("izum"), anyString(), eq("select"));
         verify(persistence, never()).deleteProvenanceIfSourceOwns(any(), anyString(), anyString());
+    }
+
+    /** Id order: two sources that share car parks and write at the same time cannot wait for each other. */
+    @Test
+    void theSelectionsOfManyCarParksAreReadAtOnceAndWrittenInIdOrder() {
+        UUID first = new UUID(0, 1);
+        UUID second = new UUID(0, 2);
+        UUID third = new UUID(0, 3);
+        Map<UUID, NormalizedMunicipalFacility> carParks = new LinkedHashMap<>();
+        carParks.put(third, osmFacility("ufid-3", "Otopark 3", null));
+        carParks.put(first, osmFacility("ufid-1", "Otopark 1", null));
+        carParks.put(second, osmFacility("ufid-2", "Otopark 2", null));
+        when(persistence.findProvenance(carParks.keySet())).thenReturn(List.of(
+                new RegistryPersistencePort.ProvenanceRow(second, "NAME", IZUM, "ufid-2", 1),
+                new RegistryPersistencePort.ProvenanceRow(second, "COORDINATES", IZUM, "another", 1),
+                new RegistryPersistencePort.ProvenanceRow(second, "ATTRIBUTION", OSM, "way/1", 1),
+                new RegistryPersistencePort.ProvenanceRow(second, "OPERATOR", IZUM, "ufid-2", 1)));
+
+        service.applyLiveAdapterIngest(IZUM, carParks, TS);
+
+        ArgumentCaptor<FieldProvenanceSelection> written = ArgumentCaptor.forClass(FieldProvenanceSelection.class);
+        verify(persistence, org.mockito.Mockito.atLeastOnce()).upsertProvenance(written.capture());
+        assertThat(written.getAllValues())
+                .extracting(FieldProvenanceSelection::facilityId, FieldProvenanceSelection::field)
+                .containsExactly(tuple(first, RegistryField.NAME), tuple(first, RegistryField.COORDINATES),
+                        tuple(first, RegistryField.ATTRIBUTION), tuple(second, RegistryField.COORDINATES),
+                        tuple(third, RegistryField.NAME), tuple(third, RegistryField.COORDINATES),
+                        tuple(third, RegistryField.ATTRIBUTION));
+        verify(persistence).deleteProvenanceIfSourceOwns(second, "OPERATOR", IZUM);
+        verify(persistence, never()).findProvenance(any(), anyString());
+    }
+
+    @Test
+    void killSwitchSkipsTheReadOfManyCarParksToo() {
+        properties.setProvenanceIngestWriteEnabled(false);
+
+        service.applyLiveAdapterIngest(IZUM, Map.of(facilityId, osmFacility("ufid-1", "Otopark", null)), TS);
+
+        verify(persistence, never()).findProvenance(anyCollection());
+        verify(persistence, never()).upsertProvenance(any());
+        verify(metrics).provenance(eq(RegistryField.NAME), eq("skipped_disabled"), eq("izum"), anyString(), eq("select"));
     }
 
     @Test

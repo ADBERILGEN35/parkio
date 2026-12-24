@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import {
   UnauthorizedError,
   createAccountApi,
@@ -15,11 +16,14 @@ import {
   createPublicExploreApi,
   createPublicGeocodingApi,
   createUsersApi,
+  isParkioApiError,
   setRefreshHandler,
 } from '@parkio/api-client';
+import { installedAppVersion } from '@/config/appVersion';
 import { appConfig } from '@/config/env';
 import { clearPendingAuthGateIntent } from '@/features/auth/authGateIntents';
 import { useAuthStore } from '@/state/authStore';
+import { useClientUpdateStore } from '@/state/clientUpdateStore';
 import { configureRankingEvaluationApi } from './rankingEvaluationCorrelation';
 import { getSecureStoreGeneration } from './secureStore';
 import { tokenStorage } from './tokenStorage';
@@ -35,6 +39,12 @@ import { tokenStorage } from './tokenStorage';
  */
 let preservedRefreshEpoch: number | null = null;
 
+/** The installed app as a request names it, such as `android/1.4.2+17` (ARCHITECTURE.md). */
+function clientVersion(): string {
+  const { version, build } = installedAppVersion();
+  return `${Platform.OS}/${version ?? 'unknown'}${build ? `+${build}` : ''}`;
+}
+
 /**
  * Single api-client instance for the whole app — the shared `@parkio/api-client`
  * is reused verbatim; only the platform seams are injected (keystore-backed
@@ -43,9 +53,9 @@ let preservedRefreshEpoch: number | null = null;
 export const apiClient = createApiClient({
   baseURL: appConfig.apiBaseUrl,
   tokenStorage,
-  // Switches the backend to the native body-based refresh-token transport
-  // instead of the browser HttpOnly cookie. Stamped on every request.
-  defaultHeaders: { 'X-Parkio-Client': 'mobile' },
+  // `X-Parkio-Client` switches the backend to the native body-based refresh-token transport
+  // instead of the browser HttpOnly cookie. The version lets the server tell installed apps apart.
+  defaultHeaders: { 'X-Parkio-Client': 'mobile', 'X-Parkio-Client-Version': clientVersion() },
   onAuthFailure: () => {
     if (
       preservedRefreshEpoch !== null &&
@@ -68,6 +78,16 @@ export const apiClient = createApiClient({
   // replayed under, another one, such as another account's after a sign-out and a sign-in (#786).
   // Nor does a 403 for an account that is not active suspend another one (#801).
   sessionGeneration: () => useAuthStore.getState().sessionGeneration,
+});
+
+// This version is too old for the server: the root layout then shows only the page that asks for
+// the update (docs/operations/mobile-release-policy.md). The session stays. A 426 without the code
+// comes from a proxy on the way and means something else.
+apiClient.interceptors.response.use(undefined, (error: unknown) => {
+  if (isParkioApiError(error) && error.status === 426 && error.code === 'CLIENT_UPDATE_REQUIRED') {
+    useClientUpdateStore.getState().setRequired(true);
+  }
+  throw error;
 });
 
 export const authApi = createAuthApi(apiClient);

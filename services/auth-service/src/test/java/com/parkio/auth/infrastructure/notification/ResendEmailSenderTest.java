@@ -13,13 +13,22 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.parkio.auth.domain.EmailLocale;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.time.Duration;
+import java.util.stream.Stream;
+import javax.net.ssl.SSLHandshakeException;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -271,7 +280,7 @@ class ResendEmailSenderTest {
         assertThatThrownBy(() -> sender.sendVerificationLink("user@example.com", TOKEN))
                 .isInstanceOfSatisfying(EmailDeliveryException.class,
                         // No answer was read, so the provider may still have taken the message.
-                        failure -> assertThat(failure.refusedByProvider()).isFalse())
+                        failure -> assertThat(failure.nothingWentOut()).isFalse())
                 .hasMessageContaining("delivery failed");
 
         server.verify();
@@ -293,7 +302,7 @@ class ResendEmailSenderTest {
 
         assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
                 .isInstanceOfSatisfying(EmailDeliveryException.class,
-                        failure -> assertThat(failure.refusedByProvider()).isTrue());
+                        failure -> assertThat(failure.nothingWentOut()).isTrue());
     }
 
     /** A proxy in front of the provider sends these without knowing whether the provider took the message. */
@@ -305,11 +314,49 @@ class ResendEmailSenderTest {
 
         assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
                 .isInstanceOfSatisfying(EmailDeliveryException.class,
-                        failure -> assertThat(failure.refusedByProvider()).isFalse())
+                        failure -> assertThat(failure.nothingWentOut()).isFalse())
                 .hasMessageContaining(String.valueOf(status));
 
         server.verify();
         assertThat(registry.counter("email_sent").count()).isZero();
+        assertThat(registry.counter("email_failed").count()).isEqualTo(1.0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, password_reset, Reset your Parkio password",
+            "true, finish_registration, Finish your Parkio registration: choose a password"})
+    void theLastLinkForNowIsTheSameMailWithALongerLife(boolean finishRegistration, String template, String subject) {
+        server.expect(requestTo("https://api.resend.test/emails"))
+                .andExpect(header("Idempotency-Key", ResendEmailSender.idempotencyKey(template, TOKEN)))
+                .andExpect(jsonPath("$.subject").value(subject))
+                .andExpect(jsonPath("$.text", Matchers.containsString("token=" + TOKEN)))
+                .andExpect(jsonPath("$.text", Matchers.containsString("works for 23 hours")))
+                .andRespond(withSuccess());
+
+        sender.sendLastLinkForNow("user@example.com", TOKEN, EmailLocale.EN, finishRegistration, Duration.ofHours(23));
+
+        server.verify();
+    }
+
+    static Stream<IOException> noConnection() {
+        return Stream.of(
+                new ConnectException("Connection refused"),
+                new UnknownHostException("api.resend.test"),
+                new NoRouteToHostException("No route to host"),
+                new SSLHandshakeException("certificate has expired"));
+    }
+
+    /** The request never left, so the mail must not take a place in the limits: an outage would use them up. */
+    @ParameterizedTest
+    @MethodSource("noConnection")
+    void withoutAConnectionNothingWentOut(IOException failure) {
+        server.expect(requestTo("https://api.resend.test/emails")).andRespond(withException(failure));
+
+        assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
+                .isInstanceOfSatisfying(EmailDeliveryException.class,
+                        thrown -> assertThat(thrown.nothingWentOut()).isTrue())
+                .hasRootCause(failure);
+
         assertThat(registry.counter("email_failed").count()).isEqualTo(1.0);
     }
 
@@ -320,7 +367,7 @@ class ResendEmailSenderTest {
 
         assertThatThrownBy(() -> sender.sendResetLink("user@example.com", TOKEN))
                 .isInstanceOfSatisfying(EmailDeliveryException.class,
-                        failure -> assertThat(failure.refusedByProvider()).isFalse());
+                        failure -> assertThat(failure.nothingWentOut()).isFalse());
 
         server.verify();
         assertThat(registry.counter("email_failed").count()).isEqualTo(1.0);

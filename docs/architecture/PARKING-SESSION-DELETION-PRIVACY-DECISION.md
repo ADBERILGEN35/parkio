@@ -147,6 +147,7 @@ Shared `@parkio/api-client` exposes start/active/complete/cancel/history — **n
 |---|---|---|
 | `parking_sessions` | Yes | V15 |
 | Session API responses (precise coords) | Yes | `ParkingSessionResponse` |
+| `parking_spot_claims` | Yes | V66: who claimed which spot when, and when it was given back; no coordinates. Counts the claims of an account although its session is deleted |
 | `idempotency_records.response_body` (session JSON) | Yes | V10 + `IdempotencyService` |
 | `parking_spots` | Yes | V2 — claim mutates status |
 | `parking_spot_status_history` (`CLAIMED`) | Yes | V4 + `claimSpot` |
@@ -161,6 +162,7 @@ Shared `@parkio/api-client` exposes start/active/complete/cancel/history — **n
 | Session retention job | **No** | `RetentionCleanupJob` transport-only |
 | History UI (mobile-v2/Web) | **No** | Sprint audit |
 | Crash reporter session payloads | **Not evidenced** for ParkingSession | treat as future control |
+| Read-only copy of the running record on the phone (position, start, name of the place, ids of the record and the account) | Yes, since 2026-12-24 | mobile-v2 `parkedCarCopy.ts`, SecureStore of that phone only; addition to PARKIO-ADR-PARKING-SESSION-OFFLINE-001 |
 
 ---
 
@@ -268,7 +270,9 @@ Rejected alternative: leave ACTIVE stranded after auth user is gone.
 | `parking_sessions` (terminal, owner) | User | Yes | — | — | Private parking memory | S1-P0-07 |
 | `parking_sessions` (ACTIVE, product delete) | User | No (conflict) | — | Until terminal | Lifecycle integrity | Client + API |
 | `parking_sessions` (account erasure) | User | Yes (after forced terminal) | — | — | Erasure | S1-P1-04 |
+| `parking_spot_claims` | User | **No** on session delete; yes on account erasure | — | 2 days after the claim | Claim limits per hour and day, and no second claim of a spot given back | `RetentionCleanupJob`, `AccountErasureHandler` |
 | Session API cache (mobile RQ) | User device | Clear on delete success / logout | — | — | Prevent stale coords | Client task with history UI |
+| Read-only copy of the running record (mobile-v2, SecureStore) | User device | When the record ends, at sign-out, with the account | — | While the record runs | Finding the car without a network | Shipped with mobile-v2 |
 | `idempotency_records` with session body | User | Delete expired + purge on erase when practical | — | ≤ TTL (24h default) | Replay safety | Sweeper + erase hook |
 | `parking_spots` (claimed) | Spot owner (reporter) | **No** on claimant session delete | — | Product map truth | Shared observation | None for session delete |
 | `parking_spot_status_history` CLAIMED | Spot lifecycle | **No** | Optional detach of actor id on **account** erasure only (D-HIST-01) | Operational history | Shared | S1-P1-04 if approved |

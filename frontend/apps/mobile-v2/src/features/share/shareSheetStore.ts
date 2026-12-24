@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { debugLog } from '@/lib/debugLog';
 
 export type ShareSheetEntry =
   | 'tab-bar'
@@ -21,11 +22,11 @@ export const useShareSheetStore = create<ShareSheetState>((set) => ({
   visible: false,
   entry: 'unknown',
   open: (entry = 'unknown') => {
-    console.info(`[ShareSheet] open requested entry=${entry}`);
+    debugLog(`[ShareSheet] open requested entry=${entry}`);
     set({ visible: true, entry });
   },
   close: () => {
-    console.info('[ShareSheet] close requested');
+    debugLog('[ShareSheet] close requested');
     set({ visible: false });
   },
 }));

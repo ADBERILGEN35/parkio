@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { LeaderboardEntry } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +13,7 @@ import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LevelProgressBar } from '@/components/ui/LevelProgressBar';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { gamificationKeys } from '@/data/keys';
 import {
   leaderboardQueryOptions,
   myLevelQueryOptions,
@@ -26,11 +28,18 @@ import {
   truncateDisplayName,
 } from '@/features/leaderboard/leaderboardModel';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { useT } from '@/i18n/LocaleProvider';
 import { useAuthStore } from '@/state/authStore';
 import { useTheme } from '@/theme/ThemeProvider';
 
 const MEDAL_COLORS = ['#E7B00A', '#9AA3B2', '#B9722D'];
+const BOARD_SIZE = 50;
+const REFRESHED_KEYS = [
+  gamificationKeys.leaderboard(BOARD_SIZE),
+  gamificationKeys.progress(),
+  gamificationKeys.level(),
+];
 
 /** "Liderlik" — standing, dynamic top contributors, list, how-to-earn, share CTA. */
 export default function LeaderboardScreen() {
@@ -41,7 +50,7 @@ export default function LeaderboardScreen() {
   const { colors } = theme;
 
   const leaderboard = useQuery({
-    ...leaderboardQueryOptions(50),
+    ...leaderboardQueryOptions(BOARD_SIZE),
     staleTime: 60_000,
   });
   const progress = useQuery({
@@ -52,6 +61,8 @@ export default function LeaderboardScreen() {
     ...myLevelQueryOptions(),
     staleTime: 60_000,
   });
+  useRefreshOnFocus(REFRESHED_KEYS);
+  const boardState = queryScreenState(leaderboard);
 
   const entries = useMemo(() => leaderboard.data ?? [], [leaderboard.data]);
   const { podium, rest, selfEntry } = useMemo(
@@ -118,17 +129,19 @@ export default function LeaderboardScreen() {
         <Chip label={t('leaderboard.period')} size="sm" />
       </View>
 
-      {leaderboard.isLoading ? (
+      {boardState === 'loading' ? (
         <View style={styles.loading}>
           <Skeleton height={120} radius={20} />
           <Skeleton height={140} radius={20} />
           <Skeleton height={56} radius={14} />
         </View>
-      ) : leaderboard.isError ? (
-        <View style={styles.stateWrap}>
-          <EmptyState title={t('leaderboard.error')} />
-          <Button label={t('leaderboard.retry')} variant="tonal" onPress={() => void leaderboard.refetch()} />
-        </View>
+      ) : boardState !== 'ready' ? (
+        <QueryFailureState
+          state={boardState}
+          error={leaderboard.error}
+          title={t('leaderboard.error')}
+          onRetry={() => void leaderboard.refetch()}
+        />
       ) : entries.length === 0 ? (
         <View style={styles.stateWrap}>
           <EmptyState title={t('leaderboard.empty')} />

@@ -204,6 +204,33 @@ describe('ParkingHistoryCard', () => {
     expect(page2Hits).toBe(1);
   });
 
+  it('goes on from the first new record when the last page takes the button away', async () => {
+    const older = session({
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      status: 'COMPLETED',
+      startedAt: '2026-07-23T09:00:00.000Z',
+    });
+    server.use(
+      http.get(historyUrl(), ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.has('cursor')
+            ? { items: [cancelled, older], nextCursor: null }
+            : { items: [completed], nextCursor: 'cursor-2' },
+        ),
+      ),
+    );
+    renderHistory();
+    const user = userEvent.setup();
+
+    const loadMore = await screen.findByTestId('parking-history-load-more');
+    loadMore.focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(screen.getAllByTestId('parking-history-row')).toHaveLength(3));
+    expect(loadMore).not.toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-history-session-id', cancelled.id));
+  });
+
   it('preserves loaded rows when the next page fails', async () => {
     server.use(
       http.get(historyUrl(), ({ request }) => {

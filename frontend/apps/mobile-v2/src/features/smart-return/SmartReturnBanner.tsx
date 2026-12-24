@@ -7,6 +7,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { useT } from '@/i18n/LocaleProvider';
 import { formatClock } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
+import { todayCheckText } from './todayCheck';
 
 export interface SmartReturnBannerProps {
   settings: SmartReturnSettings;
@@ -15,20 +16,17 @@ export interface SmartReturnBannerProps {
 }
 
 /**
- * Glass "today" strip over the map (brief §7.20/§12.8): active return plan
- * time + reminder lead; checking state while the return scan runs.
+ * Glass "today" strip over the map (brief §7.20/§12.8): the planned return and what the check
+ * around the home will do, does or found.
  */
 export function SmartReturnBanner({ settings, onPress, onDismiss }: SmartReturnBannerProps) {
   const theme = useTheme();
   const t = useT();
   const { colors } = theme;
 
-  const checking = settings.todayStatus === 'RETURN_CHECK_IN_PROGRESS';
   const time = settings.todayExpectedReturnAt ? formatClock(settings.todayExpectedReturnAt) : '';
   const title = t('smartReturn.today.title', { time });
-  const state = checking
-    ? t('smartReturn.today.checking')
-    : t('smartReturn.today.lead', { m: settings.reminderLeadMinutes });
+  const state = todayCheckText(settings, t);
 
   return (
     <Glass radius={16} contentStyle={styles.banner}>
@@ -45,7 +43,7 @@ export function SmartReturnBanner({ settings, onPress, onDismiss }: SmartReturnB
           <AppText variant="bodySm" numberOfLines={1} style={styles.title}>
             {title}
           </AppText>
-          <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={1}>
+          <AppText variant="labelSm" color={colors.onSurfaceVariant} numberOfLines={2}>
             {state}
           </AppText>
         </View>

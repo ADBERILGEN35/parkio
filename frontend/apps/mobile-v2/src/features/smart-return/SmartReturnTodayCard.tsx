@@ -10,12 +10,13 @@ import { formatClock } from '@/lib/time';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   RETURN_STEP_MINUTES,
-  answerErrorKey,
+  answerErrorMessage,
   formatReturnMinutes,
   initialReturnMinutes,
   isSelectableReturnMinutes,
   stepReturnMinutes,
 } from './returnTime';
+import { todayCheckText } from './todayCheck';
 import { todayAt, useSmartReturnMutations } from './useSmartReturn';
 
 /**
@@ -48,7 +49,7 @@ export function SmartReturnTodayCard({ settings }: { settings: SmartReturnSettin
       await send();
       onSaved?.();
     } catch (failure) {
-      setError(t(answerErrorKey(failure)));
+      setError(answerErrorMessage(failure, t));
     }
   };
 
@@ -142,9 +143,7 @@ export function SmartReturnTodayCard({ settings }: { settings: SmartReturnSettin
               {t('smartReturn.today.title', { time: formatClock(settings.todayExpectedReturnAt) })}
             </AppText>
             <AppText variant="bodySm" color={colors.onSurfaceVariant}>
-              {settings.todayStatus === 'RETURN_CHECK_IN_PROGRESS'
-                ? t('smartReturn.today.checking')
-                : t('smartReturn.today.lead', { m: settings.reminderLeadMinutes })}
+              {todayCheckText(settings, t)}
             </AppText>
             <View style={styles.actions}>
               <Button

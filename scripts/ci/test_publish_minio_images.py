@@ -299,16 +299,21 @@ class PinStep(unittest.TestCase):
 
     def test_the_check_accepts_only_a_whole_pair(self):
         self.move("7" * 64, "8" * 64)
-        guard, compose = (path.read_text(encoding="utf-8") for path in (self.guard, self.compose))
+        invite = self.tree / "docker/.env.invite-production.example"
+        guard, compose, example = (path.read_text(encoding="utf-8") for path in (self.guard, self.compose, invite))
         september = re.search(r"^EXPECTED_SERVER='(.*)'$", guard, re.M).group(1)
         for path, text in ((self.compose, compose.replace("7" * 64, "9" * 64)),
                            (self.compose, compose.replace("parkio/minio-client@", "parkio/mc@")),
                            (self.compose, compose + f"# {september}\n"),
+                           (invite, re.sub("^MINIO_IMAGE=.*\n", "", example, flags=re.M)),
+                           (invite, re.sub("^MINIO_MC_IMAGE=.*\n", "", example, flags=re.M)),
                            (self.guard, guard.replace("8" * 64, "")), (self.guard, guard.replace("7" * 64, ""))):
             self.compose.write_text(compose, encoding="utf-8", newline="\n")
             self.guard.write_text(guard, encoding="utf-8", newline="\n")
+            invite.write_text(example, encoding="utf-8", newline="\n")
+            self.bash("bash scripts/ci/assert-minio-image-pins.sh")
             path.write_text(text, encoding="utf-8", newline="\n")
-            with self.assertRaises(AssertionError):
+            with self.subTest(path=path.name), self.assertRaises(AssertionError):
                 self.bash("bash scripts/ci/assert-minio-image-pins.sh")
 
     def test_the_drill_finds_the_pins_of_the_tests_before_and_after_the_move(self):

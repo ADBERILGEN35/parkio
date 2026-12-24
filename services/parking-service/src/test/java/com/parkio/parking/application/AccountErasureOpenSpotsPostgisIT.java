@@ -317,9 +317,39 @@ class AccountErasureOpenSpotsPostgisIT {
     }
 
     /**
-     * The expiry job against real PostgreSQL with two spots it cannot expire: an open spot
-     * without a photo (what an erasure left behind before this fix), which fails to load, and a
-     * spot whose expiry fails when it is written, after the job queued its history row and event.
+     * An erasure could leave a spot open without its photo when a driver gave the spot back at the
+     * same moment. The job cannot load such a row; once its time is up it ends as the erasure would
+     * have ended it, and is not skipped with a warning on every run.
+     */
+    @Test
+    void theExpiryJobEndsAnElapsedSpotThatAnErasureLeftOpenWithoutItsPhoto() {
+        Instant now = Instant.now();
+        UUID elapsed = insertPublished(SENTINEL, ParkingSpotStatus.VERIFIED, now.minusSeconds(60));
+        UUID running = insertPublished(SENTINEL, ParkingSpotStatus.ACTIVE, now.plusSeconds(300));
+        clearPhoto(elapsed);
+        clearPhoto(running);
+        Instant lastUpdate = updatedAt(elapsed);
+        long versionBefore = version(elapsed);
+        double skipsBefore = counter("parkio.parking.expiry.job.skipped.count");
+
+        assertThat(parking.expireElapsedSpots(100)).isEqualTo(1);
+
+        assertThat(spots.findById(elapsed).orElseThrow().status()).isEqualTo(ParkingSpotStatus.EXPIRED);
+        assertThat(history(elapsed)).containsExactly("VERIFIED->EXPIRED:OWNER_ERASED");
+        assertThat(ownerErasedAt(elapsed)).isEqualTo(lastUpdate.plus(1, ChronoUnit.MICROS));
+        assertThat(updatedAt(elapsed)).isEqualTo(lastUpdate);
+        assertThat(instant("SELECT expires_at FROM parking_spots WHERE id = ?", elapsed)).isEqualTo(lastUpdate);
+        assertThat(version(elapsed)).isEqualTo(versionBefore + 1);
+        assertThat(status(running)).isEqualTo("ACTIVE");
+        assertThat(outboxEventTypes()).isEmpty();
+        assertThat(parking.expireElapsedSpots(100)).isZero();
+        assertThat(counter("parkio.parking.expiry.job.skipped.count")).isEqualTo(skipsBefore);
+    }
+
+    /**
+     * The expiry job against real PostgreSQL with two spots it cannot expire: one that fails to
+     * load, because it names a vehicle type this build does not know, and a spot whose expiry
+     * fails when it is written, after the job queued its history row and event.
      * Each rolls back alone and stays as it was; the rest of the batch expires. Candidates are
      * picked earliest expiry first, so such spots take a batch slot on every run: a batch that
      * holds only them expires nothing.
@@ -328,8 +358,8 @@ class AccountErasureOpenSpotsPostgisIT {
     void theExpiryJobRollsBackASpotItCannotExpireAloneAndGoesOn() {
         Instant now = Instant.now();
         UUID bystander = UUID.randomUUID();
-        UUID unloadable = insertPublished(SENTINEL, ParkingSpotStatus.ACTIVE, now.minusSeconds(600));
-        clearPhoto(unloadable);
+        UUID unloadable = insertPublished(bystander, ParkingSpotStatus.ACTIVE, now.minusSeconds(600));
+        jdbc.update("UPDATE parking_spots SET suitable_vehicle_types = 'UNKNOWN_TYPE' WHERE id = ?", unloadable);
         UUID unwritable = insertPublished(bystander, ParkingSpotStatus.SUSPICIOUS, now.minusSeconds(500));
         UUID elapsed = insertPublished(bystander, ParkingSpotStatus.VERIFIED, now.minusSeconds(400));
         UUID elapsedLast = insertPublished(bystander, ParkingSpotStatus.ACTIVE, now.minusSeconds(300));
@@ -478,7 +508,7 @@ class AccountErasureOpenSpotsPostgisIT {
         return id;
     }
 
-    /** What an erasure before #816 left behind. */
+    /** What an erasure left behind before #816, or while a driver gave the spot back. */
     private void clearPhoto(UUID id) {
         jdbc.update("UPDATE parking_spots SET media_id = NULL WHERE id = ?", id);
     }

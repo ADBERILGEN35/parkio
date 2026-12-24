@@ -47,13 +47,13 @@ import {
   spotDetailQueryOptions,
 } from '@/data/query-options/parking';
 import { countLabel } from '@/i18n/countLabel';
-import { useT } from '@/i18n/LocaleProvider';
+import { useLocale, useT } from '@/i18n/LocaleProvider';
 import {
   getRejectionPresentation,
   isLegacySystemMigrationRejection,
 } from '@/lib/getRejectionPresentation';
 import { confidencePercent } from '@/lib/confidencePercent';
-import { formatClock, formatCountdown, remainingFraction, remainingMs } from '@/lib/time';
+import { formatCountdown, formatMoment, remainingFraction, remainingMs } from '@/lib/time';
 import { serverTimeAt } from '@/services/serverClock';
 import { radius as radiusTokens } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -75,6 +75,7 @@ export default function SpotDetailScreen() {
 function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) {
   const theme = useTheme();
   const t = useT();
+  const { locale } = useLocale();
   const router = useRouter();
   // A spot link that opened the app has no screen to go back to; Back then opens the map (#723).
   const backToMap = () => (router.canGoBack() ? router.back() : router.replace('/(main)/(tabs)/map'));
@@ -457,7 +458,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
             <TimelineRow
               icon="camera-outline"
               title={t('spot.timeline.shared')}
-              time={formatClock(spot.createdAt)}
+              time={formatMoment(spot.createdAt, now, locale)}
               color={colors.primary}
               first
             />
@@ -465,7 +466,7 @@ function SpotDetail({ spotId, report }: { spotId: string; report: SpotReport }) 
               <TimelineRow
                 icon="check-decagram-outline"
                 title={t('spot.timeline.verified')}
-                time={formatClock(spot.updatedAt)}
+                time={formatMoment(spot.updatedAt, now, locale)}
                 color={colors.secondary}
               />
             )}
@@ -569,12 +570,14 @@ function TimelineRow({
           <MaterialCommunityIcons name={icon} size={13} color={color} />
         </View>
       </View>
-      <AppText variant="bodyMd" style={styles.timelineTitle}>
-        {title}
-      </AppText>
-      <AppText variant="bodySm" tabular color={theme.colors.onSurfaceVariant}>
-        {time}
-      </AppText>
+      <View style={styles.timelineText}>
+        <AppText variant="bodyMd" style={styles.timelineTitle}>
+          {title}
+        </AppText>
+        <AppText variant="bodySm" tabular color={theme.colors.onSurfaceVariant}>
+          {time}
+        </AppText>
+      </View>
     </View>
   );
 }
@@ -632,7 +635,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  timelineTitle: { flex: 1 },
+  // A date with its time goes under the title when a large text leaves no room beside it.
+  timelineText: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10 },
+  timelineTitle: { flexGrow: 1 },
   miniMapWrap: { height: 160, borderRadius: 16, overflow: 'hidden' },
   miniMap: { flex: 1 },
   miniMapPin: {

@@ -12,8 +12,9 @@
 #    carry its own schedule on api (Z-04 / #450).
 #
 # `-Pparkio.integrationTest.requireDocker=true` makes the run FAIL FAST if the
-# runner has no Docker daemon, instead of silently skipping every suite and
-# reporting a false-green build. ubuntu-latest ships Docker out of the box.
+# runner has no Docker daemon, or when the tests lose it later, instead of
+# silently skipping every suite and reporting a false-green build.
+# ubuntu-latest ships Docker out of the box.
 # With that flag the tasks also always execute: no build-cache restore and no
 # up-to-date skip can stand in for a run (checked after the run below).
 #
@@ -22,7 +23,8 @@
 # `./gradlew integrationTest` schedules, read from its dry run; the named shards list
 # their tasks and rest takes every other one, so a new module lands in rest by itself
 # (scripts/ci/integration_shards.py). auth-timing runs one class of auth-service, the
-# long AccountExistenceTimingPostgresIT, and auth-media-ai runs that module without it.
+# long AccountExistenceTimingPostgresIT, and auth-media-ai runs that module without it; a
+# pull request that changes only other services or docker/ has no auth-timing shard.
 # The summary fails unless the shards together executed everything exactly once. The run
 # on api that may save the Gradle dependency cache runs every task whole in one job
 # (shard "all"), so that entry still holds every module's classpaths (#608, #638).
@@ -49,7 +51,17 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      timing: ${{ steps.timing.outputs.run }}
       shards: ${{ steps.shards.outputs.shards }}
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_REF: ${{ github.base_ref }}
+      # ManagedParkingPublicCensusIT runs scripts/azure/sql/managed-parking-public-census.sql (CI audit N6).
+      # NotificationsSwitchResyncPostgresIT runs scripts/notifications-switch-resync.sh (#721).
+      # Two Izelman tests read CSV files under agent-tools/, two of the notifications switch an event fixture
+      # under docs/. No integration test reads what IGNORE_REGEX names (Backend CI's unit tests read
+      # docker/prometheus): scripts/ci/test_workflow_path_filters.py.
+      PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew(\.bat)?$|build\.gradle|settings\.gradle|gradle\.properties$|scripts/azure/sql/|scripts/notifications-switch-resync\.sh|docker/|docs/architecture/event-fixtures/|agent-tools/parkio-izmir-coverage-expansion-01/sources/izelman/|scripts/ci/check-integration-test-not-reused\.sh|scripts/ci/integration_shards\.py|scripts/ci/junit_summary\.py|\.github/workflows/backend-integration\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -59,22 +71,27 @@ jobs:
       - name: Detect relevant paths
         id: scope
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          # ManagedParkingPublicCensusIT runs scripts/azure/sql/managed-parking-public-census.sql (CI audit N6).
-          # NotificationsSwitchResyncPostgresIT runs scripts/notifications-switch-resync.sh (#721).
-          PATH_REGEX: '^(services/|platform/|tools/|buildSrc/|gradle/|gradlew(\.bat)?$|build\.gradle|settings\.gradle|gradle\.properties$|scripts/azure/sql/|scripts/notifications-switch-resync\.sh|docker/|scripts/ci/check-integration-test-not-reused\.sh|scripts/ci/integration_shards\.py|scripts/ci/junit_summary\.py|\.github/workflows/backend-integration\.yml|scripts/ci/detect_path_scope\.sh|scripts/ci/path_filtered_summary_gate\.sh)'
+          IGNORE_REGEX: '^docker/(docker-compose\.[^/]*-release-pins?\.yml$|(.*/)?[^/]*\.md$|prometheus/)'
+        run: bash scripts/ci/detect_path_scope.sh
+
+      # AccountExistenceTimingPostgresIT takes 13 minutes and measures auth-service, which is built from no
+      # other service and starts nothing from docker/. A pull request that changes only those leaves its shard
+      # out; the nightly run on api has the class. Any other path, a new service among them, keeps it.
+      - name: Detect paths of the timing measurement
+        id: timing
+        env:
+          IGNORE_REGEX: '^(docker/|services/(ai-validation|analytics|gamification|gateway|media|moderation|notification|parking|user)-service/)'
         run: bash scripts/ci/detect_path_scope.sh
 
       # The matrix of this run: the shards, or one full run where the dependency cache may be saved.
       - name: Plan the integration test shards
         id: shards
         env:
-          EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          TIMING: ${{ steps.timing.outputs.run }}
         run: |
           set -euo pipefail
-          python3 scripts/ci/integration_shards.py plan --event "$EVENT_NAME" --ref "$REF" | tee -a "$GITHUB_OUTPUT"
+          python3 scripts/ci/integration_shards.py plan --event "$EVENT_NAME" --ref "$REF" --timing "$TIMING" | tee -a "$GITHUB_OUTPUT"
 
   integration-test:
     name: Integration tests (Testcontainers, ${{ matrix.shard }})
@@ -96,14 +113,14 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -137,6 +154,9 @@ jobs:
             gradle-deps-backend-ci-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
             gradle-deps-backend-integration-${{ runner.os }}-
 
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
@@ -167,19 +187,21 @@ jobs:
           fi
           ./gradlew --no-daemon --console=plain "${tasks[@]}" -Pparkio.integrationTest.requireDocker=true --max-workers=1 | tee "$record/gradle.log"
 
-      # Fails unless Gradle executed exactly this shard's tasks, and of auth-service this shard's test
-      # classes; the summary checks the shards together.
+      # Fails unless Gradle executed exactly this shard's tasks, a test in each, and of auth-service this
+      # shard's test classes; the summary checks the shards together.
       - name: Record the integration tests this shard ran
         run: python3 scripts/ci/integration_shards.py record --gradle-log "$RUNNER_TEMP/integration-shard/gradle.log" --record "$RUNNER_TEMP/integration-shard"
 
-      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard that ran no tests fails there.
+      # Test evidence for the CI gate (scripts/ci/ci_gate.py): a green shard without tests fails there, and so
+      # do all shards together when they ran too few.
       - name: Integration test evidence
         run: python3 scripts/ci/junit_summary.py --label "Integration test" --task integrationTest
 
       # A cached or up-to-date result must not stand in for a run (#205 review B1). One module of
       # each integrationTest definition (the buildSrc convention, the platform's own and the
       # dlt-redrive tool's own) is run again with a docker stub that always fails; the task must
-      # execute and fail closed. Without the flag, caching must still work (platform, last).
+      # execute and fail closed, and suites that lose Docker after that check must fail, not skip themselves.
+      # Without the flag, caching must still work (platform, last).
       # It runs once per run, in the shard that ran those three modules' tests (select's
       # reuse-check output); the summary fails unless exactly that shard passed it.
       - name: Integration tests are never reused without running
@@ -261,9 +283,11 @@ jobs:
           path: ${{ runner.temp }}/integration-shards
 
       # Fails closed: a shard of the matrix without a record, a task (or a part of auth-service's) that
-      # ran in no shard or in two, or a reuse check that did not pass in exactly one shard.
+      # ran in no shard or in two, or a reuse check that did not pass in exactly one shard. Only the
+      # timing class may be missing, and only when the detect job left it out.
       - name: The shards ran every integration test task once
         if: needs.detect.outputs.run == 'true'
         env:
           SHARDS: ${{ needs.detect.outputs.shards }}
-        run: python3 scripts/ci/integration_shards.py verify --shards "$SHARDS" --records "$RUNNER_TEMP/integration-shards"
+          TIMING: ${{ needs.detect.outputs.timing }}
+        run: python3 scripts/ci/integration_shards.py verify --shards "$SHARDS" --records "$RUNNER_TEMP/integration-shards" --timing "$TIMING"

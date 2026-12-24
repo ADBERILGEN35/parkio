@@ -38,16 +38,20 @@ public interface NotificationRepository {
     int markAllReadByUserId(UUID userId, Instant readAt);
 
     /**
-     * Replaces what the user's notification says (type, title, body, metadata) and keeps its status, read time and
-     * creation time. Returns false when the user has no notification with that id.
+     * Replaces what the user's notification says (type, title, body, metadata) and keeps its status and read time.
+     * Its time ({@link Notification#createdAt}) becomes {@code happenedAt} when that is earlier, and stays otherwise.
+     * Returns false when the user has no notification with that id.
      */
     boolean rewriteContent(UUID id, UUID userId, NotificationType type, String title, String body,
-                           Map<String, String> metadata);
+                           Map<String, String> metadata, Instant happenedAt);
 
     /**
-     * The user's newest notification about the account's status, by creation time: a suspension
+     * The user's last notification about the account's status up to and including {@code at}: a suspension
      * ({@code accountSuspended}) or a restoration ({@code accountRestored}, or an appeal's notice that restored the
      * account, {@code accountRestored = true}).
      */
-    Optional<Notification> findLatestAccountStatusNotice(UUID userId);
+    Optional<Notification> findLastAccountStatusNoticeUntil(UUID userId, Instant at);
+
+    /** The user's first notification about the account's status after {@code at}. */
+    Optional<Notification> findFirstAccountStatusNoticeAfter(UUID userId, Instant at);
 }

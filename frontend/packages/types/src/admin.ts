@@ -2,15 +2,23 @@ import type { AuthRoleName, AuthUserStatus } from './auth';
 
 export type AdminRoleName = AuthRoleName;
 
-export type AdminAuditAction =
-  | 'ADMIN_USER_SUSPENDED'
-  | 'ADMIN_USER_REACTIVATED'
-  | 'ADMIN_USER_SESSIONS_REVOKED'
-  | 'ADMIN_USER_ROLE_GRANTED'
-  | 'ADMIN_USER_ROLE_REVOKED'
-  | 'ADMIN_VERIFICATION_RESENT'
-  | 'ADMIN_SESSION_REVOKED'
-  | 'ADMIN_BOOTSTRAP_SUPER_ADMIN';
+/**
+ * Mirrors auth-service `AdminAuditAction`. `frontend/scripts/contracts/enum-labels.mjs` checks that
+ * this list and the enum name the same constants, each with an admin label.
+ */
+export const ADMIN_AUDIT_ACTIONS = [
+  'ADMIN_USER_SUSPENDED',
+  'ADMIN_USER_REACTIVATED',
+  'ADMIN_USER_SESSIONS_REVOKED',
+  'ADMIN_USER_ROLE_GRANTED',
+  'ADMIN_USER_ROLE_REVOKED',
+  'ADMIN_VERIFICATION_RESENT',
+  'ADMIN_SESSION_REVOKED',
+  'ADMIN_USER_DELETION_REQUESTED',
+  'ADMIN_BOOTSTRAP_SUPER_ADMIN',
+] as const;
+
+export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 
 export type AdminAuditResult = 'SUCCESS' | 'FAILURE';
 

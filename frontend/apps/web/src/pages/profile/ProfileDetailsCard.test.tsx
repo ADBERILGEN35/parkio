@@ -63,7 +63,7 @@ describe('ProfileDetailsCard display name rule', () => {
 
     const name = await screen.findByLabelText('Display name');
     await waitFor(() => expect(name).toHaveValue(legacyName));
-    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Izmir' } });
+    fireEvent.change(screen.getByLabelText('City (optional)'), { target: { value: 'Izmir' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => expect(patches).toEqual([{ city: 'Izmir' }]));
@@ -80,7 +80,7 @@ describe('ProfileDetailsCard display name rule', () => {
 
     const name = await screen.findByLabelText('Display name');
     await waitFor(() => expect(name).toHaveValue(storedName));
-    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Izmir' } });
+    fireEvent.change(screen.getByLabelText('City (optional)'), { target: { value: 'Izmir' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
     await waitFor(() => expect(patches).toEqual([{ city: 'Izmir' }]));

@@ -109,6 +109,7 @@ class DecisionAuthorityApplicationServiceTest {
                     @Override public boolean admitWrite(java.util.UUID userId) { return true; }
                     @Override public void holdForErasure(java.util.UUID userId) {}
                 },
+                mock(AccountErasureHandler.class),
                 SpotRuleSettings.DEFAULTS,
                 mock(PlatformTransactionManager.class),
                 clock);

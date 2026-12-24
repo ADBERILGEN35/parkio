@@ -1,4 +1,6 @@
 import { isParkioApiError } from '@parkio/api-client';
+import type { Translator } from '@/i18n/LocaleProvider';
+import { describeApiError } from '@/lib/apiErrors';
 import { parseTimeOfDay } from '@/lib/time';
 
 /**
@@ -54,12 +56,9 @@ export function formatReturnMinutes(value: number): string {
   return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 }
 
-/**
- * Turkish copy for a failed answer. user-service answers 400 when the time is no longer
- * in the future; anything else (offline, 5xx) is shown as "not saved, try again".
- */
-export function answerErrorKey(error: unknown): 'smartReturn.answer.pastTime' | 'smartReturn.answer.failed' {
+/** Why an answer was not saved: user-service answers 400 when the time is no longer in the future. */
+export function answerErrorMessage(error: unknown, t: Translator): string {
   return isParkioApiError(error) && error.status === 400
-    ? 'smartReturn.answer.pastTime'
-    : 'smartReturn.answer.failed';
+    ? t('smartReturn.answer.pastTime')
+    : describeApiError(error, t).message;
 }

@@ -2,6 +2,7 @@ import { useShareDraftStore } from '@/features/share/state/shareDraftStore';
 import { useShareSessionStore } from '@/features/share/shareSessionStore';
 import { useShareSheetStore } from '@/features/share/shareSheetStore';
 import { clearRecentSearches } from '@/features/map/recentSearchesStorage';
+import { forgetParkedCarCopy } from '@/features/parking/parkedCarCopy';
 import { useAuthStore } from '@/state/authStore';
 import { useAssistantDestinationStore } from '@/features/smart-parking-assistant/assistantStore';
 import { forgetAuthEmail } from '@/features/auth/knownEmail';
@@ -14,9 +15,9 @@ import { dismissDeliveredNotifications } from '@/services/pushNotifications';
  * Local state one account leaves on the device, which the next account on a shared phone must
  * never see (#685): the share draft (photo, location, text), recent searches, the assistant's
  * destination, the Smart Return prompt marker, the share flow's open sheet and session, and the
- * address the auth forms remember (with its resend wait). Also the notifications delivered to the
- * tray, and the analytics consent: it belongs to the person who gave it, so the next one is asked
- * again before anything is collected.
+ * address the auth forms remember (with its resend wait). Also the copy of the running parking
+ * record, the notifications delivered to the tray, and the analytics consent: it belongs to the
+ * person who gave it, so the next one is asked again before anything is collected.
  *
  * Device preferences are not per user and stay: locale, appearance, onboarding and the
  * municipal map filters.
@@ -38,6 +39,7 @@ export async function clearPerUserState(): Promise<void> {
   await Promise.all([
     useShareDraftStore.getState().cancelAndClear(),
     clearRecentSearches(),
+    forgetParkedCarCopy(),
     removeJson(SMART_RETURN_PROMPT_SHOWN_KEY),
     removeJson(OWNER_KEY),
     bestEffort(() => dismissDeliveredNotifications()),
@@ -74,15 +76,19 @@ let stopAccountLeaveWatch: (() => void) | null = null;
  * The person leaves the account in more ways than a sign-out: the server can end the session
  * (expired or revoked refresh token, a keystore that cannot keep the rotated one; every such path
  * goes through clearSession(), which bumps sessionEpoch), or suspend the account. Each of them
- * clears the delivered notifications (session end only) and resets the analytics identity and
- * consent, as the web does when an account is left, so nothing the next person does on this phone
- * is attributed to, or collected under the consent of, the one who left. Installs once.
+ * clears the delivered notifications and the copy of the running parking record (session end only),
+ * and resets the analytics identity and consent, as the web does when an account is left, so nothing
+ * the next person does on this phone is attributed to, or collected under the consent of, the one
+ * who left. Installs once.
  */
 export function watchAccountLeaves(): void {
   stopAccountLeaveWatch ??= useAuthStore.subscribe((state, previous) => {
     const sessionEnded = state.sessionEpoch !== previous.sessionEpoch && state.status === 'anonymous';
     const suspended = state.status === 'suspended' && previous.status !== 'suspended';
-    if (sessionEnded) void bestEffort(() => dismissDeliveredNotifications());
+    if (sessionEnded) {
+      void bestEffort(() => dismissDeliveredNotifications());
+      void forgetParkedCarCopy();
+    }
     if (sessionEnded || suspended) void bestEffort(() => resetProductAnalyticsIdentity());
   });
 }

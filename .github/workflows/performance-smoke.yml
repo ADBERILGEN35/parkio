@@ -6,12 +6,17 @@ on:
     paths:
       - "benchmarks/**"
       - "docker/**"
+      # No stack loads a release's image pins or reads a document (scripts/ci/test_workflow_path_filters.py).
+      - "!docker/**/*.md"
+      - "!docker/docker-compose.*-release-pin*.yml"
       - "services/**/Dockerfile"
       - "gradle/image-build.sh"
+      - "gradle/maven-central-mirror*"
       - "services/**/src/main/resources/application*.yml"
       - ".github/workflows/performance-smoke.yml"
       - "scripts/ci/compose_image_identity.py"
       - "scripts/ci/gradle_ro_dep_cache.py"
+      - "scripts/seed-real-e2e.sh"
       - "benchmarks/scripts/**"
 permissions:
   contents: read
@@ -23,7 +28,7 @@ concurrency:
 
 env:
   COMPOSE_PROJECT_NAME: parkio-ci-${{ github.run_id }}-${{ github.run_attempt }}
-  # CI-only: preserve the existing server/mc releases from the official publisher.
+  # CI-only: the pair of docker/docker-compose.yml, compared by scripts/ci/assert-minio-image-pins.sh.
   MINIO_IMAGE: ghcr.io/adberilgen35/parkio/minio-server@sha256:6d6262049c4d86f097e9c24275a0b6bff6e41198ba9902c7856a5fbb32de751b
   MINIO_MC_IMAGE: ghcr.io/adberilgen35/parkio/minio-client@sha256:3c638964a6d6bfb9dec29f5cd4ba7361bdf97025e40d14b292499eabb4678c51
   COMPOSE_ENV_FILE: docker/.env.performance-smoke
@@ -42,14 +47,14 @@ jobs:
         with:
           ref: ${{ github.event_name == 'schedule' && 'api' || github.sha }}
 
-      - name: Fail closed on fork PRs needing private MinIO
+      - name: Refuse pull requests from forks
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          echo "Fork PRs cannot read private ghcr.io/adberilgen35/parkio/{minio,mc} with GITHUB_TOKEN."
+          echo "This job does not run for pull requests from forks."
           echo "This is fail-closed, not a skip. Open the change from ADBERILGEN35/parkio."
           exit 1
 
-      - name: Log in to GHCR for private MinIO pulls
+      - name: Log in to GHCR for the MinIO pulls
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -125,9 +130,16 @@ jobs:
           docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES config > benchmarks/reports/performance-compose-config.yml
           docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES config --quiet
 
-      # The Gradle image builds take their dependencies from Backend CI's dependency cache, read-only,
-      # as Security CI's container scans do (#638). Restored here and never saved; after a miss the
-      # builds download everything, as before.
+      # One Gradle run builds the jars of all ten service images; in the image builds it would run ten times
+      # (scripts/ci/gradle_ro_dep_cache.py). Its dependencies come from Backend CI's cache, restored here and
+      # never saved; after a miss it downloads them. The Gradle stage of the Dockerfiles is Security CI's part:
+      # its container scans build every service image that a change reaches.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Restore Backend CI's Gradle dependencies
         uses: actions/cache/restore@v6
         with:
@@ -139,24 +151,27 @@ jobs:
           restore-keys: |
             gradle-deps-backend-ci-${{ runner.os }}-
 
-      - name: Stage the read-only dependency cache
-        run: python3 scripts/ci/gradle_ro_dep_cache.py stage "$RUNNER_TEMP/gradle-ro-dep-cache"
+      - name: Let Gradle ask the copy of Maven Central first
+        run: bash gradle/maven-central-mirror.sh
+
+      - name: Build the service jars
+        run: bash gradle/image-build.sh bootJar --no-daemon
 
       # Build, then start exactly the images built here: their ids are recorded, the built services may not
       # be pulled, and every container is checked after up (scripts/ci/compose_image_identity.py). The CLI
-      # build-arg gives every image the commit under test as its revision label. Images build two at a
-      # time: ten concurrent Gradle builds exhaust the runner's memory and lose the job (#510). The Gradle
-      # builds read the staged dependency cache through the gradle_ro_dep_cache.py override.
+      # build-arg gives every image the commit under test as its revision label. Every service image takes
+      # its jar from the Gradle run above, through the gradle_ro_dep_cache.py override. Images build two at a
+      # time: ten at once, each with its own Gradle, exhausted the runner's memory and lost the job (#510).
       - name: Build and start stack
         run: |
           set -euo pipefail
           revision="$(git rev-parse HEAD)"
           docker compose --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES config --format json >"$RUNNER_TEMP/compose-model.json"
-          python3 scripts/ci/gradle_ro_dep_cache.py compose-override "$RUNNER_TEMP/compose-model.json" \
-            "$RUNNER_TEMP/gradle-ro-dep-cache" --out "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"
+          python3 scripts/ci/gradle_ro_dep_cache.py compose-jars "$RUNNER_TEMP/compose-model.json" \
+            "$RUNNER_TEMP/service-jars" --out "$RUNNER_TEMP/compose-service-jars.json"
           python3 scripts/ci/compose_image_identity.py build "$RUNNER_TEMP/compose-model.json" \
             --revision "$revision" --batch-size 2 --diag-out "$RUNNER_TEMP/runner-diag.txt" \
-            -- --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES -f "$RUNNER_TEMP/compose-gradle-ro-dep-cache.json"
+            -- --env-file "$COMPOSE_ENV_FILE" $COMPOSE_FILES -f "$RUNNER_TEMP/compose-service-jars.json"
           python3 scripts/ci/compose_image_identity.py record "$RUNNER_TEMP/compose-model.json" \
             --expect-revision "$revision" --out benchmarks/reports/image-identity.json \
             --override "$RUNNER_TEMP/compose-pull-never.json"
@@ -168,7 +183,7 @@ jobs:
           set -euo pipefail
           required=(
             kafka redis minio clamav
-            postgres-auth postgres-user postgres-parking postgres-media postgres-gamification
+            postgres-auth postgres-gateway postgres-user postgres-parking postgres-media postgres-gamification
             postgres-notification postgres-moderation postgres-analytics postgres-ai-validation
             gateway-service auth-service user-service parking-service media-service
             gamification-service notification-service moderation-service ai-validation-service analytics-service

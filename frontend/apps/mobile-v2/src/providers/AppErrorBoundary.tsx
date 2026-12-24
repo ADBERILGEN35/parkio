@@ -7,6 +7,7 @@ import {
   SafeAreaView,
 } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { AppText } from '@/components/ui/AppText';
 import { Button } from '@/components/ui/Button';
 import { LocaleProvider, useT } from '@/i18n/LocaleProvider';
@@ -76,7 +77,7 @@ export function RootErrorBoundary(props: ErrorBoundaryProps) {
 const styles = StyleSheet.create({
   safe: { flex: 1, padding: 24, justifyContent: 'space-between' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  actions: { gap: 4 },
+  actions: { gap: 4, width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center' },
   iconBubble: {
     width: 72,
     height: 72,

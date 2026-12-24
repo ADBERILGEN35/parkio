@@ -6,7 +6,9 @@ describe('WP-07 single SDK ownership', () => {
     const source = readFileSync(join(__dirname, '../api.ts'), 'utf8');
     const matches = source.match(/createApiClient\s*\(/g) ?? [];
     expect(matches.length).toBe(1);
-    expect(source).toContain("defaultHeaders: { 'X-Parkio-Client': 'mobile' }");
+    expect(source).toContain(
+      "defaultHeaders: { 'X-Parkio-Client': 'mobile', 'X-Parkio-Client-Version': clientVersion() }",
+    );
     expect(source).toContain('setRefreshHandler');
   });
 });

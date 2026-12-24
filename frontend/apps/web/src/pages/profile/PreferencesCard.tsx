@@ -57,7 +57,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
     }
   }, [pendingLanguages, preferences.preferredLocale, syncFromServer]);
 
-  const mutation = useSavePreferences('notificationsEnabled', { announce: true });
+  const mutation = useSavePreferences('notificationsEnabled', { announce: true, showsFailure: true });
 
   const serverValues = useMemo<NotificationsFormValues>(
     () => ({ notificationsEnabled: preferences.notificationsEnabled }),
@@ -77,7 +77,12 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
   });
 
   // Newer server data (a save, a refetch, another tab) replaces the fields the user has not changed.
-  useFollowServerValues({ getValues, reset, setValue }, serverValues);
+  useFollowServerValues(
+    { getValues, reset, setValue },
+    serverValues,
+    undefined,
+    mutation.isError ? undefined : mutation.variables,
+  );
 
   const [analyticsOptIn, setAnalyticsOptIn] = useState(
     () => getProductAnalyticsConsent() === 'granted',
@@ -92,7 +97,7 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      <fieldset disabled={mutation.isPending} className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
+      <fieldset className="m-0 flex min-w-0 flex-col gap-md border-0 p-0">
         <div className="flex flex-col gap-xs">
           <label className="flex items-center gap-sm text-body-md text-on-surface">
             <input
@@ -117,14 +122,16 @@ function PreferencesForm({ preferences }: { preferences: UserPreference }) {
           />
           {t('preferences.analyticsConsent')}
         </label>
-        {mutation.isError ? <FriendlyApiErrorMessage error={mutation.error} /> : null}
+        {mutation.isError ? (
+          <FriendlyApiErrorMessage error={mutation.error} fallback={t('preferences.saveError')} />
+        ) : null}
         {mutation.isSuccess && !isDirty ? (
           <p className="m-0 flex items-center gap-xs text-label-sm text-secondary">
             <Icon name="check_circle" className="text-[0.875rem] leading-none" />
             {t('actions.saved', { ns: 'common' })}
           </p>
         ) : null}
-        <Button type="submit" disabled={mutation.isPending} className="self-start">
+        <Button type="submit" busy={mutation.isPending} className="self-start">
           {mutation.isPending ? t('preferences.saving') : t('preferences.save')}
         </Button>
       </fieldset>

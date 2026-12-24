@@ -56,27 +56,34 @@ test.beforeEach(async ({ context }) => {
 });
 
 /**
- * Hosted-beta REAL accounts often store preferredLocale=tr. LocaleBootstrap syncs that
- * after login and overwrites the pre-bootstrap pin, so English-copy assertions fail on
- * /map even though login succeeded. Align the server preference once for the serial suite.
+ * An account's own language replaces the pinned one soon after the sign-in (LocaleBootstrap),
+ * and it is Turkish until somebody changes it. Then the English-copy assertions fail on /map
+ * even though the login succeeded, so every account of the suite is set to English once.
  */
 test.beforeAll(async ({ request }) => {
-  if (!userEmail || !userPassword) return;
-  const loginResponse = await request.post(`${apiBaseUrl}/auth/login`, {
-    data: { email: userEmail, password: userPassword },
-    headers: { 'X-Parkio-Client': 'web' },
-  });
-  expect(loginResponse.ok(), `preference bootstrap login HTTP ${loginResponse.status()}`).toBeTruthy();
-  const body = (await loginResponse.json()) as { accessToken?: string };
-  expect(body.accessToken, 'preference bootstrap access token').toBeTruthy();
-  const patchResponse = await request.patch(`${apiBaseUrl}/users/me/preferences`, {
-    data: { preferredLocale: 'en' },
-    headers: {
-      Authorization: `Bearer ${body.accessToken}`,
-      'X-Parkio-Client': 'web',
-    },
-  });
-  expect(patchResponse.ok(), `preferredLocale=en HTTP ${patchResponse.status()}`).toBeTruthy();
+  const accounts = [
+    { email: userEmail, password: userPassword },
+    { email: moderatorEmail, password: moderatorPassword },
+    { email: adminEmail, password: adminPassword },
+  ];
+  for (const { email, password } of accounts) {
+    if (!email || !password) continue;
+    const loginResponse = await request.post(`${apiBaseUrl}/auth/login`, {
+      data: { email, password },
+      headers: { 'X-Parkio-Client': 'web' },
+    });
+    expect(loginResponse.ok(), `preference bootstrap login HTTP ${loginResponse.status()}`).toBeTruthy();
+    const body = (await loginResponse.json()) as { accessToken?: string };
+    expect(body.accessToken, 'preference bootstrap access token').toBeTruthy();
+    const patchResponse = await request.patch(`${apiBaseUrl}/users/me/preferences`, {
+      data: { preferredLocale: 'en' },
+      headers: {
+        Authorization: `Bearer ${body.accessToken}`,
+        'X-Parkio-Client': 'web',
+      },
+    });
+    expect(patchResponse.ok(), `preferredLocale=en HTTP ${patchResponse.status()}`).toBeTruthy();
+  }
 });
 
 /**
@@ -171,7 +178,7 @@ test('closed registration is visible when the stack is closed', async ({ page, r
   expect(mode, 'default/local auth registration mode').toBe('CLOSED');
   await page.goto('/register');
   await expect(page.getByText(/New account registrations are currently closed/i)).toBeVisible();
-  await expect(page.getByLabel('Full name')).toHaveCount(0);
+  await expect(page.getByLabel('Display name')).toHaveCount(0);
 });
 
 test('registers a real pending account through the gateway', async ({ page, request }) => {
@@ -183,7 +190,7 @@ test('registers a real pending account through the gateway', async ({ page, requ
 
   const email = `q5-${Date.now()}-${Math.random().toString(16).slice(2)}@${emailDomain}`;
   await page.goto('/register');
-  await page.getByLabel('Full name').fill('Q5 Real E2E');
+  await page.getByLabel('Display name').fill('Q5 Real E2E');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(E2E_PASSWORD);
   await page.getByLabel('Confirm password').fill(E2E_PASSWORD);
@@ -381,7 +388,7 @@ async function fillCreateSpotWizard(
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('Description (optional)').fill('Real-stack E2E validation spot.');
   await page.getByText('Sedan', { exact: true }).click();
-  await page.getByLabel('Parking context').selectOption('STREET_PARKING');
+  await page.getByLabel('Kind of place').selectOption('STREET_PARKING');
   await page.getByText('Looks legal', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
 }

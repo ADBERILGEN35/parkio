@@ -4,8 +4,11 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { readMapLinkState } from '@/lib/mapSearchUrlState';
 import type { SpotWithDistance } from '@/lib/spotDiscovery';
+import { trackNavigationStarted } from '@/services/spaTelemetry';
 import { renderWithProviders } from '@/test/utils';
 import { SelectedSpotPreview } from './SelectedSpotPreview';
+
+vi.mock('@/services/spaTelemetry', { spy: true });
 
 const spot: SpotWithDistance = {
   id: '0b8f6c3a-0000-0000-0000-000000000010',
@@ -30,6 +33,35 @@ function SpotPageProbe() {
   const { distanceMeters } = readMapLinkState(useLocation().state);
   return <p>{`handed over: ${distanceMeters}`}</p>;
 }
+
+describe('the way to the spot (PG-1)', () => {
+  it('opens the position of a live spot of another driver in a map, and counts the start', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderWithProviders(<SelectedSpotPreview spot={{ ...spot, viewerOwnsSpot: false }} onClose={vi.fn()} />);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Directions/ }));
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      'https://www.openstreetmap.org/?mlat=41.51&mlon=29.51#map=18/41.51/29.51',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(trackNavigationStarted).toHaveBeenCalledExactlyOnceWith('COMMUNITY_SPOT');
+    open.mockRestore();
+  });
+
+  it.each([
+    ['the own spot', { viewerOwnsSpot: true }],
+    ['a taken spot', { status: 'FILLED' as const }],
+    ['an expired spot', { status: 'EXPIRED' as const }],
+    ['a reported spot that left the map', { status: 'SUSPICIOUS' as const, communityWarning: null }],
+  ])('does not offer it for %s', (_, change) => {
+    renderWithProviders(<SelectedSpotPreview spot={{ ...spot, ...change }} onClose={vi.fn()} />);
+
+    expect(screen.getByRole('link', { name: /view spot details/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /directions/i })).not.toBeInTheDocument();
+  });
+});
 
 describe('SelectedSpotPreview', () => {
   const inTwoHours = () => new Date(Date.now() + 2 * 3_600_000 + 30_000).toISOString();

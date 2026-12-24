@@ -8,7 +8,7 @@ ports in production.
 
 ## 1. Prerequisites
 
-- **Docker Desktop** (Engine 24+, Compose v2) — running before you start.
+- **Docker Desktop** (Engine 25+, Compose v2) — running before you start.
 - **Node.js ≥ 24.15** and **pnpm** through `corepack enable` (the version is in `frontend/package.json`)
   for the frontend dev server.
 - **Java is NOT required** for the Docker path — each service image builds itself
@@ -74,13 +74,14 @@ Remove-Item jwt_key.pem
 cd docker
 
 # Infrastructure (databases, Redis, Kafka, MinIO, observability)
-docker compose up -d
+# node-exporter needs a Linux host: with Docker Desktop it stops the whole start, so leave it out
+docker compose up -d --scale node-exporter=0
 docker compose ps          # wait until all show "healthy"
 
 # Application services + gateway (first build ~5-6 min — it compiles 10 services)
 # Prefer --build so jars never lag git. For SHA-tagged deploy/rollback on a VPS, use
 # ../scripts/deploy-hosted-beta.sh (see HOSTED-BETA-RUNBOOK.md).
-docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --build --scale node-exporter=0
 docker compose -f docker-compose.yml -f docker-compose.apps.yml ps
 ```
 
@@ -110,19 +111,34 @@ Open <http://localhost:5173>.
 
 ## 4. Core beta smoke checklist (browser)
 
-1. **Register** a new account.
-2. **Wait 1-5 seconds** (profile is provisioned asynchronously via Kafka).
-3. **Login**.
-4. **Profile** loads (Impact Hub).
-5. **Map** loads; allow geolocation or enter coordinates.
-6. **Upload a photo + Create a spot** (use a real image; the same image twice is
-   rejected as a duplicate).
-7. **Spot detail** opens and the **photo renders** via a signed URL.
-8. **Second user**: register another account, then **Verify** and **Claim** the spot.
-9. **Gamification** points update (owner earns points for upload/verify/claim).
+Registration is closed by default, also here (`REGISTRATION_CLOSED`). Create three accounts first with the seed
+script in [section 6](#scripted-seed-full-test-accounts-user--moderator--admin): two times USER (run it again with
+another `PARKIO_REAL_USER_EMAIL`) and one MODERATOR.
 
-A scripted version of this flow lives in the team's smoke notes; the manual path
-above is the canonical tester checklist.
+1. **Login** as the first user.
+2. **Profile** loads (Impact Hub).
+3. **Map** loads; allow geolocation or enter coordinates.
+4. **Upload a photo + Create a spot** (use a real image; the same image twice is
+   rejected as a duplicate).
+5. **Approve it** within 30 minutes: in a private window sign in as the moderator, open `/admin/moderation` and
+   approve the spot. No photo check runs by default (`PARKIO_AI_VISION_PROVIDER=heuristic`), so every spot waits for
+   a person; after 30 minutes it ends as "Review failed".
+6. **Spot detail** opens and the **photo renders** via a signed URL. The spot is on the map for 10 minutes.
+7. **Second user**: login, then **Verify** and **Claim** the spot.
+8. **Gamification** points update (owner earns points for upload/verify/claim).
+
+### To try registering
+
+Set `PARKIO_REGISTRATION_MODE=open` and `PARKIO_EMAIL_VERIFICATION_LOG_TOKEN=true` in `docker/.env`, then recreate
+auth-service with one file more, because only that file passes the mode on:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.apps.yml -f docker-compose.auth-registration-env.yml up -d --no-deps auth-service
+docker logs parkio-auth-service-1 --since 5m   # after registering: the link that the mail would hold
+```
+
+Nobody sends a mail on a local stack: open the link from the log, wait 1-5 seconds (the profile is made over Kafka),
+then log in.
 
 ---
 
@@ -179,8 +195,8 @@ normal upload/create flow first, then rerun the smoke.
 
 ## 6. Grant a MODERATOR / ADMIN role
 
-There is no UI to elevate roles. After the user has registered, grant via SQL
-(emails are stored **lowercased**):
+An administrator gives MODERATOR on the user's page under `/admin/users`; the first administrator needs SQL. The
+account has to exist already (emails are stored **lowercased**):
 
 ```powershell
 docker exec parkio-postgres-auth psql -U parkio_auth -d parkio_auth -c "INSERT INTO auth_user_roles (user_id, role_id) SELECT u.id, r.id FROM auth_users u, roles r WHERE u.email='you@example.com' AND r.name='MODERATOR' ON CONFLICT DO NOTHING;"
@@ -200,7 +216,7 @@ printed or passed on a command line:
 export PARKIO_REAL_USER_EMAIL=user@real-e2e.parkio.local      PARKIO_REAL_USER_PASSWORD='<unique-password-from-your-secret-store>'
 export PARKIO_REAL_MODERATOR_EMAIL=moderator@real-e2e.parkio.local PARKIO_REAL_MODERATOR_PASSWORD='<unique-password-from-your-secret-store>'
 export PARKIO_REAL_ADMIN_EMAIL=admin@real-e2e.parkio.local    PARKIO_REAL_ADMIN_PASSWORD='<unique-password-from-your-secret-store>'
-PARKIO_ENV_FILE=docker/.env ./scripts/seed-real-e2e.sh --target hosted-beta
+PARKIO_ENV_FILE=docker/.env ./scripts/seed-real-e2e.sh   # Git Bash, from the repo root
 ```
 
 Re-run any time (idempotent); add `--update-passwords` to reset a password. Tidy up the

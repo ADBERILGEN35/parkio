@@ -3,6 +3,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { PointTransactionEntry } from '@parkio/types';
+import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -36,18 +37,32 @@ export default function ImpactScreen() {
   const policy = useQuery(accessPolicyQueryOptions());
   const levels = useQuery(levelsQueryOptions());
 
-  const currentLevel = level.data?.currentLevel ?? policy.data?.currentLevel ?? 1;
-  const nextRule = levels.data?.find((rule) => rule.level === currentLevel + 1) ?? null;
+  // Without either answer there is no level to name: "level 1" would read as lost points (MB-11).
+  const currentLevel = level.data?.currentLevel ?? policy.data?.currentLevel;
+  const nextRule =
+    currentLevel === undefined
+      ? null
+      : (levels.data?.find((rule) => rule.level === currentLevel + 1) ?? null);
   const progressFraction = (() => {
     const standing = level.data;
-    if (!standing || standing.nextLevelMinPoints === null) {
+    if (!standing) {
+      return null;
+    }
+    if (standing.nextLevelMinPoints === null) {
       return 1;
     }
     const span = standing.nextLevelMinPoints - standing.currentLevelMinPoints;
     return span > 0 ? (standing.totalPoints - standing.currentLevelMinPoints) / span : 1;
   })();
 
-  const loading = level.isLoading || policy.isLoading;
+  const levelState = queryScreenState(level);
+  const loading = levelState === 'loading' || queryScreenState(policy) === 'loading';
+  const pointsState = queryScreenState(points);
+  const loadMissing = () => {
+    for (const read of [level, points, policy, levels]) {
+      if (read.data === undefined) void read.refetch();
+    }
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -62,6 +77,13 @@ export default function ImpactScreen() {
             <Skeleton height={200} radius={16} />
             <Skeleton height={90} radius={16} />
           </View>
+        ) : currentLevel === undefined ? (
+          <QueryFailureState
+            state={levelState === 'offline' ? 'offline' : 'error'}
+            error={level.error ?? policy.error}
+            title={t('impact.error')}
+            onRetry={loadMissing}
+          />
         ) : (
           <>
             {/* Level hero */}
@@ -70,16 +92,18 @@ export default function ImpactScreen() {
                 <AppText variant="headlineMd">
                   {t('common.level')} {currentLevel}
                 </AppText>
-                <AppText variant="bodySm" tabular color={colors.onSurfaceVariant}>
-                  {level.data?.nextLevelMinPoints !== null && level.data
-                    ? t('impact.progressLabel', {
-                        points: level.data.totalPoints,
-                        nextMin: level.data.nextLevelMinPoints,
-                      })
-                    : t('impact.maxLevel')}
-                </AppText>
+                {level.data ? (
+                  <AppText variant="bodySm" tabular color={colors.onSurfaceVariant}>
+                    {level.data.nextLevelMinPoints !== null
+                      ? t('impact.progressLabel', {
+                          points: level.data.totalPoints,
+                          nextMin: level.data.nextLevelMinPoints,
+                        })
+                      : t('impact.maxLevel')}
+                  </AppText>
+                ) : null}
               </View>
-              <LevelProgressBar fraction={progressFraction} />
+              {progressFraction !== null ? <LevelProgressBar fraction={progressFraction} /> : null}
             </View>
 
             {/* The reach of a level (brief §5.7); not applied yet, see the note below. */}
@@ -134,7 +158,16 @@ export default function ImpactScreen() {
               <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
                 {t('impact.recent.title')}
               </AppText>
-              {points.data && points.data.recentTransactions.length > 0 ? (
+              {pointsState === 'loading' ? (
+                <Skeleton height={56} radius={10} />
+              ) : pointsState !== 'ready' ? (
+                <QueryFailureState
+                  state={pointsState}
+                  error={points.error}
+                  title={t('impact.recent.error')}
+                  onRetry={loadMissing}
+                />
+              ) : points.data && points.data.recentTransactions.length > 0 ? (
                 points.data.recentTransactions.slice(0, 12).map((entry, index) => (
                   <LedgerRow key={`${entry.createdAt}-${index}`} entry={entry} locale={locale} now={now} />
                 ))

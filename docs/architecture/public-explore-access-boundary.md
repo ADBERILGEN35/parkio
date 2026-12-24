@@ -5,7 +5,8 @@
 Anonymous visitors may use `/explore` when `VITE_PUBLIC_EXPLORE_ENABLED=true`:
 
 - Product map, locate, place search, municipal markers (public DTO, limit ≤6)
-- Facility **preview** (name, occupancy/freshness presentation, attribution line)
+- Facility **preview** (name, occupancy/freshness presentation, opening hours and payment as the
+  city gives them, attribution line) and the way to its position on an outside map
 - Contribution CTA → AuthGate (`contribute`) while registration stays CLOSED
 - Filters / empty / unavailable states on the public list path
 

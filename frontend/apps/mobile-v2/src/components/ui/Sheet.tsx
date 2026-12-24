@@ -1,10 +1,20 @@
 import type { ReactNode } from 'react';
 import { useEffect, useId } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { useKeyboardShown } from './useKeyboardShown';
+import { PAGE_MAX_WIDTH } from '@/components/layout/pageColumn';
 import { useT } from '@/i18n/LocaleProvider';
+import { debugLog } from '@/lib/debugLog';
 import { radius, shadows } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 
@@ -20,15 +30,10 @@ export interface SheetProps {
 /** What stays of the backdrop above a full `scrollable` sheet, to close it with a tap. */
 const MIN_BACKDROP = 44;
 
+const SIDE_PADDING = 20;
+
 /** Live mount counter for diagnostic builds (no PII). */
 let sheetMountCount = 0;
-
-/** Diagnostics for development builds only: release builds wrote them to logcat on every sheet. */
-function debugLog(message: string): void {
-  if (__DEV__) {
-    console.info(message);
-  }
-}
 
 /**
  * Action bottom sheet. Modal-based.
@@ -42,6 +47,7 @@ export function Sheet({ visible, onClose, title, scrollable = false, children }:
   const theme = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const instanceId = useId();
   const keyboardShown = useKeyboardShown();
 
@@ -114,6 +120,9 @@ export function Sheet({ visible, onClose, title, scrollable = false, children }:
             shadows.ambientDeep,
             {
               backgroundColor: theme.colors.surface,
+              // The content keeps to the column of a page; beside a narrower panel there would be
+              // neither a backdrop nor a way to close it.
+              paddingHorizontal: SIDE_PADDING + Math.max(0, (width - PAGE_MAX_WIDTH) / 2),
               // Above the keyboard the home indicator / gesture bar inset is not there: no gap.
               paddingBottom: (keyboardShown ? 0 : insets.bottom) + 16,
               elevation: 16,
@@ -122,7 +131,7 @@ export function Sheet({ visible, onClose, title, scrollable = false, children }:
         >
           <View style={[styles.handle, { backgroundColor: theme.colors.outlineVariant }]} />
           {title ? (
-            <AppText variant="titleLg" style={styles.title}>
+            <AppText variant="titleLg" style={styles.title} accessibilityRole="header">
               {title}
             </AppText>
           ) : null}
@@ -146,7 +155,6 @@ const styles = StyleSheet.create({
   sheet: {
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,
-    paddingHorizontal: 20,
     paddingTop: 10,
     gap: 12,
   },

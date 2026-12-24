@@ -153,7 +153,77 @@ describe('DiscoveryResults', () => {
     expect(screen.getByRole('heading', { name: /2 spots/ })).toBeInTheDocument();
     // Distance chips are derived from real coordinates (no fabricated metrics).
     expect(screen.getAllByText(/^\d+(\.\d+)? (m|km)$/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Fits your Sedan')).toHaveLength(2);
+    expect(screen.getAllByText('Fits your vehicle')).toHaveLength(2);
+  });
+
+  it('tells the number of spots of each answer in one status, which was there before the answer (AY-5)', async () => {
+    function Page() {
+      const [data, setData] = useState<PublicSpot[]>();
+      const found = withDistance(data ?? [], center);
+      return (
+        <>
+          <button type="button" onClick={() => setData(spots)}>answer</button>
+          <button type="button" onClick={() => setData([])}>nothing</button>
+          <DiscoveryResults
+            search={{ isPending: !data, isError: false, error: null, data } as unknown as UseQueryResult<PublicSpot[], Error>}
+            params={{ lat: center.lat, lng: center.lng }}
+            spots={found}
+            totalCount={found.length}
+            filters={EMPTY_FILTERS}
+            onFiltersChange={() => undefined}
+            availableStatuses={availableStatuses(found)}
+            sort="nearest"
+            onSortChange={() => undefined}
+            sortOptions={availableSorts(true)}
+            selectedId={null}
+            onSelect={() => undefined}
+          />
+        </>
+      );
+    }
+    renderWithProviders(<Page />);
+    const user = userEvent.setup();
+    const waiting = screen.getAllByRole('status');
+    const speaking = () => screen.getAllByRole('status').filter((status) => status.textContent);
+
+    await user.click(screen.getByRole('button', { name: 'answer' }));
+    expect(speaking().map((status) => status.textContent)).toEqual(['2 spots']);
+    expect(waiting).toContain(speaking()[0]);
+
+    await user.click(screen.getByRole('button', { name: 'nothing' }));
+    expect(speaking().map((status) => status.textContent)).toEqual(['No spots nearby']);
+  });
+
+  it('leads on from a search without spots: search wider, share one (PG-7)', async () => {
+    const onSearchWider = vi.fn();
+    const empty = (wider?: () => void) => (
+      <DiscoveryResults
+        search={{ isPending: false, isError: false, error: null, data: [] } as unknown as UseQueryResult<PublicSpot[], Error>}
+        params={{ lat: center.lat, lng: center.lng }}
+        spots={[]}
+        totalCount={0}
+        filters={EMPTY_FILTERS}
+        onFiltersChange={() => undefined}
+        availableStatuses={[]}
+        sort="nearest"
+        onSortChange={() => undefined}
+        sortOptions={availableSorts(true)}
+        selectedId={null}
+        onSelect={() => undefined}
+        onSearchWider={wider}
+      />
+    );
+    const { unmount } = renderWithProviders(empty(onSearchWider));
+
+    expect(screen.getByRole('link', { name: 'Share a spot' })).toHaveAttribute('href', '/upload');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Search wider (5 km)' }));
+    expect(onSearchWider).toHaveBeenCalledOnce();
+
+    // Nothing wider to offer: the button goes, the way to share stays.
+    unmount();
+    renderWithProviders(empty());
+    expect(screen.queryByRole('button', { name: /Search wider/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Share a spot' })).toBeInTheDocument();
   });
 
   it('keeps the filter row from being squeezed by the scrolling column around it', () => {

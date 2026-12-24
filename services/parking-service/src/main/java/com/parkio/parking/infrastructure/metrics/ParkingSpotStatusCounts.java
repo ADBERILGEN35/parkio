@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.metrics;
 
 import com.parkio.parking.domain.ParkingSpotStatus;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,9 +26,23 @@ public class ParkingSpotStatusCounts {
 
     static final String COUNT_BY_STATUS_SQL = "SELECT status, count(*) FROM parking_spots GROUP BY status";
 
-    /** Served by the partial index of V53, which stays empty while the invariant holds. */
+    /**
+     * A spot its owner withdrew before it was published is no such case. Served by the partial index of V53,
+     * which holds only those while the invariant holds.
+     */
     static final String EXPIRED_NEVER_ACTIVATED_SQL =
-            "SELECT count(*) FROM parking_spots WHERE status = 'EXPIRED' AND activated_at IS NULL";
+            "SELECT count(*) FROM parking_spots WHERE status = 'EXPIRED' AND activated_at IS NULL"
+                    + " AND end_reason IS DISTINCT FROM 'WITHDRAWN_BY_OWNER'";
+
+    /** The spots the expiry job looks for, served by {@code idx_parking_spots_status_expires}. */
+    static final String EXPIRY_OVERDUE_SQL = "SELECT count(*) FROM parking_spots "
+            + "WHERE status IN ('ACTIVE', 'VERIFIED', 'SUSPICIOUS') AND expires_at < ?";
+
+    /**
+     * How far past its end an open spot must be before it counts as overdue: five ticks of the expiry job's
+     * default 60 s delay, so a spot the job is about to expire never shows up.
+     */
+    static final Duration EXPIRY_OVERDUE_GRACE = Duration.ofMinutes(5);
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -36,10 +51,12 @@ public class ParkingSpotStatusCounts {
     private Map<ParkingSpotStatus, Long> counts = Map.of();
     private Instant expiredNeverActivatedCountedAt;
     private long expiredNeverActivated;
+    private final CachedCount expiryOverdue;
 
     public ParkingSpotStatusCounts(JdbcTemplate jdbc, Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.expiryOverdue = new CachedCount(clock, CACHE_TTL, this::readExpiryOverdue);
     }
 
     /** Stored spots in {@code status}; zero for a status no spot has. */
@@ -68,6 +85,20 @@ public class ParkingSpotStatusCounts {
             expiredNeverActivatedCountedAt = now;
         }
         return expiredNeverActivated;
+    }
+
+    /**
+     * Stored spots that ended more than {@link #EXPIRY_OVERDUE_GRACE} ago and are still open. Read from the
+     * table, not from the expiry job, so it also rises when the job is off, stopped or skips a spot.
+     */
+    public double expiryOverdue() {
+        return expiryOverdue.get();
+    }
+
+    private long readExpiryOverdue() {
+        Long read = jdbc.queryForObject(
+                EXPIRY_OVERDUE_SQL, Long.class, Timestamp.from(clock.instant().minus(EXPIRY_OVERDUE_GRACE)));
+        return read == null ? 0L : read;
     }
 
     private static boolean expired(Instant countedAt, Instant now) {
