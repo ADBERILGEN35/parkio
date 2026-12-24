@@ -23,6 +23,46 @@ const CASE = {
   resolvedAt: null,
 };
 
+/** One of each kind of work that waits for a decision, and a full page of cases. */
+const WAITING_WORK = {
+  '/parking/review-queue': [
+    {
+      id: SPOT_ID,
+      mediaId: '0b8f6c3a-0000-4000-8000-0000000000d1',
+      latitude: 38.42,
+      longitude: 27.14,
+      addressText: 'Synthetic Street 1',
+      description: null,
+      manualLocationEdited: false,
+      suitableVehicleTypes: ['SEDAN'],
+      parkingContext: 'STREET_PARKING',
+      legalStatus: 'UNCERTAIN',
+      violationReasons: [],
+      status: 'PENDING_REVIEW',
+      createdAt: `${DAY}T09:00:00Z`,
+      publishableUntil: '2999-01-01T00:00:00Z',
+      submittedByYou: false,
+    },
+  ],
+  '/moderation/cases': Array.from({ length: 50 }, (_, index) => ({
+    ...CASE,
+    id: `0b8f6c3a-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`,
+  })),
+  '/moderation/appeals': [
+    {
+      id: '0b8f6c3a-0000-4000-8000-0000000000a1',
+      appealUserId: DRIVER_ID,
+      caseId: CASE_ID,
+      note: 'Synthetic appeal.',
+      status: 'OPEN',
+      resolverModeratorId: null,
+      resolutionNote: null,
+      createdAt: `${DAY}T09:30:00Z`,
+      resolvedAt: null,
+    },
+  ],
+};
+
 const pageOf = (row: object) => ({ content: [row], page: 0, size: 20, totalElements: 1, totalPages: 1 });
 
 const ANSWERS: Record<string, unknown> = {
@@ -123,7 +163,7 @@ const ANSWERS: Record<string, unknown> = {
   '/moderation/appeals': [],
   '/moderation/reports': [],
   '/moderation/spot-reviews': [],
-  '/parking/spots/review-queue': [],
+  '/parking/review-queue': [],
   '/notifications/me': [],
   '/notifications/me/unread-count': { count: 0 },
 };
@@ -195,7 +235,7 @@ const brokenWords = (texts: Locator) =>
 const cutNumbers = (page: Page) =>
   page
     .locator('main p')
-    .filter({ hasText: /^[\d.,%]+$/ })
+    .filter({ hasText: /^[\d.,%+]+$/ })
     .evaluateAll((values) => values.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
 
 /** How much wider the shown text of a field is than the room for it. */
@@ -249,6 +289,34 @@ test.describe('Staff pages on phones and tablets', () => {
       await openWithFonts(page, '/admin/analytics');
       await expect(page.getByText('12.284.500')).toBeVisible();
       expect(await cutNumbers(page)).toEqual([]);
+    });
+  }
+
+  // A spot in the review queue has half an hour for a person's decision: the number has to reach every screen.
+  for (const width of [360, 768, 1280]) {
+    test(`the work that waits is seen, and reached with the keyboard, at ${width} px`, async ({ page }) => {
+      await openStaffPage(page, '/admin', width, 'tr', WAITING_WORK);
+      const menu = page.getByRole('link', { name: 'Moderasyon 52+ karar bekliyor' });
+      await expect(menu).toBeVisible();
+      const tiles = ['İnceleme bekleyen yerler 1', 'Vakalar 50+', 'İtirazlar 1'].map((name) =>
+        page.getByRole('link', { name }),
+      );
+      for (const tile of tiles) await expect(tile).toBeVisible();
+      expect(await cutNumbers(page)).toEqual([]);
+      for (const link of [menu, ...tiles]) expect(await brokenWords(link)).toEqual([]);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+      for (const tile of tiles) {
+        await page.keyboard.press('Tab');
+        await expect(tile).toBeFocused();
+      }
+      await page.keyboard.press('Enter');
+      // Fifty cases stand above the appeals on a phone.
+      const appeals = page.getByRole('heading', { name: 'İtirazlar' });
+      await expect(appeals).toBeFocused();
+      await expect(appeals).toBeInViewport();
+      await expect(page.getByText('Synthetic appeal.')).toBeInViewport();
     });
   }
 

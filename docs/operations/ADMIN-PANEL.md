@@ -89,7 +89,7 @@ The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway
 
 | Path | Role |
 |------|------|
-| `/admin` | ADMIN+ dashboard |
+| `/admin` | ADMIN+ dashboard: what waits for a decision, accounts, platform activity |
 | `/admin/users`, `/admin/users/:id` | user management |
 | `/admin/waitlist` | notification waitlist visibility (not application accounts) |
 | `/admin/security` | security summary |
@@ -99,6 +99,14 @@ The script POSTs to `/internal/auth/admin/bootstrap-super-admin` with `X-Gateway
 | `/admin/moderation` | existing moderation page (MODERATOR+) |
 
 Legacy `/analytics` and `/moderation` redirect into `/admin/*`.
+
+### Work that waits for a decision
+
+The dashboard shows how many spots wait for a review, how many cases have no decision yet (open or in review) and how many appeals are open. Each number leads to its list on the moderation page, and the menu of the admin pages shows the sum beside "Moderation".
+
+- The numbers come from the lists themselves (`/parking/review-queue`, `/moderation/cases`, `/moderation/appeals`), read once a minute while an admin page is open in front. A list names no total, so a full answer shows as "at least": `50+` cases or appeals, `100+` spots.
+- A list that could not be read is never shown as "nothing waits": the dashboard says so, the menu shows `+` or `?`.
+- Nothing is sent to anybody. Whoever has no admin page open sees no number, and neither does a moderator without the ADMIN role, whose moderation page has no admin menu.
 
 ### Re-sending suspensions (one-shot, owner's step)
 
