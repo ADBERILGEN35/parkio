@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useParkioSdk } from '@/app/AppRuntimeContext';
 import { FriendlyApiErrorMessage } from '@/components/FriendlyApiErrorMessage';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { adminKeys } from '@/data/keys';
 import { formatInstant as formatAppInstant } from '@/lib/format';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/localDateTimeInput';
@@ -60,6 +61,7 @@ export function AdminWaitlistPage() {
   const { waitlistApi } = useParkioSdk();
   const { t, i18n } = useTranslation('admin');
   const [params, setParams] = useSearchParams();
+  const { isStillSignedIn } = useSignedInAccount();
   const [exportError, setExportError] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
   const [exportTruncation, setExportTruncation] = useState<{ matching: number; limit: number } | null>(null);
@@ -115,6 +117,8 @@ export function AdminWaitlistPage() {
         // The server separates the columns as spreadsheets in this language expect.
         lang: i18n.language,
       });
+      // The file holds people's addresses: it is only for the administrator who asked, on whatever page by now.
+      if (!isStillSignedIn()) return;
       // The row count, when the server sends it, decides; otherwise the file's own lines do.
       const empty =
         !result.truncated &&

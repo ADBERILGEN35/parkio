@@ -18,6 +18,7 @@ import { forgetRegisterDraft, keepRegisterDraft, registerDraftFor } from '@/page
 import { setPendingProfile } from '@/auth/pendingProfile';
 import { authPageReturnTarget } from '@/auth/redirect';
 import { usePublicAuthState } from '@/auth/usePublicAuthState';
+import { useSignedInAccount } from '@/data/hooks/useAccountMutation';
 import { localeFromSearchParam } from '@/i18n/localeFromSearchParam';
 import { useLocaleStore } from '@/i18n/localeStore';
 import { useLinkLocalePhase } from '@/i18n/useLinkLocale';
@@ -26,6 +27,7 @@ import {
   getPasswordRequirements,
 } from '@/lib/validation/localized-schemas';
 import { showSuccess } from '@/lib/toast';
+import { useOnPage } from '@/lib/useOnPage';
 import { WAITLIST_URL, useRegistrationModeState } from '@/auth/useRegistrationMode';
 import { trackProductEvent } from '@/services/productAnalytics';
 
@@ -81,6 +83,8 @@ export function RegisterPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   // D-D6: a visitor who is signed in is sent on, and a direct load restores the session first.
   const publicAuth = usePublicAuthState();
+  const onPage = useOnPage();
+  const { isAnotherSignedIn } = useSignedInAccount();
   const [draft] = useState(() => registerDraftFor(authStore, entryKey));
   useEffect(() => {
     forgetRegisterDraft(authStore);
@@ -190,7 +194,11 @@ export function RegisterPage() {
         email: values.email,
       });
       trackProductEvent('auth_signup_api_succeeded');
+      // The form may have been left by now. Its sender is still told what comes next, but not moved;
+      // somebody who has signed in since is told nothing, and never shown the address.
+      if (isAnotherSignedIn()) return;
       showSuccess(t('auth:register.success'));
+      if (!onPage.current) return;
       // The address travels in navigation state, never in the URL (CL-F39.1).
       navigate('/check-email', {
         state: { email: values.email.trim(), fromRegister: true } satisfies CheckEmailState,
