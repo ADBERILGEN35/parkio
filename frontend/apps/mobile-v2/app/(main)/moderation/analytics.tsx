@@ -3,7 +3,7 @@ import { Redirect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { hasAdminRole } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -27,13 +27,13 @@ export default function ModerationAnalyticsScreen() {
     queryFn: () => analyticsApi.getAnalyticsOverview(),
     enabled: hasAdminRole(user?.roles ?? []),
   });
+  const { state, failure } = useQueryScreen(overview);
 
   if (!hasAdminRole(user?.roles ?? [])) {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
   const data = overview.data;
-  const state = queryScreenState(overview);
   const funnel = data
     ? [
         { label: t('mod.analytics.created'), value: data.totalParkingCreated },
@@ -48,12 +48,7 @@ export default function ModerationAnalyticsScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('mod.analytics.title')} />
       {state === 'offline' || state === 'error' ? (
-        <QueryFailureState
-          state={state}
-          error={overview.error}
-          title={t('mod.analytics.loadError')}
-          onRetry={() => void overview.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('mod.analytics.loadError')} />
       ) : state === 'loading' || !data ? (
         <View style={styles.loading}>
           <Skeleton height={90} radius={16} />

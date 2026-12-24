@@ -117,7 +117,7 @@ describe('touch areas', () => {
         onDismiss={jest.fn()}
       />,
     );
-    const time = screen.getByRole('button', { name: tr['smartReturn.today.editTime'] });
+    const time = screen.getByRole('button', { name: /Saati değiştir$/ });
     expect(touchHeight(time)).toBeGreaterThanOrEqual(FINGER);
   });
 

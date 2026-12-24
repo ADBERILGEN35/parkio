@@ -48,8 +48,9 @@ One car park is one row in `GET /api/v1/parking/facilities/nearby` and in
 `GET /api/v1/public/explore/facilities`, whose `municipalTotalInScope` and `municipalHiddenCount` count without the
 suppressed rows. `GET /api/v1/parking/roadside/nearby` leaves out the streets of the reviewed list.
 
-Never affect `GET /api/v1/parking/facilities/{id}` — suppressed IDs remain directly
-retrievable.
+Suppressed IDs remain directly retrievable at `GET /api/v1/parking/facilities/{id}`. The ID of a
+suppressed car park of İZELMAN's lists answers with the values of the İZUM row that is shown instead,
+under the ID that was asked for: people have saved such rows.
 
 The rule:
 

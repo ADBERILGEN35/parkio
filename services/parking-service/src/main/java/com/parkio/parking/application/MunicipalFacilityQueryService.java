@@ -156,8 +156,23 @@ public class MunicipalFacilityQueryService {
         return applied.kept();
     }
 
+    /**
+     * The detail of a car park. Whoever saved a row of İZELMAN's lists gets İZUM's row of the same car park, with its
+     * live places and its own id, where the lists show that one instead.
+     */
     public Optional<FacilityView> findById(UUID id) {
-        return facilities.findById(id).filter(this::isDiscoverable).map(f -> project(f, prefetchOccupancy(List.of(f))));
+        return facilities.findById(id).filter(this::isDiscoverable)
+                .map(found -> servedInsteadOf(found).orElse(found))
+                .map(f -> project(f, prefetchOccupancy(List.of(f))));
+    }
+
+    private Optional<MunicipalFacilityRepository.Facility> servedInsteadOf(
+            MunicipalFacilityRepository.Facility found) {
+        if (linkedKeys(found).stream().noneMatch(MunicipalSourceIdentity::isIzelmanFacilityInventory)) {
+            return Optional.empty();
+        }
+        return twins.servedInsteadOf(found.id(), publicationPolicy.publishableSourceKeys())
+                .flatMap(facilities::findById).filter(this::isDiscoverable);
     }
 
     /** The detail of a street with parking places: the lists show streets, so their ids must lead somewhere. */

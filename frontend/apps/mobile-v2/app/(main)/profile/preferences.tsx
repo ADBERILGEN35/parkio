@@ -3,7 +3,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { UserPreference } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -34,7 +34,7 @@ export default function PreferencesScreen() {
   );
 
   const prefs = useQuery(myPreferencesQueryOptions());
-  const prefsState = queryScreenState(prefs);
+  const { state: prefsState, failure } = useQueryScreen(prefs);
 
   const update = useSessionMutation({
     mutationFn: (body: Parameters<typeof usersApi.updateMyPreferences>[0]) =>
@@ -50,12 +50,7 @@ export default function PreferencesScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader title={t('profile.prefs.title')} />
       {prefsState === 'offline' || prefsState === 'error' ? (
-        <QueryFailureState
-          state={prefsState}
-          error={prefs.error}
-          title={t('profile.prefs.loadError')}
-          onRetry={() => void prefs.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('profile.prefs.loadError')} />
       ) : prefsState === 'loading' || !prefs.data ? (
         <View style={styles.loading}>
           <Skeleton height={72} radius={16} />

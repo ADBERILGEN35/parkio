@@ -1,5 +1,5 @@
 import type { SpotRejection } from '@parkio/types';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, within } from '@testing-library/react-native';
 import { DecisionBadge, DecisionCard } from '@/features/moderation/decision';
 import { renderWithProviders } from '@/test/renderWithProviders';
 import { writeJson } from '@/services/jsonStore';
@@ -169,7 +169,7 @@ describe('DecisionCard', () => {
 });
 
 describe('DecisionBadge', () => {
-  it('exposes accessible labels for decision kinds', () => {
+  it('says each kind of decision in words, with no name on the box that would hide them', () => {
     renderWithProviders(
       <>
         <DecisionBadge kind="AI_POLICY" />
@@ -180,12 +180,14 @@ describe('DecisionBadge', () => {
       </>,
     );
 
-    expect(screen.getByTestId('decision-badge-AI_POLICY').props.accessibilityLabel).toBe('AI');
-    expect(screen.getByTestId('decision-badge-MODERATOR').props.accessibilityLabel).toBe(
-      'Moderatör',
-    );
-    expect(screen.getByTestId('decision-badge-SYSTEM_MIGRATION').props.accessibilityLabel).toBe(
-      'Sistem geçişi',
-    );
+    for (const [kind, words] of [
+      ['AI_POLICY', 'AI'],
+      ['MODERATOR', 'Moderatör'],
+      ['SYSTEM_MIGRATION', 'Sistem geçişi'],
+    ] as const) {
+      const badge = screen.getByTestId(`decision-badge-${kind}`);
+      expect(within(badge).getByText(words)).toBeOnTheScreen();
+      expect(badge.props.accessibilityLabel).toBeUndefined();
+    }
   });
 });

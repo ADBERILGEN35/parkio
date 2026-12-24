@@ -133,7 +133,7 @@ describe('ParkHereStartControl', () => {
     renderControl(createLocation(), client);
 
     await waitFor(() => {
-      expect(screen.queryByTestId('park-here-start')).toBeNull();
+      expect(screen.queryByTestId('park-here-start')).not.toBeOnTheScreen();
     });
     expect(client.getQueryData(parkingKeys.activeSession())).toEqual(sessionFixture);
   });
@@ -147,7 +147,7 @@ describe('ParkHereStartControl', () => {
 
     await waitFor(() => {
       expect(client.getQueryData(parkingKeys.activeSession())).toEqual(sessionFixture);
-      expect(screen.queryByTestId('park-here-start')).toBeNull();
+      expect(screen.queryByTestId('park-here-start')).not.toBeOnTheScreen();
     });
     expect(screen.queryByText(sessionFixture.id)).toBeNull();
     expect(screen.queryByText(String(sessionFixture.latitude))).toBeNull();

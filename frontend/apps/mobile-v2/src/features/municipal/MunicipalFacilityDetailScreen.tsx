@@ -2,9 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { NotFoundError, isParkioApiError } from '@parkio/api-client';
 import { municipalObservationAgeMs } from '@parkio/geo';
 import { appConfig } from '@/config/env';
 import { AppText } from '@/components/ui/AppText';
@@ -14,6 +13,7 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { municipalFacilityDetailQueryOptions } from '@/data/query-options/parking';
 import { OPEN_DISCOVERY_REFRESH_MS } from '@/data/query-options/publicExplore';
 import {
@@ -21,15 +21,19 @@ import {
   parseFacilityRouteId,
   parseOptionalDistanceMeters,
 } from '@/features/municipal/municipalFacilityDetailFields';
-import { discoveryFailureCopyKey, discoveryLoadState } from '@/features/map/discoveryQueryState';
+import { discoveryFailureCopyKey } from '@/features/map/discoveryQueryState';
+import { useGone } from '@/features/map/useGone';
+import { useSteadyLoad } from '@/features/map/useSteadyLoad';
 import { formatMunicipalUpdatedAgo } from '@/features/municipal/formatMunicipalUpdatedAgo';
 import { MunicipalAccessBadge } from '@/features/municipal/MunicipalAccessBadge';
 import { openGoogleMapsDirections } from '@/features/municipal/googleMapsDirections';
 import { DataSourceCredits } from '@/features/municipal/DataSourceCredits';
+import { listedFacility } from '@/features/municipal/listedFacility';
 import { municipalSourceText } from '@/features/municipal/municipalSourceText';
 import { municipalTermsText } from '@/features/municipal/municipalTerms';
 import { FavouriteParkingToggle } from '@/features/places/FavouriteParkingToggle';
 import { useWriteToSupport } from '@/features/support/useWriteToSupport';
+import { useLoadedNews } from '@/hooks/useLoadedNews';
 import { useLocale, useT } from '@/i18n/LocaleProvider';
 import { describeApiError } from '@/lib/apiErrors';
 import { formatDistance, formatMonth } from '@/lib/time';
@@ -81,13 +85,26 @@ export function MunicipalFacilityDetailScreen() {
       return () => setFocused(false);
     }, []),
   );
+  const queryClient = useQueryClient();
   const detailQuery = useQuery({
     ...municipalFacilityDetailQueryOptions(facilityId),
     // Hard gate: never call private facility detail before auth.
     enabled: authenticated && municipalDiscovery && facilityId.length > 0,
     retry: false,
     refetchInterval: focused ? OPEN_DISCOVERY_REFRESH_MS : false,
+    // Opened from the map the page starts with the record of the list, with its age, and asks for its own all the
+    // same. A placeholder would go when that request fails; without a connection the record is all there is (PF-11).
+    initialData: () => listedFacility(queryClient, facilityId)?.facility,
+    initialDataUpdatedAt: () => listedFacility(queryClient, facilityId)?.updatedAt,
+    refetchOnMount: 'always',
   });
+  // Paused (offline) and rate-limited reads get their own copy, not an endless skeleton or a
+  // raw server message (#683). An id the client refused is a not-found link.
+  const load = useSteadyLoad(detailQuery, facilityId);
+  const loadState = load.state;
+  const gone = useGone(detailQuery, facilityId);
+  const isNotFound = facilityId.length === 0 || gone || loadState === 'invalid_link';
+  useLoadedNews(isNotFound ? 'not_found' : loadState, facilityId);
   const [pulling, setPulling] = useState(false);
   const refreshOnPull = useCallback(async () => {
     setPulling(true);
@@ -149,26 +166,14 @@ export function MunicipalFacilityDetailScreen() {
     return <Redirect href="/(main)/(tabs)/map" />;
   }
 
-  // Paused (offline) and rate-limited reads get their own copy, not an endless skeleton or a
-  // raw server message (#683). An id the client refused is a not-found link.
-  const loadState = discoveryLoadState(detailQuery);
-  const isNotFound =
-    facilityId.length === 0 ||
-    detailQuery.error instanceof NotFoundError ||
-    (isParkioApiError(detailQuery.error) && detailQuery.error.status === 404) ||
-    loadState === 'invalid_link';
-
-  const showLoading = facilityId.length > 0 && loadState === 'loading';
-  const showError =
-    facilityId.length > 0 &&
-    !detailQuery.data &&
-    !isNotFound &&
-    (detailQuery.isError || loadState === 'offline');
-  const showNotFound = isNotFound && !showLoading;
+  const showLoading = !isNotFound && loadState === 'loading';
+  const showError = !isNotFound && !showLoading && !detailQuery.data;
+  // Gone while a pull or a press asks again, so that a second failure is a new message.
+  const refreshFailed = detailQuery.isError && !pulling;
   const errorBody =
     loadState === 'offline' || loadState === 'rate_limited'
       ? t(discoveryFailureCopyKey(loadState, 'map.municipal.detail.errorBody'))
-      : describeApiError(detailQuery.error, t).message || t('map.municipal.detail.errorBody');
+      : describeApiError(load.error, t).message || t('map.municipal.detail.errorBody');
 
   const occupancy = fields?.occupancyState ?? 'static';
   const occupancyLabel = t(OCCUPANCY_STATE_KEYS[occupancy]);
@@ -186,26 +191,11 @@ export function MunicipalFacilityDetailScreen() {
       ? formatMunicipalUpdatedAgo(readingAgeMs, locale, t)
       : null;
 
-  const a11yOccupancySummary = fields
-    ? [
-        occupancyLabel,
-        fields.showLiveMetrics && fields.availableSpaces != null
-          ? t('map.municipal.detail.a11yAvailable', {
-              available: String(fields.availableSpaces),
-            })
-          : sentenceKey
-            ? t(sentenceKey)
-            : '',
-        sourceLine ?? '',
-      ]
-        .filter((part) => part.length > 0)
-        .join('. ')
-    : '';
-
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <ScreenHeader
         title={fields?.title ?? t('map.municipal.detail.title')}
+        titleStandsIn={fields === null}
         onBack={backToMap}
       />
 
@@ -219,8 +209,9 @@ export function MunicipalFacilityDetailScreen() {
           <Skeleton height={140} radius={16} />
           <Skeleton height={100} radius={16} />
         </View>
-      ) : showNotFound ? (
+      ) : isNotFound ? (
         <EmptyState
+          spoken
           title={t('map.municipal.detail.notFound')}
           body={t('map.municipal.detail.notFoundBody')}
           ctaLabel={t('common.back')}
@@ -228,10 +219,11 @@ export function MunicipalFacilityDetailScreen() {
         />
       ) : showError ? (
         <EmptyState
+          spoken
           title={t('map.municipal.detail.error')}
           body={errorBody}
           ctaLabel={t('common.retry')}
-          onCtaPress={() => void detailQuery.refetch()}
+          onCtaPress={load.retry}
         />
       ) : fields ? (
         <ScrollView
@@ -247,10 +239,22 @@ export function MunicipalFacilityDetailScreen() {
             />
           }
         >
+          {refreshFailed ? (
+            <Card tone={1} style={styles.card}>
+              <SpokenText variant="bodyMd" color={colors.error} accessibilityRole="alert">
+                {t('map.municipal.detail.refreshFailed')}
+              </SpokenText>
+              <Button
+                label={t('common.retry')}
+                variant="ghost"
+                size="md"
+                onPress={() => void refreshOnPull()}
+              />
+            </Card>
+          ) : null}
+          {/* The whole name: the bar above, which is the heading, cuts a long one. */}
           <Card style={styles.card}>
-            <AppText variant="titleLg" accessibilityRole="header">
-              {fields.title}
-            </AppText>
+            <AppText variant="titleLg">{fields.title}</AppText>
             <View style={styles.badgeRow}>
               <Badge
                 label={occupancyLabel}
@@ -288,51 +292,49 @@ export function MunicipalFacilityDetailScreen() {
           </Card>
 
           {sentenceKey || showNumbers ? (
-            <View accessibilityLabel={a11yOccupancySummary}>
-              <Card style={styles.card}>
-                <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
-                  {t('map.municipal.detail.occupancySection')}
+            <Card style={styles.card}>
+              <AppText variant="labelMd" uppercase color={colors.onSurfaceVariant}>
+                {t('map.municipal.detail.occupancySection')}
+              </AppText>
+
+              {sentenceKey ? (
+                <AppText variant="bodyMd" color={colors.onSurface}>
+                  {t(sentenceKey)}
                 </AppText>
+              ) : null}
+              {showNumbers ? (
+                <View style={styles.metricsGrid}>
+                  {fields.showLiveMetrics ? (
+                    <Metric
+                      label={t('map.municipal.detail.available')}
+                      value={String(fields.availableSpaces)}
+                      emphasis
+                      colors={colors}
+                    />
+                  ) : null}
+                  {fields.occupiedSpaces != null ? (
+                    <Metric
+                      label={t('map.municipal.detail.occupied')}
+                      value={String(fields.occupiedSpaces)}
+                      colors={colors}
+                    />
+                  ) : null}
+                  {fields.capacityTotal != null ? (
+                    <Metric
+                      label={t('map.municipal.detail.capacity')}
+                      value={String(fields.capacityTotal)}
+                      colors={colors}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
 
-                {sentenceKey ? (
-                  <AppText variant="bodyMd" color={colors.onSurface}>
-                    {t(sentenceKey)}
-                  </AppText>
-                ) : null}
-                {showNumbers ? (
-                  <View style={styles.metricsGrid}>
-                    {fields.showLiveMetrics ? (
-                      <Metric
-                        label={t('map.municipal.detail.available')}
-                        value={String(fields.availableSpaces)}
-                        emphasis
-                        colors={colors}
-                      />
-                    ) : null}
-                    {fields.occupiedSpaces != null ? (
-                      <Metric
-                        label={t('map.municipal.detail.occupied')}
-                        value={String(fields.occupiedSpaces)}
-                        colors={colors}
-                      />
-                    ) : null}
-                    {fields.capacityTotal != null ? (
-                      <Metric
-                        label={t('map.municipal.detail.capacity')}
-                        value={String(fields.capacityTotal)}
-                        colors={colors}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
-
-                {updatedLabel ? (
-                  <AppText variant="labelSm" color={colors.outline}>
-                    {updatedLabel}
-                  </AppText>
-                ) : null}
-              </Card>
-            </View>
+              {updatedLabel ? (
+                <AppText variant="labelSm" color={colors.outline}>
+                  {updatedLabel}
+                </AppText>
+              ) : null}
+            </Card>
           ) : null}
 
           {fields.showLocationSection ? (
@@ -453,6 +455,7 @@ function Metric({
   return (
     <View
       style={[styles.metric, { backgroundColor: colors.surfaceContainer1 }]}
+      accessible
       accessibilityLabel={`${label}: ${value}`}
     >
       <AppText variant="labelSm" color={colors.onSurfaceVariant}>
@@ -479,7 +482,7 @@ function InfoRow({
   colors: ReturnType<typeof useTheme>['colors'];
 }) {
   return (
-    <View style={styles.infoRow} accessibilityLabel={`${label}: ${value}`}>
+    <View style={styles.infoRow} accessible accessibilityLabel={`${label}: ${value}`}>
       <AppText variant="bodySm" color={colors.onSurfaceVariant}>
         {label}
       </AppText>

@@ -120,10 +120,7 @@ export function DecisionCard({
         : colors.onSurfaceVariant;
 
   return (
-    <View
-      testID="moderation-decision-card"
-      accessibilityLabel={presentation.title}
-    >
+    <View testID="moderation-decision-card">
       <Card
         tone={presentation.variant === 'SYSTEM_MIGRATION' ? 1 : 0}
         style={styles.card}

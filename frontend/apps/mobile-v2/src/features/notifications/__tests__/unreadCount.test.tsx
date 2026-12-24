@@ -266,7 +266,7 @@ describe('unread notification count', () => {
     expect(markRead).not.toHaveBeenCalled();
     // The list is fetched again, all read now, and the action goes away.
     await waitFor(() => expect(getMyNotifications.mock.calls.length).toBeGreaterThan(listFetches));
-    await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).not.toBeOnTheScreen());
   });
 
   it('offers mark all read while only notifications older than the list are unread', async () => {
@@ -287,7 +287,7 @@ describe('unread notification count', () => {
 
     expect(await screen.findByLabelText('Profil')).toBeTruthy();
     expect(markAllRead).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Tümünü okundu işaretle')).not.toBeOnTheScreen());
   });
 
   it('says why mark all read failed and keeps the action, as web does (#753)', async () => {
@@ -312,7 +312,7 @@ describe('unread notification count', () => {
     expect(await screen.findByLabelText('Profil')).toBeTruthy();
     expect(markAllRead).toHaveBeenCalledTimes(2);
     await waitFor(() =>
-      expect(screen.queryByText(/Bildirimleriniz okundu olarak işaretlenemedi/)).toBeNull(),
+      expect(screen.queryByText(/Bildirimleriniz okundu olarak işaretlenemedi/)).not.toBeOnTheScreen(),
     );
   });
 

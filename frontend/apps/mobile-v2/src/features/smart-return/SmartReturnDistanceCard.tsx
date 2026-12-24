@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { meKeys } from '@/data/keys';
 import { myPreferencesQueryOptions } from '@/data/query-options/me';
 import { useSessionMutation } from '@/data/useSessionMutation';
@@ -81,10 +82,10 @@ export function SmartReturnDistanceCard() {
           ))}
         </View>
       ) : preferences.isError ? (
-        <View style={styles.failure} accessibilityLiveRegion="polite">
-          <AppText variant="bodySm" color={colors.error}>
+        <View style={styles.failure}>
+          <SpokenText variant="bodySm" color={colors.error}>
             {t('smartReturn.distance.loadError')}
-          </AppText>
+          </SpokenText>
           <Button
             label={t('common.retry')}
             variant="tonal"

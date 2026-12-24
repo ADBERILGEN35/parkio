@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
-import { AppText } from '@/components/ui/AppText';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { SpokenText } from '@/components/ui/Spoken';
 import { ParkingSessionHistoryRow } from '@/features/parking/ParkingSessionHistoryRow';
 import { useParkingPlaceActions } from '@/features/parking/useParkingPlaceActions';
 import { useDeleteParkingSessionActions } from '@/features/parking/useParkingSessionHistory';
@@ -51,7 +51,7 @@ export default function ParkingHistoryScreen() {
 
   const { query, items } = history;
   // Offline, the first page waits without an answer: grey boxes would never end (MB-11).
-  const listState = queryScreenState(query);
+  const { state: listState, failure } = useQueryScreen(query);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -77,12 +77,7 @@ export default function ParkingHistoryScreen() {
           <Skeleton height={64} radius={14} />
         </View>
       ) : listState !== 'ready' ? (
-        <QueryFailureState
-          state={listState}
-          error={query.error}
-          title={t('parkingSession.history.error')}
-          onRetry={() => void history.refetch()}
-        />
+        <QueryFailureState {...failure} title={t('parkingSession.history.error')} />
       ) : items.length === 0 ? (
         <EmptyState
           title={t('parkingSession.history.emptyTitle')}
@@ -129,12 +124,12 @@ export default function ParkingHistoryScreen() {
       )}
 
       {history.phase === 'deletingAll' || history.phase === 'deletingRow' ? (
-        <View style={styles.busyBanner} accessibilityLiveRegion="polite">
-          <AppText variant="labelSm" color={colors.onSurfaceVariant}>
+        <View style={styles.busyBanner}>
+          <SpokenText variant="labelSm" color={colors.onSurfaceVariant}>
             {history.phase === 'deletingAll'
               ? t('parkingSession.history.deleteAll.busy')
               : t('parkingSession.history.delete.busy')}
-          </AppText>
+          </SpokenText>
         </View>
       ) : null}
 

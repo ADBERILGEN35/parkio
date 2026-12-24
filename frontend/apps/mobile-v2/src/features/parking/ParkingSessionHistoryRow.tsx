@@ -70,10 +70,6 @@ export function ParkingSessionHistoryRow({
   // A source added on the server later is left out rather than called "manual".
   const sourceLabel = sourceKey ? t(sourceKey) : null;
 
-  const a11yParts = [statusLabel, completionLabel, startedLabel, durationLabel, sourceLabel].filter(
-    Boolean,
-  );
-  const accessibilityLabel = a11yParts.join(', ');
   // The same two words stand in every row: a screen reader also hears whose they are.
   const placeAction = (key: TranslationKey, onPress: (session: ParkingSessionResponse) => void) => (
     <Button
@@ -90,8 +86,6 @@ export function ParkingSessionHistoryRow({
   return (
     <View
       style={[styles.row, { backgroundColor: colors.surface }]}
-      accessibilityRole="summary"
-      accessibilityLabel={accessibilityLabel}
       testID={`parking-history-row-${session.status}`}
     >
       <View style={[styles.iconBubble, { backgroundColor: colors.surfaceContainer1 }]}>

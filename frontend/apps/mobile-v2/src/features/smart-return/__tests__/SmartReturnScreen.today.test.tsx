@@ -2,6 +2,7 @@ import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import type { SmartReturnSettings } from '@parkio/types';
 import { ValidationError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import * as api from '@/services/api';
 import SmartReturnScreen from '../../../../app/(main)/smart-return';
 
@@ -26,6 +27,8 @@ jest.mock('@/services/api', () => ({
     smartReturnNotByCar: jest.fn(),
     updateSmartReturnTime: jest.fn(),
     cancelSmartReturnToday: jest.fn(),
+    // For the card about the distance, which only waits here.
+    getMyPreferences: () => new Promise(() => undefined),
   },
 }));
 
@@ -93,6 +96,7 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it("plans today's return from the saved time", async () => {
@@ -107,6 +111,13 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
     await waitFor(() => expect(today().getByText('Akıllı Dönüş 18:45')).toBeTruthy());
     expect(usersApi.smartReturnLeftByCar).toHaveBeenCalledWith({ expectedReturnAt: todayAt(18, 45) });
     expect(today().getByText('Saati değiştir')).toBeTruthy();
+  });
+
+  it('asks as on any morning when the settings name no state of the day', async () => {
+    const { todayStatus: _none, ...rest } = settings();
+    const { today } = await renderToday(rest as SmartReturnSettings);
+
+    expect(today().getByText('Bugün araçla mı çıktınız?')).toBeOnTheScreen();
   });
 
   // MPROF-10: the steppers say what they do, not "-15" and "+15".
@@ -168,6 +179,34 @@ describe('Smart Return screen: today (#682 SHARE-10)', () => {
     expect(usersApi.cancelSmartReturnToday).toHaveBeenCalledTimes(1);
     expect(today().getByText('Evet, dönüşü planla')).toBeTruthy();
   });
+
+  // AY-16: the button that was pressed goes with the old state, and what came of it was not said.
+  it.each([
+    [
+      'another time',
+      { todayStatus: 'LEFT_BY_CAR', todayExpectedReturnAt: todayAt(18, 30) },
+      ['Saati değiştir', '15 dakika geç', 'Dönüş saatini kaydet'],
+      ['18:45', 'Akıllı Dönüş 18:45'],
+    ],
+    [
+      'no plan for today',
+      { todayStatus: 'LEFT_BY_CAR', todayExpectedReturnAt: todayAt(18, 30) },
+      ['Bugünü iptal et'],
+      ['Bugünün planı iptal edildi.'],
+    ],
+    ['not by car', {}, ['Araçla değil'], ['Bugün araçla çıkmadığınızı belirttiniz.']],
+  ] as [string, Partial<SmartReturnSettings>, string[], string[]][])(
+    'says the new state, once and without the old one: %s',
+    async (_name, before, presses, expected) => {
+      const said = listenOnIos();
+      const { today } = await renderToday(settings(before));
+      expect(said()).toEqual([]);
+      for (const name of presses) fireEvent.press(today().getByRole('button', { name }));
+      await waitFor(() => expect(today().getByText(expected.at(-1)!)).toBeTruthy());
+      act(() => void jest.advanceTimersByTime(1_000));
+      expect(said()).toEqual(expected);
+    },
+  );
 
   it('plans after all, after "not by car"', async () => {
     const { today } = await renderToday(settings({ todayStatus: 'NOT_BY_CAR' }));

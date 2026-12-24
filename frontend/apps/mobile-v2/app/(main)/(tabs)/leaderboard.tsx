@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { LeaderboardEntry } from '@parkio/types';
-import { QueryFailureState, queryScreenState } from '@/components/feedback/QueryFailureState';
+import { QueryFailureState, useQueryScreen } from '@/components/feedback/QueryFailureState';
 import { AppText } from '@/components/ui/AppText';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
@@ -62,7 +62,7 @@ export default function LeaderboardScreen() {
     staleTime: 60_000,
   });
   useRefreshOnFocus(REFRESHED_KEYS);
-  const boardState = queryScreenState(leaderboard);
+  const { state: boardState, failure: boardFailure } = useQueryScreen(leaderboard);
 
   const entries = useMemo(() => leaderboard.data ?? [], [leaderboard.data]);
   const { podium, rest, selfEntry } = useMemo(
@@ -136,12 +136,7 @@ export default function LeaderboardScreen() {
           <Skeleton height={56} radius={14} />
         </View>
       ) : boardState !== 'ready' ? (
-        <QueryFailureState
-          state={boardState}
-          error={leaderboard.error}
-          title={t('leaderboard.error')}
-          onRetry={() => void leaderboard.refetch()}
-        />
+        <QueryFailureState {...boardFailure} title={t('leaderboard.error')} />
       ) : entries.length === 0 ? (
         <View style={styles.stateWrap}>
           <EmptyState title={t('leaderboard.empty')} />

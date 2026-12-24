@@ -36,6 +36,16 @@ export function discoveryFailureKind(error: unknown): DiscoveryFailureKind {
   return 'error';
 }
 
+/** What went wrong; null while a read is under way or has its answer. */
+export function failureOf(state: DiscoveryLoadState): DiscoveryFailureKind | null {
+  return state === 'loading' || state === 'ready' ? null : state;
+}
+
+/** These come from the connection or the visitor's pace, not from one read, and say so in one sentence. */
+export function isCommonFailure(kind: DiscoveryFailureKind | null): boolean {
+  return kind === 'offline' || kind === 'rate_limited';
+}
+
 /**
  * State of a discovery query that the screen renders. A query with data is `ready`: a later
  * failed refetch keeps that data and is reported separately. TanStack pauses a query while

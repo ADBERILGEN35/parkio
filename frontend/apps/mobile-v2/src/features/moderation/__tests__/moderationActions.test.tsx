@@ -11,6 +11,7 @@ import { LocaleProvider } from '@/i18n/LocaleProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { moderationApi, parkingApi } from '@/services/api';
+import { writeJson } from '@/services/jsonStore';
 import { useAuthStore } from '@/state/authStore';
 
 const CASE_ID = '0b8f6c3a-0000-4000-8000-0000000000c1';
@@ -163,8 +164,9 @@ const ACCOUNT_ACTIONS = ['Güven puanı düşür', 'Puan düş', 'Kullanıcıyı
 
 /** #678: the resolve options follow moderation-service's rules for the caller's role. */
 describe('moderation resolve actions by role', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await writeJson('locale', 'tr');
     getModerationCase.mockResolvedValue(userCase);
     getSpot.mockResolvedValue(spot);
     getSpotMediaAccessUrl.mockResolvedValue({ accessUrl: 'https://media.parkio.test/photo.jpg' });
@@ -365,17 +367,30 @@ describe('moderation resolve actions by role', () => {
     fireEvent.press(await screen.findByLabelText('Tamam'));
 
     expect(await screen.findByText('Sorun yok — kapatıldı')).toBeTruthy();
-    expect(screen.queryByLabelText('Karar notu (isteğe bağlı)')).toBeNull();
+    expect(screen.queryByLabelText('İç not (isteğe bağlı)')).toBeNull();
   });
 
   it('limits the decision note to what the server accepts, with a visible counter', async () => {
     signInAs(['MODERATOR']);
     renderScreen(<ModerationCaseScreen />);
 
-    const field = await screen.findByLabelText('Karar notu (isteğe bağlı)');
+    const field = await screen.findByLabelText('İç not (isteğe bağlı)');
     expect(field.props.maxLength).toBe(1000);
     fireEvent.changeText(field, 'Konum yanlış.');
     expect(screen.getByText('13 / 1000')).toBeTruthy();
+  });
+
+  // The person concerned never sees the note: staff wrote an explanation into it that nobody got.
+  it.each([
+    ['tr', 'İç not (isteğe bağlı)', 'Yalnızca ekip okur', 'ilgili kişi bu notu değil, kararı ve gerekçesini görür.'],
+    ['en', 'Internal note (optional)', 'Only staff can read it', 'the person concerned sees the decision and its reason, not this note.'],
+  ])('says who reads the decision note (%s)', async (locale, label, placeholder, who) => {
+    await writeJson('locale', locale);
+    signInAs(['MODERATOR']);
+    renderScreen(<ModerationCaseScreen />);
+
+    expect((await screen.findByLabelText(label)).props.placeholder).toBe(placeholder);
+    expect(screen.getByText(who, { exact: false })).toBeOnTheScreen();
   });
 
   // MB-23: the box cut an upright photo to less than half, and the photo cannot be opened.
@@ -401,7 +416,7 @@ describe('moderation resolve actions by role', () => {
 
     fireEvent.press(screen.getByLabelText('Tekrar dene'));
 
-    await waitFor(() => expect(screen.queryByText('Fotoğraf yüklenemedi.')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Fotoğraf yüklenemedi.')).not.toBeOnTheScreen());
     expect(getSpotMediaAccessUrl).toHaveBeenCalledTimes(2);
   });
 

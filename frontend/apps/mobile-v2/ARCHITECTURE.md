@@ -91,13 +91,33 @@ with the v1 app (`apps/mobile`); shares `@parkio/api-client`, `@parkio/types`,
   the running parking record is there too (`src/features/parking/parkedCarCopy.ts`): it is shown when
   the server cannot be reached, and goes at the end of the record and with the session (addition of
   2026-12-24 to PARKIO-ADR-PARKING-SESSION-OFFLINE-001).
-- **Load states:** `queryScreenState` (`src/components/feedback/QueryFailureState.tsx`)
+- **Load states:** `useQueryScreen` (`src/components/feedback/QueryFailureState.tsx`)
   tells loading, offline, error and data apart for the query behind a screen. A query
   that starts offline is paused (`networkMode: 'online'`), not loading. A screen shows
   its empty state only for loaded data; offline and error show `QueryFailureState`
   with a retry, and a paused query also reloads by itself when the connection returns.
+  A failure stays on the screen while the app asks again by itself (`useSteadyFailure`), so a
+  screen reader says it once; that the content has come after all is said too (`useLoadedNews`).
+  What the server has called gone (404) stays gone until an answer comes (`useGone`); the page of
+  a spot first waits up to 3 s for whose spot it is (`useOwnerWait`).
   A cold start waits at most 5 s for the session refresh (`START_REFRESH_WAIT_MS`), then shows
   `session-restore`; the answer still counts when it comes, and no second refresh runs beside it.
+- **Screen readers:** news that appears without a change of page is shown with `SpokenText`, or
+  `Spoken` for several texts at once (`src/components/ui/Spoken.tsx`): a live region on Android,
+  which iOS does not have, and an announcement there. Neither speaks from a page that another one
+  covers. Countdowns, ages and percentages stay outside. A page that takes the place of another
+  one without a route, as the end of sharing does, moves the reader to its title
+  (`useReaderFocus`); one that a link puts there does it with `useTitleFocus`, which `ScreenHeader`
+  and `AuthScreen` have. Every page has a heading: the three largest variants of `AppText` are one by
+  themselves. A sheet over the map is made with `DragSheet`, the only file that may open
+  `@gorhom/bottom-sheet`: the library names its sheets in English and hides what is in them on an
+  iPhone. A `View` with children gets a name only together with `accessible`. The tests
+  `readerSources` and `pageHeadings` read the sources and the routes for these rules.
+- **List of the map:** "Liste" on both maps opens the results by distance in the map's place
+  (`MapListFallback`), with the filters in use; the same button or Back returns to the map. Where
+  the cards over the map reach down to the button, as on a small screen with large text, only a
+  screen reader gets it (`useListButtonRoom`, `useScreenReaderOn`); a smaller one among the cards
+  takes its place (`MapListEntry`). The same list stands in for a map that cannot be drawn.
 - **Mock gateway:** `scripts/mock-gateway.mjs` (Node, no deps) implements the
   gateway contract with in-memory İzmir sample data for end-to-end dev/testing:
   `pnpm mock-gateway`, app `.env.local` points at `http://localhost:8080/api/v1`.
@@ -124,6 +144,11 @@ only, so no screen in this app navigates to them, and they ask for no code: they
 on a `parkio-v2://verify-email?token=…` or `parkio-v2://reset-password?token=…` link,
 and without a token they explain the email link and sign-in. Check-email and a sent
 forgot-password lead to sign-in instead.
+
+A link that arrives while a page is open opens no second one: the router gives the open page the new
+address. A page that takes an id, a token or an e-mail address from its address, and keeps something
+for it, is therefore exported through `onePagePer`: it starts afresh, and a screen reader goes to its
+title. A push and the bell open a page of their own.
 
 Tab bar is custom (`AppTabBar`): 5 slots, center "Paylaş" raised primary circle
 opens the share source sheet, matching the pen design.

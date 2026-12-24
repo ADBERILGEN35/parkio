@@ -44,7 +44,7 @@ export function DecisionBadge({
   const { fg, bg } = toneColors(kind, theme.mode === 'dark', colors);
 
   return (
-    <View accessibilityLabel={text} testID={`decision-badge-${kind}`}>
+    <View testID={`decision-badge-${kind}`}>
       <Badge label={text} icon={KIND_ICON[kind]} fg={fg} bg={bg} size="sm" />
     </View>
   );

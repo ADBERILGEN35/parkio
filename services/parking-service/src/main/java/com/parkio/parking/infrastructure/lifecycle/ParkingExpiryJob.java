@@ -1,6 +1,7 @@
 package com.parkio.parking.infrastructure.lifecycle;
 
 import com.parkio.parking.application.ParkingApplicationService;
+import com.parkio.parking.application.UnexpiredSpots;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -24,6 +25,7 @@ public class ParkingExpiryJob {
     private final int batchSize;
     private final Duration maxRun;
     private final Counter expiredCounter;
+    private final UnexpiredSpots unexpired = new UnexpiredSpots();
 
     public ParkingExpiryJob(
             ParkingApplicationService parking,
@@ -41,9 +43,10 @@ public class ParkingExpiryJob {
     @Scheduled(fixedDelayString = "${parkio.lifecycle.parking-expiry.fixed-delay-ms:60000}")
     public void expireElapsedSpots() {
         long started = System.nanoTime();
+        unexpired.startRun();
         int expired;
         do {
-            expired = parking.expireElapsedSpots(batchSize);
+            expired = parking.expireElapsedSpots(batchSize, unexpired);
             if (expired > 0) {
                 expiredCounter.increment(expired);
             }

@@ -84,9 +84,9 @@ describe('ActiveParkingSessionBanner', () => {
 
     resolve(null);
     await waitFor(() => {
-      expect(screen.queryByLabelText('Aktif park oturumu yükleniyor…')).toBeNull();
-      expect(screen.queryByTestId('active-parking-session')).toBeNull();
-      expect(screen.queryByText('Aktif park')).toBeNull();
+      expect(screen.queryByLabelText('Aktif park oturumu yükleniyor…')).not.toBeOnTheScreen();
+      expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen();
+      expect(screen.queryByText('Aktif park')).not.toBeOnTheScreen();
     });
   });
 
@@ -179,7 +179,7 @@ describe('ActiveParkingSessionBanner', () => {
 
     getActive.mockResolvedValue({ ...activeParkingSessionFixture, lastConfirmedAt: new Date().toISOString() });
     fireEvent.press(screen.getByText('Tekrar dene'));
-    await waitFor(() => expect(screen.queryByText('Aktif park oturumu alınamadı')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Aktif park oturumu alınamadı')).not.toBeOnTheScreen());
   });
 
   // #688: the gateway answers a rate-limited parking session request with 429 RATE_LIMITED, which is
@@ -205,7 +205,7 @@ describe('ActiveParkingSessionBanner', () => {
     (api.parkingApi.getActiveParkingSession as jest.Mock).mockResolvedValueOnce(null);
     const { client } = renderBanner();
     await waitFor(() => {
-      expect(screen.queryByTestId('active-parking-session')).toBeNull();
+      expect(screen.queryByTestId('active-parking-session')).not.toBeOnTheScreen();
     });
     // Empty null must not poison the sessions key with a fabricated object.
     expect(client.getQueryData(parkingKeys.activeSession())).toBeNull();

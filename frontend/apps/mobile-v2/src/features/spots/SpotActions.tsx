@@ -43,6 +43,8 @@ export interface SpotActionsProps {
   communityWarning?: string | null;
   /** The report of the screen around it, which stays when the actions go. */
   report?: SpotReport;
+  /** Called with the sentence that a refused action was answered with. */
+  onRefused?: (sentence: string) => void;
 }
 
 const VERIFY_ICONS: Record<VerificationResult, React.ComponentProps<typeof IconButton>['icon']> = {
@@ -109,6 +111,7 @@ export function SpotActions({
   viewerOwnsSpot,
   communityWarning,
   report: heldReport,
+  onRefused,
 }: SpotActionsProps) {
   const t = useT();
   const theme = useTheme();
@@ -137,6 +140,14 @@ export function SpotActions({
     void queryClient.invalidateQueries({ queryKey: parkingKeys.activeSession() });
   };
 
+  const refuse = (error: unknown) => {
+    const { message } = describeApiError(error, t);
+    toast.show(message, 'error');
+    onRefused?.(message);
+    // The refusal usually means the spot changed (taken, expired), so load its current state.
+    invalidate();
+  };
+
   const verifyMutation = useSessionMutation({
     mutationFn: (result: VerificationResult) =>
       parkingApi.verifySpot(spotId, { result }, createIdempotencyKey()),
@@ -151,9 +162,7 @@ export function SpotActions({
     },
     onError: (error) => {
       setVerifyOpen(false);
-      toast.show(describeApiError(error, t).message, 'error');
-      // The refusal usually means the spot changed (taken, expired), so load its current state.
-      invalidate();
+      refuse(error);
     },
   });
 
@@ -183,8 +192,7 @@ export function SpotActions({
         queryClient.setQueryData(parkingKeys.spotGivenBack(spotId), true);
       }
       setClaimOpen(false);
-      toast.show(describeApiError(error, t).message, 'error');
-      invalidate();
+      refuse(error);
     },
   });
 

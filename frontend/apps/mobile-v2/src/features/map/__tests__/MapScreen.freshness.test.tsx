@@ -1,7 +1,8 @@
 import type { MunicipalFacility, PublicSpot } from '@parkio/types';
 import React from 'react';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 
 const mockMunicipalDiscovery = jest.fn(() => true);
 const mockNearbyMunicipal = jest.fn();
@@ -278,6 +279,45 @@ describe('MapScreen keeps cached discovery honest (#669)', () => {
     });
     fireEvent.press(getByText('Tekrar deneyin'));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  describe('another try after a failed refresh', () => {
+    const FAILED = 'Harita sonuçları yenilenemedi. Gösterilen bilgiler güncel olmayabilir.';
+    let settle: (answer: { isError: boolean }) => void;
+    const refetch = jest.fn(() => new Promise((resolve) => (settle = resolve)));
+    const again = () => screen.getByRole('button', { name: 'Tekrar deneyin' });
+    beforeEach(() => {
+      refetch.mockClear();
+      mockNearbySpots.mockReturnValue(refetchFailed([spot], refetch));
+      mockNearbyMunicipal.mockReturnValue(refetchFailed([liveFacility], jest.fn(async () => ({ isError: false }))));
+    });
+
+    it('is said when it fails too, a search that fails once more by itself is not', async () => {
+      const announced = listenOnIos();
+      const said = () => announced().filter((message) => message === FAILED).length;
+      const { rerender } = renderWithProviders(<MapScreen />);
+      expect(said()).toBe(1);
+      mockNearbySpots.mockReturnValue(refetchFailed([spot], refetch));
+      rerender(<MapScreen />);
+      expect(said()).toBe(1);
+
+      for (const isError of [true, false]) {
+        fireEvent.press(again());
+        await act(async () => settle({ isError }));
+        expect(said()).toBe(2);
+      }
+      expect(refetch).toHaveBeenCalledTimes(2);
+      jest.restoreAllMocks();
+    });
+
+    it('is seen on its button, beside the message', async () => {
+      renderWithProviders(<MapScreen />);
+      fireEvent.press(again());
+      expect(again()).toBeBusy();
+      expect(screen.getByText(FAILED)).toBeOnTheScreen();
+      await act(async () => settle({ isError: true }));
+      expect(again()).not.toBeBusy();
+    });
   });
 
   it('shows no refresh notice while results refresh normally', async () => {

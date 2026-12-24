@@ -62,6 +62,11 @@ function elementsOf(html) {
   return elements;
 }
 
+const within = (element, name) => {
+  for (let node = element; node; node = node.parent) if (node.name === name) return true;
+  return false;
+};
+
 const pages = Object.fromEntries(PAGES.map((page) => [page, { elements: elementsOf(read(page)) }]));
 const isData = ({ name, attributes }) => name === 'script' && attributes.type === 'application/ld+json';
 const everyText = (locale) => Object.entries(DICT[locale]);
@@ -104,8 +109,10 @@ test('every visible word follows the language, except names and addresses', () =
   const names = ['', 'Parkio', 'OT', 'P', '↗', 'TR', 'EN', 'Oğuzhan Taşyaran', 'info@parkio.dev', 'app.parkio.dev/explore',
     'parkio.dev · info@parkio.dev'];
   for (const [page, { elements }] of Object.entries(pages)) {
-    for (const { name, attributes, text } of elements) {
-      if (!('data-i18n' in attributes) && name !== 'title' && name !== 'script') {
+    for (const element of elements) {
+      const { name, attributes, text } = element;
+      // <noscript> speaks both languages at once, see the next test.
+      if (!('data-i18n' in attributes) && name !== 'title' && name !== 'script' && !within(element, 'noscript')) {
         assert.ok(names.includes(text.trim()), `${page}: <${name}> "${text.trim()}" stays in one language`);
       }
       for (const attribute of ['aria-label', 'title', 'placeholder', 'alt']) {
@@ -113,6 +120,27 @@ test('every visible word follows the language, except names and addresses', () =
         assert.equal(attributes['data-i18n-attr'], attribute, `${page}: ${attribute}="${attributes[attribute]}" stays in one language`);
       }
     }
+  }
+});
+
+test('without the script a form has nothing to send, and says so in both languages', () => {
+  for (const [page, { elements }] of Object.entries(pages)) {
+    const form = elements.filter((element) => within(element, 'form'));
+    // A browser that sends a form itself puts every field with a name into the address of the page.
+    assert.deepEqual(form.flatMap(({ attributes }) => attributes.name ?? []), [], page);
+    const button = form.find(({ attributes }) => attributes.type === 'submit');
+    assert.ok('disabled' in button.attributes, `${page}: a press before the script listens`);
+    // After a reload Firefox gives a button the state it had, so the one that the script had switched on would be on too early.
+    // It leaves out a form with autocomplete off; on the front page that would also take away the help for name and address.
+    const { autocomplete } = elements.find(({ name }) => name === 'form').attributes;
+    assert.equal(autocomplete, page === 'index.html' ? undefined : 'off', page);
+    const told = form.filter((element) => within(element, 'noscript') && element.text.trim());
+    const sentences = told.filter(({ name }) => name !== 'a');
+    assert.deepEqual(sentences.map(({ attributes }) => attributes.lang ?? 'tr'), ['tr', 'en'], page);
+    assert.match(sentences[0].text, /JavaScript kapalıyken çalışmaz; JavaScript’i açamıyorsanız/, page);
+    assert.match(sentences[1].text, /while JavaScript is off; if you cannot turn it on/, page);
+    const links = told.filter(({ name }) => name === 'a').map(({ attributes, text }) => `${attributes.href} ${text}`);
+    assert.deepEqual(links, Array(2).fill('mailto:info@parkio.dev info@parkio.dev'), page);
   }
 });
 

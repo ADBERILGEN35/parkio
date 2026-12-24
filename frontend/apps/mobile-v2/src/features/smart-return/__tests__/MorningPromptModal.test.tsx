@@ -2,6 +2,7 @@ import { act, fireEvent } from '@testing-library/react-native';
 import { Modal } from 'react-native';
 import { NetworkError, ValidationError } from '@parkio/api-client';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { MorningPromptModal, type MorningPromptModalProps } from '../MorningPromptModal';
 
 // Local wall-clock times, so the tests do not depend on the runner's time zone.
@@ -27,6 +28,7 @@ async function flush() {
 describe('MorningPromptModal (#682)', () => {
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it('starts from the saved time when the settings arrive after the modal mounted (SHARE-08)', () => {
@@ -57,12 +59,37 @@ describe('MorningPromptModal (#682)', () => {
     expect(view.getByText('Tahmini dönüş 19:15')).toBeTruthy();
   });
 
+  // AY-9: the chip was read as "Change time" alone, so the time that a "yes" sends was never heard.
+  it('says the time that it would plan together with what the chip does', () => {
+    jest.useFakeTimers({ now: at(8, 0) });
+    const said = listenOnIos();
+    const view = renderWithProviders(<MorningPromptModal {...props()} />);
+    const chip = () => view.getByRole('button', { name: /^Tahmini dönüş/ });
+    expect(chip()).toHaveAccessibleName('Tahmini dönüş 18:30, Saati değiştir');
+    expect(chip()).toBeCollapsed();
+
+    fireEvent.press(chip());
+    expect(said()).toEqual([]);
+    fireEvent.press(view.getByLabelText('15 dakika erken'));
+    expect(chip()).toHaveAccessibleName('Tahmini dönüş 18:15, Saati değiştir');
+    expect(chip()).toBeExpanded();
+    // AY-16: a press on − or + said nothing of the time it led to.
+    expect(said()).toEqual(['18:15']);
+  });
+
+  it('names the dark area behind the question, which closes it', () => {
+    const onDismiss = jest.fn();
+    const view = renderWithProviders(<MorningPromptModal {...props({ onDismiss })} />);
+    fireEvent.press(view.getByRole('button', { name: 'Kapat' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
   it('does not step below the first future minute', async () => {
     jest.useFakeTimers({ now: at(19, 5) });
     const onYes = jest.fn(async () => undefined);
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes })} />);
 
-    fireEvent.press(view.getByLabelText('Saati değiştir'));
+    fireEvent.press(view.getByLabelText(/Saati değiştir$/));
     fireEvent.press(view.getByLabelText('15 dakika erken'));
     expect(view.getByText('Tahmini dönüş 19:06')).toBeTruthy();
 
@@ -75,7 +102,7 @@ describe('MorningPromptModal (#682)', () => {
     jest.useFakeTimers({ now: at(19, 5) });
     const onYes = jest.fn(async () => undefined);
     const view = renderWithProviders(<MorningPromptModal {...props({ onYes })} />);
-    fireEvent.press(view.getByLabelText('Saati değiştir'));
+    fireEvent.press(view.getByLabelText(/Saati değiştir$/));
     fireEvent.press(view.getByLabelText('15 dakika erken'));
 
     act(() => {

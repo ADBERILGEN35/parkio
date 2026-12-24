@@ -1,6 +1,6 @@
-import { AccessibilityInfo } from 'react-native';
 import { act, cleanup, screen } from '@testing-library/react-native';
 import { renderWithProviders } from '@/test/renderWithProviders';
+import { listenOnIos } from '@/test/screenReader';
 import { PlaceJustLeftCard } from '../PlaceJustLeftCard';
 import { usePlaceJustLeftStore } from '../placeJustLeftStore';
 import { useShareSheetStore } from '../shareSheetStore';
@@ -29,12 +29,21 @@ describe('PlaceJustLeftCard', () => {
   const offer = () => act(() => usePlaceJustLeftStore.getState().offer(PLACE, Date.now()));
 
   it('is read out once, also where the system has no live regions', () => {
-    const said = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    const said = listenOnIos();
     offer();
     passMinutes(1);
     const words = 'Ayrıldığınız park yerini paylaşın. Yer hâlâ boşsa fotoğrafını çekin; konumu hazır.';
-    expect(said.mock.calls).toEqual([[words]]);
+    expect(said()).toEqual([words]);
     expect(screen.getByTestId('place-just-left').props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  it('is read out again for the next place, in the same words', () => {
+    const said = listenOnIos();
+    offer();
+    passMinutes(2);
+    offer();
+    expect(said()).toHaveLength(2);
+    expect(said()[1]).toBe(said()[0]);
   });
 
   it('forgets where the driver was after five minutes, not only the card', () => {

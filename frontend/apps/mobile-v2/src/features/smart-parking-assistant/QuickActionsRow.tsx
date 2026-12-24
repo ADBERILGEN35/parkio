@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useQueries } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isParkioApiError } from '@parkio/api-client';
 import type {
   AssistantDestinationOrigin,
   Destination,
@@ -290,14 +291,16 @@ export function QuickActionsRow({
           ? (sources.favouriteParking.data ?? []).map((fav: FavouriteParking, index: number) => {
               const q = facilityQueries[index];
               const name = q?.data?.displayName ?? q?.data?.operatorName;
-              const unavailable = Boolean(q?.isError);
+              // A refresh that fails leaves the record that is here already, unless the car park is gone.
+              const gone = isParkioApiError(q?.error) && q.error.status === 404;
+              const unavailable = Boolean(q?.isError) && (gone || !q?.data);
               return {
                 key: fav.id,
                 title: name ?? t('assistant.quickActions.parkingFallback'),
                 subtitle: unavailable
                   ? t('assistant.quickActions.unavailable')
                   : q?.isPending
-                    ? t('assistant.quickActions.loading')
+                    ? t(q.fetchStatus === 'paused' ? 'common.offline' : 'assistant.quickActions.loading')
                     : q?.data?.addressText ?? null,
                 disabled: unavailable || Boolean(q?.isPending),
                 onPress: () => {
@@ -367,7 +370,7 @@ export function QuickActionsRow({
                 onPress={item.onPress}
                 disabled={item.disabled}
                 accessibilityRole="button"
-                accessibilityLabel={item.title}
+                accessibilityLabel={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
                 style={({ pressed }) => [
                   styles.pickerRow,
                   {

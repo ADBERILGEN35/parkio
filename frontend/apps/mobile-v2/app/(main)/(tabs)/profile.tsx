@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { ListRow } from '@/components/ui/ListRow';
 import { OptionSheet } from '@/components/ui/OptionSheet';
+import { SpokenText } from '@/components/ui/Spoken';
 import { TrustRing, trustBandOf } from '@/components/ui/TrustRing';
 import { appConfig } from '@/config/env';
 import { meKeys } from '@/data/keys';
@@ -123,7 +124,9 @@ export default function ProfileScreen() {
               </>
             ) : (
               <View accessible style={styles.statTileContent}>
-                <AppText variant="headlineMd">—</AppText>
+                <AppText variant="headlineMd" tabular>
+                  —
+                </AppText>
                 <AppText variant="labelSm" color={colors.onSurfaceVariant}>
                   {t('profile.stats.trust')}
                 </AppText>
@@ -167,9 +170,14 @@ export default function ProfileScreen() {
         ) : null}
         {stats.isError && !stats.data ? (
           <View style={styles.statsError}>
-            <AppText variant="bodySm" color={colors.error} accessibilityRole="alert" style={styles.statsErrorText}>
+            <SpokenText
+              variant="bodySm"
+              color={colors.error}
+              accessibilityRole="alert"
+              style={styles.statsErrorText}
+            >
               {t('profile.stats.loadError')}
-            </AppText>
+            </SpokenText>
             <Button
               label={t('common.retry')}
               variant="tonal"

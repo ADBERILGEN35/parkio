@@ -7,7 +7,9 @@ import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { OptionSheet } from '@/components/ui/OptionSheet';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Spoken } from '@/components/ui/Spoken';
 import { TextArea } from '@/components/ui/TextArea';
+import { sentences } from '@/components/ui/announce';
 import { CONTEXT_ICONS, VEHICLE_ICONS } from '@/components/spots/spotChips';
 import { useT } from '@/i18n/LocaleProvider';
 import { radius } from '@/theme/tokens';
@@ -151,14 +153,20 @@ export function DetailsStep({ onEditLocation }: DetailsStepProps) {
           <Card tone={0} padding={14} style={[styles.riskyCard, { backgroundColor: colors.errorContainer }]} shadow={false}>
             <View style={styles.riskyRow}>
               <MaterialCommunityIcons name="alert-octagon-outline" size={22} color={colors.error} />
-              <View style={styles.riskyLabels}>
+              <Spoken
+                message={sentences(
+                  t('share.details.riskyBlock.title'),
+                  t('share.details.riskyBlock.body'),
+                )}
+                style={styles.riskyLabels}
+              >
                 <AppText variant="titleMd" color={colors.error}>
                   {t('share.details.riskyBlock.title')}
                 </AppText>
                 <AppText variant="bodySm" color={theme.mode === 'dark' ? colors.onSurface : '#5C1210'}>
                   {t('share.details.riskyBlock.body')}
                 </AppText>
-              </View>
+              </Spoken>
             </View>
           </Card>
         )}
