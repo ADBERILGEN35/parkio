@@ -1032,6 +1032,9 @@ product surface:
 - **Bundle** — MapLibre/react-map-gl are loaded through lazy map components and Vite
   manual chunks (`maplibre`, `react-vendor`, `app-vendor`) so large map/vendor code stays
   split from the entry bundle where possible.
+- **Explore's first list** — the build writes a preload for it into `explore/index.html`
+  (`vite-plugins/exploreList.ts`), so its request leaves with the page and not after the scripts.
+  Its address has to be the one the page asks for: the numbers are in `lib/publicExploreScope.ts`.
 - **Labels** — drawn with the device's own fonts: `components/map/maplibreSetup.ts` takes the
   provider's fonts out of its style, because they come without a cache header and each new map
   would download them again, and sets the letters as close as the provider's, so that no street
