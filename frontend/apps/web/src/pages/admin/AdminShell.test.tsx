@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { moderationKeys } from '@/data/keys';
@@ -112,6 +112,27 @@ describe('AdminShell number of waiting decisions', () => {
     server.use(failing('/moderation/appeals'));
     renderAdminShell();
     await waitFor(() => expect(moderation()).toHaveAccessibleName('Moderation 3+ waiting for a decision'));
+  });
+
+  it('keeps the number while a list that never loaded is read again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    answerWaitingWork({ openCases: 3 });
+    let asked = 0;
+    server.use(
+      http.get(`${API_BASE}/moderation/appeals`, async () => {
+        asked += 1;
+        if (asked > 1) await delay('infinite');
+        return HttpResponse.json({}, { status: 503 });
+      }),
+    );
+    renderAdminShell();
+    await waitFor(() => expect(moderation()).toHaveAccessibleName('Moderation 3+ waiting for a decision'));
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+    await waitFor(() => expect(asked).toBe(2));
+
+    expect(moderation()).toHaveAccessibleName('Moderation 3+ waiting for a decision');
   });
 
   it('does not pass off lists that could not be read as no work', async () => {

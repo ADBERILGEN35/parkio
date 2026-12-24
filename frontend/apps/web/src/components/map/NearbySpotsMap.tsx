@@ -133,6 +133,8 @@ export interface NearbySpotsMapProps {
   keepInView?: MapPoint | null;
   /** Page clock and the facility query's receive time (#669), for the markers' occupancy. */
   municipalFreshnessClock?: MunicipalFreshnessClock;
+  /** The same for the selected car park, which can come from an answer of its own. */
+  selectedMunicipalClock?: MunicipalFreshnessClock;
   /**
    * Called with the centre of the visible map each time the view settles (MapLibre `moveend`):
    * after the user pans or zooms, and after the map moves to a new `center` (#811). The second
@@ -357,6 +359,7 @@ export function NearbySpotsMap({
   centerInUncovered = false,
   keepInView,
   municipalFreshnessClock,
+  selectedMunicipalClock = municipalFreshnessClock,
   onViewCenterChange,
 }: NearbySpotsMapProps) {
   const { t } = useTranslation('map');
@@ -539,12 +542,12 @@ export function NearbySpotsMap({
               recommended={recommendedRefIds?.has(facility.id) ?? false}
               onSelect={handleSelectMunicipal}
               inertHalo={fanOutMunicipalMarkers}
-              freshnessClock={municipalFreshnessClock}
+              freshnessClock={selected ? selectedMunicipalClock : municipalFreshnessClock}
             />
           </Marker>
         );
       }),
-    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets, municipalFreshnessClock],
+    [municipalFacilities, selectedMunicipalId, handleSelectMunicipal, recommendedRefIds, fanOutMunicipalMarkers, fanOffsets, municipalFreshnessClock, selectedMunicipalClock],
   );
 
   const fanConnectors = useMemo(

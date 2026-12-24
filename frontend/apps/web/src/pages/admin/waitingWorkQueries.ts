@@ -75,7 +75,15 @@ export function useWaitingWork() {
   });
   return reads.map(({ section }, index) => {
     const query = results[index]!;
-    // A read that was refused for good says nothing any longer; after another failure the last number stands.
-    return { section, query, waiting: isReadRefused(query.error) ? undefined : query.data };
+    // A list that never loaded is pending again while it is read once more: that it failed still stands.
+    const loading = query.isPending && query.errorUpdateCount === 0;
+    return {
+      section,
+      query,
+      loading,
+      failed: !loading && !query.isSuccess,
+      // A read that was refused for good says nothing any longer; after another failure the last number stands.
+      waiting: isReadRefused(query.error) ? undefined : query.data,
+    };
   });
 }

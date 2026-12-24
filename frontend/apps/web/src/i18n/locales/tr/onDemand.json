@@ -25,6 +25,7 @@
     "undoUntil": "Yanlışlıkla mı işaretlediniz? Saat {{time}} olmadan iptal ederseniz park yeri yeniden açılır.",
     "spotReopened": "Park kaydı iptal edildi. Park yeri yeniden açıldı.",
     "spotStaysTaken": "Park kaydı iptal edildi. Park yeri dolu kaldı.",
+    "leftTooLate": "Park oturumu tamamlandı. Geri alma süresi dolduğu için park yeri dolu kaldı.",
     "ended": "Park oturumu sona erdi."
   },
   "justLeft": {
@@ -32,5 +33,12 @@
     "text": "Yer hâlâ boşsa fotoğrafını çekin; konumu hazır.",
     "share": "Paylaş",
     "pin": "Ayrıldığınız park yeri"
+  },
+  "chosenPlace": {
+    "gone": "Seçtiğiniz yer artık listede yok. Başka bir yer seçebilirsiniz.",
+    "unread": "Seçtiğiniz yer şu anda gösterilemiyor. Listeden başka bir yer seçebilirsiniz."
+  },
+  "notifications": {
+    "openPointHistory": "Puan geçmişini aç"
   }
 }

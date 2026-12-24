@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router-dom';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -209,6 +209,26 @@ describe('MunicipalFacilityDetailPage (WEB-MUNI-02 / WEB-MUNI-04)', () => {
       expect(await screen.findByTestId('municipal-facility-refresh-failed')).toBeInTheDocument();
       expect(free()).toHaveTextContent('45');
     });
+  });
+
+  // The browser's Back menu goes over several entries at once: from one car park straight to another.
+  it('starts afresh when the address names another car park', async () => {
+    const OTHER_ID = '70db58f2-4cca-4010-9315-fa46b30fba1f';
+    const other = makeMunicipalFacility({ id: OTHER_ID, displayName: 'Alsancak Otopark' });
+    stubFacility();
+    server.use(
+      http.get(`${API_BASE}/parking/facilities/${OTHER_ID}`, () => HttpResponse.json(other)),
+      http.post(`${API_BASE}/parking/sessions`, () => delay('infinite')),
+    );
+    const { router, queryClient } = renderDetail(`/facilities/${FACILITY_ID}`);
+    queryClient.setQueryData(parkingKeys.municipalFacility(OTHER_ID), other);
+    await userEvent.click(await screen.findByTestId('park-here-at-facility'));
+    expect(screen.getByTestId('park-here-at-facility')).toHaveAttribute('aria-busy', 'true');
+
+    await act(() => router.navigate(`/facilities/${OTHER_ID}`));
+
+    expect(screen.getByRole('heading', { name: 'Alsancak Otopark' })).toBeInTheDocument();
+    expect(screen.getByTestId('park-here-at-facility')).not.toHaveAttribute('aria-busy');
   });
 
   it('keeps a loaded facility when a refresh fails, says so and offers a retry', async () => {

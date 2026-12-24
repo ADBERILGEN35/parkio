@@ -25,6 +25,7 @@
     "undoUntil": "Marked it by mistake? Cancel before {{time}} and the spot opens again.",
     "spotReopened": "Parking record cancelled. The spot is open again.",
     "spotStaysTaken": "Parking record cancelled. The spot stays taken.",
+    "leftTooLate": "Parking session finished. The time to undo was over, so the spot stays taken.",
     "ended": "Your parking session has ended."
   },
   "justLeft": {
@@ -32,5 +33,12 @@
     "text": "If it is still free, take a photo; its location is already set.",
     "share": "Share",
     "pin": "The spot you just left"
+  },
+  "chosenPlace": {
+    "gone": "The place you selected is no longer listed. You can choose another one.",
+    "unread": "The place you selected can't be shown right now. You can choose another one from the list."
+  },
+  "notifications": {
+    "openPointHistory": "Open point history"
   }
 }

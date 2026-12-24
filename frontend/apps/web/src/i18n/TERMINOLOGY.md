@@ -236,6 +236,8 @@ A report's target is "Park yeri", "Kullanıcı" or "Fotoğraf" (not "Medya"); in
 
 ### Point history
 
+The list on the Impact page and every link to it are called "Puan geçmişi" in Turkish and "Point history" in English.
+
 These labels are neutral. The gamification service records the owner's reward and the verifier's or claimer's reward under the same source, so a label must fit both.
 
 | Source | Turkish | English |

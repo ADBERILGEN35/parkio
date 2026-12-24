@@ -4,6 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { adminKeys } from '@/data/keys';
 import * as toast from '@/lib/toast';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { AdminUserDetailPage } from './AdminUserDetailPage';
@@ -673,6 +674,79 @@ describe('AdminUserDetailPage after a refresh that fails', () => {
 
     expect(await screen.findByText(failed)).toBeInTheDocument();
     expect(screen.queryByText(/The page now shows the account as it is now/)).not.toBeInTheDocument();
+  });
+});
+
+// The browser's Back menu goes over several entries at once: from one account straight to another.
+describe('AdminUserDetailPage when the address names another account', () => {
+  const OTHER_ID = '11111111-0000-0000-0000-000000000002';
+  const other: AdminUserDetail = { ...detail, user: { ...detail.user, id: OTHER_ID, email: 'other@example.test' } };
+  const refused = toParkioError(409, {
+    code: 'INVALID_ADMIN_ACTION',
+    message: 'No.',
+    traceId: 'trace-2',
+    timestamp: '2026-12-24T10:00:00Z',
+  });
+
+  beforeEach(() => {
+    getUser.mockReset().mockImplementation(async (id: string) => (id === OTHER_ID ? other : detail));
+    suspendUser.mockReset().mockResolvedValue(undefined);
+  });
+
+  /** The question before suspending the first account, with a reason; `back` leads over the list to the other one. */
+  async function askToSuspend({ otherIsRead = true } = {}) {
+    const user = userEvent.setup();
+    const { router, queryClient } = renderWithProviders(
+      <Routes>
+        <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />
+      </Routes>,
+      {
+        authRoles: ['ADMIN'],
+        initialEntries: [`/admin/users/${OTHER_ID}`, '/admin/users', `/admin/users/${USER_ID}`],
+      },
+    );
+    if (otherIsRead) queryClient.setQueryData(adminKeys.userDetail(OTHER_ID), other);
+    await user.click(await screen.findByRole('button', { name: 'Suspend' }));
+    await user.type(reasonField(), 'spam');
+    return { user, back: () => act(() => router.navigate(-2)) };
+  }
+
+  it.each([
+    ['still known', true],
+    ['read anew', false],
+  ])('closes the open dialog and sends nothing, with the other account %s', async (_case, otherIsRead) => {
+    const { user, back } = await askToSuspend({ otherIsRead });
+
+    await back();
+    expect(await screen.findByRole('heading', { name: 'other@example.test' })).toBeInTheDocument();
+    // Somebody who was about to confirm the first one still presses Enter.
+    await user.keyboard('{Enter}');
+
+    expect(suspendUser).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Suspend' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/other@example\.test/);
+    expect(reasonField()).toHaveValue('');
+  });
+
+  it.each([
+    ['a refusal', refused],
+    ['a lost connection', new Error('offline')],
+  ])('tells %s of the account left behind in a message, not on the other one', async (_case, error) => {
+    let fail!: (error: Error) => void;
+    suspendUser.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+    const said = vi.spyOn(toast, 'showError').mockImplementation(() => undefined);
+    const { user, back } = await askToSuspend();
+    await user.keyboard('{Enter}');
+    expect(suspendUser).toHaveBeenCalledExactlyOnceWith(USER_ID, { reason: 'spam' });
+
+    await back();
+    expect(screen.getByRole('heading', { name: 'other@example.test' })).toBeInTheDocument();
+    await act(async () => fail(error));
+
+    await waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith('Action failed'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

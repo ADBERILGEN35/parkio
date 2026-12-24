@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isParkioApiError, TimeoutError } from '@parkio/api-client';
+import { isParkioApiError } from '@parkio/api-client';
 import type { ParkioLocale } from '@parkio/types';
 import { passwordRequirementState, type RegisterProfileFormValues } from '@parkio/validation';
 import { Button, Icon, Input } from '@parkio/ui';
@@ -72,6 +72,14 @@ const OUTLINE_LINK_CLASSES = `${LINK_BUTTON_CLASSES} border border-outline text-
 
 /** A success status whose body does not name the new account: nothing confirms the registration. */
 class UnreadableRegistrationAnswer extends Error {}
+
+/**
+ * A proxy or the gateway answered because auth-service did not: the account may exist. The gateway's 503 belongs
+ * here too: it says the same when auth-service was not reached and when the connection ended before its answer.
+ */
+function isAnswerMissing(error: unknown): boolean {
+  return isParkioApiError(error) && [502, 503, 504].includes(error.status);
+}
 
 export function RegisterPage() {
   const { authStore, sdk } = useAppRuntime();
@@ -213,11 +221,15 @@ export function RegisterPage() {
         : describeAuthError(error, t('errors:auth.registrationFailed'), t, {
           timeoutMessage: t('errors:auth.timedOutMailMaySend'),
         });
+      const answerMissing = isAnswerMissing(error);
       if (!onPage.current) {
         // Away from the form, what was wrong with it says little: that there is no account counts,
         // and that there may be one after an answer that never came or cannot be read.
-        const mayExist = unreadable || error instanceof TimeoutError;
-        if (!isAnotherSignedIn()) showError(mayExist ? friendly.message : t('errors:auth.registrationFailed'));
+        const told =
+          answerMissing || isConnectionFailure(error)
+            ? 'errors:auth.timedOutMailMaySend'
+            : 'errors:auth.registrationFailed';
+        if (!isAnotherSignedIn()) showError(unreadable ? friendly.message : t(told));
         return;
       }
       if (isParkioApiError(error) && error.code === 'WEAK_PASSWORD') {
@@ -226,7 +238,7 @@ export function RegisterPage() {
         return;
       }
       // One announcement: the inline alert below the form.
-      setApiError(friendly.message);
+      setApiError(answerMissing ? t('errors:auth.timedOutMailMaySend') : friendly.message);
       setTraceId(friendly.traceId);
       friendly.fieldErrors?.forEach((fe) => {
         if (fe.field === 'email' || fe.field === 'password') {

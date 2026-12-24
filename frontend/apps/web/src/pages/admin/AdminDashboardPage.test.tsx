@@ -1,9 +1,10 @@
 import type { AdminDashboard } from '@parkio/types';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
-import { API_BASE, server } from '@/test/server';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { moderationKeys } from '@/data/keys';
+import { API_BASE, apiErrorBody, server } from '@/test/server';
 import { renderWithProviders, withLocale } from '@/test/utils';
 import { answerWaitingWork } from '@/test/waitingWork';
 import { AdminDashboardPage } from './AdminDashboardPage';
@@ -189,6 +190,69 @@ describe('AdminDashboardPage work that waits for a decision', () => {
     await userEvent.setup().click(within(card).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(spots).toHaveAccessibleName('Spots waiting for review 1'));
     expect(within(card).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  describe('with a list that never loaded', () => {
+    let asked: number;
+    /** Lets the read that waits fail as well. */
+    let answer: () => void;
+
+    // Every read of the spots fails with a number of its own; from the second on it waits for `answer`.
+    beforeEach(() => {
+      asked = 0;
+      useDashboardHandlers();
+      server.use(
+        http.get(`${API_BASE}/parking/review-queue`, async () => {
+          asked += 1;
+          const failure = apiErrorBody('INTERNAL_ERROR', 'Server text', `trace-${asked}`);
+          if (asked > 1) await new Promise<void>((resolve) => (answer = resolve));
+          return HttpResponse.json(failure, { status: 500 });
+        }),
+      );
+    });
+
+    async function openAndFail() {
+      const { queryClient } = renderPage();
+      const card = (await screen.findByRole('heading', { name: 'Waiting for a decision' })).parentElement!;
+      const alert = await within(card).findByRole('alert');
+      expect(alert).toHaveTextContent('trace-1');
+      return { queryClient, card: within(card), alert };
+    }
+
+    it('goes on saying so while the list is read again by itself, without saying it twice', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
+      const { queryClient, card, alert } = await openAndFail();
+      const unchanged = async () => {
+        expect(await tile('Spots waiting for review')).toHaveAccessibleName('Spots waiting for review Could not be read');
+        // The same element: another one, or other words in it, would be read out.
+        expect(card.getByRole('alert')).toBe(alert);
+        expect(alert).toHaveTextContent('trace-1');
+        expect(card.getByRole('status')).toBeEmptyDOMElement();
+      };
+
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+      await waitFor(() => expect(asked).toBe(2));
+      await unchanged();
+
+      answer();
+      await waitFor(() => expect(queryClient.isFetching({ queryKey: moderationKeys.all })).toBe(0));
+      await unchanged();
+    });
+
+    it('says it again, with the number of the newest failure, after a press that did not help', async () => {
+      const { card, alert } = await openAndFail();
+
+      await userEvent.setup().click(card.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(asked).toBe(2));
+      expect(card.getByRole('status')).toHaveTextContent('Trying again…');
+      expect(card.getByRole('button', { name: 'Try again' })).toHaveFocus();
+
+      answer();
+      await waitFor(() => expect(card.getByRole('alert')).not.toBe(alert));
+      expect(card.getByRole('alert')).toHaveTextContent('trace-2');
+      expect(card.getByRole('button', { name: 'Try again' })).toHaveFocus();
+    });
   });
 
   it('says it in Turkish', async () => {

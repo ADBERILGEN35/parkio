@@ -31,9 +31,12 @@ export function usePreviewFocus({
     keyboardPressRef.current =
       event.detail === 0 ? (event.target as Element).closest<HTMLElement>('button, a') : null;
   }, []);
-  /** A place chosen with the keyboard: its preview is next, not every marker or result after it. */
-  const moveFocusToPreview = useCallback(() => {
-    previewTriggerRef.current = keyboardPressRef.current;
+  /**
+   * A place chosen with the keyboard: its preview is next, not every marker or result after it. `wayBack`: where the
+   * focus returns to, when it is not the pressed control.
+   */
+  const moveFocusToPreview = useCallback((wayBack = keyboardPressRef.current) => {
+    previewTriggerRef.current = wayBack;
     if (keyboardPressRef.current) setPreviewFocusRequest((request) => request + 1);
   }, []);
   useLayoutEffect(() => {
