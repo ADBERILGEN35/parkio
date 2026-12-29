@@ -39,7 +39,7 @@
     "test:release-gates": "node --test scripts/validate-build-env.test.mjs scripts/verify-bundle-env.test.mjs scripts/smoke-image.test.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/inter": "^6.0.0",
     "@fontsource/material-symbols-outlined": "5.3.13",
     "@hookform/resolvers": "^3.9.1",
     "@parkio/api-client": "workspace:*",

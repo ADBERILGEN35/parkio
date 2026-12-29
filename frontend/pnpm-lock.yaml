@@ -388,8 +388,8 @@ importers:
   apps/web:
     dependencies:
       '@fontsource-variable/inter':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource/material-symbols-outlined':
         specifier: 5.3.13
         version: 5.3.13
@@ -1822,8 +1822,8 @@ packages:
     resolution: {integrity: sha512-4aQzz9vgxcNXFfo/iyNgDDYfsU5XGKKxWxZopw0cVotHiW+U8IJbIxMaxsINs6bHhtkG3StKNPcOrn3eBuxKPw==}
     hasBin: true
 
-  '@fontsource-variable/inter@5.3.2':
-    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
+  '@fontsource-variable/inter@6.0.0':
+    resolution: {integrity: sha512-sMmOXLk3u91uicB3uoUosbHxmCsVDkUmoLLWerjtW84E7GM7+l7UWnL88QpLGBu+Q+LSVGRUAke1POLzaTCFng==}
 
   '@fontsource/material-symbols-outlined@5.3.13':
     resolution: {integrity: sha512-iBPxSr6Afqgw9FA1SMbsN3n/ixlixrRAAyW5kQUlh1mf/RUviwWBE5BWq259dqI8KWaXuEaNLYQvcpUal4PnYw==}
@@ -9291,7 +9291,7 @@ snapshots:
       chalk: 4.1.2
       js-yaml: 4.3.2
 
-  '@fontsource-variable/inter@5.3.2': {}
+  '@fontsource-variable/inter@6.0.0': {}
 
   '@fontsource/material-symbols-outlined@5.3.13': {}
 
