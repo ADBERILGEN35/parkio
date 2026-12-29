@@ -391,8 +391,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@fontsource/material-symbols-outlined':
-        specifier: 5.3.13
-        version: 5.3.13
+        specifier: 6.0.0
+        version: 6.0.0
       '@hookform/resolvers':
         specifier: ^3.9.1
         version: 3.10.0(react-hook-form@7.94.0(@types/react@19.2.17)(react@19.2.3))
@@ -1825,8 +1825,8 @@ packages:
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
-  '@fontsource/material-symbols-outlined@5.3.13':
-    resolution: {integrity: sha512-iBPxSr6Afqgw9FA1SMbsN3n/ixlixrRAAyW5kQUlh1mf/RUviwWBE5BWq259dqI8KWaXuEaNLYQvcpUal4PnYw==}
+  '@fontsource/material-symbols-outlined@6.0.0':
+    resolution: {integrity: sha512-ekMMsvf/EQ0ioze9+EmCcMG8L+sztFlHRWlWFlcfLMTNq/xcZlRkwNnjaWpnabDTcdQoxrXD6ggTOkBf5WDuEg==}
 
   '@gorhom/bottom-sheet@5.2.14':
     resolution: {integrity: sha512-uLQFlDjp9z+jrOFcMSEldPqL5JdaXL3vXOh+juhwoNvXgTsEorJLjHTugXu+YccAG/0KJnShzKCrb71MHBsvJg==}
@@ -9293,7 +9293,7 @@ snapshots:
 
   '@fontsource-variable/inter@5.3.2': {}
 
-  '@fontsource/material-symbols-outlined@5.3.13': {}
+  '@fontsource/material-symbols-outlined@6.0.0': {}
 
   '@gorhom/bottom-sheet@5.2.14(@types/react@19.2.17)(react-native-gesture-handler@2.31.2(react-native@0.85.3(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@6.0.3))(@react-native/jest-preset@0.85.3(@babel/core@7.29.21(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1))(@react-native/metro-config@0.85.3(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3))(react-native-reanimated@4.3.1(f5280f02d2028ccb464b626ba5c9ef94))(react-native@0.85.3(@babel/core@7.29.21(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@6.0.3))(@react-native/jest-preset@0.85.3(@babel/core@7.29.21(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1))(@react-native/metro-config@0.85.3(@babel/core@7.29.21(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.2.17)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)':
     dependencies:
