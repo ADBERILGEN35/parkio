@@ -27,7 +27,7 @@ dependencies {
         // The same two floors as platform/parkio-platform, which this tool does not use. kafka-clients 4.2.2
         // pins lz4-java 1.11.2 (CVE-2026-106451 HIGH, fixed in 1.11.4) and snappy-java 1.1.10.7
         // (CVE-2026-108106 and CVE-2026-93451, both HIGH, fixed in 1.1.10.9).
-        implementation("at.yawk.lz4:lz4-java:1.16.0")
+        implementation("at.yawk.lz4:lz4-java:1.17.0")
         implementation("org.xerial.snappy:snappy-java:1.1.10.12")
     }
     testImplementation(platform("org.springframework.boot:spring-boot-dependencies:${libs.versions.springBoot.get()}"))
